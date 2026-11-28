@@ -1,0 +1,28 @@
+# Normalize text to LF in the repository and the working tree.
+* text=auto eol=lf
+
+# Windows scripts stay CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.rs text diff=rust
+*.md text diff=markdown
+
+# Golden vectors and fixtures are byte-exact.
+**/tests/data/** -text
+
+# Binaries.
+*.png   binary
+*.ico   binary
+*.icns  binary
+*.zip   binary
+*.gz    binary
+*.tar   binary
+*.exe   binary
+*.dll   binary
+*.pdb   binary
+*.dylib binary
+*.so    binary
+*.dmg   binary
+*.deb   binary
+*.rpm   binary

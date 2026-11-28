@@ -1,0 +1,22 @@
+# Cargo
+/target/
+
+# Packaging output
+/dist/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Markdown is local working material unless listed here.
+*.md
+!/README.md
+!/PROTOCOL.md
+!/crates/*/README.md
+!/crates/*/TESTING.md

@@ -1,0 +1,16 @@
+[package]
+name = "qconvoy-cli"
+description = "QConvoy command-line sender and listener"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "qconvoy"
+path = "src/main.rs"
+
+[lints]
+workspace = true
