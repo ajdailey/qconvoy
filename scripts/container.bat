@@ -2,9 +2,10 @@
 rem Runs the containerized build from cmd or PowerShell with Docker Desktop.
 rem compose.yaml holds the configuration; Linux and WSL use scripts/container.sh.
 rem
-rem   container.bat [--rebuild] [gate^|build^|shell^|clean]
+rem   container.bat [--rebuild] [gate^|slow^|build^|shell^|clean]
 rem
 rem   gate       scripts/check.sh, as CI runs it
+rem   slow       scripts/slow-tests.sh, as CI runs it
 rem   build      release binaries into dist\ (the default)
 rem   shell      an interactive shell in the build image
 rem   clean      empty dist\
@@ -41,7 +42,7 @@ if /i "%~1"=="--rebuild" (
 if /i "%~1"=="-h" goto usage
 if /i "%~1"=="--help" goto usage
 if defined SUB goto badarg
-for %%S in (gate build shell clean) do if /i "%~1"=="%%S" set "SUB=%%S"
+for %%S in (gate slow build shell clean) do if /i "%~1"=="%%S" set "SUB=%%S"
 if not defined SUB goto badarg
 shift
 goto parse
@@ -53,6 +54,7 @@ rem -T: no TTY, so output redirected from cmd or PowerShell still works.
 set "TFLAG=-T"
 set "CMD="
 if "%SUB%"=="gate" set "CMD=bash scripts/check.sh"
+if "%SUB%"=="slow" set "CMD=bash scripts/slow-tests.sh"
 rem dist is a mount source: empty it, never remove it.
 if "%SUB%"=="clean" set "CMD=find dist -mindepth 1 -delete"
 if "%SUB%"=="shell" (
@@ -109,7 +111,7 @@ endlocal & endlocal
 exit /b 0
 
 :usage
-echo usage: container.bat [--rebuild] [gate^|build^|shell^|clean]
+echo usage: container.bat [--rebuild] [gate^|slow^|build^|shell^|clean]
 endlocal
 exit /b 0
 

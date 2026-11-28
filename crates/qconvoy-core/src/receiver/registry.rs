@@ -1,0 +1,116 @@
+//! Which session holds each id, and the staging file it writes.
+//!
+//! A session writes its staging file only while it is the slot's owner, under
+//! the slot lock. [`Registry::displace`] makes the new session the owner under
+//! that lock, so the displaced session has stopped writing before the new one
+//! sends `ACCEPT`.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use qconvoy_proto::id::MessageId;
+use qconvoy_proto::listener::Elsewhere;
+
+use crate::staging::Staging;
+
+/// A session's number, unique within one receiver.
+pub type SessionNo = u64;
+
+/// The state of one id held by a session or by the landing thread.
+pub struct SlotState {
+    /// The session that may write the staging file.
+    pub owner: SessionNo,
+    /// True from `DIGEST` until the landing thread finishes.
+    pub landing: bool,
+    /// The open staging file while the owner transfers.
+    pub staging: Option<Staging>,
+}
+
+/// One id's slot.
+pub type Slot = Arc<Mutex<SlotState>>;
+
+/// Locks a slot, recovering from a poisoned lock.
+pub fn lock(slot: &Slot) -> MutexGuard<'_, SlotState> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The slots of every id in flight.
+#[derive(Default)]
+pub struct Registry {
+    slots: Mutex<HashMap<MessageId, Slot>>,
+}
+
+impl Registry {
+    fn map(&self) -> MutexGuard<'_, HashMap<MessageId, Slot>> {
+        self.slots.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What sessions other than `me` are doing with `id`.
+    pub fn elsewhere(&self, id: MessageId, me: SessionNo) -> Elsewhere {
+        let Some(slot) = self.get(id) else {
+            return Elsewhere::None;
+        };
+        let state = lock(&slot);
+        if state.landing {
+            Elsewhere::Landing
+        } else if state.owner != me {
+            Elsewhere::Transferring
+        } else {
+            Elsewhere::None
+        }
+    }
+
+    /// The slot of `id`, if any.
+    pub fn get(&self, id: MessageId) -> Option<Slot> {
+        self.map().get(&id).cloned()
+    }
+
+    /// Makes `me` the owner of `id`, closing the previous owner's staging file.
+    pub fn displace(&self, id: MessageId, me: SessionNo) {
+        if let Some(slot) = self.get(id) {
+            let mut state = lock(&slot);
+            state.owner = me;
+            state.staging = None;
+        }
+    }
+
+    /// The slot of `id` owned by `me`, created if absent.
+    pub fn claim(&self, id: MessageId, me: SessionNo) -> Slot {
+        let slot = self
+            .map()
+            .entry(id)
+            .or_insert_with(|| {
+                Arc::new(Mutex::new(SlotState {
+                    owner: me,
+                    landing: false,
+                    staging: None,
+                }))
+            })
+            .clone();
+        lock(&slot).owner = me;
+        slot
+    }
+
+    /// Removes the slot of `id` when `me` owns it and it is not landing.
+    pub fn release(&self, id: MessageId, me: SessionNo) -> bool {
+        let mut map = self.map();
+        let owned = map.get(&id).is_some_and(|slot| {
+            let state = lock(slot);
+            state.owner == me && !state.landing
+        });
+        if owned {
+            map.remove(&id);
+        }
+        owned
+    }
+
+    /// Removes the slot of `id` after its landing.
+    pub fn finish_landing(&self, id: MessageId) {
+        self.map().remove(&id);
+    }
+
+    /// True when `id` has a slot.
+    pub fn holds(&self, id: MessageId) -> bool {
+        self.map().contains_key(&id)
+    }
+}

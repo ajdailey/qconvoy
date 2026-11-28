@@ -1,0 +1,324 @@
+//! The receiver: accept loop, connection and session limits, the landing
+//! thread and one thread per connection, all owned by a [`Workers`].
+
+use std::fs;
+use std::io;
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use log::{debug, error, info, warn};
+use qconvoy_proto::key::Psk;
+use qconvoy_proto::limits::{
+    DEFAULT_RESUME_RETENTION_SECS, DEFAULT_SESSIONS, EXTRA_CONNECTIONS, ID_WINDOW_PAST_MS,
+};
+use qconvoy_proto::listener::ListenerConfig;
+
+use crate::cancel::CancelToken;
+use crate::clock::now_ms;
+use crate::landing::{LandJob, Lander, probe};
+use crate::records::{LandedEntry, Records};
+use crate::workers::Workers;
+
+pub(crate) mod registry;
+mod session;
+
+use registry::Registry;
+
+/// How often the accept loop prunes expired records.
+const PRUNE_INTERVAL: Duration = Duration::from_secs(3600);
+
+/// Receiver settings.
+#[derive(Debug, Clone)]
+pub struct ReceiverSettings {
+    /// Address to bind.
+    pub address: SocketAddr,
+    /// Directory files land in.
+    pub landing_dir: PathBuf,
+    /// Directory for staging files and records; on the landing directory's file system.
+    pub staging_dir: PathBuf,
+    /// Maximum file size in bytes, 0 for no limit.
+    pub max_file_size: u64,
+    /// Session limit.
+    pub sessions: usize,
+    /// Resume retention advertised in `WELCOME`, in seconds.
+    pub resume_retention_secs: u32,
+}
+
+impl ReceiverSettings {
+    /// Settings with the protocol defaults and a staging directory beside `landing_dir`.
+    pub fn new(address: SocketAddr, landing_dir: PathBuf) -> ReceiverSettings {
+        let staging_dir = default_staging_dir(&landing_dir);
+        ReceiverSettings {
+            address,
+            landing_dir,
+            staging_dir,
+            max_file_size: 0,
+            sessions: DEFAULT_SESSIONS,
+            resume_retention_secs: DEFAULT_RESUME_RETENTION_SECS,
+        }
+    }
+}
+
+/// `<landing>.staging` beside the landing directory.
+pub fn default_staging_dir(landing: &std::path::Path) -> PathBuf {
+    let mut name = landing.file_name().unwrap_or_default().to_os_string();
+    name.push(".staging");
+    landing.with_file_name(name)
+}
+
+/// One received file, reported as it lands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Received {
+    /// The landed record.
+    pub entry: LandedEntry,
+    /// Full path of the landed file.
+    pub path: PathBuf,
+}
+
+/// Shared state of a running receiver.
+pub(crate) struct Ctx {
+    pub psk: Psk,
+    pub config: ListenerConfig,
+    pub records: Records,
+    pub registry: Arc<Registry>,
+    pub max_sessions: usize,
+    pub sessions: AtomicUsize,
+    pub next_session: AtomicU64,
+    pub jobs: Mutex<Option<Sender<LandJob>>>,
+}
+
+impl Ctx {
+    pub fn job_sender(&self) -> Option<Sender<LandJob>> {
+        self.jobs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// A bound receiver, not yet accepting.
+pub struct Receiver {
+    socket: TcpListener,
+    lock: fs::File,
+    ctx: Arc<Ctx>,
+    lander: Lander,
+    resume_retention_ms: u64,
+}
+
+/// Receiver setup failures.
+#[derive(Debug)]
+pub struct SetupError(pub String);
+
+impl std::fmt::Display for SetupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for SetupError {}
+
+fn setup<T>(what: &str, r: io::Result<T>) -> Result<T, SetupError> {
+    r.map_err(|e| SetupError(format!("{what}: {e}")))
+}
+
+impl Receiver {
+    /// Creates the directories, finishes interrupted landings, prunes expired
+    /// records and binds the socket. `on_received` is called on the landing
+    /// thread for each file landed.
+    pub fn bind(
+        settings: &ReceiverSettings,
+        psk: Psk,
+        on_received: Arc<dyn Fn(Received) + Send + Sync>,
+    ) -> Result<Receiver, SetupError> {
+        let landing = &settings.landing_dir;
+        let staging = &settings.staging_dir;
+        setup("landing directory", fs::create_dir_all(landing))?;
+        setup("staging directory", fs::create_dir_all(staging))?;
+        let records = setup("record directories", Records::open(staging))?;
+        let lock = lock_staging(staging)?;
+        let placement = setup("placement probe", probe(staging, landing))?;
+        debug!("placement mode {placement:?}");
+        let registry = Arc::new(Registry::default());
+        let landing_dir = landing.clone();
+        let lander = Lander {
+            landing_dir: landing.clone(),
+            records: records.clone(),
+            registry: Arc::clone(&registry),
+            placement,
+            on_landed: Arc::new(move |entry: &LandedEntry| {
+                on_received(Received {
+                    entry: entry.clone(),
+                    path: landing_dir.join(&entry.landed_name),
+                });
+            }),
+        };
+        lander.recover();
+        let resume_retention_ms = u64::from(settings.resume_retention_secs) * 1000;
+        records.prune(now_ms(), ID_WINDOW_PAST_MS, resume_retention_ms, &|_| false);
+        let socket = setup(
+            &format!("bind {}", settings.address),
+            TcpListener::bind(settings.address),
+        )?;
+        setup("listening socket", socket.set_nonblocking(true))?;
+        let ctx = Arc::new(Ctx {
+            psk,
+            config: ListenerConfig {
+                max_file_size: settings.max_file_size,
+                resume_retention_secs: settings.resume_retention_secs,
+            },
+            records,
+            registry,
+            max_sessions: settings.sessions.max(1),
+            sessions: AtomicUsize::new(0),
+            next_session: AtomicU64::new(1),
+            jobs: Mutex::new(None),
+        });
+        Ok(Receiver {
+            socket,
+            lock,
+            ctx,
+            lander,
+            resume_retention_ms,
+        })
+    }
+
+    /// The bound address.
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.socket.local_addr()
+    }
+
+    /// Starts the landing thread and the accept loop on `workers`. Both end
+    /// after `workers` is canceled: the accept loop at once, closing the
+    /// socket; the landing thread once every session has ended and every
+    /// queued landing is recorded.
+    pub fn start(self, workers: &Workers) -> Result<(), SetupError> {
+        let (tx, rx) = mpsc::channel();
+        *self.ctx.jobs.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
+        let lander = self.lander;
+        let lock = self.lock;
+        setup(
+            "landing thread",
+            workers
+                .spawn("landing", move |_| {
+                    lander.run(rx);
+                    // The landing thread ends last; the staging directory is free after it.
+                    drop(lock);
+                })
+                .map_err(io::Error::other),
+        )?;
+        let w = workers.clone();
+        let Receiver {
+            socket,
+            ctx,
+            resume_retention_ms,
+            ..
+        } = self;
+        setup(
+            "accept thread",
+            workers
+                .spawn("accept", move |token| {
+                    accept_loop(&socket, &ctx, &w, &token, resume_retention_ms);
+                    // Dropping the last job sender lets the landing thread end
+                    // after the sessions holding a clone.
+                    ctx.jobs
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take();
+                })
+                .map_err(io::Error::other),
+        )
+    }
+}
+
+/// Takes the exclusive lock on `<staging>/records/lock`, held until the
+/// landing thread ends. A second receiver on the same staging directory fails
+/// to start.
+fn lock_staging(staging: &std::path::Path) -> Result<fs::File, SetupError> {
+    let path = staging.join("records").join("lock");
+    let file = setup(
+        "staging lock",
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path),
+    )?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(SetupError(format!(
+            "staging directory {} is in use by another receiver",
+            staging.display()
+        ))),
+        Err(fs::TryLockError::Error(e)) => Err(SetupError(format!("staging lock: {e}"))),
+    }
+}
+
+fn accept_loop(
+    socket: &TcpListener,
+    ctx: &Arc<Ctx>,
+    workers: &Workers,
+    token: &CancelToken,
+    resume_retention_ms: u64,
+) {
+    let connections = Arc::new(AtomicUsize::new(0));
+    let max_connections = ctx.max_sessions + EXTRA_CONNECTIONS;
+    let mut pruned = Instant::now();
+    while !token.is_canceled() {
+        if pruned.elapsed() >= PRUNE_INTERVAL {
+            let registry = Arc::clone(&ctx.registry);
+            ctx.records
+                .prune(now_ms(), ID_WINDOW_PAST_MS, resume_retention_ms, &|id| {
+                    registry.holds(id)
+                });
+            pruned = Instant::now();
+        }
+        let (stream, peer) = match socket.accept() {
+            Ok(s) => s,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                token.wait(crate::wire::TICK);
+                continue;
+            }
+            Err(e) => {
+                warn!("accept failed: {e}");
+                token.wait(crate::wire::TICK);
+                continue;
+            }
+        };
+        if connections.load(Ordering::SeqCst) >= max_connections {
+            debug!("{peer}: connection limit reached; closed");
+            drop(stream);
+            continue;
+        }
+        connections.fetch_add(1, Ordering::SeqCst);
+        let guard = ConnGuard(Arc::clone(&connections));
+        let ctx = Arc::clone(ctx);
+        let no = ctx.next_session.fetch_add(1, Ordering::SeqCst);
+        let spawned = workers.spawn(&format!("session-{no}"), move |token| {
+            let _guard = guard;
+            serve(stream, peer, &ctx, no, &token);
+        });
+        if let Err(e) = spawned {
+            error!("{peer}: {e}");
+        }
+    }
+    info!("receiver stopped accepting");
+}
+
+fn serve(stream: TcpStream, peer: SocketAddr, ctx: &Ctx, no: u64, token: &CancelToken) {
+    match crate::wire::Conn::new(stream) {
+        Ok(conn) => session::run(conn, peer, ctx, no, token),
+        Err(e) => warn!("{peer}: socket setup failed: {e}"),
+    }
+}
+
+struct ConnGuard(Arc<AtomicUsize>);
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}

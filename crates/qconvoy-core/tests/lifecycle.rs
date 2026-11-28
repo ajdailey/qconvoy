@@ -1,0 +1,181 @@
+//! Receiver and sender stop paths, restart and crash recovery.
+
+// Helper functions and closures outside #[test] bodies.
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::*;
+use qconvoy_core::cancel::CancelToken;
+use qconvoy_core::clock::new_id;
+use qconvoy_core::receiver::{Receiver, ReceiverSettings};
+use qconvoy_core::records::{IntentEntry, Records};
+use qconvoy_core::sender::{Attempt, Item, ItemOutcome, Link, SendEvent, send};
+use qconvoy_core::workers::Workers;
+use qconvoy_proto::limits::SYNC_INTERVAL_CHUNKS;
+use qconvoy_proto::reason::Reason;
+use qconvoy_proto::sender::{Outcome, SessionEnd};
+
+fn settings(root: &std::path::Path) -> ReceiverSettings {
+    let mut s = ReceiverSettings::new("127.0.0.1:0".parse().unwrap(), root.join("in"));
+    s.staging_dir = root.join("in.staging");
+    s
+}
+
+#[test]
+fn a_stop_mid_transfer_ends_with_shutting_down_and_a_restart_resumes() {
+    let dir = TempDir::new("stop");
+    let rx = start_with(settings(dir.path()), psk());
+    let src = dir.path().join("s.bin");
+    let size = 40 * MIB;
+    generate(&src, size, 3);
+    let id = new_id().unwrap();
+    let mut raw = Raw::connect(rx.addr, psk());
+    raw.offer(id, size, "s.bin");
+    raw.send_chunks(&src, 0, SYNC_INTERVAL_CHUNKS + 5);
+    let record = rx.staging.join("records/resume").join(id.to_string());
+    assert!(wait_until(Duration::from_secs(10), || {
+        std::fs::read_to_string(&record).is_ok_and(|t| t.contains("confirmed=512"))
+    }));
+    rx.stop();
+    assert_eq!(
+        raw.wait_end(Duration::from_secs(5)),
+        Some(SessionEnd::Refused(Reason::ShuttingDown.into()))
+    );
+    drop(raw);
+
+    let rx = start_with(settings(dir.path()), psk());
+    let workers = Workers::new();
+    let token = CancelToken::new();
+    let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
+    let first = std::cell::Cell::new(0);
+    let progress = |_: u64, f: u64| first.set(f);
+    let got = link.deliver(id, &src, "s.bin", &workers, &token, &progress);
+    assert!(
+        matches!(got, Attempt::Done(Outcome::Landed { .. })),
+        "{got:?}"
+    );
+    assert_eq!(first.get(), SYNC_INTERVAL_CHUNKS);
+    link.close();
+    workers.close(Duration::from_secs(5)).unwrap();
+    assert_eq!(hash_of(&src), hash_of(&rx.landing.join("s.bin")));
+    rx.stop();
+}
+
+#[test]
+fn an_interrupted_landing_is_finished_at_the_next_start() {
+    let dir = TempDir::new("recover");
+    let s = settings(dir.path());
+    std::fs::create_dir_all(&s.landing_dir).unwrap();
+    let records = Records::open(&s.staging_dir).unwrap();
+    // Crash before placement: staging file and landing record present.
+    let before = new_id().unwrap();
+    std::fs::write(records.staging_file(before), b"staged").unwrap();
+    records
+        .put_intent(&IntentEntry {
+            id: before,
+            size: 6,
+            landed_name: "a.txt".into(),
+        })
+        .unwrap();
+    // Crash after placement, before the landed record.
+    let after = new_id().unwrap();
+    std::fs::write(s.landing_dir.join("b.txt"), b"placed").unwrap();
+    records
+        .put_intent(&IntentEntry {
+            id: after,
+            size: 6,
+            landed_name: "b.txt".into(),
+        })
+        .unwrap();
+    let rx = start_with(s, psk());
+    assert_eq!(std::fs::read(rx.landing.join("a.txt")).unwrap(), b"staged");
+    assert_eq!(
+        records.landed(before).unwrap().unwrap().landed_name,
+        "a.txt"
+    );
+    assert_eq!(records.landed(after).unwrap().unwrap().landed_name, "b.txt");
+    assert!(records.intents().is_empty());
+    assert!(!records.staging_file(before).exists());
+    rx.stop();
+}
+
+#[test]
+fn a_canceled_send_keeps_its_id_and_the_next_run_resumes() {
+    let dir = TempDir::new("cancel");
+    let rx = start_with(settings(dir.path()), psk());
+    let src = dir.path().join("c.bin");
+    generate(&src, 64 * MIB, 4);
+    let mut cfg = sender_settings(rx.addr);
+    cfg.outbox_dir = Some(dir.path().join("outbox"));
+    let items = vec![Item {
+        path: src.clone(),
+        name: "c.bin".into(),
+    }];
+    let workers = Workers::new();
+    let w = workers.clone();
+    let stopper = Arc::new(Mutex::new(false));
+    let st = Arc::clone(&stopper);
+    let outcomes = send(
+        cfg.clone(),
+        psk(),
+        items.clone(),
+        &workers,
+        Arc::new(move |e| {
+            if let SendEvent::Progress { sent, .. } = e
+                && sent > 24 * MIB
+                && !*st.lock().unwrap()
+            {
+                *st.lock().unwrap() = true;
+                w.token().cancel();
+            }
+        }),
+    )
+    .unwrap();
+    workers.close(Duration::from_secs(10)).unwrap();
+    assert_eq!(outcomes, vec![ItemOutcome::Canceled]);
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("outbox"))
+            .unwrap()
+            .count(),
+        1
+    );
+
+    let events = Events::default();
+    let ev = events.clone();
+    let workers = Workers::new();
+    let outcomes = send(
+        cfg,
+        psk(),
+        items,
+        &workers,
+        Arc::new(move |e| ev.0.lock().unwrap().push(e)),
+    )
+    .unwrap();
+    workers.close(Duration::from_secs(10)).unwrap();
+    assert_eq!(landed_name(&outcomes[0]), "c.bin");
+    assert!(!events.resumed().is_empty(), "second run did not resume");
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("outbox"))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert_eq!(hash_of(&src), hash_of(&rx.landing.join("c.bin")));
+    rx.stop();
+}
+
+#[test]
+fn a_second_receiver_on_one_staging_directory_fails_to_start() {
+    let dir = TempDir::new("lock");
+    let rx = start_with(settings(dir.path()), psk());
+    let second = Receiver::bind(&settings(dir.path()), psk(), Arc::new(|_| {}));
+    let err = second.err().unwrap();
+    assert!(err.0.contains("in use by another receiver"), "{err}");
+    rx.stop();
+    let third = Receiver::bind(&settings(dir.path()), psk(), Arc::new(|_| {}));
+    assert!(third.is_ok(), "the lock is released at stop");
+}

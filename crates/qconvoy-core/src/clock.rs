@@ -1,0 +1,26 @@
+//! Wall-clock time and fresh message ids.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use qconvoy_proto::id::MessageId;
+
+/// Milliseconds since the Unix epoch; 0 for a clock before the epoch.
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// A UUIDv7 for now, from the operating system's random source.
+pub fn new_id() -> std::io::Result<MessageId> {
+    let mut random = [0u8; 10];
+    getrandom::fill(&mut random).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(MessageId::new_v7(now_ms(), random))
+}
+
+/// 32 bytes from the operating system's random source.
+pub fn random_key() -> std::io::Result<[u8; 32]> {
+    let mut key = [0u8; 32];
+    getrandom::fill(&mut key).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(key)
+}

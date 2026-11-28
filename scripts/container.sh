@@ -17,9 +17,10 @@ die() {
 
 usage() {
     cat <<'USAGE'
-usage: container.sh [--rebuild] [gate|build|shell|clean]
+usage: container.sh [--rebuild] [gate|slow|build|shell|clean]
 
   gate        scripts/check.sh, as CI runs it
+  slow        scripts/slow-tests.sh, as CI runs it
   build       release binaries into dist/ (the default)
   shell       an interactive shell in the build image
   clean       empty dist/
@@ -50,7 +51,7 @@ while [[ $# -gt 0 ]]; do
         usage
         exit 0
         ;;
-    gate | build | shell | clean)
+    gate | slow | build | shell | clean)
         [[ -z "$SUB" ]] || die "one command only; see --help"
         SUB=$1
         ;;
@@ -66,6 +67,7 @@ case "$SUB" in
 # Empty: compose.yaml's command runs.
 build) ;;
 gate) CMD=(bash scripts/check.sh) ;;
+slow) CMD=(bash scripts/slow-tests.sh) ;;
 # dist/ is a mount source: empty it, never remove it.
 clean) CMD=(find dist -mindepth 1 -delete) ;;
 shell)

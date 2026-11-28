@@ -23,6 +23,8 @@ jobs:
           scripts/install-tools.sh "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: scripts/check.sh
+      - name: Slow tests
+        run: scripts/slow-tests.sh
       - name: Container script arguments
         shell: pwsh
         run: .github/scripts/check-container-args.ps1
@@ -38,6 +40,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace
+      - name: Slow tests
+        shell: bash
+        run: scripts/slow-tests.sh
       - name: Container script arguments
         if: matrix.os == 'windows-latest'
         shell: pwsh

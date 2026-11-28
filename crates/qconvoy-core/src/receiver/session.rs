@@ -1,0 +1,441 @@
+//! One receiver connection: drives a [`ListenerSession`] from accept to close
+//! and carries out its actions against the registry, the staging files and
+//! the landing thread.
+
+use std::collections::VecDeque;
+use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::time::Instant;
+
+use log::{debug, error, warn};
+use qconvoy_proto::deadline::DeadlineKind;
+use qconvoy_proto::id::MessageId;
+use qconvoy_proto::listener::{
+    Action, LandedRecord, LandingFailure, ListenerOutput, ListenerSession, ListenerState,
+    OfferRecords, StagedRecord, Transfer,
+};
+use qconvoy_proto::preamble::SUPPORTED;
+
+use super::Ctx;
+use super::registry::{SessionNo, Slot, lock};
+use crate::cancel::CancelToken;
+use crate::clock::now_ms;
+use crate::landing::LandJob;
+use crate::staging::{CATCH_UP_SLICE, Staging, prefix_intact};
+use crate::wire::{Conn, Input};
+
+type Outcome = Result<String, LandingFailure>;
+
+struct Active {
+    id: MessageId,
+    size: u64,
+    base_name: String,
+    slot: Slot,
+}
+
+struct Driver<'a> {
+    ctx: &'a Ctx,
+    no: SessionNo,
+    peer: SocketAddr,
+    session: ListenerSession,
+    conn: Conn,
+    jobs: Option<Sender<LandJob>>,
+    accepted: Instant,
+    last_input: Instant,
+    active: Option<Active>,
+    landing: Option<Receiver<Outcome>>,
+    admitted: bool,
+    staging_failed: bool,
+    stopping: bool,
+    write_failed: bool,
+    closed: bool,
+}
+
+/// Serves one accepted connection until its session ends.
+pub(super) fn run(conn: Conn, peer: SocketAddr, ctx: &Ctx, no: SessionNo, token: &CancelToken) {
+    let now = Instant::now();
+    let mut d = Driver {
+        ctx,
+        no,
+        peer,
+        session: ListenerSession::new(ctx.psk.clone(), SUPPORTED, ctx.config),
+        conn,
+        jobs: ctx.job_sender(),
+        accepted: now,
+        last_input: now,
+        active: None,
+        landing: None,
+        admitted: false,
+        staging_failed: false,
+        stopping: false,
+        write_failed: false,
+        closed: false,
+    };
+    d.serve(token);
+    if d.admitted {
+        ctx.sessions.fetch_sub(1, Ordering::SeqCst);
+    }
+    debug!("{peer}: session {no} ended");
+    d.conn.finish();
+}
+
+impl Driver<'_> {
+    fn serve(&mut self, token: &CancelToken) {
+        while !self.closed {
+            if token.is_canceled() && !self.stopping && self.landing.is_none() {
+                self.stopping = true;
+                let out = self.session.shutting_down();
+                self.apply(out);
+                continue;
+            }
+            self.poll_landing();
+            self.check_displaced();
+            self.catch_up();
+            if self.closed {
+                break;
+            }
+            if self.deadline_passed() {
+                let out = self.session.deadline_expired();
+                self.apply(out);
+                continue;
+            }
+            let polled = if self.session.state() == ListenerState::Preamble {
+                self.conn.poll_preamble().map(|p| p.map(Ok))
+            } else {
+                self.conn.poll_input().map(|i| i.map(Err))
+            };
+            let out = match polled {
+                Ok(None) => continue,
+                Ok(Some(Ok(preamble))) => self.session.on_preamble(&preamble),
+                Ok(Some(Err(Input::Refusal(r)))) => self.session.on_refusal(r),
+                Ok(Some(Err(Input::Message(m)))) => self.session.on_message(&m),
+                Err(e) => {
+                    debug!("{}: connection lost: {e}", self.peer);
+                    self.session.connection_lost()
+                }
+            };
+            self.last_input = Instant::now();
+            self.apply(out);
+        }
+    }
+
+    fn deadline_passed(&self) -> bool {
+        self.session.deadline().is_some_and(|d| {
+            let since = if d.kind == DeadlineKind::Handshake {
+                self.accepted
+            } else {
+                self.last_input
+            };
+            since.elapsed() >= d.after
+        })
+    }
+
+    fn apply(&mut self, out: Vec<ListenerOutput>) {
+        let mut queue: VecDeque<ListenerOutput> = out.into();
+        while let Some(o) = queue.pop_front() {
+            let more = match o {
+                ListenerOutput::Wire(bytes) => {
+                    if !self.write_failed
+                        && let Err(e) = self.conn.write(&bytes)
+                    {
+                        debug!("{}: write failed: {e}", self.peer);
+                        self.write_failed = true;
+                    }
+                    Vec::new()
+                }
+                ListenerOutput::Authenticated => {
+                    let max = self.ctx.max_sessions;
+                    self.admitted = self
+                        .ctx
+                        .sessions
+                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                            (n < max).then_some(n + 1)
+                        })
+                        .is_ok();
+                    self.session.admit(self.admitted)
+                }
+                ListenerOutput::Act(action) => self.act(action),
+            };
+            queue.extend(more);
+            if queue.is_empty() && self.write_failed && !self.closed {
+                queue.extend(self.session.connection_lost());
+            }
+        }
+        self.last_input = Instant::now();
+    }
+
+    fn act(&mut self, action: Action) -> Vec<ListenerOutput> {
+        match action {
+            Action::Send(_) => Vec::new(),
+            Action::LookUp { id, size } => {
+                let records = self.look_up(id, size);
+                self.session.resolve_offer(&records)
+            }
+            Action::Discard(id) => {
+                // The staging file closes before its removal; Windows does not
+                // delete an open file.
+                self.drop_active(id);
+                self.ctx.registry.release(id, self.no);
+                self.ctx.records.discard(id);
+                Vec::new()
+            }
+            Action::Displace(id) => {
+                self.ctx.registry.displace(id, self.no);
+                Vec::new()
+            }
+            Action::Begin(t) => self.begin(&t),
+            Action::Stage { id, index, data } => self.stage(id, index, &data),
+            Action::Land { id, hash } => self.land(id, hash),
+            Action::Release(id) => {
+                self.release(id);
+                Vec::new()
+            }
+            Action::Close => {
+                self.closed = true;
+                Vec::new()
+            }
+        }
+    }
+
+    fn look_up(&self, id: MessageId, size: u64) -> OfferRecords {
+        let records = &self.ctx.records;
+        let landed = match records.landed(id) {
+            Ok(entry) => entry.map(|e| LandedRecord {
+                size: e.size,
+                landed_name: e.landed_name,
+            }),
+            Err(c) => {
+                // A size that cannot match answers ID_CONFLICT, so an id whose
+                // landed record is unreadable never lands a second time.
+                error!("corrupt landed record {}", c.0.display());
+                Some(LandedRecord {
+                    size: size.wrapping_add(1),
+                    landed_name: String::new(),
+                })
+            }
+        };
+        let staged = records
+            .resume(id)
+            .filter(|_| prefix_intact(records, id))
+            .map(|r| StagedRecord {
+                size: r.size,
+                confirmed_chunks: r.confirmed,
+            });
+        OfferRecords {
+            now_unix_ms: now_ms(),
+            landed,
+            staged,
+            elsewhere: self.ctx.registry.elsewhere(id, self.no),
+            // std has no free-space query; INSUFFICIENT_SPACE is not raised.
+            free_bytes: u64::MAX,
+        }
+    }
+
+    fn begin(&mut self, t: &Transfer) -> Vec<ListenerOutput> {
+        self.staging_failed = false;
+        let slot = self.ctx.registry.claim(t.id, self.no);
+        let begun = {
+            let mut state = lock(&slot);
+            if state.landing {
+                Err(std::io::Error::other("id is landing"))
+            } else {
+                Staging::begin(&self.ctx.records, t).map(|s| state.staging = Some(s))
+            }
+        };
+        self.active = Some(Active {
+            id: t.id,
+            size: t.size,
+            base_name: t.landed_name.clone(),
+            slot,
+        });
+        match begun {
+            Ok(()) => {
+                debug!(
+                    "{}: receiving {} from chunk {}",
+                    self.peer, t.id, t.first_chunk
+                );
+                Vec::new()
+            }
+            Err(e) => self.fail_staging(t.id, &e),
+        }
+    }
+
+    fn fail_staging(&mut self, id: MessageId, e: &std::io::Error) -> Vec<ListenerOutput> {
+        error!("{}: staging {id} failed: {e}", self.peer);
+        self.staging_failed = true;
+        self.session.staging_failed()
+    }
+
+    fn stage(&mut self, id: MessageId, index: u64, data: &[u8]) -> Vec<ListenerOutput> {
+        let Some(active) = &self.active else {
+            return Vec::new();
+        };
+        let result = {
+            let mut state = lock(&active.slot);
+            if state.owner != self.no {
+                None
+            } else {
+                state.staging.as_mut().map(|s| s.stage(index, data))
+            }
+        };
+        match result {
+            None => self.session.displaced(),
+            Some(Ok(())) => Vec::new(),
+            Some(Err(e)) => self.fail_staging(id, &e),
+        }
+    }
+
+    fn land(&mut self, id: MessageId, hash: [u8; 32]) -> Vec<ListenerOutput> {
+        let Some(active) = self.active.take() else {
+            return self
+                .session
+                .landing_finished(Err(LandingFailure::StagingFailed));
+        };
+        let staging = {
+            let mut state = lock(&active.slot);
+            if state.owner != self.no {
+                None
+            } else {
+                state.landing = true;
+                state.staging.take()
+            }
+        };
+        let Some(mut staging) = staging else {
+            return self
+                .session
+                .landing_finished(Err(LandingFailure::StagingFailed));
+        };
+        let verified = staging
+            .catch_up(u64::MAX)
+            .map(|_| staging.hash() == Some(hash));
+        let failure = match verified {
+            Ok(false) => Some(LandingFailure::HashMismatch),
+            Ok(true) => match staging.sync_all() {
+                Ok(()) => None,
+                Err(e) => {
+                    error!("{}: final sync of {id} failed: {e}", self.peer);
+                    Some(LandingFailure::StagingFailed)
+                }
+            },
+            Err(e) => {
+                error!("{}: reading back {id} failed: {e}", self.peer);
+                Some(LandingFailure::StagingFailed)
+            }
+        };
+        drop(staging);
+        let job_sender = self.jobs.clone();
+        let job = failure.map_or_else(|| job_sender.ok_or(LandingFailure::LandingFailed), Err);
+        match job {
+            Ok(tx) => {
+                let (reply, rx) = mpsc::channel();
+                let sent = tx.send(LandJob {
+                    id,
+                    size: active.size,
+                    base_name: active.base_name,
+                    reply,
+                });
+                if sent.is_ok() {
+                    self.landing = Some(rx);
+                    return Vec::new();
+                }
+                self.end_landing(&active.slot, id, LandingFailure::LandingFailed)
+            }
+            Err(failure) => self.end_landing(&active.slot, id, failure),
+        }
+    }
+
+    /// A landing that failed before the landing thread took it.
+    fn end_landing(
+        &mut self,
+        slot: &Slot,
+        id: MessageId,
+        failure: LandingFailure,
+    ) -> Vec<ListenerOutput> {
+        lock(slot).landing = false;
+        if failure == LandingFailure::StagingFailed && !prefix_intact(&self.ctx.records, id) {
+            self.ctx.records.discard(id);
+        }
+        self.ctx.registry.release(id, self.no);
+        self.session.landing_finished(Err(failure))
+    }
+
+    fn poll_landing(&mut self) {
+        let Some(rx) = &self.landing else { return };
+        let outcome = match rx.try_recv() {
+            Ok(outcome) => outcome,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(LandingFailure::LandingFailed),
+        };
+        self.landing = None;
+        let out = self.session.landing_finished(outcome);
+        self.apply(out);
+    }
+
+    fn check_displaced(&mut self) {
+        let displaced = self
+            .active
+            .as_ref()
+            .is_some_and(|a| lock(&a.slot).owner != self.no);
+        if displaced {
+            debug!("{}: displaced by another session", self.peer);
+            let out = self.session.displaced();
+            self.apply(out);
+        }
+    }
+
+    fn catch_up(&mut self) {
+        let Some(active) = &self.active else { return };
+        let result = {
+            let mut state = lock(&active.slot);
+            let owned = state.owner == self.no;
+            match state.staging.as_mut() {
+                Some(s) if owned => s.catch_up(CATCH_UP_SLICE),
+                _ => Ok(true),
+            }
+        };
+        if let Err(e) = result {
+            let id = active.id;
+            let out = self.fail_staging(id, &e);
+            self.apply(out);
+        }
+    }
+
+    fn release(&mut self, id: MessageId) {
+        let Some(active) = self.active.take() else {
+            return;
+        };
+        if active.id != id {
+            self.active = Some(active);
+            return;
+        }
+        let owned = {
+            let mut state = lock(&active.slot);
+            let owned = state.owner == self.no;
+            if owned {
+                state.staging = None;
+            }
+            owned
+        };
+        if !owned {
+            return;
+        }
+        if self.staging_failed && !prefix_intact(&self.ctx.records, id) {
+            warn!("{}: staged prefix of {id} not intact; discarded", self.peer);
+            self.ctx.records.discard(id);
+        }
+        self.ctx.registry.release(id, self.no);
+    }
+
+    fn drop_active(&mut self, id: MessageId) {
+        if self.active.as_ref().is_some_and(|a| a.id == id) {
+            if let Some(a) = &self.active {
+                let mut state = lock(&a.slot);
+                if state.owner == self.no {
+                    state.staging = None;
+                }
+            }
+            self.active = None;
+        }
+    }
+}

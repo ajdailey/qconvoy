@@ -12,8 +12,13 @@ publish = false
 
 [workspace.dependencies]
 blake3 = "=1.8.8"
+getrandom = "=0.3.4"
+log = "=0.4.35"
+qconvoy-proto = { path = "crates/qconvoy-proto", version = "=0.1.0" }
+serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 snow = { version = "=0.10.0", default-features = false, features = ["default-resolver", "use-blake2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 unicode-general-category = "=1.1.0"
 
 [workspace.lints.rust]
@@ -29,3 +34,7 @@ expect_used = "deny"
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+# Transfer tests move tens of MiB through BLAKE3 and ChaCha20-Poly1305.
+[profile.dev.package."*"]
+opt-level = 2
