@@ -576,6 +576,15 @@ An observer sees the preambles, frame lengths, timing and so the approximate
 file sizes. File names, metadata and content are sealed. The static keys reveal
 nothing, because each is fresh per connection.
 
+The `psk` token mixes the PSK into the chaining key, and `Split` derives both
+transport keys from it, so the transport keys depend on the PSK as well as on
+the X25519 exchanges. Against an attacker able to break X25519, such as a
+quantum computer, confidentiality and authentication hold while the PSK stays
+secret. Version 1 has no post-quantum forward secrecy: recorded traffic, a
+later PSK compromise and a broken X25519 together expose past sessions. The
+empty handshake payloads are part of this argument, since messages 1 and 2 are
+encrypted only under keys derived from X25519.
+
 ## Golden vectors
 
 `vectors/v1.json` pins this specification byte for byte. It contains:
