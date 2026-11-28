@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/icons/app/qconvoy.svg">
+  <img src="assets/icons/app/qconvoy-light.svg" alt="QConvoy logo" width="96" height="96">
+</picture>
+
 # QConvoy
 
 QConvoy moves files between two hosts over an authenticated, encrypted TCP
@@ -19,8 +24,9 @@ QConvoy is a file mover. The receiver writes files into a directory; it does
 not validate, inspect or execute their content. It has no telemetry and no
 update check.
 
-QConvoy is in early development: the protocol is being specified and no
-transfer code exists yet.
+QConvoy is in early development. The protocol is specified in `PROTOCOL.md`
+and implemented in `qconvoy-proto`; the transport, the command line and the
+desktop programs do not exist yet.
 
 ## Building
 
@@ -39,6 +45,8 @@ scripts/check.sh    # format, lints, dependency policy, tests
 |---|---|
 | `crates/qconvoy-proto` | Wire format and session state machine, no I/O |
 | `crates/qconvoy-cli` | The `qconvoy` binary |
+| `vectors/` | Golden vectors for `PROTOCOL.md`, byte-exact |
+| `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
 | `scripts/` | The build gate |
 
 ## License

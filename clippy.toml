@@ -1,0 +1,5 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+disallowed-methods = [
+    { path = "snow::Builder::fixed_ephemeral_key_for_testing_only", reason = "test vectors only" },
+]

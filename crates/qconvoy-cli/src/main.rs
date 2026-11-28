@@ -1,5 +1,7 @@
 //! The `qconvoy` command-line program.
 
+#![forbid(unsafe_code)]
+
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage: qconvoy [--help | --version]";

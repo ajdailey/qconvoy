@@ -10,6 +10,7 @@
 
 # Golden vectors and fixtures are byte-exact.
 **/tests/data/** -text
+/vectors/** -text
 
 # Binaries.
 *.png   binary
