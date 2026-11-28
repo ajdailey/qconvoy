@@ -1,4 +1,4 @@
-//! The listener's `OFFER` metadata rules, answered with `NAK`.
+//! The listener's `OFFER` metadata rules, whose violation is `NAK`.
 
 use crate::frame::{ExtraField, Offer};
 use crate::limits::{MAX_EXTRA_KEY, MAX_EXTRA_VALUE};

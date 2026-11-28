@@ -1,8 +1,8 @@
 //! Transport frame layouts: encode and decode of every frame type.
 //!
 //! Decoding checks layout and the limits whose violation is `MALFORMED_FRAME`.
-//! The `OFFER` metadata rules answered with `NAK` are in [`crate::offer`], and
-//! the expected `DATA` length is checked by the listener state machine.
+//! The `OFFER` metadata rules, whose violation is `NAK`, are in
+//! [`crate::offer`]. The listener state machine checks the expected `DATA` length.
 
 use std::fmt;
 
@@ -81,7 +81,7 @@ impl FrameType {
     }
 }
 
-/// What `ABORT` asks the listener to do with the staged data.
+/// What the listener does with the staged data on `ABORT`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Disposition {
     /// 0: discard it.

@@ -1,10 +1,9 @@
 //! The listener's message state machine.
 //!
 //! [`ListenerMachine`] runs the sealed part of a session, from `WELCOME` to
-//! close, on plaintext frames. It performs no I/O and reads no clock: lookups,
-//! staging, landing and timers belong to the caller, which supplies records
-//! and results through the methods below and carries out the returned
-//! [`Action`]s in order. [`ListenerSession`] adds the preamble, the handshake
+//! close, on plaintext frames. It performs no I/O and reads no clock. The caller
+//! performs lookups, staging, landing and timers, supplies records and results
+//! through the methods below, and carries out the returned [`Action`]s in order. [`ListenerSession`] adds the preamble, the handshake
 //! and the transport encryption.
 
 use crate::deadline::{Deadline, DeadlineKind};

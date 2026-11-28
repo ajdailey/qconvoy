@@ -1,6 +1,6 @@
 //! QConvoy wire format, Noise session and message state machines.
 //!
-//! This crate performs no I/O: callers feed it bytes and records and carry out
+//! This crate performs no I/O: callers pass it bytes and records and carry out
 //! the actions it returns. `PROTOCOL.md` at the repository root is the
 //! normative definition.
 

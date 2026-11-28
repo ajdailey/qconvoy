@@ -30,7 +30,7 @@ pub enum Role {
 }
 
 /// A local failure inside `snow`: parameter setup, key generation, or a call
-/// out of turn. Names the step, never key material.
+/// out of turn. Carries the step name, never key material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoiseError(pub &'static str);
 
