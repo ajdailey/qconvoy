@@ -1,6 +1,6 @@
 [package]
 name = "qconvoy-cli"
-description = "QConvoy command-line sender and listener"
+description = "QConvoy command-line sender and receiver"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,13 @@ publish.workspace = true
 [[bin]]
 name = "qconvoy"
 path = "src/main.rs"
+
+[dependencies]
+blake3.workspace = true
+log.workspace = true
+qconvoy-core.workspace = true
+qconvoy-proto.workspace = true
+qconvoy-sys.workspace = true
 
 [lints]
 workspace = true

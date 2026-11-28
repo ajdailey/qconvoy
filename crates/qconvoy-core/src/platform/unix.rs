@@ -12,8 +12,8 @@ impl super::Platform for Unix {
         File::open(dir)?.sync_all()
     }
 
-    fn readable_by_others(&self, meta: &Metadata) -> Option<bool> {
-        Some(meta.permissions().mode() & 0o077 != 0)
+    fn readable_by_others(&self, _path: &Path, meta: &Metadata) -> io::Result<bool> {
+        Ok(meta.permissions().mode() & 0o077 != 0)
     }
 
     fn create_private(&self, path: &Path) -> io::Result<File> {
@@ -22,6 +22,14 @@ impl super::Platform for Unix {
             .create_new(true)
             .mode(0o600)
             .open(path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        std::fs::rename(from, to)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_file(path)
     }
 
     fn user_settings_dir(&self) -> Option<PathBuf> {

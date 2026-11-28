@@ -23,6 +23,10 @@ const GIB: u64 = 1024 * MIB;
 #[test]
 #[ignore = "multi-GB; release-mode CI step"]
 fn a_multi_gb_file_survives_a_cut_and_lands_intact() {
+    let _watchdog = watchdog_for(
+        "a_multi_gb_file_survives_a_cut_and_lands_intact",
+        Duration::from_secs(3600),
+    );
     let dir = TempDir::new("multigb");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("big.bin");
@@ -102,6 +106,7 @@ fn landing_queue(n: usize, size: u64) -> Vec<Duration> {
 #[test]
 #[ignore = "measurement"]
 fn measure_the_landing_queue() {
+    let _watchdog = watchdog_for("measure_the_landing_queue", Duration::from_secs(3600));
     for (n, size) in [(1, 256 * MIB), (16, 64 * MIB), (16, 256 * MIB)] {
         let mut times = landing_queue(n, size);
         times.sort();
@@ -118,6 +123,10 @@ fn measure_the_landing_queue() {
 #[test]
 #[ignore = "measurement"]
 fn measure_the_second_read_hash_rate() {
+    let _watchdog = watchdog_for(
+        "measure_the_second_read_hash_rate",
+        Duration::from_secs(3600),
+    );
     let dir = TempDir::new("hashrate");
     let src = dir.path().join("h.bin");
     let size = 2 * GIB;

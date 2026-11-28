@@ -1,6 +1,6 @@
 //! Durable file writes and bounded reads.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -16,13 +16,20 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         f.write_all(bytes)?;
         f.sync_all()?;
     }
-    fs::rename(&tmp, path)?;
+    rename(&tmp, path)?;
     sync_parent(path)
 }
 
+/// Renames `from` to `to`, replacing `to`. On Windows a move refused because
+/// another process holds a file is retried for up to 2 s.
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    platform().rename(from, to)
+}
+
 /// Removes `path` and syncs its directory; a missing file is not an error.
-pub(crate) fn remove(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
+/// Retried on Windows as [`rename`] is.
+pub fn remove(path: &Path) -> io::Result<()> {
+    match platform().remove_file(path) {
         Ok(()) => sync_parent(path),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
@@ -62,4 +69,51 @@ pub fn read_capped(path: &Path, cap: u64) -> io::Result<Vec<u8>> {
         ));
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::TempDir;
+
+    #[test]
+    fn replace_and_remove_work_and_a_missing_file_is_not_an_error() {
+        let dir = TempDir::new("dur");
+        let path = dir.path().join("f");
+        write_atomic(&path, b"one").unwrap();
+        write_atomic(&path, b"two").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        remove(&path).unwrap();
+        remove(&path).unwrap();
+        assert!(!path.exists());
+    }
+
+    // A file opened with no sharing refuses rename and delete until closed.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_file_is_replaced_and_removed_once_released() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = TempDir::new("dur");
+        let path = dir.path().join("f");
+        std::fs::write(&path, b"old").unwrap();
+        for step in 0..2 {
+            let held = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&path)
+                .unwrap();
+            let release = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                drop(held);
+            });
+            if step == 0 {
+                write_atomic(&path, b"new").unwrap();
+                assert_eq!(std::fs::read(&path).unwrap(), b"new");
+            } else {
+                remove(&path).unwrap();
+                assert!(!path.exists());
+            }
+            release.join().unwrap();
+        }
+    }
 }

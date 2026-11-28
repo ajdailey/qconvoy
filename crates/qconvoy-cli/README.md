@@ -1,0 +1,91 @@
+# qconvoy-cli
+
+`qconvoy-cli` builds the `qconvoy` binary: `send`, `receive`, `keygen` and
+`fingerprint` over `qconvoy-core`. Command-line use is in the root `README.md`;
+`qconvoy --help` lists every option and exit code.
+
+---
+
+## Map
+
+| Module | Responsibility |
+|---|---|
+| `main` | Settings, configuration, logger and panic hook, then the command and the shutdown |
+| `args` | Command-line parsing; command-line paths resolve against the working directory |
+| `options` | The command line over the configuration file over the defaults; `--save` |
+| `run` | `Run`: the stop listener, the `Workers` owner and the ordered shutdown |
+| `send` | File lists, the folder walk and the watched directory |
+| `receive` | Binds and starts the receiver |
+| `keys` | The key for a command, `keygen` |
+| `logger` | The `log` backend: stderr, the log file and its roll |
+| `platform` | Owner-only log directory and file creation, per platform |
+| `usage` | Help text, exit codes, the default port |
+
+## Option precedence
+
+A command-line value wins over the configuration file, which wins over the
+default. Configuration paths resolve through `Settings::resolve_path`: against
+the settings directory with `--settings`, against the binary's directory
+otherwise. `--save` writes only the options given on the command line into the
+configuration file, keeping its other values, and stores paths through
+`Settings::store_path`. Nothing else writes the file.
+
+`send` keeps pending message ids in `<settings>/outbox/<hash of the peer>`
+unless `--outbox` or `outbox_dir` names a directory. One outbox per receiver
+keeps an id that is outcome-unknown at one receiver from being finished by a
+landing at another.
+
+## Ordered shutdown
+
+`Run::new` installs the stop handlers (`qconvoy_sys::stop`) before any work
+starts. `send` runs its job on a worker and `main` blocks in `Run::wait` until
+the job returns or a stop request arrives; `receive` waits for a stop request
+only. Either way `Run::shutdown` then refuses new work, cancels every worker
+and waits for all of them at once for up to 10 s:
+
+| Ends with | Exit code |
+|---|---|
+| every worker ended | the command's own code |
+| every worker ended, one panicked | at least 1 |
+| the 10 s bound expired, or a second stop request arrived | 5, logging the threads still running |
+
+`main` returns in every case; nothing calls `std::process::exit`. The key
+prompt polls for a stop request every 50 ms on Unix. On Windows the console
+read cannot be interrupted, so a stop request during the prompt takes effect
+after Enter.
+
+`send --watch` scans its directory every 2 s and sends files whose size and
+modification time are unchanged since the previous scan, skipping names that
+start with `.`. A landed file is removed with `durable::remove`. A file that
+fails or cannot be removed is skipped until it changes; one with an unknown
+outcome is offered again under its outbox id.
+
+## Logging
+
+Without a log file, WARN and above go to stderr. `--log <file>` adds the file
+at INFO; `--debug` raises QConvoy's own crates to DEBUG and, without `--log`,
+writes `<settings>/logs/qconvoy-<pid>.log`, pruning `qconvoy-*.log` files
+older than 7 days at startup. Other crates log to the file at INFO at most.
+
+Each line is one unbuffered append, so a crash loses no written line. A line
+break inside a message is written as `\u{a}`. On Unix the log directory is
+created 0700 and the file 0600. At 10 MiB the file is renamed to `<name>.1`
+and a new one started. A failed rename writes one WARN line, keeps appending
+and is retried after another 1 MiB. The file handle is locked only to clone or
+swap it, never across a write or the rename.
+
+## Testing
+
+`cargo test -p qconvoy-cli` runs the unit tests and two suites against the
+built binary, each test under a 120 s watchdog that aborts the test process
+with the test's name:
+
+| Suite | Covers |
+|---|---|
+| `tests/cli.rs` | version, help and the usage exit code; `keygen` and `fingerprint` through `QCONVOY_KEY`; files and a walked folder landing, then a second run; `--save` storing a path relative to the settings folder; a watched directory |
+| `tests/stop.rs` | Unix: a receiver stopped by SIGINT, SIGTERM and SIGHUP exits 0; a sender held in its handshake exits 4 on SIGINT. Windows: a receiver in its own process group exits 0 on CTRL_BREAK, skipped when the runner has no console |
+
+Each stop test waits for the process to exit, checks the code and that stderr
+has no "still running" line, then removes its directory, which fails on
+Windows while a handle is open. CTRL_C, CTRL_CLOSE, CTRL_LOGOFF and
+CTRL_SHUTDOWN cannot be delivered to one child process and are not tested.

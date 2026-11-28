@@ -69,11 +69,16 @@ pub fn read_key_file(path: &Path) -> Result<(Psk, Vec<String>), KeyError> {
     let psk = Psk::parse(text).map_err(|e| fail(e.to_string()))?;
     let mut warnings = Vec::new();
     let meta = std::fs::metadata(path).map_err(|e| fail(e.to_string()))?;
-    if platform().readable_by_others(&meta) == Some(true) {
-        warnings.push(format!(
+    match platform().readable_by_others(path, &meta) {
+        Ok(true) => warnings.push(format!(
             "key file {} is readable by other users",
             path.display()
-        ));
+        )),
+        Ok(false) => {}
+        Err(e) => warnings.push(format!(
+            "key file {}: cannot check who can read it: {e}",
+            path.display()
+        )),
     }
     Ok((psk, warnings))
 }

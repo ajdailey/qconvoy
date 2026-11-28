@@ -2,24 +2,248 @@
 
 #![forbid(unsafe_code)]
 
+mod args;
+mod keys;
+mod logger;
+mod options;
+mod platform;
+mod receive;
+mod run;
+mod send;
+#[cfg(test)]
+mod testdir;
+mod usage;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "Usage: qconvoy [--help | --version]";
+use log::{error, warn};
+use qconvoy_core::config::{self, Config};
+use qconvoy_core::settings::{self, Settings};
+
+use args::{Cli, Command, Common};
+use logger::LogFile;
+use run::{Run, Shutdown};
+use usage::{Exit, HELP};
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.first().map(String::as_str) {
-        None | Some("-h" | "--help") => {
-            println!("{USAGE}");
-            ExitCode::SUCCESS
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let cli = match args::parse(std::env::args_os().skip(1), &cwd) {
+        Ok(cli) => cli,
+        Err(e) => {
+            eprintln!("qconvoy: {}\nRun qconvoy --help for usage.", e.0);
+            return Exit::Usage.into();
         }
-        Some("-V" | "--version") => {
-            println!("qconvoy {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
+    };
+    match &cli.command {
+        Command::Help => {
+            let _ = std::io::stdout().write_all(HELP.as_bytes());
+            Exit::Ok.into()
         }
-        Some(other) => {
-            eprintln!("qconvoy: unknown argument: {other}\n{USAGE}");
-            ExitCode::from(2)
+        Command::Version => {
+            let _ = writeln!(std::io::stdout(), "qconvoy {}", env!("CARGO_PKG_VERSION"));
+            Exit::Ok.into()
+        }
+        Command::Keygen(path) => match keys::keygen(path) {
+            Ok(fingerprint) => {
+                let _ = writeln!(
+                    std::io::stdout(),
+                    "wrote {}, fingerprint {fingerprint}",
+                    path.display()
+                );
+                Exit::Ok.into()
+            }
+            Err(e) => {
+                eprintln!("qconvoy: {e}");
+                Exit::Failed.into()
+            }
+        },
+        _ => run_command(&cli).into(),
+    }
+}
+
+/// Settings, configuration, logger and stop handlers, then the command.
+fn run_command(cli: &Cli) -> Exit {
+    let install_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_default();
+    let Some(settings) = settings::resolve(cli.common.settings.as_deref(), &install_dir) else {
+        eprintln!("qconvoy: no settings directory: set HOME or give --settings <dir>");
+        return Exit::Usage;
+    };
+    let config_path = cli
+        .common
+        .config
+        .clone()
+        .unwrap_or_else(|| settings.config_file());
+    let loaded = config::load(&config_path);
+    if let Err(e) = start_logging(&cli.common, &loaded.config, &settings) {
+        eprintln!("qconvoy: log: {e}");
+        return Exit::Usage;
+    }
+    install_panic_hook();
+    if let Some(w) = &loaded.warning {
+        warn!("{w}");
+    }
+    let mut run = match Run::new() {
+        Ok(r) => r,
+        Err(e) => {
+            error!("stop handlers: {e}");
+            return Exit::Failed;
+        }
+    };
+    let ctx = Ctx {
+        common: &cli.common,
+        file: loaded.config,
+        config_path,
+        settings,
+    };
+    let exit = match &cli.command {
+        Command::Send(args) => send_command(args, &ctx, &mut run),
+        Command::Receive(args) => receive_command(args, &ctx, &mut run),
+        Command::Fingerprint => fingerprint_command(&ctx, &mut run),
+        _ => Exit::Usage,
+    };
+    // The end of the command is a stop path like any other.
+    let ended = run.shutdown();
+    log::logger().flush();
+    match ended {
+        Shutdown::Clean => exit,
+        Shutdown::Panicked => exit.max(Exit::Failed),
+        Shutdown::Forced => Exit::Forced,
+    }
+}
+
+struct Ctx<'a> {
+    common: &'a Common,
+    file: Config,
+    config_path: PathBuf,
+    settings: Settings,
+}
+
+fn start_logging(common: &Common, file: &Config, settings: &Settings) -> std::io::Result<()> {
+    let debug = common.debug || file.log.debug == Some(true);
+    let target = match (&common.log, &file.log.file) {
+        (Some(p), _) => LogFile::Named(p.clone()),
+        (None, Some(p)) => LogFile::Named(settings.resolve_path(p)),
+        (None, None) if debug => LogFile::Debug(settings.log_dir()),
+        (None, None) => LogFile::None,
+    };
+    logger::init(&target, debug).map(|_| ())
+}
+
+/// Logs a panic, with its thread and location, through the logger.
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let thread = std::thread::current();
+        error!("panic in {}: {info}", thread.name().unwrap_or("-"));
+        log::logger().flush();
+    }));
+}
+
+fn usage(e: &args::UsageError) -> Exit {
+    error!("{}; run qconvoy --help for usage", e.0);
+    Exit::Usage
+}
+
+fn send_command(args: &args::SendArgs, ctx: &Ctx<'_>, run: &mut Run) -> Exit {
+    let key_arg = ctx.common.key_file.as_deref();
+    let plan = match options::send_plan(args, key_arg, &ctx.file, &ctx.settings) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    if ctx.common.save
+        && let Err(e) = options::save_send(
+            &ctx.config_path,
+            ctx.file.clone(),
+            args,
+            key_arg,
+            &ctx.settings,
+        )
+    {
+        error!("save {}: {e}", ctx.config_path.display());
+        return Exit::Failed;
+    }
+    let psk = match keys::load(plan.key_file.as_deref(), run) {
+        Ok(k) => k,
+        Err(_) if run.stopped().is_some() => return Exit::Incomplete,
+        Err(e) => {
+            error!("{e}");
+            return Exit::Key;
+        }
+    };
+    let settings = plan.settings;
+    let started = match plan.watch {
+        Some(dir) => run.start("watch", move |w, t| send::watch(settings, psk, &dir, w, t)),
+        None => {
+            let paths = args.paths.clone();
+            run.start("send", move |w, t| {
+                send::send_list(settings, psk, &paths, w, t)
+            })
+        }
+    };
+    let slot = match started {
+        Ok(s) => s,
+        Err(e) => {
+            error!("send: {e}");
+            return Exit::Failed;
+        }
+    };
+    run.wait();
+    let ended = run.shutdown();
+    match slot.take() {
+        Some(exit) => exit,
+        None if ended == Shutdown::Forced => Exit::Forced,
+        None => Exit::Failed,
+    }
+}
+
+fn receive_command(args: &args::ReceiveArgs, ctx: &Ctx<'_>, run: &mut Run) -> Exit {
+    let key_arg = ctx.common.key_file.as_deref();
+    let plan = match options::receive_plan(args, key_arg, &ctx.file, &ctx.settings) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    if ctx.common.save
+        && let Err(e) = options::save_receive(
+            &ctx.config_path,
+            ctx.file.clone(),
+            args,
+            key_arg,
+            &ctx.settings,
+        )
+    {
+        error!("save {}: {e}", ctx.config_path.display());
+        return Exit::Failed;
+    }
+    let psk = match keys::load(plan.key_file.as_deref(), run) {
+        Ok(k) => k,
+        Err(_) if run.stopped().is_some() => return Exit::Ok,
+        Err(e) => {
+            error!("{e}");
+            return Exit::Key;
+        }
+    };
+    if let Err(e) = receive::start(&plan.settings, psk, run) {
+        error!("receive: {e}");
+        return Exit::Failed;
+    }
+    run.wait();
+    Exit::Ok
+}
+
+fn fingerprint_command(ctx: &Ctx<'_>, run: &mut Run) -> Exit {
+    match keys::load(ctx.common.key_file.as_deref(), run) {
+        Ok(psk) => {
+            let _ = writeln!(std::io::stdout(), "{}", psk.fingerprint());
+            Exit::Ok
+        }
+        Err(_) if run.stopped().is_some() => Exit::Incomplete,
+        Err(e) => {
+            error!("{e}");
+            Exit::Key
         }
     }
 }

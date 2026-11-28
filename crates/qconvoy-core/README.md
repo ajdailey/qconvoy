@@ -7,7 +7,7 @@ files and the worker threads. `qconvoy-proto` supplies the frames and the
 session state machines; `PROTOCOL.md` is the specification.
 
 The crate has no GUI dependency and no `unsafe` (`#![forbid(unsafe_code)]`).
-It uses `std::net` only: see [Socket options and free space](#socket-options-and-free-space).
+On Windows it calls `qconvoy-sys` for key-file ACLs.
 
 ---
 
@@ -30,8 +30,8 @@ It uses `std::net` only: see [Socket options and free space](#socket-options-and
 | `settings` | The settings directory (explicit, portable, per user) and stored-path resolution |
 | `keyfile` | Key file, environment variable, prompt; key file writing |
 | `escape` | Escaping of peer-supplied text for logs and screens |
-| `durable` | Atomic replace, directory sync, capped reads |
-| `platform` | Directory sync, key-file permission check, private file creation, file identity, the per-user settings directory, per platform |
+| `durable` | Atomic replace, rename and remove with the held-file retry, directory sync, capped reads |
+| `platform` | Directory sync, rename and remove, key-file permission check, private file creation, file identity, the per-user settings directory, per platform |
 
 ## Threads
 
@@ -80,7 +80,7 @@ startup by `landing::probe`:
 | Mode | Used when | Operation | Exposure |
 |---|---|---|---|
 | `Link` | the file system supports hard links | `hard_link(staging, landed)`, then remove the staging name | none: the link fails when the name exists |
-| `Rename` | hard links fail | existence check, then `rename` | a file another process creates under the chosen name between the check and the rename is replaced |
+| `Rename` | hard links fail | existence check, then `durable::rename` | a file another process creates under the chosen name between the check and the rename is replaced |
 
 `Receiver::bind` fails when the staging and landing directories are on
 different file systems, since placement would then copy the file.
@@ -141,7 +141,13 @@ line and the staging file opens and is at least as long as the confirmed
 chunks. Otherwise it discards both. The same check runs at every `OFFER`, so a
 truncated or missing staging file restarts from chunk 0 instead of being
 resumed. Content damage inside the prefix is not checked here; it fails at
-`DIGEST` with `HASH_MISMATCH`, and the sender restarts from chunk 0.
+`DIGEST` with `HASH_MISMATCH`, and the sender restarts from chunk 0. The
+prefix is not read back at `OFFER`: the digest catches the damage without a
+second read of the staged data.
+
+`Staging::begin` truncates the staging file to the first chunk, or to the file
+size when every chunk is confirmed, so a resume never pads the file to the
+chunk boundary.
 
 ## Shutdown
 
@@ -174,8 +180,11 @@ already synced.
   restarted sender can land a file a second time after an unknown outcome.
 - Call `Workers::close` on every stop path, and only after it returns, remove
   the directories the threads use.
-- Escape peer-supplied text with `escape::escape` before it reaches a log or a
-  screen. `ItemOutcome::Landed` names are escaped already.
+- Escape peer-supplied text with `escape::escape`, and a path another user
+  may have named with `escape::path`, before it reaches a log or a screen.
+  `ItemOutcome::Landed` names are escaped already.
+- Remove or rename a file another program may hold with `durable::remove` or
+  `durable::rename`.
 - `keyfile::load_key` takes the key file, then `QCONVOY_KEY`, then the prompt
   callback. The configuration file never holds a key.
 - `config::load` renames a malformed or over-1 MiB file to `<name>.invalid`
@@ -191,36 +200,62 @@ already synced.
 | `Portable` | the binary's directory holds `portable.txt` or `qconvoy.toml` | the binary's directory |
 | `PerUser` | otherwise | Linux `$XDG_CONFIG_HOME/qconvoy` or `~/.config/qconvoy`; macOS `~/Library/Application Support/QConvoy`; Windows `%APPDATA%\QConvoy` |
 
-A portable copy reads and writes nothing per user. In explicit and portable
-mode, `Settings::store_path` writes a path whose real path is at or under the
-install directory (the binary's directory) relative to it, `/`-separated, `.`
-for the directory itself; per-user mode writes paths as given.
-`Settings::resolve_path` resolves a relative value against the install
-directory, never the working directory, so a moved portable folder keeps
-working.
+A portable copy reads and writes nothing per user. `Settings::base` is the
+settings directory in explicit mode and the binary's directory otherwise.
+`Settings::resolve_path` resolves a relative value against the base, never the
+working directory. In explicit and portable mode, `Settings::store_path` writes
+a path whose real path is at or under the real base relative to it,
+`/`-separated, `.` for the base itself; per-user mode writes paths as given.
+A moved settings or portable folder keeps working.
 
 ## Socket options and free space
 
-The crate does not depend on `socket2` or a free-space crate, because both
-reach `windows-sys`, which `scripts/check-mvc.sh` rejects in a core crate. So:
+`wire::Conn::new` sets `TCP_NODELAY`, `SO_KEEPALIVE` with a 30 s idle time, a
+10 s probe interval and 3 probes (through `socket2`), a 60 s write timeout
+and the tick read timeout.
 
-- Sockets set `TCP_NODELAY`, a 60 s write timeout and tick read timeouts.
-  `SO_KEEPALIVE` and its 30 s / 10 s / 3 probe settings are not set; every wait
-  is still bounded by a protocol deadline.
-- `OFFER` free-space checks pass `u64::MAX`, so `INSUFFICIENT_SPACE` is not
-  raised; a full disk fails as `STAGING_FAILED`.
-- On Windows the key-file permission check is not implemented and directory
-  sync is a no-op.
+At `OFFER` the receiver passes the bytes available to this process on the
+staging file system (`fs4::available_space`), so a file larger than the free
+space is answered `NAK` `INSUFFICIENT_SPACE`. A failed query is logged and
+allows any size; a full disk then fails as `STAGING_FAILED`.
+
+## Held files on Windows
+
+On Windows a rename or removal fails while another process (a scanner, an
+indexer) holds the file. `durable::rename` and `durable::remove` retry such a
+failure every 50 ms for up to 2 s; on Unix they try once. Every rename and
+removal in the crate goes through them, and callers outside it removing a file
+another program may hold must use them too. On Windows directory sync is a
+no-op: `std` cannot open a directory handle for `FlushFileBuffers`.
+
+## Bounds
+
+| Resource | Bound |
+|---|---|
+| Socket read buffer | one maximal frame (64 KiB plus 2) plus one 64 KiB read, per connection |
+| Connections | `sessions` plus 8; a connection past that is closed at accept |
+| Sessions in `RECEIVING` | `ReceiverSettings::sessions` (default 16) |
+| Staged bytes | the free space at each `OFFER`, and `max_file_size` per file when set |
+| Catch-up hashing | 8 MiB per call into one 256 KiB buffer |
+| Sender reads | one chunk per frame; prefix hash through a 1 MiB buffer |
+| Records, configuration, key files | read with a cap: 4 KiB, 1 MiB, 4 KiB |
+| Landed records | one per id landed in the last 7 days; not capped |
+
+Pruning (at start and hourly) and the prefix hash check their cancel token per
+record or per read.
 
 ## Testing
 
-`cargo test -p qconvoy-core` runs the unit tests and three integration suites
-on loopback with ephemeral ports and temp directories removed by `Drop`:
+`cargo test -p qconvoy-core` runs the unit tests and four integration suites
+on loopback with ephemeral ports and temp directories removed by `Drop`. Each
+integration test runs under a watchdog that aborts the test process with the
+test's name after 120 s (1 h for the slow suite), so CI reports the hung test:
 
 | Suite | Covers |
 |---|---|
 | `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and 20 MiB (past the sync interval); `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
-| `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; landing recovery before and after placement; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
+| `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
+| `tests/stress.rs` | receiver and sender stopped in a random order after a random delay, then restarted until each file lands exactly once; a stop right after `Receiver::start` and right after `send` starts. Each close must leave no thread, no busy count and no panic; on Linux the descriptor count must return to its start value |
 | `tests/slow.rs` | ignored: a 3 GiB transfer with a cut halfway, and the two deadline measurements |
 
 `tests/common` supplies a proxy that closes the first connection after a byte
@@ -229,6 +264,15 @@ shutdown cases. The staging-failure case makes the resume directory read-only;
 it returns early when the process can still write there (running as root), and
 is Unix-only because a read-only attribute on a Windows directory does not
 stop file creation.
+
+`tests/stress.rs` prints its seed first. `QCONVOY_STRESS_SEED` replays a seed
+and `QCONVOY_STRESS_ITERATIONS` sets the rounds: 3 in the gate, 40 in
+`scripts/slow-tests.sh`. The padding regression in `tests/lifecycle.rs` was
+found by it.
+
+`durable` has a Windows-only test that holds a file open without sharing and
+replaces and removes it once released. The key-file test runs on every
+platform; on Windows it exercises the owner-only DACL and the ACL check.
 
 Run the slow tests in release mode, as CI and `scripts/container.sh slow` do:
 

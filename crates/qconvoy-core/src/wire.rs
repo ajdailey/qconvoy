@@ -12,9 +12,17 @@ use std::time::{Duration, Instant};
 use qconvoy_proto::deadline::BLOCKED_WRITE;
 use qconvoy_proto::framing::{Header, header};
 use qconvoy_proto::preamble::Preamble;
+use socket2::{SockRef, TcpKeepalive};
 
 /// The longest a read waits before the owner regains control.
 pub const TICK: Duration = Duration::from_millis(50);
+
+/// Idle time before the first keepalive probe.
+pub const KEEPALIVE_TIME: Duration = Duration::from_secs(30);
+/// Time between keepalive probes.
+pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+/// Unanswered probes before the connection is dropped.
+pub const KEEPALIVE_PROBES: u32 = 3;
 
 const READ_SIZE: usize = 64 * 1024;
 
@@ -35,10 +43,18 @@ pub struct Conn {
 }
 
 impl Conn {
-    /// Sets `TCP_NODELAY`, the tick read timeout and the blocked-write deadline.
+    /// Sets `TCP_NODELAY`, `SO_KEEPALIVE` ([`KEEPALIVE_TIME`],
+    /// [`KEEPALIVE_INTERVAL`], [`KEEPALIVE_PROBES`]), the tick read timeout
+    /// and the blocked-write deadline.
     pub fn new(stream: TcpStream) -> io::Result<Conn> {
         stream.set_nonblocking(false)?;
         stream.set_nodelay(true)?;
+        SockRef::from(&stream).set_tcp_keepalive(
+            &TcpKeepalive::new()
+                .with_time(KEEPALIVE_TIME)
+                .with_interval(KEEPALIVE_INTERVAL)
+                .with_retries(KEEPALIVE_PROBES),
+        )?;
         stream.set_read_timeout(Some(TICK))?;
         stream.set_write_timeout(Some(BLOCKED_WRITE))?;
         Ok(Conn {

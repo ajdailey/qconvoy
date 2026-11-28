@@ -15,12 +15,20 @@ impl Platform for MacOs {
         Unix.sync_dir(dir)
     }
 
-    fn readable_by_others(&self, meta: &Metadata) -> Option<bool> {
-        Unix.readable_by_others(meta)
+    fn readable_by_others(&self, path: &Path, meta: &Metadata) -> io::Result<bool> {
+        Unix.readable_by_others(path, meta)
     }
 
     fn create_private(&self, path: &Path) -> io::Result<File> {
         Unix.create_private(path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Unix.rename(from, to)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        Unix.remove_file(path)
     }
 
     fn user_settings_dir(&self) -> Option<PathBuf> {

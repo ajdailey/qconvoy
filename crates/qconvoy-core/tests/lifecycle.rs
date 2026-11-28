@@ -27,6 +27,7 @@ fn settings(root: &std::path::Path) -> ReceiverSettings {
 
 #[test]
 fn a_stop_mid_transfer_ends_with_shutting_down_and_a_restart_resumes() {
+    let _watchdog = watchdog("a_stop_mid_transfer_ends_with_shutting_down_and_a_restart_resumes");
     let dir = TempDir::new("stop");
     let rx = start_with(settings(dir.path()), psk());
     let src = dir.path().join("s.bin");
@@ -65,8 +66,47 @@ fn a_stop_mid_transfer_ends_with_shutting_down_and_a_restart_resumes() {
     rx.stop();
 }
 
+// Regression: a resume with every chunk confirmed padded the staging file to
+// the chunk boundary, and the padded file landed with a matching hash.
+#[test]
+fn a_stop_after_the_last_chunk_resumes_without_padding() {
+    let _watchdog = watchdog("a_stop_after_the_last_chunk_resumes_without_padding");
+    let dir = TempDir::new("stop-last");
+    let rx = start_with(settings(dir.path()), psk());
+    let src = dir.path().join("s.bin");
+    let size = 3 * qconvoy_proto::limits::CHUNK_SIZE + 100;
+    generate(&src, size, 4);
+    let id = new_id().unwrap();
+    let mut raw = Raw::connect(rx.addr, psk());
+    raw.offer(id, size, "s.bin");
+    raw.send_chunks(&src, 0, 4);
+    let record = rx.staging.join("records/resume").join(id.to_string());
+    assert!(wait_until(Duration::from_secs(10), || {
+        std::fs::read_to_string(&record).is_ok_and(|t| t.contains("confirmed=4"))
+    }));
+    rx.stop();
+    drop(raw);
+
+    let rx = start_with(settings(dir.path()), psk());
+    let workers = Workers::new();
+    let token = CancelToken::new();
+    let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
+    let got = link.deliver(id, &src, "s.bin", &workers, &token, &|_, _| {});
+    assert!(
+        matches!(got, Attempt::Done(Outcome::Landed { .. })),
+        "{got:?}"
+    );
+    link.close();
+    workers.close(Duration::from_secs(5)).unwrap();
+    let landed = rx.landing.join("s.bin");
+    assert_eq!(std::fs::metadata(&landed).unwrap().len(), size);
+    assert_eq!(hash_of(&src), hash_of(&landed));
+    rx.stop();
+}
+
 #[test]
 fn an_interrupted_landing_is_finished_at_the_next_start() {
+    let _watchdog = watchdog("an_interrupted_landing_is_finished_at_the_next_start");
     let dir = TempDir::new("recover");
     let s = settings(dir.path());
     std::fs::create_dir_all(&s.landing_dir).unwrap();
@@ -105,6 +145,7 @@ fn an_interrupted_landing_is_finished_at_the_next_start() {
 
 #[test]
 fn a_canceled_send_keeps_its_id_and_the_next_run_resumes() {
+    let _watchdog = watchdog("a_canceled_send_keeps_its_id_and_the_next_run_resumes");
     let dir = TempDir::new("cancel");
     let rx = start_with(settings(dir.path()), psk());
     let src = dir.path().join("c.bin");
@@ -170,6 +211,7 @@ fn a_canceled_send_keeps_its_id_and_the_next_run_resumes() {
 
 #[test]
 fn a_second_receiver_on_one_staging_directory_fails_to_start() {
+    let _watchdog = watchdog("a_second_receiver_on_one_staging_directory_fails_to_start");
     let dir = TempDir::new("lock");
     let rx = start_with(settings(dir.path()), psk());
     let second = Receiver::bind(&settings(dir.path()), psk(), Arc::new(|_| {}));

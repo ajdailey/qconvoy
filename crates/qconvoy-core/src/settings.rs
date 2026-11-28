@@ -8,9 +8,10 @@
 //! | [`Mode::Portable`] | the binary's directory holds `portable.txt` or `qconvoy.toml` | the binary's directory |
 //! | [`Mode::PerUser`] | otherwise | the per-user directory of the platform |
 //!
-//! In explicit and portable mode a stored path at or under the install
-//! directory (the binary's directory) is written relative to it, so a moved
-//! portable folder keeps working.
+//! A stored path resolves against the base directory: the settings directory
+//! in explicit mode, the binary's directory otherwise. In explicit and
+//! portable mode a path at or under the base is written relative to it, so a
+//! moved settings or portable folder keeps working.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -39,7 +40,7 @@ pub struct Settings {
     pub mode: Mode,
     /// The directory.
     pub dir: PathBuf,
-    /// The binary's directory, against which relative stored paths resolve.
+    /// The binary's directory.
     pub install_dir: PathBuf,
 }
 
@@ -73,14 +74,23 @@ impl Settings {
         self.dir.join("logs")
     }
 
+    /// The directory relative stored paths resolve against: [`Self::dir`] in
+    /// explicit mode, [`Self::install_dir`] otherwise.
+    pub fn base(&self) -> &Path {
+        match self.mode {
+            Mode::Explicit => &self.dir,
+            Mode::Portable | Mode::PerUser => &self.install_dir,
+        }
+    }
+
     /// A stored path as an absolute path: a relative value resolves against
-    /// the install directory, never the working directory.
+    /// [`Self::base`], never the working directory.
     pub fn resolve_path(&self, stored: &Path) -> PathBuf {
-        absolute_under(&self.install_dir, stored)
+        absolute_under(self.base(), stored)
     }
 
     /// The text to store for `path`. In explicit and portable mode, a path
-    /// whose real path is at or under the real install directory is stored
+    /// whose real path is at or under the real [`Self::base`] is stored
     /// relative to it, `/`-separated, `.` for the directory itself. Per-user
     /// mode stores the path as given.
     pub fn store_path(&self, path: &Path) -> String {
@@ -88,7 +98,7 @@ impl Settings {
             return path.to_string_lossy().into_owned();
         }
         let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        let base = real(&self.install_dir);
+        let base = real(self.base());
         let target = real(&self.resolve_path(path));
         match target.strip_prefix(&base) {
             Ok(rel) if rel.as_os_str().is_empty() => ".".to_string(),
@@ -156,6 +166,22 @@ mod tests {
         assert_eq!(s.mode, Mode::Portable);
         assert_eq!(s.resolve_path(Path::new(&stored)), moved.join("in"));
         assert!(s.resolve_path(Path::new(&stored)).is_dir());
+    }
+
+    #[test]
+    fn an_explicit_settings_folder_is_the_base() {
+        let dir = TempDir::new("set");
+        let install = dir.path().join("app");
+        let first = dir.path().join("conf");
+        std::fs::create_dir_all(first.join("keys")).unwrap();
+        let s = resolve(Some(&first), &install).unwrap();
+        let stored = s.store_path(&first.join("keys"));
+        assert_eq!(stored, "keys");
+        assert_eq!(s.store_path(&install), install.to_string_lossy());
+        let moved = dir.path().join("moved");
+        std::fs::rename(&first, &moved).unwrap();
+        let s = resolve(Some(&moved), &install).unwrap();
+        assert_eq!(s.resolve_path(Path::new(&stored)), moved.join("keys"));
     }
 
     #[test]

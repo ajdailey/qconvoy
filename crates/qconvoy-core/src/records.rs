@@ -251,16 +251,22 @@ impl Records {
     /// Removes landed records whose landing time and id timestamp are both
     /// more than `landed_ms_kept` old, resume records and staging files not
     /// touched for `resume_ms_kept`, staging files with no resume record, and
-    /// `.tmp` files. Ids in `active` are skipped. Returns the records removed.
+    /// `.tmp` files. Ids in `active` are skipped. Stops early once
+    /// `canceled` returns true, checked before each record. Returns the
+    /// records removed.
     pub fn prune(
         &self,
         now_ms: u64,
         landed_ms_kept: u64,
         resume_ms_kept: u64,
         active: &dyn Fn(MessageId) -> bool,
+        canceled: &dyn Fn() -> bool,
     ) -> usize {
         let mut removed = 0;
         for id in self.ids(Kind::Landed) {
+            if canceled() {
+                return removed;
+            }
             let old = |ms: u64| now_ms.saturating_sub(ms) > landed_ms_kept;
             if let Ok(Some(e)) = self.landed(id)
                 && old(e.landed_ms)
@@ -271,6 +277,9 @@ impl Records {
             }
         }
         for id in self.ids(Kind::Resume) {
+            if canceled() {
+                return removed;
+            }
             if active(id) {
                 continue;
             }
@@ -281,11 +290,11 @@ impl Records {
                 removed += 1;
             }
         }
-        self.remove_strays(active);
+        self.remove_strays(active, canceled);
         removed
     }
 
-    fn remove_strays(&self, active: &dyn Fn(MessageId) -> bool) {
+    fn remove_strays(&self, active: &dyn Fn(MessageId) -> bool, canceled: &dyn Fn() -> bool) {
         let mut dirs = vec![self.staging.clone()];
         dirs.extend([Kind::Landed, Kind::Resume, Kind::Landing].map(|k| self.dir(k)));
         for dir in dirs {
@@ -293,6 +302,9 @@ impl Records {
                 continue;
             };
             for entry in read.filter_map(|e| e.ok()) {
+                if canceled() {
+                    return;
+                }
                 let name = entry.file_name();
                 let Some(name) = name.to_str() else { continue };
                 let stray = if let Some(stem) = name.strip_suffix(".part") {

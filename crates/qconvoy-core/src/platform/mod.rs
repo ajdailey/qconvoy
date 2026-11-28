@@ -16,13 +16,22 @@ pub(crate) trait Platform: Sync {
     /// Makes the directory entries of `dir` durable.
     fn sync_dir(&self, dir: &Path) -> io::Result<()>;
 
-    /// `Some(true)` when a key file with this metadata is readable by anyone
-    /// but its owner; `None` when the platform check is not implemented.
-    fn readable_by_others(&self, meta: &Metadata) -> Option<bool>;
+    /// True when the key file at `path`, with metadata `meta`, is readable by
+    /// anyone but its owner (on Windows: its owner, SYSTEM and the
+    /// Administrators group).
+    fn readable_by_others(&self, path: &Path, meta: &Metadata) -> io::Result<bool>;
 
     /// Creates `path`, failing if it exists, readable and writable by its
     /// owner only.
     fn create_private(&self, path: &Path) -> io::Result<File>;
+
+    /// Renames `from` to `to`, replacing `to`. On Windows a move refused
+    /// because another process holds either file (a scanner, an indexer) is
+    /// retried for up to 2 s; elsewhere it is tried once.
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// Removes the file `path`, retried as [`Self::rename`] is.
+    fn remove_file(&self, path: &Path) -> io::Result<()>;
 
     /// The per-user settings directory, from the environment; `None` when
     /// the variables it needs are unset.

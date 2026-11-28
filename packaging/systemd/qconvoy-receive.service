@@ -1,0 +1,37 @@
+# QConvoy receiver as a system service. /etc/qconvoy/qconvoy.toml holds the
+# [receive] settings, with landing_dir under /var/lib/qconvoy and key_file
+# pointing at a key file readable only by the qconvoy user.
+[Unit]
+Description=QConvoy receiver
+Documentation=https://github.com/ajdailey/qconvoy
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=qconvoy
+Group=qconvoy
+ExecStart=/usr/bin/qconvoy receive --settings /etc/qconvoy
+# SIGTERM runs the ordered shutdown, bounded at 10 s; exit 0 is a clean stop.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/qconvoy
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

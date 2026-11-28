@@ -198,7 +198,7 @@ fn deliver(
                 if let ItemOutcome::Landed { name, earlier } = &outcome {
                     info!(
                         "{}: landed {id} as {name}{}",
-                        item.path.display(),
+                        crate::escape::path(&item.path),
                         if *earlier { " (earlier)" } else { "" }
                     );
                 }
@@ -217,14 +217,17 @@ fn deliver(
         };
         if Instant::now() + wait > give_up {
             let text = format!("gave up after {:?}: {reason}", shared.settings.retry_for);
-            warn!("{}: {text}", item.path.display());
+            warn!("{}: {text}", crate::escape::path(&item.path));
             return if unknown {
                 ItemOutcome::Unknown(text)
             } else {
                 ItemOutcome::Failed(text)
             };
         }
-        debug!("{}: retry in {wait:?}: {reason}", item.path.display());
+        debug!(
+            "{}: retry in {wait:?}: {reason}",
+            crate::escape::path(&item.path)
+        );
         (shared.on_event)(SendEvent::Retrying {
             index,
             reason,

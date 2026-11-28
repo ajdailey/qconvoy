@@ -158,7 +158,13 @@ impl Receiver {
         };
         lander.recover();
         let resume_retention_ms = u64::from(settings.resume_retention_secs) * 1000;
-        records.prune(now_ms(), ID_WINDOW_PAST_MS, resume_retention_ms, &|_| false);
+        records.prune(
+            now_ms(),
+            ID_WINDOW_PAST_MS,
+            resume_retention_ms,
+            &|_| false,
+            &|| false,
+        );
         let socket = setup(
             &format!("bind {}", settings.address),
             TcpListener::bind(settings.address),
@@ -270,10 +276,13 @@ fn accept_loop(
     while !token.is_canceled() {
         if pruned.elapsed() >= PRUNE_INTERVAL {
             let registry = Arc::clone(&ctx.registry);
-            ctx.records
-                .prune(now_ms(), ID_WINDOW_PAST_MS, resume_retention_ms, &|id| {
-                    registry.holds(id)
-                });
+            ctx.records.prune(
+                now_ms(),
+                ID_WINDOW_PAST_MS,
+                resume_retention_ms,
+                &|id| registry.holds(id),
+                &|| token.is_canceled(),
+            );
             pruned = Instant::now();
         }
         let (stream, peer) = match socket.accept() {

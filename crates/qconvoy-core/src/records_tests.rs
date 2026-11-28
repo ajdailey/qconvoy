@@ -67,7 +67,7 @@ fn prune_keeps_a_landed_record_until_both_times_are_old() {
     records.put_landed(&fresh_id).unwrap();
     records.put_landed(&old).unwrap();
     std::fs::write(dir.path().join("stray.part.tmp"), b"").unwrap();
-    let removed = records.prune(12 * day, 7 * day, day, &|_| false);
+    let removed = records.prune(12 * day, 7 * day, day, &|_| false, &|| false);
     assert_eq!(removed, 1);
     assert!(records.landed(fresh_id.id).unwrap().is_some());
     assert!(records.landed(old.id).unwrap().is_none());

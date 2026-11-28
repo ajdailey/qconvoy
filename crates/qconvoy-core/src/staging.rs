@@ -38,7 +38,9 @@ impl Staging {
             .create(true)
             .truncate(false)
             .open(&path)?;
-        let start = t.first_chunk * CHUNK_SIZE;
+        // A resume past the last chunk starts at the file size, not the
+        // chunk boundary, so `set_len` never pads the file.
+        let start = t.first_chunk.saturating_mul(CHUNK_SIZE).min(t.size);
         file.set_len(start)?;
         file.seek(SeekFrom::Start(start))?;
         let staging = Staging {

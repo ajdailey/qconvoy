@@ -26,8 +26,79 @@ not validate, inspect or execute their content. It has no telemetry and no
 update check.
 
 QConvoy is in early development. The protocol is specified in `PROTOCOL.md`
-and implemented in `qconvoy-proto`; `qconvoy-core` runs it over TCP. The
-command line and the desktop programs do not exist yet.
+and implemented in `qconvoy-proto`; `qconvoy-core` runs it over TCP and
+`qconvoy` drives it from the command line. The desktop programs do not exist
+yet.
+
+## Command line
+
+```sh
+qconvoy keygen receive.key                 # new key file, owner-only; copy it to the sender
+qconvoy receive --landing /srv/in --key-file receive.key
+qconvoy send --peer host.example --key-file send.key report.pdf photos/
+qconvoy send --peer host.example --key-file send.key --watch outgoing/
+qconvoy fingerprint --key-file send.key    # compare with the receiver's
+```
+
+`send` walks folders without following symbolic links and offers each file
+under its own name; the receiver lands a repeated name as `name (1).ext`.
+`send --watch` sends each file that appears in the directory once it is
+unchanged for 2 s, and removes it after it lands. `receive` runs until SIGINT,
+SIGTERM, SIGHUP or a console close, then finishes the landing in progress
+and exits 0. `qconvoy --help` lists every option.
+
+The default port is 7655, for `--peer` and `--listen` alike. It is unassigned
+in the IANA service name and port number registry (range 7649-7662, registry
+updated 2026-11-24), and below the default ephemeral ranges of Linux (32768
+and up) and Windows (49152 and up), from which outgoing connections take their
+source ports.
+
+The key is read from `--key-file` or the configuration file, then from the
+`QCONVOY_KEY` environment variable, then from a prompt with echo off. It is
+never read from the command line. A key file other users can read is warned
+about. Logs show the key's fingerprint, never the key.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | every file landed, or the receiver stopped cleanly |
+| 1 | a file was refused or ran out of retry time, or the command failed |
+| 2 | the command line or the configuration is not usable |
+| 3 | no usable key |
+| 4 | stopped before every file had an outcome, or an outcome is unknown; the next `send` with the same outbox resolves it |
+| 5 | the shutdown did not finish within 10 s, or a second stop request arrived |
+
+### Settings directory
+
+The settings directory holds `qconvoy.toml`, `logs/` and the sender's
+`outbox/`:
+
+| Chosen when | Directory |
+|---|---|
+| `--settings <dir>` is given | that directory |
+| the binary's directory holds `portable.txt` or `qconvoy.toml` | the binary's directory (portable mode) |
+| otherwise | Linux `~/.config/qconvoy`, macOS `~/Library/Application Support/QConvoy`, Windows `%APPDATA%\QConvoy` |
+
+`--config <file>` names another configuration file. Its `[send]`, `[receive]`
+and `[log]` keys match the long options; a relative path in it resolves
+against the settings directory with `--settings` and against the binary's
+directory otherwise. Command-line options win over the file. `--save` writes
+the options given into the file, creating it; nothing else writes it. Paths
+under the settings directory (with `--settings`) or the binary's directory
+(portable mode) are saved relative, so a moved folder keeps working.
+
+```toml
+[receive]
+address = "0.0.0.0:7655"
+landing_dir = "/srv/in"
+key_file = "receive.key"
+```
+
+By default only warnings and errors are logged, to stderr. `--log <file>`
+adds a file at INFO, and `--debug` logs at DEBUG to
+`<settings>/logs/qconvoy-<pid>.log` unless `--log` is given.
+
+`packaging/systemd/qconvoy-receive.service` runs the receiver as a system
+service with `--settings /etc/qconvoy`.
 
 ## Building
 
@@ -36,7 +107,7 @@ Install Rust through `rustup`; `rust-toolchain.toml` selects the toolchain.
 ```sh
 cargo build --release
 scripts/check.sh       # format, lints, dependency policy, tests
-scripts/slow-tests.sh  # release-mode multi-GB transfer, as CI runs it
+scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it
 ```
 
 `scripts/check.sh` also checks the formatting of TOML, shell scripts and YAML.
@@ -63,9 +134,11 @@ from cmd or PowerShell.
 |---|---|
 | `crates/qconvoy-proto` | Wire format and session state machine, no I/O |
 | `crates/qconvoy-core` | TCP transport: receiver, sender, staging, landing, records, configuration, key files |
+| `crates/qconvoy-sys` | Operating-system calls and every `unsafe` block outside the GUI crates |
 | `crates/qconvoy-cli` | The `qconvoy` binary |
 | `vectors/` | Golden vectors for `PROTOCOL.md`, byte-exact |
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
+| `packaging/` | The systemd unit |
 | `scripts/` | The build gate, the pinned tool versions and the container build |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |
 

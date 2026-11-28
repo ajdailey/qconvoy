@@ -125,7 +125,7 @@ impl Lander {
                 if target.symlink_metadata().is_ok() {
                     return Err(io::ErrorKind::AlreadyExists.into());
                 }
-                fs::rename(staging, target)?;
+                crate::durable::rename(staging, target)?;
             }
         }
         if let Err(e) = remove(staging) {

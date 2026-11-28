@@ -6,66 +6,85 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use crate::durable::read_capped;
+use crate::durable::{read_capped, write_atomic};
 
 /// The largest configuration file read.
 pub const MAX_CONFIG: u64 = 1024 * 1024;
 
 /// `[receive]`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ReceiveSection {
     /// Address to bind, `host:port`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
     /// Landing directory.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub landing_dir: Option<PathBuf>,
     /// Staging directory.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub staging_dir: Option<PathBuf>,
     /// Maximum file size in bytes, 0 for no limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_file_size: Option<u64>,
     /// Session limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions: Option<usize>,
     /// Key file.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<PathBuf>,
 }
 
 /// `[send]`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SendSection {
     /// Receiver address, `host:port`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub peer: Option<String>,
     /// Parallel sessions.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions: Option<usize>,
     /// Seconds one file is retried before it is reported.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_for_secs: Option<u64>,
     /// Key file.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<PathBuf>,
     /// Directory of pending message ids.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub outbox_dir: Option<PathBuf>,
+    /// Directory watched for files to send.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch_dir: Option<PathBuf>,
 }
 
 /// `[log]`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct LogSection {
     /// Log file; DEBUG level when `debug` is set.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<PathBuf>,
     /// Log at DEBUG level.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub debug: Option<bool>,
 }
 
 /// The whole file.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
     /// Receiver settings.
+    #[serde(skip_serializing_if = "is_default")]
     pub receive: ReceiveSection,
     /// Sender settings.
+    #[serde(skip_serializing_if = "is_default")]
     pub send: SendSection,
     /// Logging.
+    #[serde(skip_serializing_if = "is_default")]
     pub log: LogSection,
 }
 
@@ -111,7 +130,7 @@ pub fn load(path: &Path) -> Loaded {
         }
     };
     let kept = invalid_path(path);
-    let moved = std::fs::rename(path, &kept);
+    let moved = crate::durable::rename(path, &kept);
     let warning = match moved {
         Ok(()) => format!(
             "{} is malformed ({malformed}); kept as {}, using defaults",
@@ -127,6 +146,20 @@ pub fn load(path: &Path) -> Loaded {
         config: Config::default(),
         warning: Some(warning),
     }
+}
+
+/// Writes `config` to `path` atomically, creating its directory. Fields that
+/// are `None` are left out.
+pub fn save(path: &Path, config: &Config) -> io::Result<()> {
+    let text = toml::to_string(config).map_err(io::Error::other)?;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    write_atomic(path, text.as_bytes())
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// `<name>.invalid` beside `path`.

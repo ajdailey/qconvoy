@@ -10,12 +10,17 @@ publish.workspace = true
 
 [dependencies]
 blake3.workspace = true
+fs4 = { workspace = true }
 getrandom.workspace = true
 log.workspace = true
 qconvoy-proto.workspace = true
 serde.workspace = true
+socket2.workspace = true
 toml.workspace = true
 unicode-general-category.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+qconvoy-sys.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,84 @@
+//! Help text, exit codes and the default port.
+
+use std::process::ExitCode;
+
+/// The port `send --peer` and `receive --listen` use when none is given.
+/// Unassigned in the IANA service-name and port registry and below every
+/// common ephemeral range.
+pub const DEFAULT_PORT: u16 = 7655;
+
+/// Process exit codes, listed in [`HELP`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Exit {
+    /// Every file landed, or the command completed; a receiver stopped cleanly.
+    Ok = 0,
+    /// A file was refused or ran out of retry time, or the command failed.
+    Failed = 1,
+    /// The command line or the configuration is not usable.
+    Usage = 2,
+    /// No usable key.
+    Key = 3,
+    /// Stopped before every file had an outcome, or an outcome is unknown.
+    Incomplete = 4,
+    /// The shutdown did not finish inside its bound, or a second stop request
+    /// arrived.
+    Forced = 5,
+}
+
+impl From<Exit> for ExitCode {
+    fn from(e: Exit) -> ExitCode {
+        ExitCode::from(e as u8)
+    }
+}
+
+/// `qconvoy --help`.
+pub const HELP: &str = "\
+QConvoy moves files between two hosts with exactly-once delivery.
+
+Usage:
+  qconvoy send [options] <file-or-folder>...
+  qconvoy send [options] --watch <dir>
+  qconvoy receive [options] --landing <dir>
+  qconvoy keygen <key-file>
+  qconvoy fingerprint [--key-file <file>]
+  qconvoy --help | --version
+
+send:
+  --peer <host[:port]>    receiver address
+  --sessions <n>          parallel connections, 1 to 16 (default 2)
+  --retry-for <seconds>   how long one file is retried (default 3600)
+  --outbox <dir>          pending message ids (default <settings>/outbox)
+  --watch <dir>           send each file that appears in <dir> and stays
+                          unchanged for 2 s, then remove it once it lands
+  Folders are walked; symbolic links inside them are skipped.
+
+receive:
+  --listen <addr[:port]>  address to listen on (default 0.0.0.0:7655)
+  --landing <dir>         directory files land in
+  --staging <dir>         staging directory, on the landing file system
+                          (default <landing>.staging)
+  --max-file-size <bytes> largest file accepted, 0 for no limit (default 0)
+  --sessions <n>          concurrent sessions (default 16)
+
+Every command:
+  --settings <dir>        settings directory
+  --config <file>         configuration file (default <settings>/qconvoy.toml)
+  --key-file <file>       key file
+  --log <file>            write the log to <file> at INFO level
+  --debug                 log at DEBUG level, to <settings>/logs without --log
+  --save                  write the send or receive options given to the
+                          configuration file
+
+The key comes from --key-file or the configuration file, then from the
+QCONVOY_KEY environment variable, then from a prompt on the terminal. It is
+never read from the command line. The default port is 7655.
+
+Exit codes:
+  0  every file landed, or the receiver stopped cleanly
+  1  a file was refused or ran out of retry time, or the command failed
+  2  the command line or the configuration is not usable
+  3  no usable key
+  4  stopped before every file had an outcome, or an outcome is unknown;
+     the next send with the same outbox resolves it
+  5  the shutdown did not finish within 10 s, or a second stop request arrived
+";

@@ -21,6 +21,12 @@ pub fn escape(bytes: &[u8]) -> String {
     out
 }
 
+/// `path` escaped as [`escape`] escapes text, for a path that names a file
+/// another user may have created.
+pub fn path(path: &std::path::Path) -> String {
+    escape(path.as_os_str().as_encoded_bytes())
+}
+
 fn is_format(c: char) -> bool {
     unicode_general_category::get_general_category(c)
         == unicode_general_category::GeneralCategory::Format

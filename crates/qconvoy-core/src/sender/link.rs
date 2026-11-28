@@ -240,11 +240,15 @@ impl Link {
         self.outcome = None;
         let mut file = match File::open(path) {
             Ok(f) => f,
-            Err(e) => return Attempt::SourceChanged(format!("open {}: {e}", path.display())),
+            Err(e) => {
+                return Attempt::SourceChanged(format!("open {}: {e}", crate::escape::path(path)));
+            }
         };
         let size = match file.metadata() {
             Ok(m) => m.len(),
-            Err(e) => return Attempt::SourceChanged(format!("stat {}: {e}", path.display())),
+            Err(e) => {
+                return Attempt::SourceChanged(format!("stat {}: {e}", crate::escape::path(path)));
+            }
         };
         let offer = Offer {
             id,
@@ -303,7 +307,9 @@ impl Link {
         };
         let mut hasher = blake3::Hasher::new();
         file.seek(SeekFrom::Start(first * CHUNK_SIZE))
-            .map_err(|e| Attempt::SourceChanged(format!("seek {}: {e}", path.display())))?;
+            .map_err(|e| {
+                Attempt::SourceChanged(format!("seek {}: {e}", crate::escape::path(path)))
+            })?;
         let mut buf = vec![0u8; CHUNK_SIZE as usize];
         let mut index = first;
         let mut sent = 0u64;
@@ -324,7 +330,7 @@ impl Link {
                 self.abort(Disposition::Discard);
                 return Err(Attempt::SourceChanged(format!(
                     "read {}: {e}",
-                    path.display()
+                    crate::escape::path(path)
                 )));
             }
             if prefix.is_none() {
@@ -412,7 +418,8 @@ fn hash_on_second_read(
 
 /// The BLAKE3 hash of a whole file, stopping when `token` is canceled.
 pub fn hash_file(path: &Path, token: &CancelToken) -> HashResult {
-    let mut file = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
+    let mut file =
+        File::open(path).map_err(|e| format!("open {}: {e}", crate::escape::path(path)))?;
     let mut hasher = blake3::Hasher::new();
     let mut buf = vec![0u8; 1024 * 1024];
     loop {
@@ -421,7 +428,7 @@ pub fn hash_file(path: &Path, token: &CancelToken) -> HashResult {
         }
         let n = file
             .read(&mut buf)
-            .map_err(|e| format!("read {}: {e}", path.display()))?;
+            .map_err(|e| format!("read {}: {e}", crate::escape::path(path)))?;
         if n == 0 {
             return Ok(*hasher.finalize().as_bytes());
         }

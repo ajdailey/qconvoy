@@ -44,3 +44,16 @@ fn a_malformed_or_oversized_file_is_kept_as_invalid() {
         assert_eq!(std::fs::read(invalid_path(&path)).unwrap(), content);
     }
 }
+
+#[test]
+fn a_saved_file_loads_back_without_unset_keys() {
+    let dir = TempDir::new("cfg");
+    let path = dir.path().join("new").join("qconvoy.toml");
+    let mut config = Config::default();
+    config.send.peer = Some("host.example:7655".into());
+    config.send.watch_dir = Some(PathBuf::from("out"));
+    save(&path, &config).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("receive"), "{text}");
+    assert_eq!(load(&path).config, config);
+}

@@ -47,6 +47,7 @@ fn run_send(
 
 #[test]
 fn files_land_intact_under_unique_names() {
+    let _watchdog = watchdog("files_land_intact_under_unique_names");
     let dir = TempDir::new("e2e");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("src");
@@ -85,6 +86,7 @@ fn files_land_intact_under_unique_names() {
 
 #[test]
 fn a_repeated_id_is_answered_from_the_landed_record() {
+    let _watchdog = watchdog("a_repeated_id_is_answered_from_the_landed_record");
     let dir = TempDir::new("dup");
     let rx = start_receiver(dir.path(), psk());
     let a = dir.path().join("a.txt");
@@ -125,6 +127,7 @@ fn a_repeated_id_is_answered_from_the_landed_record() {
 
 #[test]
 fn a_wrong_key_fails_without_retrying() {
+    let _watchdog = watchdog("a_wrong_key_fails_without_retrying");
     let dir = TempDir::new("key");
     let rx = start_receiver(dir.path(), psk());
     let a = dir.path().join("a.txt");
@@ -144,6 +147,7 @@ fn a_wrong_key_fails_without_retrying() {
 
 #[test]
 fn a_cut_connection_resumes_from_the_confirmed_chunk() {
+    let _watchdog = watchdog("a_cut_connection_resumes_from_the_confirmed_chunk");
     let dir = TempDir::new("resume");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("big.bin");
@@ -166,6 +170,7 @@ fn a_cut_connection_resumes_from_the_confirmed_chunk() {
 
 #[test]
 fn content_changed_before_a_resume_is_hash_mismatch_then_restarts() {
+    let _watchdog = watchdog("content_changed_before_a_resume_is_hash_mismatch_then_restarts");
     let dir = TempDir::new("mismatch");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("big.bin");
@@ -220,6 +225,7 @@ fn content_changed_before_a_resume_is_hash_mismatch_then_restarts() {
 
 #[test]
 fn a_second_session_on_the_same_id_displaces_the_first() {
+    let _watchdog = watchdog("a_second_session_on_the_same_id_displaces_the_first");
     let dir = TempDir::new("displace");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("d.bin");
@@ -256,6 +262,8 @@ fn a_second_session_on_the_same_id_displaces_the_first() {
 #[cfg(unix)]
 #[test]
 fn a_staging_failure_keeps_the_intact_prefix_for_the_resume() {
+    let _watchdog = watchdog("a_staging_failure_keeps_the_intact_prefix_for_the_resume");
+    let _watchdog = watchdog("a_staging_failure_keeps_the_intact_prefix_for_the_resume");
     use std::os::unix::fs::PermissionsExt;
     let dir = TempDir::new("stagefail");
     let rx = start_receiver(dir.path(), psk());

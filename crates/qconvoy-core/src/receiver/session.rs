@@ -227,8 +227,7 @@ impl Driver<'_> {
             landed,
             staged,
             elsewhere: self.ctx.registry.elsewhere(id, self.no),
-            // std has no free-space query; INSUFFICIENT_SPACE is not raised.
-            free_bytes: u64::MAX,
+            free_bytes: free_bytes(records.staging_dir()),
         }
     }
 
@@ -438,4 +437,14 @@ impl Driver<'_> {
             self.active = None;
         }
     }
+}
+
+/// Bytes available to this process on the staging file system. A failed
+/// query is logged and allows any size, so the transfer fails as
+/// `STAGING_FAILED` only if the disk is full.
+fn free_bytes(staging: &std::path::Path) -> u64 {
+    fs4::available_space(staging).unwrap_or_else(|e| {
+        warn!("free space of {}: {e}", staging.display());
+        u64::MAX
+    })
 }
