@@ -3,7 +3,7 @@
 This document specifies the QConvoy wire protocol. The key words MUST, MUST
 NOT, SHOULD and MAY are used as described in RFC 2119.
 
-Status: draft.
+Status: approved for implementation; not yet released.
 
 ## Roles and transport
 
@@ -31,9 +31,9 @@ appears on the wire.
 
 A key file and a pasted key carry the PSK as key text: the ASCII prefix
 `qconvoy-key-v1:` followed by 64 hexadecimal digits. A writer emits lowercase
-digits followed by exactly one LF. A reader MUST trim surrounding ASCII whitespace,
-MUST accept either case for the digits, and MUST reject anything else without
-echoing the input.
+digits followed by exactly one LF. A reader MUST trim surrounding ASCII
+whitespace, MUST accept either case for the digits, and MUST reject anything
+else without echoing the input.
 
 ### Fingerprint
 
@@ -279,11 +279,11 @@ from the offered name ([Names](#names)). Another landed value is
 | 2 | 2 | text length `t` |
 | 4 | `t` | text |
 
-Text is at most 512 bytes of UTF-8, for an operator, and MUST NOT contain key
-material. A peer MUST escape non-printable characters in peer-supplied text,
-`NAK` and `ERROR` text and the `ACK` landed name, before writing it to a log or
-a screen. Invalid UTF-8 in those fields is not `MALFORMED_FRAME`: the reader
-keeps the bytes and escapes the invalid sequences.
+Text is at most 512 bytes of UTF-8 for an operator and MUST NOT contain key
+material. A peer MUST escape non-printable characters in the `NAK` and `ERROR`
+text and the `ACK` landed name before writing them to a log or a screen.
+Invalid UTF-8 in those fields is not `MALFORMED_FRAME`: the reader keeps the
+bytes and escapes the invalid sequences.
 
 ### `CLOSE`
 
@@ -419,8 +419,8 @@ mean placement completed.
 
 The work after `DIGEST` MUST NOT be proportional to the file size, so the
 outcome arrives within the sender's reply deadline. The listener MUST sync the
-staging file at least every 512 chunks (16 MiB). Hashing chunks as they arrive,
-and re-reading a resumed prefix from `ACCEPT` on, keeps the hash off that path.
+staging file at least every 512 chunks (16 MiB), hash chunks as they arrive,
+and hash a resumed prefix after `ACCEPT`, so no hashing remains after `DIGEST`.
 
 ## Names
 
@@ -486,8 +486,8 @@ the staged data and the record, and the sender offers the same id again and
 sends from chunk 0.
 
 The listener keeps a resume record for at least the resume retention it
-advertises, counted from the most recent chunk received, and SHOULD advertise 24
-hours. It MAY discard a record earlier when the staging file system runs short
+advertises, counted from the most recent chunk received, and SHOULD advertise
+24 hours. It MAY discard a record earlier when the staging file system runs short
 of space; a later offer of that id then starts from chunk 0. The listener MUST
 answer an offer within the sender's reply deadline, so work on the staged
 prefix happens after `ACCEPT`.
@@ -505,9 +505,9 @@ carries a new id and lands under a unique name ([Names](#names)).
 The landed-record retention is 7 days. A record is kept until both its landing
 time and its id timestamp are more than 7 days old. The listener answers `NAK`
 `ID_OUT_OF_WINDOW` to an offer whose id timestamp is more than 7 days old or
-more than 24 hours ahead of its own clock. Because the window is measured on
-the id timestamp and does not exceed the retention, a re-offered id inside it
-finds its record and one outside it is refused, so no id lands twice. A
+more than 24 hours ahead of its own clock. The window does not exceed the
+retention, so an offer either finds the id's landed record or is refused, and
+no id lands twice. A
 transfer still unfinished when its id leaves the window is refused at its next
 offer, and its staged data expires with the resume record.
 
@@ -573,17 +573,15 @@ closing, so the frame is not lost to a TCP reset.
 | Transport frames | encrypted and authenticated with keys that depend on both ephemeral keys and the PSK |
 
 An observer sees the preambles, frame lengths, timing and so the approximate
-file sizes. File names, metadata and content are sealed. The static keys reveal
-nothing, because each is fresh per connection.
+file sizes. File names, metadata and content are encrypted and authenticated.
+The static keys reveal nothing, because each is fresh per connection.
 
 The `psk` token mixes the PSK into the chaining key, and `Split` derives both
 transport keys from it, so the transport keys depend on the PSK as well as on
 the X25519 exchanges. Against an attacker able to break X25519, such as a
 quantum computer, confidentiality and authentication hold while the PSK stays
 secret. Version 1 has no post-quantum forward secrecy: recorded traffic, a
-later PSK compromise and a broken X25519 together expose past sessions. The
-empty handshake payloads are part of this argument, since messages 1 and 2 are
-encrypted only under keys derived from X25519.
+later PSK compromise and a broken X25519 together expose past sessions.
 
 ## Golden vectors
 

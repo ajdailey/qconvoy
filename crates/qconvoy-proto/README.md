@@ -8,7 +8,9 @@ fingerprints, name mapping, and the sender and listener state machines.
 The crate performs no I/O. It opens no socket or file, reads no clock and
 starts no thread; `qconvoy-core` supplies all of that.
 
-## Modules
+---
+
+## Map
 
 | Module | Responsibility |
 |---|---|
@@ -32,7 +34,8 @@ outputs: wire bytes to write and actions to carry out. The caller reads the
 byte or `on_message` with the message bytes. Outputs must be carried out in the
 order returned.
 
-The listener machine asks the caller for three decisions and waits for each:
+Three listener outputs need a caller decision, returned through the method in
+the Answer column:
 
 | Output | Caller work | Answer |
 |---|---|---|
@@ -74,10 +77,11 @@ any crate.
 25519 resolvers only. Its `std` feature is left off because it enables `ring`
 and `sha2`, which the cipher suite does not use.
 
-## Golden vectors
+## Testing
 
-`vectors/v1.json` at the repository root is produced by the `#[cfg(test)]`
-module `src/vectors/` from fixed keys and inputs. Two tests check it:
+The `#[cfg(test)]` module `src/vectors/` produces the golden vectors,
+`vectors/v1.json` at the repository root, from fixed keys and inputs. Two
+tests check the file:
 
 - `the_committed_vectors_match_the_generator` regenerates the file and compares
   it byte for byte.
