@@ -22,10 +22,14 @@ set "REBUILD="
 set "SUB="
 
 rem A double-clicked window closes on exit and takes the output with it.
+rem Explorer passes no arguments; PowerShell and cmd /c also put the script
+rem name in cmdcmdline, so a run with arguments never pauses.
 set "PAUSE_ON_EXIT="
+if not "%~1"=="" goto pausechecked
 setlocal EnableDelayedExpansion
 set "LINE=!cmdcmdline!"
 if /i not "!LINE:%~nx0=!"=="!LINE!" (endlocal & set "PAUSE_ON_EXIT=1") else endlocal
+:pausechecked
 
 :parse
 if "%~1"=="" goto parsed
