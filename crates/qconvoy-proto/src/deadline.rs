@@ -8,17 +8,17 @@ use std::time::Duration;
 /// Which deadline applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeadlineKind {
-    /// Listener: accept to handshake message 3.
+    /// Receiver: accept to handshake message 3.
     Handshake,
     /// Sender: connect to `WELCOME`.
     Welcome,
-    /// Listener: no message in flight.
+    /// Receiver: no message in flight.
     Idle,
-    /// Listener: `ACCEPT` to the first `DATA`.
+    /// Receiver: `ACCEPT` to the first `DATA`.
     FirstData,
-    /// Listener: gap between `DATA` frames.
+    /// Receiver: gap between `DATA` frames.
     DataGap,
-    /// Listener: last `DATA`, or `ACCEPT` with no chunk remaining, to `DIGEST`.
+    /// Receiver: last `DATA`, or `ACCEPT` with no chunk remaining, to `DIGEST`.
     Digest,
     /// Sender: `OFFER` to its reply.
     OfferReply,

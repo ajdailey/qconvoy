@@ -5,7 +5,7 @@ use std::fmt;
 /// A refusal reason defined by protocol version 1. The list is closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reason {
-    /// No version overlap; carried in the listener preamble.
+    /// No version overlap; carried in the receiver preamble.
     VersionUnsupported,
     /// The PSK proof in handshake message 3 failed.
     AuthFailed,
@@ -15,9 +15,9 @@ pub enum Reason {
     UnexpectedFrame,
     /// A deadline expired.
     Timeout,
-    /// The listener has no free session slot.
+    /// The receiver has no free session slot.
     TooManySessions,
-    /// The listener is stopping.
+    /// The receiver is stopping.
     ShuttingDown,
     /// A newer session offered the same message id.
     Displaced,
@@ -25,7 +25,7 @@ pub enum Reason {
     NameInvalid,
     /// The message id or an extra field breaks a metadata rule.
     MetadataInvalid,
-    /// The file is larger than the listener's maximum file size.
+    /// The file is larger than the receiver's maximum file size.
     TooLarge,
     /// The staging or landing file system cannot hold the remaining bytes.
     InsufficientSpace,

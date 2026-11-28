@@ -15,8 +15,8 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use log::{error, info, warn};
 use qconvoy_proto::id::MessageId;
-use qconvoy_proto::listener::LandingFailure;
 use qconvoy_proto::names::candidate;
+use qconvoy_proto::receiver::LandingFailure;
 
 use crate::clock::now_ms;
 use crate::durable::{remove, sync_parent};

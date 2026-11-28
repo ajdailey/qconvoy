@@ -1,9 +1,9 @@
-//! The listener's message state machine.
+//! The receiver's message state machine.
 //!
-//! [`ListenerMachine`] runs the sealed part of a session, from `WELCOME` to
+//! [`ReceiverMachine`] runs the sealed part of a session, from `WELCOME` to
 //! close, on plaintext frames. It performs no I/O and reads no clock. The caller
 //! performs lookups, staging, landing and timers, supplies records and results
-//! through the methods below, and carries out the returned [`Action`]s in order. [`ListenerSession`] adds the preamble, the handshake
+//! through the methods below, and carries out the returned [`Action`]s in order. [`ReceiverSession`] adds the preamble, the handshake
 //! and the transport encryption.
 
 use crate::deadline::{Deadline, DeadlineKind};
@@ -18,14 +18,14 @@ mod staging;
 #[cfg(test)]
 mod tests;
 
-pub use session::{ListenerOutput, ListenerSession};
+pub use session::{ReceiverOutput, ReceiverSession};
 
-/// Listener session states from the specification.
+/// Receiver session states from the specification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListenerState {
+pub enum ReceiverState {
     /// Waiting for the sender preamble.
     Preamble,
-    /// Handshake in progress, or authenticated and waiting for [`ListenerSession::admit`].
+    /// Handshake in progress, or authenticated and waiting for [`ReceiverSession::admit`].
     Handshake,
     /// No message in flight, including an `OFFER` waiting for its records.
     Idle,
@@ -33,15 +33,15 @@ pub enum ListenerState {
     Receiving,
     /// Every chunk staged; waiting for `DIGEST`.
     AwaitingDigest,
-    /// Verifying and landing; waiting for [`ListenerMachine::landing_finished`].
+    /// Verifying and landing; waiting for [`ReceiverMachine::landing_finished`].
     Landing,
     /// The session has ended.
     Closed,
 }
 
-/// Listener settings advertised in `WELCOME`.
+/// Receiver settings advertised in `WELCOME`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ListenerConfig {
+pub struct ReceiverConfig {
     /// Maximum file size in bytes, 0 for no limit.
     pub max_file_size: u64,
     /// Resume retention in seconds.
@@ -66,7 +66,7 @@ pub struct StagedRecord {
     pub confirmed_chunks: u64,
 }
 
-/// What another session of this listener is doing with the same id.
+/// What another session of this receiver is doing with the same id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Elsewhere {
     /// No other session holds the id.
@@ -80,7 +80,7 @@ pub enum Elsewhere {
 /// The records the caller supplies for an `OFFER`, read for its id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OfferRecords {
-    /// Listener clock, milliseconds since the Unix epoch.
+    /// Receiver clock, milliseconds since the Unix epoch.
     pub now_unix_ms: u64,
     /// Landed record, if the id is landed.
     pub landed: Option<LandedRecord>,
@@ -123,7 +123,7 @@ pub enum LandingFailure {
 pub enum Action {
     /// Send this frame.
     Send(Frame),
-    /// Look up the records of `id` and call [`ListenerMachine::resolve_offer`].
+    /// Look up the records of `id` and call [`ReceiverMachine::resolve_offer`].
     LookUp {
         /// Message id.
         id: MessageId,
@@ -133,7 +133,7 @@ pub enum Action {
     /// Discard the staged data and resume record of the id.
     Discard(MessageId),
     /// End the other session transferring the id with
-    /// [`ListenerMachine::displaced`]; it stops writing before the next action.
+    /// [`ReceiverMachine::displaced`]; it stops writing before the next action.
     Displace(MessageId),
     /// Create or reopen the staging file and resume record.
     Begin(Transfer),
@@ -147,7 +147,7 @@ pub enum Action {
         data: Vec<u8>,
     },
     /// Verify the staged bytes against `hash` and land the file, then call
-    /// [`ListenerMachine::landing_finished`]. The landing completes even if
+    /// [`ReceiverMachine::landing_finished`]. The landing completes even if
     /// the session ends first.
     Land {
         /// Message id.
@@ -178,22 +178,22 @@ enum St {
     Closed,
 }
 
-/// The sealed-phase listener state machine.
+/// The sealed-phase receiver state machine.
 #[derive(Debug)]
-pub struct ListenerMachine {
-    config: ListenerConfig,
+pub struct ReceiverMachine {
+    config: ReceiverConfig,
     st: St,
     deadline: Option<Deadline>,
 }
 
-impl ListenerMachine {
+impl ReceiverMachine {
     /// Starts in `IDLE` and returns the `WELCOME` to send.
-    pub fn start(config: ListenerConfig) -> (ListenerMachine, Vec<Action>) {
+    pub fn start(config: ReceiverConfig) -> (ReceiverMachine, Vec<Action>) {
         let welcome = Frame::Welcome {
             max_file_size: config.max_file_size,
             resume_retention_secs: config.resume_retention_secs,
         };
-        let machine = ListenerMachine {
+        let machine = ReceiverMachine {
             config,
             st: St::Idle,
             deadline: Some(Deadline::new(DeadlineKind::Idle, 0)),
@@ -202,13 +202,13 @@ impl ListenerMachine {
     }
 
     /// The current state.
-    pub fn state(&self) -> ListenerState {
+    pub fn state(&self) -> ReceiverState {
         match self.st {
-            St::Idle | St::Offered(_) => ListenerState::Idle,
-            St::Receiving(_) => ListenerState::Receiving,
-            St::AwaitingDigest(_) => ListenerState::AwaitingDigest,
-            St::Landing(_) => ListenerState::Landing,
-            St::Closed => ListenerState::Closed,
+            St::Idle | St::Offered(_) => ReceiverState::Idle,
+            St::Receiving(_) => ReceiverState::Receiving,
+            St::AwaitingDigest(_) => ReceiverState::AwaitingDigest,
+            St::Landing(_) => ReceiverState::Landing,
+            St::Closed => ReceiverState::Closed,
         }
     }
 
@@ -439,7 +439,7 @@ impl ListenerMachine {
         }
     }
 
-    /// The listener is stopping: ends the session with `SHUTTING_DOWN`.
+    /// The receiver is stopping: ends the session with `SHUTTING_DOWN`.
     pub fn shutting_down(&mut self) -> Vec<Action> {
         self.fail(Reason::ShuttingDown)
     }

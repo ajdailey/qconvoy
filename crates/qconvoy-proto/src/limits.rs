@@ -20,15 +20,15 @@ pub const MAX_EXTRA_VALUE: usize = 1024;
 pub const MAX_TEXT: usize = 512;
 /// Landed-record retention and the oldest accepted id timestamp, in milliseconds.
 pub const ID_WINDOW_PAST_MS: u64 = 7 * 24 * 3600 * 1000;
-/// Furthest an id timestamp can be ahead of the listener's clock, in milliseconds.
+/// Furthest an id timestamp can be ahead of the receiver's clock, in milliseconds.
 pub const ID_WINDOW_FUTURE_MS: u64 = 24 * 3600 * 1000;
-/// Default listener session limit.
+/// Default receiver session limit.
 pub const DEFAULT_SESSIONS: usize = 16;
 /// Connections allowed beyond the session limit.
 pub const EXTRA_CONNECTIONS: usize = 8;
-/// Advertised resume retention a listener should use, in seconds.
+/// Advertised resume retention a receiver should use, in seconds.
 pub const DEFAULT_RESUME_RETENTION_SECS: u32 = 24 * 3600;
-/// Most chunks a listener receives between staging-file syncs.
+/// Most chunks the receiver accepts between staging-file syncs.
 pub const SYNC_INTERVAL_CHUNKS: u64 = 512;
 
 /// Number of chunks in a file of `size` bytes.

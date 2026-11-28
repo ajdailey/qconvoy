@@ -284,7 +284,7 @@ fn abort_is_valid_only_while_sending() {
 }
 
 #[test]
-fn listener_protocol_violations_send_error() {
+fn receiver_protocol_violations_send_error() {
     let mut m = offered(10);
     let wrong_id = enc(Frame::Accept {
         id: MessageId::new_v7(NOW, [6; 10]),

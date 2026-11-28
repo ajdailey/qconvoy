@@ -1,10 +1,10 @@
-//! One or more tests per row of the listener state table.
+//! One or more tests per row of the receiver state table.
 
 use super::*;
 use crate::frame::ExtraField;
 
 const NOW: u64 = 1_764_288_000_000;
-const CONFIG: ListenerConfig = ListenerConfig {
+const CONFIG: ReceiverConfig = ReceiverConfig {
     max_file_size: 1 << 40,
     resume_retention_secs: 86_400,
 };
@@ -73,8 +73,8 @@ fn begin(size: u64, first_chunk: u64) -> Action {
     })
 }
 
-fn started() -> ListenerMachine {
-    let (m, actions) = ListenerMachine::start(CONFIG);
+fn started() -> ReceiverMachine {
+    let (m, actions) = ReceiverMachine::start(CONFIG);
     assert_eq!(
         actions,
         [Action::Send(Frame::Welcome {
@@ -86,7 +86,7 @@ fn started() -> ListenerMachine {
 }
 
 /// A machine in `RECEIVING` for a file of `size` bytes from chunk 0.
-fn receiving(size: u64) -> ListenerMachine {
+fn receiving(size: u64) -> ReceiverMachine {
     let mut m = started();
     assert_eq!(
         m.on_plaintext(&offer(size)),
@@ -106,16 +106,16 @@ fn an_accepted_offer_receives_every_chunk_and_lands() {
     let mut m = started();
     assert_eq!(m.deadline(), Some(Deadline::new(DeadlineKind::Idle, 0)));
     m.on_plaintext(&offer(size));
-    assert_eq!(m.state(), ListenerState::Idle);
+    assert_eq!(m.state(), ReceiverState::Idle);
     assert_eq!(m.deadline(), None);
     assert_eq!(m.resolve_offer(&records()), [begin(size, 0), accept(0)]);
-    assert_eq!(m.state(), ListenerState::Receiving);
+    assert_eq!(m.state(), ReceiverState::Receiving);
     assert_eq!(m.deadline().map(|d| d.kind), Some(DeadlineKind::FirstData));
     let staged = m.on_plaintext(&chunk(32_768));
     assert!(matches!(&staged[..], [Action::Stage { index: 0, data, .. }] if data.len() == 32_768));
     assert_eq!(m.deadline().map(|d| d.kind), Some(DeadlineKind::DataGap));
     m.on_plaintext(&chunk(10));
-    assert_eq!(m.state(), ListenerState::AwaitingDigest);
+    assert_eq!(m.state(), ReceiverState::AwaitingDigest);
     assert_eq!(m.deadline(), Some(Deadline::new(DeadlineKind::Digest, 0)));
     assert_eq!(
         m.on_plaintext(&enc(Frame::Digest([1; 32]))),
@@ -124,7 +124,7 @@ fn an_accepted_offer_receives_every_chunk_and_lands() {
             hash: [1; 32]
         }]
     );
-    assert_eq!(m.state(), ListenerState::Landing);
+    assert_eq!(m.state(), ReceiverState::Landing);
     assert_eq!(m.deadline(), None);
     assert_eq!(
         m.landing_finished(Ok("a (1).txt".to_string())),
@@ -134,13 +134,13 @@ fn an_accepted_offer_receives_every_chunk_and_lands() {
             name: b"a (1).txt".to_vec()
         })]
     );
-    assert_eq!(m.state(), ListenerState::Idle);
+    assert_eq!(m.state(), ReceiverState::Idle);
 }
 
 #[test]
 fn a_zero_byte_file_goes_straight_to_awaiting_digest() {
     let m = receiving(0);
-    assert_eq!(m.state(), ListenerState::AwaitingDigest);
+    assert_eq!(m.state(), ReceiverState::AwaitingDigest);
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn a_landed_id_with_the_same_size_is_acked_as_landed_earlier() {
             name: b"a.txt".to_vec()
         })]
     );
-    assert_eq!(m.state(), ListenerState::Idle);
+    assert_eq!(m.state(), ReceiverState::Idle);
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn refused_offers_are_naked_and_stay_idle() {
         let mut m = started();
         m.on_plaintext(&offer(size));
         assert_eq!(m.resolve_offer(&r), nak(reason), "{reason}");
-        assert_eq!(m.state(), ListenerState::Idle);
+        assert_eq!(m.state(), ReceiverState::Idle);
     }
 }
 
@@ -228,7 +228,7 @@ fn a_staged_id_resumes_from_the_confirmed_count() {
     };
     assert_eq!(m.resolve_offer(&r), [begin(size, 2), accept(2)]);
     m.on_plaintext(&chunk(32_768));
-    assert_eq!(m.state(), ListenerState::AwaitingDigest);
+    assert_eq!(m.state(), ReceiverState::AwaitingDigest);
     assert_eq!(m.deadline(), Some(Deadline::new(DeadlineKind::Digest, 2)));
 }
 
@@ -244,7 +244,7 @@ fn a_fully_staged_id_is_accepted_into_awaiting_digest() {
         ..records()
     };
     assert_eq!(m.resolve_offer(&r), [begin(32_768, 1), accept(1)]);
-    assert_eq!(m.state(), ListenerState::AwaitingDigest);
+    assert_eq!(m.state(), ReceiverState::AwaitingDigest);
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn an_id_transferring_elsewhere_is_displaced_before_accept() {
             Action::Close
         ]
     );
-    assert_eq!(old.state(), ListenerState::Closed);
+    assert_eq!(old.state(), ReceiverState::Closed);
     assert_eq!(started().displaced(), []);
 }
 
@@ -293,7 +293,7 @@ fn an_id_transferring_elsewhere_is_displaced_before_accept() {
 fn close_in_idle_ends_the_session() {
     let mut m = started();
     assert_eq!(m.on_plaintext(&enc(Frame::Close)), [Action::Close]);
-    assert_eq!(m.state(), ListenerState::Closed);
+    assert_eq!(m.state(), ReceiverState::Closed);
     assert_eq!(m.on_plaintext(&enc(Frame::Close)), []);
 }
 
@@ -310,7 +310,7 @@ fn abort_discards_or_retains_and_returns_to_idle() {
                 disposition,
             });
             assert_eq!(m.on_plaintext(&abort), std::slice::from_ref(&action));
-            assert_eq!(m.state(), ListenerState::Idle);
+            assert_eq!(m.state(), ReceiverState::Idle);
         }
     }
 }
@@ -397,7 +397,7 @@ fn landing_failures_are_naked_and_hash_mismatch_discards() {
             expected.insert(0, Action::Discard(id()));
         }
         assert_eq!(m.landing_finished(Err(failure)), expected);
-        assert_eq!(m.state(), ListenerState::Idle);
+        assert_eq!(m.state(), ReceiverState::Idle);
     }
 }
 
@@ -410,15 +410,15 @@ fn a_staging_failure_before_digest_ends_the_session_and_retains() {
     ];
     let mut m = receiving(100);
     assert_eq!(m.staging_failed(), expected);
-    assert_eq!(m.state(), ListenerState::Closed);
+    assert_eq!(m.state(), ReceiverState::Closed);
     let mut m = receiving(100);
     m.on_plaintext(&chunk(100));
-    assert_eq!(m.state(), ListenerState::AwaitingDigest);
+    assert_eq!(m.state(), ReceiverState::AwaitingDigest);
     assert_eq!(m.staging_failed(), expected);
     let mut m = receiving(0);
     m.on_plaintext(&enc(Frame::Digest([0; 32])));
     assert_eq!(m.staging_failed(), []);
-    assert_eq!(m.state(), ListenerState::Landing);
+    assert_eq!(m.state(), ReceiverState::Landing);
     assert_eq!(started().staging_failed(), []);
 }
 

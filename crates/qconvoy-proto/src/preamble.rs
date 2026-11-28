@@ -45,7 +45,7 @@ pub fn sender_preamble(versions: VersionRange) -> Preamble {
     ]
 }
 
-/// A sender preamble that gets no reply: the listener closes.
+/// A sender preamble that gets no reply: the receiver closes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SenderPreambleError {
     /// The first 4 bytes are not `QCVY`.
@@ -69,9 +69,9 @@ pub fn parse_sender_preamble(bytes: &Preamble) -> Result<VersionRange, SenderPre
     Ok(range)
 }
 
-/// The listener preamble answering `sender`: the selected version, or version 0
+/// The receiver preamble answering `sender`: the selected version, or version 0
 /// with `VERSION_UNSUPPORTED`.
-pub fn listener_preamble(sender: VersionRange, ours: VersionRange) -> (Preamble, Option<u8>) {
+pub fn receiver_preamble(sender: VersionRange, ours: VersionRange) -> (Preamble, Option<u8>) {
     let selected = sender.select(ours);
     let reason = match selected {
         Some(_) => 0,
@@ -90,37 +90,37 @@ pub fn listener_preamble(sender: VersionRange, ours: VersionRange) -> (Preamble,
     (bytes, selected)
 }
 
-/// A listener preamble the sender cannot continue from.
+/// A receiver preamble the sender cannot continue from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListenerPreambleError {
+pub enum ReceiverPreambleError {
     /// The first 4 bytes are not `QCVY`.
     WrongMagic,
-    /// The listener refused; reports both ranges.
+    /// The receiver refused; reports both ranges.
     Refused {
         /// Reason byte from the preamble.
         reason: ReasonCode,
-        /// The listener's range.
-        listener: VersionRange,
+        /// The receiver's range.
+        receiver: VersionRange,
         /// The sender's range.
         sender: VersionRange,
     },
-    /// The listener selected a version the sender did not offer.
+    /// The receiver selected a version the sender did not offer.
     BadSelection(u8),
 }
 
-/// Parses the listener preamble and returns the selected version.
-pub fn parse_listener_preamble(
+/// Parses the receiver preamble and returns the selected version.
+pub fn parse_receiver_preamble(
     bytes: &Preamble,
     ours: VersionRange,
-) -> Result<u8, ListenerPreambleError> {
+) -> Result<u8, ReceiverPreambleError> {
     if bytes[..4] != MAGIC {
-        return Err(ListenerPreambleError::WrongMagic);
+        return Err(ReceiverPreambleError::WrongMagic);
     }
     let selected = bytes[4];
     if selected == 0 {
-        return Err(ListenerPreambleError::Refused {
+        return Err(ReceiverPreambleError::Refused {
             reason: ReasonCode(bytes[5]),
-            listener: VersionRange {
+            receiver: VersionRange {
                 lowest: bytes[6],
                 highest: bytes[7],
             },
@@ -128,16 +128,16 @@ pub fn parse_listener_preamble(
         });
     }
     if selected < ours.lowest || selected > ours.highest {
-        return Err(ListenerPreambleError::BadSelection(selected));
+        return Err(ReceiverPreambleError::BadSelection(selected));
     }
     Ok(selected)
 }
 
-/// The Noise prologue: the sender preamble followed by the listener preamble.
-pub fn prologue(sender: &Preamble, listener: &Preamble) -> [u8; 16] {
+/// The Noise prologue: the sender preamble followed by the receiver preamble.
+pub fn prologue(sender: &Preamble, receiver: &Preamble) -> [u8; 16] {
     let mut p = [0u8; 16];
     p[..8].copy_from_slice(sender);
-    p[8..].copy_from_slice(listener);
+    p[8..].copy_from_slice(receiver);
     p
 }
 
@@ -163,23 +163,23 @@ mod tests {
         let mut reserved = s;
         reserved[6] = 0xff;
         assert_eq!(parse_sender_preamble(&reserved), Ok(SUPPORTED));
-        let (l, selected) = listener_preamble(SUPPORTED, SUPPORTED);
+        let (l, selected) = receiver_preamble(SUPPORTED, SUPPORTED);
         assert_eq!(selected, Some(1));
         assert_eq!(l, [0x51, 0x43, 0x56, 0x59, 1, 0, 1, 1]);
-        assert_eq!(parse_listener_preamble(&l, SUPPORTED), Ok(1));
+        assert_eq!(parse_receiver_preamble(&l, SUPPORTED), Ok(1));
         assert_eq!(&prologue(&s, &l)[..8], &s);
     }
 
     #[test]
     fn no_overlap_is_refused_with_both_ranges() {
-        let (l, selected) = listener_preamble(range(2, 3), SUPPORTED);
+        let (l, selected) = receiver_preamble(range(2, 3), SUPPORTED);
         assert_eq!(selected, None);
         assert_eq!(l, [0x51, 0x43, 0x56, 0x59, 0, 0x01, 1, 1]);
         assert_eq!(
-            parse_listener_preamble(&l, range(2, 3)),
-            Err(ListenerPreambleError::Refused {
+            parse_receiver_preamble(&l, range(2, 3)),
+            Err(ReceiverPreambleError::Refused {
                 reason: Reason::VersionUnsupported.into(),
-                listener: SUPPORTED,
+                receiver: SUPPORTED,
                 sender: range(2, 3),
             })
         );
@@ -196,12 +196,12 @@ mod tests {
             Err(SenderPreambleError::InvertedRange)
         );
         assert_eq!(
-            parse_listener_preamble(b"XCVY\x01\0\x01\x01", SUPPORTED),
-            Err(ListenerPreambleError::WrongMagic)
+            parse_receiver_preamble(b"XCVY\x01\0\x01\x01", SUPPORTED),
+            Err(ReceiverPreambleError::WrongMagic)
         );
         assert_eq!(
-            parse_listener_preamble(b"QCVY\x02\0\x01\x02", SUPPORTED),
-            Err(ListenerPreambleError::BadSelection(2))
+            parse_receiver_preamble(b"QCVY\x02\0\x01\x02", SUPPORTED),
+            Err(ReceiverPreambleError::BadSelection(2))
         );
     }
 }

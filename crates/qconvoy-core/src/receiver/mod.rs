@@ -15,7 +15,7 @@ use qconvoy_proto::key::Psk;
 use qconvoy_proto::limits::{
     DEFAULT_RESUME_RETENTION_SECS, DEFAULT_SESSIONS, EXTRA_CONNECTIONS, ID_WINDOW_PAST_MS,
 };
-use qconvoy_proto::listener::ListenerConfig;
+use qconvoy_proto::receiver::ReceiverConfig;
 
 use crate::cancel::CancelToken;
 use crate::clock::now_ms;
@@ -82,7 +82,7 @@ pub struct Received {
 /// Shared state of a running receiver.
 pub(crate) struct Ctx {
     pub psk: Psk,
-    pub config: ListenerConfig,
+    pub config: ReceiverConfig,
     pub records: Records,
     pub registry: Arc<Registry>,
     pub max_sessions: usize,
@@ -172,7 +172,7 @@ impl Receiver {
         setup("listening socket", socket.set_nonblocking(true))?;
         let ctx = Arc::new(Ctx {
             psk,
-            config: ListenerConfig {
+            config: ReceiverConfig {
                 max_file_size: settings.max_file_size,
                 resume_retention_secs: settings.resume_retention_secs,
             },

@@ -1,4 +1,4 @@
-//! One receiver connection: drives a [`ListenerSession`] from accept to close
+//! One receiver connection: drives a [`ReceiverSession`] from accept to close
 //! and carries out its actions against the registry, the staging files and
 //! the landing thread.
 
@@ -11,11 +11,11 @@ use std::time::Instant;
 use log::{debug, error, warn};
 use qconvoy_proto::deadline::DeadlineKind;
 use qconvoy_proto::id::MessageId;
-use qconvoy_proto::listener::{
-    Action, LandedRecord, LandingFailure, ListenerOutput, ListenerSession, ListenerState,
-    OfferRecords, StagedRecord, Transfer,
-};
 use qconvoy_proto::preamble::SUPPORTED;
+use qconvoy_proto::receiver::{
+    Action, LandedRecord, LandingFailure, OfferRecords, ReceiverOutput, ReceiverSession,
+    ReceiverState, StagedRecord, Transfer,
+};
 
 use super::Ctx;
 use super::registry::{SessionNo, Slot, lock};
@@ -38,7 +38,7 @@ struct Driver<'a> {
     ctx: &'a Ctx,
     no: SessionNo,
     peer: SocketAddr,
-    session: ListenerSession,
+    session: ReceiverSession,
     conn: Conn,
     jobs: Option<Sender<LandJob>>,
     accepted: Instant,
@@ -59,7 +59,7 @@ pub(super) fn run(conn: Conn, peer: SocketAddr, ctx: &Ctx, no: SessionNo, token:
         ctx,
         no,
         peer,
-        session: ListenerSession::new(ctx.psk.clone(), SUPPORTED, ctx.config),
+        session: ReceiverSession::new(ctx.psk.clone(), SUPPORTED, ctx.config),
         conn,
         jobs: ctx.job_sender(),
         accepted: now,
@@ -100,7 +100,7 @@ impl Driver<'_> {
                 self.apply(out);
                 continue;
             }
-            let polled = if self.session.state() == ListenerState::Preamble {
+            let polled = if self.session.state() == ReceiverState::Preamble {
                 self.conn.poll_preamble().map(|p| p.map(Ok))
             } else {
                 self.conn.poll_input().map(|i| i.map(Err))
@@ -131,11 +131,11 @@ impl Driver<'_> {
         })
     }
 
-    fn apply(&mut self, out: Vec<ListenerOutput>) {
-        let mut queue: VecDeque<ListenerOutput> = out.into();
+    fn apply(&mut self, out: Vec<ReceiverOutput>) {
+        let mut queue: VecDeque<ReceiverOutput> = out.into();
         while let Some(o) = queue.pop_front() {
             let more = match o {
-                ListenerOutput::Wire(bytes) => {
+                ReceiverOutput::Wire(bytes) => {
                     if !self.write_failed
                         && let Err(e) = self.conn.write(&bytes)
                     {
@@ -144,7 +144,7 @@ impl Driver<'_> {
                     }
                     Vec::new()
                 }
-                ListenerOutput::Authenticated => {
+                ReceiverOutput::Authenticated => {
                     let max = self.ctx.max_sessions;
                     self.admitted = self
                         .ctx
@@ -155,7 +155,7 @@ impl Driver<'_> {
                         .is_ok();
                     self.session.admit(self.admitted)
                 }
-                ListenerOutput::Act(action) => self.act(action),
+                ReceiverOutput::Act(action) => self.act(action),
             };
             queue.extend(more);
             if queue.is_empty() && self.write_failed && !self.closed {
@@ -165,7 +165,7 @@ impl Driver<'_> {
         self.last_input = Instant::now();
     }
 
-    fn act(&mut self, action: Action) -> Vec<ListenerOutput> {
+    fn act(&mut self, action: Action) -> Vec<ReceiverOutput> {
         match action {
             Action::Send(_) => Vec::new(),
             Action::LookUp { id, size } => {
@@ -231,7 +231,7 @@ impl Driver<'_> {
         }
     }
 
-    fn begin(&mut self, t: &Transfer) -> Vec<ListenerOutput> {
+    fn begin(&mut self, t: &Transfer) -> Vec<ReceiverOutput> {
         self.staging_failed = false;
         let slot = self.ctx.registry.claim(t.id, self.no);
         let begun = {
@@ -260,13 +260,13 @@ impl Driver<'_> {
         }
     }
 
-    fn fail_staging(&mut self, id: MessageId, e: &std::io::Error) -> Vec<ListenerOutput> {
+    fn fail_staging(&mut self, id: MessageId, e: &std::io::Error) -> Vec<ReceiverOutput> {
         error!("{}: staging {id} failed: {e}", self.peer);
         self.staging_failed = true;
         self.session.staging_failed()
     }
 
-    fn stage(&mut self, id: MessageId, index: u64, data: &[u8]) -> Vec<ListenerOutput> {
+    fn stage(&mut self, id: MessageId, index: u64, data: &[u8]) -> Vec<ReceiverOutput> {
         let Some(active) = &self.active else {
             return Vec::new();
         };
@@ -285,7 +285,7 @@ impl Driver<'_> {
         }
     }
 
-    fn land(&mut self, id: MessageId, hash: [u8; 32]) -> Vec<ListenerOutput> {
+    fn land(&mut self, id: MessageId, hash: [u8; 32]) -> Vec<ReceiverOutput> {
         let Some(active) = self.active.take() else {
             return self
                 .session
@@ -350,7 +350,7 @@ impl Driver<'_> {
         slot: &Slot,
         id: MessageId,
         failure: LandingFailure,
-    ) -> Vec<ListenerOutput> {
+    ) -> Vec<ReceiverOutput> {
         lock(slot).landing = false;
         if failure == LandingFailure::StagingFailed && !prefix_intact(&self.ctx.records, id) {
             self.ctx.records.discard(id);

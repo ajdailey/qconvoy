@@ -2,7 +2,7 @@
 
 `qconvoy-proto` implements QConvoy protocol version 1: frame layouts, the
 preamble exchange, the Noise `XXpsk3` session over `snow`, key text and
-fingerprints, name mapping, and the sender and listener state machines.
+fingerprints, name mapping, and the sender and receiver state machines.
 `PROTOCOL.md` at the repository root is the specification.
 
 The crate performs no I/O. It opens no socket or file, reads no clock and
@@ -22,24 +22,24 @@ starts no thread; `qconvoy-core` supplies all of that.
 | `key` | `Psk`, key text parse and format, `Fingerprint` |
 | `names` | Landed-name mapping and the `name (n).ext` collision candidates, each at most 255 bytes |
 | `id` | `MessageId`: UUIDv7 minting from caller-supplied time and randomness, version and window checks |
-| `listener` | `ListenerMachine` (sealed phase) and `ListenerSession` (preamble, handshake, encryption) |
+| `receiver` | `ReceiverMachine` (sealed phase) and `ReceiverSession` (preamble, handshake, encryption) |
 | `sender` | `SenderMachine` and `SenderSession`, the same split |
 | `deadline`, `limits`, `reason` | Fixed values: deadlines, limits, the closed reason list with its retry rules |
 
 ## Driving a session
 
-`ListenerSession` and `SenderSession` take the bytes the caller read and return
+`ReceiverSession` and `SenderSession` take the bytes the caller read and return
 outputs: wire bytes to write and actions to carry out. The caller reads the
 2-byte header with `framing::header`, then calls `on_refusal` with the reason
 byte or `on_message` with the message bytes. Outputs must be carried out in the
 order returned.
 
-Three listener outputs need a caller decision, returned through the method in
+Three receiver outputs need a caller decision, returned through the method in
 the Answer column:
 
 | Output | Caller work | Answer |
 |---|---|---|
-| `ListenerOutput::Authenticated` | Reserve a session slot | `admit(slot_free)` |
+| `ReceiverOutput::Authenticated` | Reserve a session slot | `admit(slot_free)` |
 | `Action::LookUp` | Read the id's landed record, resume record and other-session state; measure free space | `resolve_offer(&OfferRecords)` |
 | `Action::Land` | Compare the incremental BLAKE3 hash with the `DIGEST` hash, sync, place, record the id | `landing_finished(Ok(name))` or a `LandingFailure` |
 
@@ -56,7 +56,7 @@ Caller requirements:
 - A landing continues after its session ends. `landing_finished` then returns
   nothing, and the caller records the outcome itself.
 - Read `deadline()` after every input and re-arm the timer from it; call
-  `deadline_expired()` on expiry. The listener handshake deadline runs from
+  `deadline_expired()` on expiry. The receiver handshake deadline runs from
   accept and the sender `WELCOME` deadline from connect; neither is re-armed.
 - After `SenderAction::Accepted`, the sender calls `data` for each chunk that
   `next_chunk()` names, then `digest` with the BLAKE3 hash of the whole file,
@@ -86,7 +86,7 @@ tests check the file:
 - `the_committed_vectors_match_the_generator` regenerates the file and compares
   it byte for byte.
 - `the_committed_vectors_replay_from_their_inputs` reads only the file: it runs
-  the listener handshake from the fixed keys, checks every transport frame's
+  the receiver handshake from the fixed keys, checks every transport frame's
   nonce, ciphertext and fields, and every name mapping.
 
 Regenerate with:

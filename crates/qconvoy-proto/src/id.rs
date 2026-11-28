@@ -36,7 +36,7 @@ impl MessageId {
         u64::from_be_bytes(be)
     }
 
-    /// The listener's id checks at `OFFER`: `METADATA_INVALID` for a non-v7 id,
+    /// The receiver's id checks at `OFFER`: `METADATA_INVALID` for a non-v7 id,
     /// `ID_OUT_OF_WINDOW` for a timestamp more than 7 days before `now_unix_ms`
     /// or more than 24 hours after it.
     pub fn check(&self, now_unix_ms: u64) -> Result<(), Reason> {

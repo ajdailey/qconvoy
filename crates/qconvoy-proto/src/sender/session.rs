@@ -7,7 +7,7 @@ use crate::frame::{Disposition, Frame, Offer};
 use crate::key::Psk;
 use crate::noise::{Handshake, Role, Transport};
 use crate::preamble::{
-    ListenerPreambleError, Preamble, VersionRange, parse_listener_preamble, prologue,
+    Preamble, ReceiverPreambleError, VersionRange, parse_receiver_preamble, prologue,
     sender_preamble,
 };
 use crate::reason::ReasonCode;
@@ -74,16 +74,16 @@ impl SenderSession {
         }
     }
 
-    /// Handles the 8-byte listener preamble; returns handshake message 1.
+    /// Handles the 8-byte receiver preamble; returns handshake message 1.
     pub fn on_preamble(&mut self, bytes: &Preamble) -> Vec<SenderOutput> {
         let Phase::Preamble(psk, sent) = std::mem::replace(&mut self.phase, Phase::Closed) else {
             return Vec::new();
         };
-        match parse_listener_preamble(bytes, self.versions) {
+        match parse_receiver_preamble(bytes, self.versions) {
             Ok(_) => {}
-            Err(ListenerPreambleError::Refused {
-                listener, sender, ..
-            }) => return ended(SessionEnd::VersionRefused { listener, sender }),
+            Err(ReceiverPreambleError::Refused {
+                receiver, sender, ..
+            }) => return ended(SessionEnd::VersionRefused { receiver, sender }),
             Err(_) => return ended(SessionEnd::BadPeer),
         }
         let started = Handshake::new(Role::Sender, &psk, &prologue(&sent, bytes))
@@ -97,7 +97,7 @@ impl SenderSession {
         }
     }
 
-    /// Handles a cleartext refusal: reported as the listener's stated reason.
+    /// Handles a cleartext refusal: reported as the receiver's stated reason.
     pub fn on_refusal(&mut self, reason: u8) -> Vec<SenderOutput> {
         let end = SessionEnd::Refused(ReasonCode(reason));
         match std::mem::replace(&mut self.phase, Phase::Closed) {

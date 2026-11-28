@@ -1,6 +1,6 @@
 [package]
 name = "qconvoy-core"
-description = "QConvoy transport, listener, sender, records, configuration and key files"
+description = "QConvoy transport, receiver, sender, records, configuration and key files"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

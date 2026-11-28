@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use qconvoy_proto::id::MessageId;
-use qconvoy_proto::listener::Elsewhere;
+use qconvoy_proto::receiver::Elsewhere;
 
 use crate::staging::Staging;
 

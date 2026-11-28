@@ -1,14 +1,14 @@
-//! Sender and listener sessions driven against each other in memory,
-//! covering the preamble and handshake rows of the listener state table.
+//! Sender and receiver sessions driven against each other in memory,
+//! covering the preamble and handshake rows of the receiver state table.
 
 use crate::framing::{Header, header};
 use crate::key::Psk;
-use crate::listener::{Action, ListenerConfig, ListenerOutput, ListenerSession, ListenerState};
 use crate::preamble::{Preamble, SUPPORTED, VersionRange};
 use crate::reason::{Reason, ReasonCode};
+use crate::receiver::{Action, ReceiverConfig, ReceiverOutput, ReceiverSession, ReceiverState};
 use crate::sender::{SenderAction, SenderOutput, SenderSession, SenderState, SessionEnd};
 
-const CONFIG: ListenerConfig = ListenerConfig {
+const CONFIG: ReceiverConfig = ReceiverConfig {
     max_file_size: 0,
     resume_retention_secs: 86_400,
 };
@@ -28,10 +28,10 @@ fn split(bytes: &[u8]) -> Wire {
     }
 }
 
-fn l_wire(out: &[ListenerOutput]) -> Vec<Vec<u8>> {
+fn l_wire(out: &[ReceiverOutput]) -> Vec<Vec<u8>> {
     out.iter()
         .filter_map(|o| match o {
-            ListenerOutput::Wire(w) => Some(w.clone()),
+            ReceiverOutput::Wire(w) => Some(w.clone()),
             _ => None,
         })
         .collect()
@@ -46,7 +46,7 @@ fn s_wire(out: &[SenderOutput]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn to_listener(l: &mut ListenerSession, wire: &[u8]) -> Vec<ListenerOutput> {
+fn to_receiver(l: &mut ReceiverSession, wire: &[u8]) -> Vec<ReceiverOutput> {
     match split(wire) {
         Wire::Refusal(r) => l.on_refusal(r),
         Wire::Message(m) => l.on_message(&m),
@@ -60,25 +60,25 @@ fn to_sender(s: &mut SenderSession, wire: &[u8]) -> Vec<SenderOutput> {
     }
 }
 
-fn preambles(s_psk: Psk, l_psk: Psk) -> (SenderSession, ListenerSession, Vec<u8>) {
+fn preambles(s_psk: Psk, l_psk: Psk) -> (SenderSession, ReceiverSession, Vec<u8>) {
     let (mut s, s_pre) = SenderSession::new(s_psk, SUPPORTED);
-    let mut l = ListenerSession::new(l_psk, SUPPORTED, CONFIG);
-    assert_eq!(l.state(), ListenerState::Preamble);
+    let mut l = ReceiverSession::new(l_psk, SUPPORTED, CONFIG);
+    assert_eq!(l.state(), ReceiverState::Preamble);
     let out = l.on_preamble(&s_pre);
-    assert_eq!(l.state(), ListenerState::Handshake);
+    assert_eq!(l.state(), ReceiverState::Handshake);
     let l_pre: Preamble = l_wire(&out)[0].as_slice().try_into().unwrap();
     let m1 = s_wire(&s.on_preamble(&l_pre)).remove(0);
     assert_eq!(s.state(), SenderState::Handshake);
     (s, l, m1)
 }
 
-/// Runs the handshake to the point where the listener has read message 3.
-fn handshake(s_psk: Psk, l_psk: Psk) -> (SenderSession, ListenerSession, Vec<ListenerOutput>) {
+/// Runs the handshake to the point where the receiver has read message 3.
+fn handshake(s_psk: Psk, l_psk: Psk) -> (SenderSession, ReceiverSession, Vec<ReceiverOutput>) {
     let (mut s, mut l, m1) = preambles(s_psk, l_psk);
-    let m2 = l_wire(&to_listener(&mut l, &m1)).remove(0);
+    let m2 = l_wire(&to_receiver(&mut l, &m1)).remove(0);
     let m3 = s_wire(&to_sender(&mut s, &m2)).remove(0);
     assert_eq!(s.state(), SenderState::AwaitingWelcome);
-    let out = to_listener(&mut l, &m3);
+    let out = to_receiver(&mut l, &m3);
     (s, l, out)
 }
 
@@ -86,16 +86,16 @@ fn psk(b: u8) -> Psk {
     Psk::from_bytes([b; 32])
 }
 
-fn close() -> ListenerOutput {
-    ListenerOutput::Act(Action::Close)
+fn close() -> ReceiverOutput {
+    ReceiverOutput::Act(Action::Close)
 }
 
 #[test]
 fn a_session_opens_and_closes() {
     let (mut s, mut l, out) = handshake(psk(1), psk(1));
-    assert_eq!(out, [ListenerOutput::Authenticated]);
+    assert_eq!(out, [ReceiverOutput::Authenticated]);
     let welcome = l_wire(&l.admit(true)).remove(0);
-    assert_eq!(l.state(), ListenerState::Idle);
+    assert_eq!(l.state(), ReceiverState::Idle);
     let out = to_sender(&mut s, &welcome);
     assert!(matches!(
         &out[..],
@@ -103,8 +103,8 @@ fn a_session_opens_and_closes() {
     ));
     assert_eq!(s.state(), SenderState::Idle);
     let close_frame = s.close().unwrap();
-    assert_eq!(to_listener(&mut l, &close_frame), [close()]);
-    assert_eq!(l.state(), ListenerState::Closed);
+    assert_eq!(to_receiver(&mut l, &close_frame), [close()]);
+    assert_eq!(l.state(), ReceiverState::Closed);
 }
 
 #[test]
@@ -152,13 +152,13 @@ fn a_welcome_that_fails_to_decrypt_is_auth_failed() {
 }
 
 #[test]
-fn a_frame_that_fails_to_decrypt_ends_the_listener_session_silently() {
+fn a_frame_that_fails_to_decrypt_ends_the_receiver_session_silently() {
     let (mut s, mut l, _) = handshake(psk(1), psk(1));
     let welcome = l_wire(&l.admit(true)).remove(0);
     to_sender(&mut s, &welcome);
     let mut frame = s.close().unwrap();
     frame[2] ^= 1;
-    assert_eq!(to_listener(&mut l, &frame), [close()]);
+    assert_eq!(to_receiver(&mut l, &frame), [close()]);
 }
 
 #[test]
@@ -166,19 +166,19 @@ fn a_bad_handshake_message_is_malformed_in_cleartext() {
     let (_, mut l, mut m1) = preambles(psk(1), psk(1));
     m1.truncate(30);
     m1[1] = 28;
-    let out = to_listener(&mut l, &m1);
+    let out = to_receiver(&mut l, &m1);
     assert_eq!(l_wire(&out), [vec![0, 0, 0x10]]);
-    assert_eq!(l.state(), ListenerState::Closed);
+    assert_eq!(l.state(), ReceiverState::Closed);
     let (_, mut l, _) = preambles(psk(1), psk(1));
     assert_eq!(l_wire(&l.on_refusal(0x12)), [vec![0, 0, 0x10]]);
 }
 
 #[test]
 fn version_and_magic_failures_follow_the_preamble_rows() {
-    let mut l = ListenerSession::new(psk(1), SUPPORTED, CONFIG);
+    let mut l = ReceiverSession::new(psk(1), SUPPORTED, CONFIG);
     let out = l.on_preamble(b"QCVY\x02\x03\0\0");
     assert_eq!(l_wire(&out), [b"QCVY\x00\x01\x01\x01".to_vec()]);
-    assert_eq!(l.state(), ListenerState::Closed);
+    assert_eq!(l.state(), ReceiverState::Closed);
     let (mut s, _) = SenderSession::new(
         psk(1),
         VersionRange {
@@ -191,7 +191,7 @@ fn version_and_magic_failures_follow_the_preamble_rows() {
         refused,
         [SenderOutput::Act(SenderAction::Ended(
             SessionEnd::VersionRefused {
-                listener: SUPPORTED,
+                receiver: SUPPORTED,
                 sender: VersionRange {
                     lowest: 2,
                     highest: 3
@@ -200,14 +200,14 @@ fn version_and_magic_failures_follow_the_preamble_rows() {
         ))]
     );
     for bad in [b"QCVZ\x01\x01\0\0", b"QCVY\x02\x01\0\0"] {
-        let mut l = ListenerSession::new(psk(1), SUPPORTED, CONFIG);
+        let mut l = ReceiverSession::new(psk(1), SUPPORTED, CONFIG);
         assert_eq!(l.on_preamble(bad), [close()]);
     }
 }
 
 #[test]
 fn handshake_deadline_and_shutdown_refuse_in_cleartext() {
-    let mut l = ListenerSession::new(psk(1), SUPPORTED, CONFIG);
+    let mut l = ReceiverSession::new(psk(1), SUPPORTED, CONFIG);
     assert_eq!(l.deadline_expired(), [close()]);
     let (_, mut l, _) = preambles(psk(1), psk(1));
     assert_eq!(l_wire(&l.deadline_expired()), [vec![0, 0, 0x12]]);

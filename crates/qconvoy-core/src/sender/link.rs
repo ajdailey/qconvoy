@@ -445,9 +445,9 @@ pub fn describe_end(end: &SessionEnd) -> String {
     match end {
         SessionEnd::Closed => "closed".into(),
         SessionEnd::Refused(code) => format!("refused: {}", describe_code(*code)),
-        SessionEnd::VersionRefused { listener, sender } => format!(
+        SessionEnd::VersionRefused { receiver, sender } => format!(
             "no common protocol version (receiver {}-{}, sender {}-{})",
-            listener.lowest, listener.highest, sender.lowest, sender.highest
+            receiver.lowest, receiver.highest, sender.lowest, sender.highest
         ),
         SessionEnd::Sent(r) => format!("receiver broke the protocol ({r})"),
         SessionEnd::BadPeer => "not a QConvoy receiver, or the handshake failed".into(),

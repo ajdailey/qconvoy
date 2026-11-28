@@ -16,7 +16,7 @@ On Windows it calls `qconvoy-sys` for key-file ACLs.
 | Module | Responsibility |
 |---|---|
 | `receiver` | `Receiver::bind` and `start`: directories, recovery, pruning, the accept loop, connection and session limits |
-| `receiver::session` | One connection: drives `ListenerSession` and carries out its actions |
+| `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
 | `staging` | `Staging`: chunk writes, the sync every 512 chunks, the resume record, the incremental hash; `prefix_intact` |
 | `landing` | The landing thread: create-only placement, the landed record, crash recovery; `probe` chooses the placement mode |

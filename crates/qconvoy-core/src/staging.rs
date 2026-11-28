@@ -6,7 +6,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::limits::{CHUNK_SIZE, SYNC_INTERVAL_CHUNKS, chunk_count};
-use qconvoy_proto::listener::Transfer;
+use qconvoy_proto::receiver::Transfer;
 
 use crate::clock::now_ms;
 use crate::records::{Records, ResumeEntry};

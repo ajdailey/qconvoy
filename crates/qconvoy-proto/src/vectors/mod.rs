@@ -12,7 +12,7 @@ use crate::id::MessageId;
 use crate::key::Psk;
 use crate::names::{candidate, landed_name};
 use crate::noise::{Handshake, MESSAGE_LENS, PROTOCOL_NAME, Role, Transport};
-use crate::preamble::{SUPPORTED, VersionRange, listener_preamble, prologue, sender_preamble};
+use crate::preamble::{SUPPORTED, VersionRange, prologue, receiver_preamble, sender_preamble};
 use crate::reason::Reason;
 
 mod describe;
@@ -20,7 +20,7 @@ mod transcripts;
 
 use describe::{fields, hex, unhex};
 
-/// Listener clock and id timestamp in the vectors: 2026-11-28T00:00:00Z.
+/// Receiver clock and id timestamp in the vectors: 2026-11-28T00:00:00Z.
 pub const NOW: u64 = 1_795_824_000_000;
 /// The generated file: one full chunk and a short last chunk.
 pub const FILE_SIZE: u64 = 32_768 + 1000;
@@ -47,21 +47,21 @@ struct Inputs {
     wrong_psk: Psk,
     sender_static: [u8; 32],
     sender_ephemeral: [u8; 32],
-    listener_static: [u8; 32],
-    listener_ephemeral: [u8; 32],
+    receiver_static: [u8; 32],
+    receiver_ephemeral: [u8; 32],
     prologue: [u8; 16],
 }
 
 fn inputs() -> Inputs {
     let s = sender_preamble(SUPPORTED);
-    let (l, _) = listener_preamble(SUPPORTED, SUPPORTED);
+    let (l, _) = receiver_preamble(SUPPORTED, SUPPORTED);
     Inputs {
         psk: Psk::from_bytes(seq(0x00)),
         wrong_psk: Psk::from_bytes(seq(0xa0)),
         sender_static: seq(0x20),
         sender_ephemeral: seq(0x40),
-        listener_static: seq(0x60),
-        listener_ephemeral: seq(0x80),
+        receiver_static: seq(0x60),
+        receiver_ephemeral: seq(0x80),
         prologue: prologue(&s, &l),
     }
 }
@@ -75,11 +75,11 @@ fn handshakes(i: &Inputs, sender_psk: &Psk) -> (Handshake, Handshake) {
         &i.sender_ephemeral,
     );
     let l = Handshake::with_fixed_keys(
-        Role::Listener,
+        Role::Receiver,
         &i.psk,
         &i.prologue,
-        &i.listener_static,
-        &i.listener_ephemeral,
+        &i.receiver_static,
+        &i.receiver_ephemeral,
     );
     (s.unwrap(), l.unwrap())
 }
@@ -129,18 +129,18 @@ fn keys(i: &Inputs) -> Value {
 
 fn preambles(i: &Inputs) -> Value {
     let s = sender_preamble(SUPPORTED);
-    let (l, _) = listener_preamble(SUPPORTED, SUPPORTED);
+    let (l, _) = receiver_preamble(SUPPORTED, SUPPORTED);
     let other = VersionRange {
         lowest: 2,
         highest: 3,
     };
-    let (refused, selected) = listener_preamble(other, SUPPORTED);
+    let (refused, selected) = receiver_preamble(other, SUPPORTED);
     assert_eq!(selected, None);
     json!({
         "sender": hex(&s),
-        "listener": hex(&l),
+        "receiver": hex(&l),
         "prologue": hex(&i.prologue),
-        "version_unsupported": {"sender": hex(&sender_preamble(other)), "listener": hex(&refused)},
+        "version_unsupported": {"sender": hex(&sender_preamble(other)), "receiver": hex(&refused)},
     })
 }
 
@@ -207,9 +207,9 @@ fn transport_frames(st: &mut Transport, lt: &mut Transport, content: &[u8]) -> V
         .zip(to_sender)
         .map(|(frame, to_sender)| {
             let (tx, rx, direction) = if to_sender {
-                (&mut *lt, &mut *st, "listener_to_sender")
+                (&mut *lt, &mut *st, "receiver_to_sender")
             } else {
-                (&mut *st, &mut *lt, "sender_to_listener")
+                (&mut *st, &mut *lt, "sender_to_receiver")
             };
             let plaintext = frame.encode().unwrap();
             let nonce = tx.sending_nonce();
@@ -269,18 +269,18 @@ fn negative_cases(i: &Inputs, welcome_wire: &[u8]) -> Value {
 
     json!([
         {"case": "message 3 under a wrong PSK", "sender_psk": hex(i.wrong_psk.as_bytes()),
-         "message3": hex(&m3), "listener_reply": hex(&crate::framing::refusal(Reason::AuthFailed)), "then": "close"},
+         "message3": hex(&m3), "receiver_reply": hex(&crate::framing::refusal(Reason::AuthFailed)), "then": "close"},
         {"case": "tampered tag", "description": "WELCOME wire with the last tag byte xor 01",
          "wire": hex(&tampered), "expected": "decryption fails; the sender closes with no reply"},
         {"case": "truncated frame", "description": "OFFER plaintext missing its final byte, the first sender transport message",
          "nonce": 0, "plaintext": hex(&truncated), "wire": hex(&truncated_wire),
-         "listener_reply_plaintext": hex(&malformed_reply.encode().unwrap()), "then": "close"},
+         "receiver_reply_plaintext": hex(&malformed_reply.encode().unwrap()), "then": "close"},
         {"case": "cleartext refusal", "wire": hex(&crate::framing::refusal(Reason::Timeout)),
          "expected": "the sender reports TIMEOUT and closes"},
-        {"case": "wrong magic", "sender_preamble": hex(b"QCVZ\x01\x01\0\0"), "expected": "the listener closes with no reply"},
-        {"case": "inverted version range", "sender_preamble": hex(b"QCVY\x02\x01\0\0"), "expected": "the listener closes with no reply"},
+        {"case": "wrong magic", "sender_preamble": hex(b"QCVZ\x01\x01\0\0"), "expected": "the receiver closes with no reply"},
+        {"case": "inverted version range", "sender_preamble": hex(b"QCVY\x02\x01\0\0"), "expected": "the receiver closes with no reply"},
         {"case": "non-empty handshake payload", "description": "message 1 with the 1-byte payload 78",
-         "message1": hex(&payload_m1), "listener_reply": hex(&crate::framing::refusal(Reason::MalformedFrame)), "then": "close"},
+         "message1": hex(&payload_m1), "receiver_reply": hex(&crate::framing::refusal(Reason::MalformedFrame)), "then": "close"},
     ])
 }
 
@@ -352,8 +352,8 @@ fn generate() -> String {
         "fixed_handshake_inputs": {
             "sender_static_private": hex(&i.sender_static),
             "sender_ephemeral_private": hex(&i.sender_ephemeral),
-            "listener_static_private": hex(&i.listener_static),
-            "listener_ephemeral_private": hex(&i.listener_ephemeral),
+            "receiver_static_private": hex(&i.receiver_static),
+            "receiver_ephemeral_private": hex(&i.receiver_ephemeral),
         },
         "preambles": preambles(&i),
         "handshake": {
@@ -371,7 +371,7 @@ fn generate() -> String {
         "negative_cases": negative_cases(&i, &welcome_wire),
         "names": names(),
         "transcripts": {
-            "listener_config": {
+            "receiver_config": {
                 "max_file_size": transcripts::CONFIG.max_file_size,
                 "resume_retention_secs": transcripts::CONFIG.resume_retention_secs,
             },
@@ -419,11 +419,11 @@ fn the_committed_vectors_replay_from_their_inputs() {
     );
     let prologue: [u8; 16] = get("/preambles/prologue").try_into().unwrap();
     let mut l = Handshake::with_fixed_keys(
-        Role::Listener,
+        Role::Receiver,
         &psk,
         &prologue,
-        &key("/fixed_handshake_inputs/listener_static_private"),
-        &key("/fixed_handshake_inputs/listener_ephemeral_private"),
+        &key("/fixed_handshake_inputs/receiver_static_private"),
+        &key("/fixed_handshake_inputs/receiver_ephemeral_private"),
     )
     .unwrap();
     l.read_message(&get("/handshake/message1")[2..]).unwrap();
@@ -434,7 +434,7 @@ fn the_committed_vectors_replay_from_their_inputs() {
     for f in v["transport_frames"].as_array().unwrap() {
         let wire = unhex(f["wire"].as_str().unwrap());
         let plaintext = unhex(f["plaintext"].as_str().unwrap());
-        if f["direction"] == "sender_to_listener" {
+        if f["direction"] == "sender_to_receiver" {
             assert_eq!(lt.receiving_nonce(), f["nonce"].as_u64().unwrap());
             assert_eq!(lt.open(&wire[2..]).unwrap(), plaintext);
         } else {

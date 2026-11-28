@@ -26,7 +26,7 @@ pub enum Role {
     /// The initiator.
     Sender,
     /// The responder.
-    Listener,
+    Receiver,
 }
 
 /// A local failure inside `snow`: parameter setup, key generation, or a call
@@ -147,7 +147,7 @@ fn build(
         .map_err(|_| NoiseError("handshake parameters"))?;
     let state = match role {
         Role::Sender => builder.build_initiator(),
-        Role::Listener => builder.build_responder(),
+        Role::Receiver => builder.build_responder(),
     }
     .map_err(|_| NoiseError("build handshake"))?;
     Ok(Handshake { state, next: 0 })
@@ -201,15 +201,15 @@ impl Transport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preamble::{SUPPORTED, listener_preamble, prologue, sender_preamble};
+    use crate::preamble::{SUPPORTED, prologue, receiver_preamble, sender_preamble};
 
-    fn pair(sender_psk: &Psk, listener_psk: &Psk) -> (Handshake, Handshake) {
+    fn pair(sender_psk: &Psk, receiver_psk: &Psk) -> (Handshake, Handshake) {
         let s = sender_preamble(SUPPORTED);
-        let (l, _) = listener_preamble(SUPPORTED, SUPPORTED);
+        let (l, _) = receiver_preamble(SUPPORTED, SUPPORTED);
         let p = prologue(&s, &l);
         (
             Handshake::new(Role::Sender, sender_psk, &p).unwrap(),
-            Handshake::new(Role::Listener, listener_psk, &p).unwrap(),
+            Handshake::new(Role::Receiver, receiver_psk, &p).unwrap(),
         )
     }
 

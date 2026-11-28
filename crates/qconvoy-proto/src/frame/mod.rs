@@ -2,7 +2,7 @@
 //!
 //! Decoding checks layout and the limits whose violation is `MALFORMED_FRAME`.
 //! The `OFFER` metadata rules, whose violation is `NAK`, are in
-//! [`crate::offer`]. The listener state machine checks the expected `DATA` length.
+//! [`crate::offer`]. The receiver state machine checks the expected `DATA` length.
 
 use std::fmt;
 
@@ -16,25 +16,25 @@ mod tests;
 /// The first plaintext byte of a transport frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameType {
-    /// `0x10`, listener to sender.
+    /// `0x10`, receiver to sender.
     Welcome,
-    /// `0x11`, sender to listener.
+    /// `0x11`, sender to receiver.
     Offer,
-    /// `0x12`, listener to sender.
+    /// `0x12`, receiver to sender.
     Accept,
-    /// `0x13`, sender to listener.
+    /// `0x13`, sender to receiver.
     Data,
-    /// `0x14`, sender to listener.
+    /// `0x14`, sender to receiver.
     Abort,
-    /// `0x15`, listener to sender.
+    /// `0x15`, receiver to sender.
     Ack,
-    /// `0x16`, listener to sender.
+    /// `0x16`, receiver to sender.
     Nak,
     /// `0x17`, either direction.
     Close,
     /// `0x18`, either direction.
     Error,
-    /// `0x19`, sender to listener.
+    /// `0x19`, sender to receiver.
     Digest,
 }
 
@@ -81,7 +81,7 @@ impl FrameType {
     }
 }
 
-/// What the listener does with the staged data on `ABORT`.
+/// What the receiver does with the staged data on `ABORT`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Disposition {
     /// 0: discard it.
@@ -108,7 +108,7 @@ pub struct ExtraField {
     pub value: Vec<u8>,
 }
 
-/// The fields of `OFFER`. Name and extra fields are raw bytes; the listener
+/// The fields of `OFFER`. Name and extra fields are raw bytes; the receiver
 /// validates them with [`crate::offer::check`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {

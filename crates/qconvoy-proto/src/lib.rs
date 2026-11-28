@@ -12,7 +12,6 @@ pub mod framing;
 pub mod id;
 pub mod key;
 pub mod limits;
-pub mod listener;
 #[cfg(test)]
 mod loopback;
 pub mod names;
@@ -20,6 +19,7 @@ pub mod noise;
 pub mod offer;
 pub mod preamble;
 pub mod reason;
+pub mod receiver;
 pub mod sender;
 #[cfg(test)]
 mod vectors;

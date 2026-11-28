@@ -1,10 +1,10 @@
-//! JSON descriptions of frames and listener actions for the vector file.
+//! JSON descriptions of frames and receiver actions for the vector file.
 
 use serde_json::{Value, json};
 
 use crate::frame::{Disposition, Frame, Landed};
-use crate::listener::{Action, ListenerState};
 use crate::reason::ReasonCode;
+use crate::receiver::{Action, ReceiverState};
 
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -113,14 +113,14 @@ pub fn action(action: &Action) -> Value {
     }
 }
 
-pub fn state(state: ListenerState) -> &'static str {
+pub fn state(state: ReceiverState) -> &'static str {
     match state {
-        ListenerState::Preamble => "PREAMBLE",
-        ListenerState::Handshake => "HANDSHAKE",
-        ListenerState::Idle => "IDLE",
-        ListenerState::Receiving => "RECEIVING",
-        ListenerState::AwaitingDigest => "AWAITING_DIGEST",
-        ListenerState::Landing => "LANDING",
-        ListenerState::Closed => "closed",
+        ReceiverState::Preamble => "PREAMBLE",
+        ReceiverState::Handshake => "HANDSHAKE",
+        ReceiverState::Idle => "IDLE",
+        ReceiverState::Receiving => "RECEIVING",
+        ReceiverState::AwaitingDigest => "AWAITING_DIGEST",
+        ReceiverState::Landing => "LANDING",
+        ReceiverState::Closed => "closed",
     }
 }

@@ -1,5 +1,5 @@
-//! Listener transcripts: plaintext frames and caller inputs with the replies
-//! and actions the listener state machine produces.
+//! Receiver transcripts: plaintext frames and caller inputs with the replies
+//! and actions the receiver state machine produces.
 
 use serde_json::{Value, json};
 
@@ -7,24 +7,24 @@ use super::describe::{action, frame, state};
 use super::{FILE_SIZE, NOW, file, id};
 use crate::frame::{Disposition, Frame, Offer};
 use crate::limits::CHUNK_SIZE;
-use crate::listener::{
-    Elsewhere, LandedRecord, LandingFailure, ListenerConfig, ListenerMachine, OfferRecords,
+use crate::receiver::{
+    Elsewhere, LandedRecord, LandingFailure, OfferRecords, ReceiverConfig, ReceiverMachine,
     StagedRecord,
 };
 
-pub const CONFIG: ListenerConfig = ListenerConfig {
+pub const CONFIG: ReceiverConfig = ReceiverConfig {
     max_file_size: 0,
     resume_retention_secs: 86_400,
 };
 
 struct Session {
-    machine: ListenerMachine,
+    machine: ReceiverMachine,
     steps: Vec<Value>,
 }
 
 impl Session {
     fn new() -> Session {
-        let (machine, actions) = ListenerMachine::start(CONFIG);
+        let (machine, actions) = ReceiverMachine::start(CONFIG);
         let mut s = Session {
             machine,
             steps: Vec::new(),
@@ -33,7 +33,7 @@ impl Session {
         s
     }
 
-    fn push(&mut self, input: Value, actions: &[crate::listener::Action]) {
+    fn push(&mut self, input: Value, actions: &[crate::receiver::Action]) {
         self.steps.push(json!({
             "input": input,
             "actions": actions.iter().map(action).collect::<Vec<_>>(),

@@ -24,7 +24,7 @@ pub use session::{SenderOutput, SenderSession};
 /// Sender session states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SenderState {
-    /// Waiting for the listener preamble.
+    /// Waiting for the receiver preamble.
     Preamble,
     /// Handshake in progress.
     Handshake,
@@ -42,12 +42,12 @@ pub enum SenderState {
     Closed,
 }
 
-/// The listener settings from `WELCOME`.
+/// The receiver settings from `WELCOME`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Welcome {
     /// Maximum file size in bytes, 0 for no limit.
     pub max_file_size: u64,
-    /// How long the listener keeps staged data for resume, in seconds.
+    /// How long the receiver keeps staged data for resume, in seconds.
     pub resume_retention_secs: u32,
 }
 
@@ -74,9 +74,9 @@ pub enum Outcome {
 /// Why a message failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
-    /// The listener refused it with this reason.
+    /// The receiver refused it with this reason.
     Refused(ReasonCode),
-    /// The listener broke the protocol; this sender sent `ERROR` with this reason.
+    /// The receiver broke the protocol; this sender sent `ERROR` with this reason.
     Protocol(Reason),
 }
 
@@ -87,16 +87,16 @@ pub enum SessionEnd {
     Closed,
     /// `ERROR` or a cleartext refusal received with this reason.
     Refused(ReasonCode),
-    /// No common version; the listener's range is reported.
+    /// No common version; the receiver's range is reported.
     VersionRefused {
-        /// The listener's range.
-        listener: VersionRange,
+        /// The receiver's range.
+        receiver: VersionRange,
         /// This sender's range.
         sender: VersionRange,
     },
     /// This sender sent `ERROR` with this reason.
     Sent(Reason),
-    /// The peer is not a QConvoy listener, or broke the handshake.
+    /// The peer is not a QConvoy receiver, or broke the handshake.
     BadPeer,
     /// `WELCOME` failed to decrypt: the two ends hold different keys.
     AuthFailed,
@@ -281,7 +281,7 @@ impl SenderMachine {
         Ok(Frame::Close)
     }
 
-    /// Handles one decrypted frame from the listener.
+    /// Handles one decrypted frame from the receiver.
     pub fn on_plaintext(&mut self, plaintext: &[u8]) -> Vec<SenderAction> {
         if matches!(self.st, St::Closed) {
             return Vec::new();
