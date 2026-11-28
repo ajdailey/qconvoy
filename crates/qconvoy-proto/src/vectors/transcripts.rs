@@ -78,6 +78,16 @@ impl Session {
         self.push(input, &actions);
     }
 
+    fn displaced(&mut self) {
+        let actions = self.machine.displaced();
+        self.push(json!("displaced"), &actions);
+    }
+
+    fn staging_failed(&mut self) {
+        let actions = self.machine.staging_failed();
+        self.push(json!("staging_failed"), &actions);
+    }
+
     fn lost(&mut self) {
         let actions = self.machine.connection_lost();
         self.push(json!("connection_lost"), &actions);
@@ -205,6 +215,44 @@ pub fn transcripts() -> Value {
     s.receive(&digest(&resized));
     s.landed(Ok("report.bin"));
     out.push(json!({"name": "size change restarts from chunk 0", "sessions": [interrupted(6, &original), s.done()]}));
+
+    let mut first = Session::new();
+    first.receive(&offer(7, FILE_SIZE, "report.bin"));
+    first.records(&records());
+    first.chunk("generated_file", &original, 0);
+    let mut s = Session::new();
+    s.receive(&offer(7, FILE_SIZE, "report.bin"));
+    s.records(&OfferRecords {
+        elsewhere: Elsewhere::Transferring,
+        ..staged(FILE_SIZE, 1)
+    });
+    first.displaced();
+    s.chunk("generated_file", &original, 1);
+    s.receive(&digest(&original));
+    s.landed(Ok("report.bin"));
+    out.push(json!({
+        "name": "displacement",
+        "order": "session 2's records step returns Displace; the caller ends session 1 with displaced before it writes session 2's ACCEPT",
+        "sessions": [first.done(), s.done()],
+    }));
+
+    let mut first = Session::new();
+    first.receive(&offer(8, FILE_SIZE, "report.bin"));
+    first.records(&records());
+    first.chunk("generated_file", &original, 0);
+    first.chunk("generated_file", &original, 1);
+    first.staging_failed();
+    let mut s = Session::new();
+    s.receive(&offer(8, FILE_SIZE, "report.bin"));
+    s.records(&staged(FILE_SIZE, 1));
+    s.chunk("generated_file", &original, 1);
+    s.receive(&digest(&original));
+    s.landed(Ok("report.bin"));
+    out.push(json!({
+        "name": "staging failure mid-transfer",
+        "order": "writing chunk 1 failed with chunk 0 confirmed; session 2 resumes from chunk 1",
+        "sessions": [first.done(), s.done()],
+    }));
 
     Value::Array(out)
 }

@@ -15,6 +15,7 @@ use crate::offer;
 use crate::reason::Reason;
 
 mod session;
+mod staging;
 #[cfg(test)]
 mod tests;
 
@@ -112,7 +113,7 @@ pub struct Transfer {
 pub enum LandingFailure {
     /// The staged bytes do not hash to the `DIGEST` hash.
     HashMismatch,
-    /// Writing or syncing the staging file failed.
+    /// A staging write or sync failed after `DIGEST`, including the final sync.
     StagingFailed,
     /// Placing the file in the landing directory failed.
     LandingFailed,

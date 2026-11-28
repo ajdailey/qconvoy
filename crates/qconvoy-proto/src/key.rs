@@ -49,13 +49,21 @@ impl Psk {
         Ok(Psk(key))
     }
 
-    /// Key text with lowercase digits and no line ending; a key file adds one.
+    /// Key text with lowercase digits and no line ending, for display.
     pub fn to_key_text(&self) -> String {
         let mut text = String::with_capacity(PREFIX.len() + 64);
         text.push_str(PREFIX);
         for byte in self.0 {
             text.push_str(&format!("{byte:02x}"));
         }
+        text
+    }
+
+    /// Key text as a writer emits it to a file or a clipboard: [`Self::to_key_text`]
+    /// followed by exactly one LF.
+    pub fn to_key_line(&self) -> String {
+        let mut text = self.to_key_text();
+        text.push('\n');
         text
     }
 
@@ -117,6 +125,8 @@ mod tests {
             "qconvoy-key-v1:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
         );
         assert_eq!(Psk::parse(&text), Ok(key()));
+        assert_eq!(key().to_key_line(), format!("{text}\n"));
+        assert_eq!(Psk::parse(&key().to_key_line()), Ok(key()));
         assert_eq!(
             Psk::parse(&format!(
                 " \t{}\r\n",

@@ -402,6 +402,27 @@ fn landing_failures_are_naked_and_hash_mismatch_discards() {
 }
 
 #[test]
+fn a_staging_failure_before_digest_ends_the_session_and_retains() {
+    let expected = [
+        error(Reason::StagingFailed),
+        Action::Release(id()),
+        Action::Close,
+    ];
+    let mut m = receiving(100);
+    assert_eq!(m.staging_failed(), expected);
+    assert_eq!(m.state(), ListenerState::Closed);
+    let mut m = receiving(100);
+    m.on_plaintext(&chunk(100));
+    assert_eq!(m.state(), ListenerState::AwaitingDigest);
+    assert_eq!(m.staging_failed(), expected);
+    let mut m = receiving(0);
+    m.on_plaintext(&enc(Frame::Digest([0; 32])));
+    assert_eq!(m.staging_failed(), []);
+    assert_eq!(m.state(), ListenerState::Landing);
+    assert_eq!(started().staging_failed(), []);
+}
+
+#[test]
 fn a_received_error_closes_and_retains() {
     let err = enc(Frame::Error {
         reason: Reason::Timeout.into(),

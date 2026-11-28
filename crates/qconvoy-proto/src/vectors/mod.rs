@@ -120,6 +120,7 @@ fn keys(i: &Inputs) -> Value {
     json!({
         "psk": hex(i.psk.as_bytes()),
         "key_text": text,
+        "written_key_text": i.psk.to_key_line(),
         "fingerprint": i.psk.fingerprint().to_string(),
         "parses": parses.iter().map(|t| json!({"text": t, "psk": hex(Psk::parse(t).unwrap().as_bytes())})).collect::<Vec<_>>(),
         "rejected": rejected.iter().inspect(|t| assert!(Psk::parse(t).is_err())).collect::<Vec<_>>(),
@@ -284,7 +285,8 @@ fn negative_cases(i: &Inputs, welcome_wire: &[u8]) -> Value {
 }
 
 fn names() -> Value {
-    let offered: [&[u8]; 22] = [
+    let long_device = format!("CON.{}", "x".repeat(251));
+    let offered: [&[u8]; 23] = [
         b"report.txt",
         b"a:b.txt",
         b"<>|?*\"",
@@ -307,6 +309,7 @@ fn names() -> Value {
         b"a\\b",
         b"a\0b",
         b"\xff.txt",
+        long_device.as_bytes(),
     ];
     let mapped: Vec<Value> = offered
         .iter()
@@ -321,8 +324,15 @@ fn names() -> Value {
         (".bashrc", 1),
         ("README", 10),
     ]
-    .iter()
-    .map(|(name, n)| json!({"landed": name, "n": n, "candidate": candidate(name, *n)}))
+    .into_iter()
+    .map(|(name, n)| (name.to_string(), n))
+    .chain([
+        (format!("{}.txt", "a".repeat(251)), 1),
+        (format!("{}.txt", "a".repeat(251)), 10),
+        (format!("{}.txt", "\u{e9}".repeat(125)), 1),
+        (format!("a.{}", "x".repeat(253)), 1),
+    ])
+    .map(|(name, n)| json!({"landed": name, "n": n, "candidate": candidate(&name, n)}))
     .collect();
     json!({"mapping": mapped, "collisions": collisions})
 }
@@ -439,5 +449,9 @@ fn the_committed_vectors_replay_from_their_inputs() {
             Ok(name) => assert_eq!(n["landed"], name),
             Err(r) => assert_eq!(n["refused"], r.name()),
         }
+    }
+    for c in v["names"]["collisions"].as_array().unwrap() {
+        let name = c["landed"].as_str().unwrap();
+        assert_eq!(c["candidate"], candidate(name, c["n"].as_u64().unwrap()));
     }
 }

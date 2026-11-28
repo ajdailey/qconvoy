@@ -18,7 +18,7 @@ starts no thread; `qconvoy-core` supplies all of that.
 | `framing` | The 2-byte length header and the 3-byte cleartext refusal |
 | `noise` | `Handshake` and `Transport` over `snow`: fresh static keys, empty payloads, reason mapping for handshake failures |
 | `key` | `Psk`, key text parse and format, `Fingerprint` |
-| `names` | Landed-name mapping and the `name (n).ext` collision candidates |
+| `names` | Landed-name mapping and the `name (n).ext` collision candidates, each at most 255 bytes |
 | `id` | `MessageId`: UUIDv7 minting from caller-supplied time and randomness, version and window checks |
 | `listener` | `ListenerMachine` (sealed phase) and `ListenerSession` (preamble, handshake, encryption) |
 | `sender` | `SenderMachine` and `SenderSession`, the same split |
@@ -47,6 +47,9 @@ Caller requirements:
   writes that `ACCEPT`; otherwise both sessions write the same staging file.
 - `Action::Release` retains the staged data for resume; `Action::Discard`
   deletes the staged data and the resume record.
+- A failed `Action::Stage` write or sync is reported with `staging_failed()`,
+  which ends the session with `ERROR` `STAGING_FAILED`. Once `Action::Land` is
+  issued, a staging failure is a `LandingFailure::StagingFailed` instead.
 - A landing continues after its session ends. `landing_finished` then returns
   nothing, and the caller records the outcome itself.
 - Read `deadline()` after every input and re-arm the timer from it; call
@@ -55,18 +58,6 @@ Caller requirements:
 - After `SenderAction::Accepted`, the sender calls `data` for each chunk that
   `next_chunk()` names, then `digest` with the BLAKE3 hash of the whole file,
   resumed prefix included. A chunk of the wrong length is a `UsageError`.
-
-## Behavior PROTOCOL.md does not fix
-
-| Situation | Behavior |
-|---|---|
-| A frame type not valid in the state that is also malformed | `UNEXPECTED_FRAME`; the type is checked before the layout |
-| `ABORT` naming an id other than the message in flight | `UNEXPECTED_FRAME` |
-| `ACK` landed flag other than 0 or 1 | `MALFORMED_FRAME`, as for the `ABORT` disposition |
-| Deadline expiry or shutdown in `PREAMBLE` | Close with no reply; no framing exists before the listener preamble |
-| `DIGEST` deadline | 60 s plus whole seconds of confirmed chunks / 128, rounded down |
-| A resume record whose confirmed count exceeds the chunk count | Discarded; the transfer restarts from chunk 0 |
-| Peer text in `NAK`, `ERROR` and `ACK` names | Kept as bytes; invalid UTF-8 is not `MALFORMED_FRAME` |
 
 ## Test-only ephemeral keys
 

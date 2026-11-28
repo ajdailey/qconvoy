@@ -31,7 +31,7 @@ appears on the wire.
 
 A key file and a pasted key carry the PSK as key text: the ASCII prefix
 `qconvoy-key-v1:` followed by 64 hexadecimal digits. A writer emits lowercase
-digits and one line ending. A reader MUST trim surrounding ASCII whitespace,
+digits followed by exactly one LF. A reader MUST trim surrounding ASCII whitespace,
 MUST accept either case for the digits, and MUST reject anything else without
 echoing the input.
 
@@ -142,7 +142,9 @@ listener's stated reason and MUST NOT act on it beyond closing.
 A frame whose type is unknown or not valid in the current state ends the
 session with `ERROR` `UNEXPECTED_FRAME`. A frame whose length does not match
 its layout, or whose fields violate a limit stated as `MALFORMED_FRAME` below,
-ends the session with `ERROR` `MALFORMED_FRAME`.
+ends the session with `ERROR` `MALFORMED_FRAME`. A peer checks the type against
+the current state before it decodes the layout, so a frame that is both is
+`UNEXPECTED_FRAME`.
 
 ### `WELCOME`
 
@@ -183,8 +185,9 @@ answers a violation with `NAK`.
 | Extra field value: valid UTF-8, at most 1024 bytes | `METADATA_INVALID` |
 
 Keys starting `qconvoy.` are reserved; version 1 defines none and a sender MUST
-NOT send one. A listener MUST NOT act on an extra field. It MAY show the fields
-in its received log after escaping them.
+NOT send one. A listener MUST accept a reserved key that passes the key rule.
+It MUST NOT act on any extra field, and MAY show the fields in its received log
+after escaping them.
 
 `OFFER` carries no content hash. The whole-file hash follows the last chunk in
 `DIGEST`, so the sender reads each file once per attempt.
@@ -240,7 +243,8 @@ other than 33 bytes is `MALFORMED_FRAME`.
 The sender MAY send `ABORT` after `ACCEPT` and before `DIGEST`. After `DIGEST`
 it MUST NOT send `ABORT`; to stop it closes the connection and reports the
 outcome as unknown. The listener does not reply to `ABORT` and returns to
-`IDLE`. Another disposition value is `MALFORMED_FRAME`.
+`IDLE`. Another disposition value is `MALFORMED_FRAME`; an id other than the
+message in flight is `UNEXPECTED_FRAME`.
 
 ### `ACK`
 
@@ -253,7 +257,8 @@ outcome as unknown. The listener does not reply to `ABORT` and returns to
 | 20 | `n` | landed name |
 
 The landed name is the file name in the landing directory, which can differ
-from the offered name ([Names](#names)).
+from the offered name ([Names](#names)). Another landed value is
+`MALFORMED_FRAME`.
 
 ### `NAK`
 
@@ -275,8 +280,10 @@ from the offered name ([Names](#names)).
 | 4 | `t` | text |
 
 Text is at most 512 bytes of UTF-8, for an operator, and MUST NOT contain key
-material. A peer MUST escape non-printable characters in peer-supplied text
-before writing it to a log or a screen.
+material. A peer MUST escape non-printable characters in peer-supplied text,
+`NAK` and `ERROR` text and the `ACK` landed name, before writing it to a log or
+a screen. Invalid UTF-8 in those fields is not `MALFORMED_FRAME`: the reader
+keeps the bytes and escapes the invalid sequences.
 
 ### `CLOSE`
 
@@ -292,11 +299,13 @@ Listener states:
 | `PREAMBLE` | sender preamble with an overlapping version | send listener preamble | `HANDSHAKE` |
 | `PREAMBLE` | sender preamble without an overlap | send refusing listener preamble | closed |
 | `PREAMBLE` | wrong magic or inverted range | none | closed |
+| `PREAMBLE` | deadline expiry or listener shutting down | none | closed |
 | `HANDSHAKE` | valid message 1 | send message 2 | `HANDSHAKE` |
 | `HANDSHAKE` | valid message 3, session slot free | send `WELCOME` | `IDLE` |
 | `HANDSHAKE` | valid message 3, no slot free | `ERROR` `TOO_MANY_SESSIONS` | closed |
 | `HANDSHAKE` | message 3 fails to decrypt | cleartext `AUTH_FAILED` | closed |
 | `HANDSHAKE` | malformed message or non-empty payload | cleartext `MALFORMED_FRAME` | closed |
+| `HANDSHAKE` | listener shutting down | cleartext `SHUTTING_DOWN` | closed |
 | `IDLE` | `OFFER`, id landed with the same size | `ACK`, landed earlier | `IDLE` |
 | `IDLE` | `OFFER` refused | `NAK` | `IDLE` |
 | `IDLE` | `OFFER` accepted, chunks remain | `ACCEPT` | `RECEIVING` |
@@ -307,10 +316,11 @@ Listener states:
 | `RECEIVING` | `DIGEST` | `ERROR` `UNEXPECTED_FRAME`, retain staged data | closed |
 | `RECEIVING`, `AWAITING_DIGEST` | `ABORT` | discard or retain staged data | `IDLE` |
 | `RECEIVING`, `AWAITING_DIGEST` | same id offered on another session | `ERROR` `DISPLACED`, retain staged data | closed |
+| `RECEIVING`, `AWAITING_DIGEST` | writing or syncing the staging file fails | `ERROR` `STAGING_FAILED`, retain the confirmed prefix if intact | closed |
 | `AWAITING_DIGEST` | `DIGEST` | verify the hash | `LANDING` |
 | `AWAITING_DIGEST` | `DATA` | `ERROR` `UNEXPECTED_FRAME`, retain staged data | closed |
 | `LANDING` | landing succeeds | `ACK`, landed by this session | `IDLE` |
-| `LANDING` | hash differs or landing fails | `NAK` | `IDLE` |
+| `LANDING` | hash differs, staging sync fails or placement fails | `NAK` | `IDLE` |
 | sealed state | `ERROR` received | none | closed |
 | sealed state | frame fails to decrypt | none | closed |
 | sealed state | listener shutting down | `ERROR` `SHUTTING_DOWN` | closed |
@@ -319,7 +329,9 @@ Deadline expiries are in [Deadlines](#deadlines). A frame received in
 `LANDING` is `UNEXPECTED_FRAME`. A landing in progress completes and records
 the id even when its session ends. When a session leaves `RECEIVING` or
 `AWAITING_DIGEST` for any reason except `ABORT` with disposition 0, the
-listener retains the staged data for resume.
+listener retains the staged data for resume. After a staging failure it retains
+the confirmed prefix only, and only when the staging file and resume record
+still read back; otherwise it discards both.
 
 Sender actions on each reply:
 
@@ -329,7 +341,7 @@ Sender actions on each reply:
 | `ACK` | report landed under the landed name; the message is finished |
 | `NAK`, retryable reason | retry the same id later, on this session or a new one |
 | `NAK`, other reason | report failed; the message is finished |
-| retryable `ERROR` or connection loss, before `DIGEST` | reconnect and offer the same id; the transfer resumes |
+| retryable `ERROR`, `STAGING_FAILED` included, or connection loss, before `DIGEST` | reconnect and offer the same id; the transfer resumes from the listener's confirmed count |
 | retryable `ERROR` or connection loss, after `DIGEST` | report outcome unknown until a re-offer of the same id is answered |
 | other `ERROR` | report failed; after `DIGEST`, report outcome unknown |
 
@@ -363,7 +375,7 @@ it as non-retryable; in `ERROR` it ends the session.
 | `0x25` | `ID_OUT_OF_WINDOW` | `NAK` | no | no | - |
 | `0x26` | `IN_PROGRESS` | `NAK` | no | yes | - |
 | `0x27` | `HASH_MISMATCH` | `NAK` | no | after a resume, from chunk 0 | discarded |
-| `0x28` | `STAGING_FAILED` | `NAK` | no | yes | retained if intact |
+| `0x28` | `STAGING_FAILED` | `ERROR`, `NAK` | `ERROR`: yes; `NAK`: no | yes | confirmed prefix retained if intact |
 | `0x29` | `LANDING_FAILED` | `NAK` | no | yes | retained |
 
 `DISPLACED` is not retried because a newer session for the same id exists.
@@ -380,7 +392,7 @@ fault and the sender reports failed.
 | `ID_CONFLICT` | the id is landed with a different size |
 | `IN_PROGRESS` | the id is in `LANDING` on another session |
 | `HASH_MISMATCH` | the staged bytes do not hash to the hash in `DIGEST` |
-| `STAGING_FAILED` | writing or syncing the staging file failed |
+| `STAGING_FAILED` | in `ERROR`: writing or syncing the staging file failed in `RECEIVING` or `AWAITING_DIGEST`; in `NAK`: a staging failure detected after `DIGEST`, including the sync in landing step 2 |
 | `LANDING_FAILED` | placing the file in the landing directory failed |
 
 ## Landing and acknowledgement
@@ -390,7 +402,8 @@ and the id is durably recorded as landed. After `DIGEST` the listener:
 
 1. verifies that the staged bytes hash to the hash in `DIGEST`, or answers
    `NAK` `HASH_MISMATCH` and discards the staged data and the resume record;
-2. syncs the staging file to stable storage;
+2. syncs the staging file to stable storage, or answers `NAK`
+   `STAGING_FAILED`;
 3. places the file under its landed name with a create-only operation that
    fails rather than replace an existing file;
 4. makes the new directory entry durable (on POSIX, `fsync` of the landing
@@ -427,8 +440,17 @@ supported platform, applying the same mapping on every platform:
 The character set follows the Windows file naming rules, which are the
 strictest of the three platforms. When the landed name exists, the listener
 tries `<stem> (1)<ext>`, `<stem> (2)<ext>` and so on, where `<ext>` is the text
-from the last `.` that is not the first character. It never replaces an
-existing file.
+from the last `.` that is not the first character and `<stem>` is the text
+before it, `_` prefix included. It never replaces an existing file.
+
+A landed name is at most 255 bytes. When the `_` prefix or a ` (n)` suffix
+would make it longer, the listener shortens `<stem>` at its end, on a UTF-8
+character boundary, to the longest that fits; the prefix, the suffix and
+`<ext>` are kept, and the file lands. When `<ext>` and the suffix leave no room
+for the first character of `<stem>`, the whole name is the stem with no
+extension: the listener shortens it at its end and appends the suffix. A name
+of 255 bytes ending in an extension of 254 bytes lands as its first 251 bytes
+followed by ` (1)`.
 
 ## Resume
 
@@ -449,6 +471,7 @@ recorded durably. The confirmed count MUST NOT exceed that durable prefix.
 | no record for the id | `ACCEPT` from chunk 0 |
 | record with the same size | `ACCEPT` from the confirmed count |
 | record with a different size | staged data and record discarded; `ACCEPT` from chunk 0 |
+| record whose confirmed count exceeds the chunk count of the offered size | staged data and record discarded; `ACCEPT` from chunk 0 |
 | id in `RECEIVING` or `AWAITING_DIGEST` on another session | that session ends with `DISPLACED`; this one gets `ACCEPT` from the confirmed count |
 | id in `LANDING` on another session | `NAK` `IN_PROGRESS` |
 
@@ -509,21 +532,22 @@ the preamble or handshake.
 
 | Deadline | Kept by | Value | On expiry |
 |---|---|---|---|
-| Accept to message 3 | listener | 10 s | cleartext `TIMEOUT`, close |
+| Accept to message 3 | listener | 10 s | in `PREAMBLE`, close with no reply; in `HANDSHAKE`, cleartext `TIMEOUT`, close |
 | Connect to `WELCOME` | sender | 15 s | close, retry |
 | Idle in `IDLE` | listener | 300 s | `ERROR` `TIMEOUT`, close |
 | `ACCEPT` to the first `DATA` | listener | 60 s | `ERROR` `TIMEOUT`, close, staged data retained |
 | Gap between `DATA` frames | listener | 60 s | `ERROR` `TIMEOUT`, close, staged data retained |
-| Last `DATA`, or `ACCEPT` when no chunk remains, to `DIGEST` | listener | 60 s plus 1 s per 128 confirmed chunks | `ERROR` `TIMEOUT`, close, staged data retained |
+| Last `DATA`, or `ACCEPT` when no chunk remains, to `DIGEST` | listener | 60 s plus `floor(k / 128)` s for `k` confirmed chunks | `ERROR` `TIMEOUT`, close, staged data retained |
 | `OFFER` to reply | sender | 60 s | close, retry |
 | `DIGEST` to `ACK` or `NAK` | sender | 120 s | close, outcome unknown, re-offer |
 | A blocked write | both | 60 s | close |
 
 The deadlines are fixed in version 1, not settings. The `DIGEST` deadline
 grows with the confirmed prefix because the sender hashes that prefix, which
-it did not send in this session; the allowance is a read rate of 4 MiB/s. A sender with nothing
-to send closes its session with `CLOSE` rather than holding it past the idle
-deadline.
+it did not send in this session; the allowance is a read rate of 4 MiB/s.
+Before the listener preamble no framing exists, so an expiry or a shutdown in
+`PREAMBLE` closes with no reply. A sender with nothing to send closes its
+session with `CLOSE` rather than holding it past the idle deadline.
 
 ## Close and abort
 
@@ -558,14 +582,14 @@ nothing, because each is fresh per connection.
 
 | Group | Contents |
 |---|---|
-| Keys | a fixed PSK, its key text and its fingerprint; key-text inputs that parse and that are rejected |
+| Keys | a fixed PSK, its key text, the key text as a writer emits it, and its fingerprint; key-text inputs that parse and that are rejected |
 | Fixed handshake inputs | sender and listener static and ephemeral private keys |
 | Preambles | sender and listener preambles, accepted and `VERSION_UNSUPPORTED`; the prologue |
 | Handshake | messages 1 to 3 as framed bytes and the handshake hash |
 | Transport frames | for each frame type: the plaintext fields, the nonce and the framed ciphertext in each direction; `DATA` for a full and a short last chunk of a generated file, and the `DIGEST` carrying its BLAKE3 hash |
 | Negative cases | message 3 under a wrong PSK, a tampered tag, a truncated frame, a cleartext refusal, a wrong magic, a non-empty handshake payload |
-| Names | offered names with their landed names or `NAME_INVALID` |
-| Transcripts | frame sequences with the expected listener replies: a whole transfer, a zero-byte file, a duplicate offer, an abort, a resume across two sessions, a resume of a changed file ending in `HASH_MISMATCH`, and a size change restarting from chunk 0 |
+| Names | offered names with their landed names or `NAME_INVALID`; collision candidates, including names shortened to 255 bytes |
+| Transcripts | frame sequences with the expected listener replies: a whole transfer, a zero-byte file, a duplicate offer, an abort, a resume across two sessions, a resume of a changed file ending in `HASH_MISMATCH`, a size change restarting from chunk 0, a displacement, and a staging failure mid-transfer resumed on a new session |
 
 The generator fixes ephemeral keys through `snow`'s
 `Builder::fixed_ephemeral_key_for_testing_only`, which a shipped build MUST NOT

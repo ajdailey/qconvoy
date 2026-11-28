@@ -5,6 +5,7 @@
 
 use unicode_general_category::{GeneralCategory, get_general_category};
 
+use crate::limits::MAX_NAME;
 use crate::reason::Reason;
 
 const DEVICE_STEMS: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
@@ -14,7 +15,8 @@ const DEVICE_STEMS: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 /// Refuses invalid UTF-8, an empty name, `.`, `..` and a name containing `/`,
 /// `\` or U+0000. Replaces control characters, `<>:"|?*` and Unicode format
 /// characters with `_`, removes trailing spaces and periods, and prefixes a
-/// Windows device stem with `_`. A name empty after the mapping is refused.
+/// Windows device stem with `_`, shortening the stem when the prefix takes the
+/// name past 255 bytes. A name empty after the mapping is refused.
 pub fn landed_name(offered: &[u8]) -> Result<String, Reason> {
     let name = std::str::from_utf8(offered).map_err(|_| Reason::NameInvalid)?;
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
@@ -29,9 +31,9 @@ pub fn landed_name(offered: &[u8]) -> Result<String, Reason> {
         return Err(Reason::NameInvalid);
     }
     if is_device_stem(trimmed) {
-        Ok(format!("_{trimmed}"))
+        Ok(fit(&format!("_{trimmed}"), ""))
     } else {
-        Ok(trimmed.to_string())
+        Ok(fit(trimmed, ""))
     }
 }
 
@@ -58,14 +60,30 @@ fn is_device_stem(name: &str) -> bool {
 
 /// The `n`th name to try for `landed`: `landed` itself for 0, then
 /// `<stem> (n)<ext>`, where `<ext>` starts at the last `.` that is not the
-/// first character.
+/// first character. The result is at most 255 bytes; see [`fit`].
 pub fn candidate(landed: &str, n: u64) -> String {
     if n == 0 {
         return landed.to_string();
     }
-    let split = landed.rfind('.').filter(|i| *i > 0).unwrap_or(landed.len());
-    let (stem, ext) = landed.split_at(split);
-    format!("{stem} ({n}){ext}")
+    fit(landed, &format!(" ({n})"))
+}
+
+/// `<stem><suffix><ext>` in at most 255 bytes, shortening `<stem>` at its end
+/// on a character boundary. When `<ext>` and `suffix` leave no room for the
+/// first character of `<stem>`, the whole name is shortened and `suffix`
+/// appended.
+fn fit(name: &str, suffix: &str) -> String {
+    let split = name.rfind('.').filter(|i| *i > 0).unwrap_or(name.len());
+    let (stem, ext) = name.split_at(split);
+    let room = MAX_NAME.saturating_sub(ext.len() + suffix.len());
+    let first = stem.chars().next().map_or(0, char::len_utf8);
+    if room >= first {
+        let stem = &stem[..stem.floor_char_boundary(room)];
+        format!("{stem}{suffix}{ext}")
+    } else {
+        let whole = &name[..name.floor_char_boundary(MAX_NAME.saturating_sub(suffix.len()))];
+        format!("{whole}{suffix}")
+    }
 }
 
 #[cfg(test)]
@@ -132,5 +150,26 @@ mod tests {
         assert_eq!(candidate("a.tar.gz", 2), "a.tar (2).gz");
         assert_eq!(candidate(".bashrc", 1), ".bashrc (1)");
         assert_eq!(candidate("README", 10), "README (10)");
+    }
+
+    #[test]
+    fn long_names_shorten_the_stem_to_255_bytes() {
+        let long_ext = format!("CON.{}", "x".repeat(251));
+        assert_eq!(
+            landed_name(long_ext.as_bytes()),
+            Ok(format!("_CO.{}", "x".repeat(251)))
+        );
+        let ascii = format!("{}.txt", "a".repeat(251));
+        assert_eq!(candidate(&ascii, 1), format!("{} (1).txt", "a".repeat(247)));
+        let accented = format!("{}.txt", "\u{e9}".repeat(125));
+        let shortened = candidate(&accented, 1);
+        assert_eq!(shortened, format!("{} (1).txt", "\u{e9}".repeat(123)));
+        assert_eq!(shortened.len(), 254);
+        let no_room = format!("a.{}", "x".repeat(253));
+        assert_eq!(candidate(&no_room, 1), format!("a.{} (1)", "x".repeat(249)));
+        for n in [1, 99, u64::MAX] {
+            assert!(candidate(&no_room, n).len() <= 255);
+            assert!(candidate(&ascii, n).len() <= 255);
+        }
     }
 }

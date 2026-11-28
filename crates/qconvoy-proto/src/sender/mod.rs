@@ -9,7 +9,7 @@
 use std::fmt;
 
 use crate::deadline::{Deadline, DeadlineKind};
-use crate::frame::{Disposition, Frame, Landed, Offer};
+use crate::frame::{Disposition, Frame, FrameType, Landed, Offer};
 use crate::id::MessageId;
 use crate::limits::{chunk_count, chunk_len};
 use crate::preamble::VersionRange;
@@ -286,6 +286,11 @@ impl SenderMachine {
         if matches!(self.st, St::Closed) {
             return Vec::new();
         }
+        match FrameType::of(plaintext) {
+            Ok(t) if self.accepts(t) => {}
+            Ok(_) => return self.fail(Reason::UnexpectedFrame),
+            Err(e) => return self.fail(e.reason()),
+        }
         let frame = match Frame::decode(plaintext) {
             Ok(frame) => frame,
             Err(e) => return self.fail(e.reason()),
@@ -349,6 +354,19 @@ impl SenderMachine {
                 self.end(Some(outcome), SessionEnd::Refused(reason))
             }
             _ => self.fail(Reason::UnexpectedFrame),
+        }
+    }
+
+    /// Whether a frame of type `t` is valid in the current state; checked before the layout.
+    fn accepts(&self, t: FrameType) -> bool {
+        use FrameType::{Accept, Ack, Close, Error, Nak, Welcome};
+        match self.st {
+            St::AwaitingWelcome => matches!(t, Welcome | Error),
+            St::Idle => matches!(t, Close | Error),
+            St::AwaitingReply(_) => matches!(t, Accept | Ack | Nak | Error),
+            St::Sending(_) => t == Error,
+            St::AwaitingOutcome(_) => matches!(t, Ack | Nak | Error),
+            St::Closed => false,
         }
     }
 

@@ -61,7 +61,11 @@ mod tests {
 
     #[test]
     fn a_valid_offer_returns_its_landed_name() {
-        let o = offer(&[(b"source.host", b"mock-host"), (b"0-a_b", b"")]);
+        let o = offer(&[
+            (b"source.host", b"mock-host"),
+            (b"0-a_b", b""),
+            (b"qconvoy.reserved", b"ignored"),
+        ]);
         assert_eq!(check(&o, NOW, 0).as_deref(), Ok("a.txt"));
         assert_eq!(check(&o, NOW, 10).as_deref(), Ok("a.txt"));
     }

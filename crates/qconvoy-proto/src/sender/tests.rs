@@ -197,6 +197,14 @@ fn errors_and_losses_before_digest_retry_or_fail() {
     );
     let mut m = sending(10, 0);
     assert_eq!(
+        m.on_plaintext(&error(Reason::StagingFailed)),
+        outcome(
+            Outcome::Retry(Some(Reason::StagingFailed.into())),
+            SessionEnd::Refused(Reason::StagingFailed.into())
+        )
+    );
+    let mut m = sending(10, 0);
+    assert_eq!(
         m.on_plaintext(&error(Reason::Displaced)),
         outcome(
             Outcome::Failed(Failure::Refused(Reason::Displaced.into())),
@@ -310,6 +318,14 @@ fn listener_protocol_violations_send_error() {
         Some(&SenderAction::Ended(SessionEnd::Sent(
             Reason::UnexpectedFrame
         )))
+    );
+    let mut m = sending(10, 0);
+    assert_eq!(
+        m.on_plaintext(&[0x15, 0]).last(),
+        Some(&SenderAction::Ended(SessionEnd::Sent(
+            Reason::UnexpectedFrame
+        ))),
+        "a frame not valid in the state is unexpected even when malformed"
     );
     let mut m = welcomed();
     assert_eq!(

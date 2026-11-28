@@ -158,6 +158,11 @@ impl ListenerSession {
         self.with_machine(|m| m.landing_finished(outcome))
     }
 
+    /// See [`ListenerMachine::staging_failed`].
+    pub fn staging_failed(&mut self) -> Vec<ListenerOutput> {
+        self.with_machine(ListenerMachine::staging_failed)
+    }
+
     /// See [`ListenerMachine::displaced`].
     pub fn displaced(&mut self) -> Vec<ListenerOutput> {
         self.with_machine(ListenerMachine::displaced)
