@@ -20,8 +20,8 @@ git ls-files -z '*.toml' | xargs -0 taplo fmt --check \
     || fail "TOML not formatted; run taplo fmt"
 git ls-files -z '*.sh' | xargs -0 shfmt -d \
     || fail "shell scripts not formatted; run shfmt -w scripts"
-git ls-files -z '.github/workflows/*.yml' | xargs -0 yamlfmt -lint \
-    || fail "workflow YAML not formatted; run yamlfmt .github/workflows"
+git ls-files -z '.github/workflows/*.yml' compose.yaml | xargs -0 yamlfmt -lint \
+    || fail "YAML not formatted; run yamlfmt .github/workflows compose.yaml"
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo deny check
 scripts/check-mvc.sh

@@ -6,8 +6,9 @@
 # QConvoy
 
 QConvoy moves files between two hosts over an authenticated, encrypted TCP
-link. It is one command-line binary, `qconvoy`, plus native desktop programs
-for Windows (Win32), Linux (GTK 4) and macOS (AppKit).
+link. It ships a command-line binary, `qconvoy`, and two native desktop
+programs, `qconvoy-send` and `qconvoy-receive`, for Windows (Win32), Linux
+(GTK 4) and macOS (AppKit).
 
 Each transfer has these properties:
 
@@ -37,9 +38,22 @@ cargo build --release
 scripts/check.sh    # format, lints, dependency policy, tests
 ```
 
-`scripts/check.sh` checks the formatting of Rust, TOML, shell scripts and workflow
-YAML, and needs `cargo-deny` (`cargo install cargo-deny`), `taplo`, `shfmt` and
-`yamlfmt` on `PATH`; a missing formatter fails the gate.
+`scripts/check.sh` also checks the formatting of TOML, shell scripts and YAML.
+It needs `cargo-deny`, `taplo`, `shfmt` and `yamlfmt` on `PATH` and fails when
+one is missing. `scripts/tools.env` pins their versions; on Linux x86_64,
+`scripts/install-tools.sh DIR` installs them into `DIR`.
+
+To build in a container, with Docker as the only host requirement:
+
+| Command | Runs |
+|---|---|
+| `scripts/container.sh gate` | `scripts/check.sh` |
+| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64 and the static musl CLI |
+| `scripts/container.sh shell` | A shell in the build image |
+| `scripts/container.sh clean` | Empties `dist/` |
+
+On Windows with Docker Desktop, `scripts\container.bat` takes the same commands
+from cmd or PowerShell.
 
 ## Layout
 
@@ -49,7 +63,8 @@ YAML, and needs `cargo-deny` (`cargo install cargo-deny`), `taplo`, `shfmt` and
 | `crates/qconvoy-cli` | The `qconvoy` binary |
 | `vectors/` | Golden vectors for `PROTOCOL.md`, byte-exact |
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
-| `scripts/` | The build gate |
+| `scripts/` | The build gate, the pinned tool versions and the container build |
+| `docker/`, `compose.yaml` | The build image and its mounts and caches |
 
 ## License
 

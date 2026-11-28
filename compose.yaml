@@ -1,0 +1,47 @@
+# Containerized build: mounts, caches and environment. scripts/container.sh
+# and scripts/container.bat wrap it.
+#
+#   docker compose build                    # the build image
+#   docker compose run --rm build           # release binaries into dist/
+#   docker compose run --rm build bash scripts/check.sh
+
+name: qconvoy
+
+services:
+  build:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: qconvoy-build:local
+    # This host has no arm64 emulation; an arm64 host runs the image under its
+    # engine's emulation.
+    platform: linux/amd64
+    working_dir: /work
+    # An init process as PID 1: xvfb-run as PID 1 never sees Xvfb's ready
+    # signal and hangs.
+    init: true
+    # Set by scripts/container.sh so files on a Linux bind mount belong to the
+    # caller. Unset on Windows, where Docker Desktop maps ownership.
+    user: "${QCONVOY_UID:-0}:${QCONVOY_GID:-0}"
+    volumes:
+      - .:/work
+      # The build writes through this mount and never deletes dist/.
+      - ${QCONVOY_OUT:-./dist}:/work/dist
+      - registry:/opt/qconvoy/.cargo/registry
+      - git:/opt/qconvoy/.cargo/git
+      - target:/opt/qconvoy/target
+    environment:
+      # The bind-mounted tree belongs to a uid git does not recognize; without
+      # this, git refuses the repository and check.sh finds no files.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /work
+    command: bash scripts/build-in-container.sh
+
+volumes:
+  registry:
+    name: qconvoy-cargo-registry
+  git:
+    name: qconvoy-cargo-git
+  target:
+    name: qconvoy-cargo-target
