@@ -124,8 +124,12 @@ impl Running {
         }
     }
 
-    /// Waits up to `limit` for a stdout line starting with `prefix`.
+    /// Waits up to `limit` for a stdout line starting with `prefix`, counting
+    /// lines an earlier wait already read: sessions land in any order.
     pub fn wait_line(&mut self, prefix: &str, limit: Duration) -> String {
+        if let Some(line) = self.seen.iter().find(|l| l.starts_with(prefix)) {
+            return line.clone();
+        }
         let end = Instant::now() + limit;
         loop {
             let left = end.saturating_duration_since(Instant::now());

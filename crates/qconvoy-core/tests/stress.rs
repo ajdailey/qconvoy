@@ -128,12 +128,20 @@ fn round(rng: &mut Rng) {
         }
     }
     // A close before `send` spawned its threads makes it return the spawn error.
-    let _ = run.join().unwrap();
+    // A file that landed in the first run is finished: sending it again is a
+    // deliberate resend under a new id, so the rerun takes only the rest.
+    let first = run.join().unwrap().unwrap_or_default();
+    let rest: Vec<Item> = items
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !matches!(first.get(*i), Some(ItemOutcome::Landed { .. })))
+        .map(|(_, item)| item.clone())
+        .collect();
     drop(rx);
 
     let rx = start_with(receiver_settings(dir.path()), psk());
     let tx = Workers::new();
-    let outcomes = send(sender(&rx, &outbox), psk(), items, &tx, Arc::new(|_| {})).unwrap();
+    let outcomes = send(sender(&rx, &outbox), psk(), rest, &tx, Arc::new(|_| {})).unwrap();
     for o in &outcomes {
         assert!(matches!(o, ItemOutcome::Landed { .. }), "{o:?}");
     }
