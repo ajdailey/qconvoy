@@ -1,0 +1,6 @@
+formatter:
+  type: basic
+  indent: 2
+  retain_line_breaks_single: true
+  pad_line_comments: 1
+  max_line_length: 0

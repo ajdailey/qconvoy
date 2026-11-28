@@ -37,7 +37,9 @@ cargo build --release
 scripts/check.sh    # format, lints, dependency policy, tests
 ```
 
-`scripts/check.sh` needs `cargo-deny` (`cargo install cargo-deny`).
+`scripts/check.sh` checks the formatting of Rust, TOML, shell scripts and workflow
+YAML, and needs `cargo-deny` (`cargo install cargo-deny`), `taplo`, `shfmt` and
+`yamlfmt` on `PATH`; a missing formatter fails the gate.
 
 ## Layout
 

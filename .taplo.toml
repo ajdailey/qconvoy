@@ -1,0 +1,8 @@
+include = ["**/*.toml"]
+exclude = ["target/**"]
+
+[formatting]
+indent_string = "    "
+column_width = 100
+inline_table_expand = false
+reorder_keys = false

@@ -15,11 +15,36 @@ jobs:
   gate:
     name: Gate (Linux)
     runs-on: ubuntu-latest
+    env:
+      TAPLO_VERSION: "0.10.0"
+      TAPLO_SHA256: 8fe196b894ccf9072f98d4e1013a180306e17d244830b03986ee5e8eabeb6156
+      SHFMT_VERSION: "3.14.1"
+      SHFMT_SHA256: 76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+      YAMLFMT_VERSION: "0.21.0"
+      YAMLFMT_SHA256: 1f300d9257b232bb3b541d7fb1b0e6b3c121bcbab381c86cd38cb8722be8a566
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-deny
+      - name: Install formatters
+        run: |
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          cd "$RUNNER_TEMP"
+          curl -sSfLo taplo.gz "https://github.com/tamasfe/taplo/releases/download/${TAPLO_VERSION}/taplo-linux-x86_64.gz"
+          curl -sSfLo shfmt "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
+          curl -sSfLo yamlfmt.tar.gz "https://github.com/google/yamlfmt/releases/download/v${YAMLFMT_VERSION}/yamlfmt_${YAMLFMT_VERSION}_Linux_x86_64.tar.gz"
+          sha256sum -c - <<EOF
+          ${TAPLO_SHA256}  taplo.gz
+          ${SHFMT_SHA256}  shfmt
+          ${YAMLFMT_SHA256}  yamlfmt.tar.gz
+          EOF
+          gunzip -c taplo.gz > "$bin/taplo"
+          install -m 755 shfmt "$bin/shfmt"
+          tar -xzf yamlfmt.tar.gz -C "$bin" yamlfmt
+          chmod 755 "$bin/taplo" "$bin/yamlfmt"
+          echo "$bin" >> "$GITHUB_PATH"
       - run: scripts/check.sh
 
   test:
