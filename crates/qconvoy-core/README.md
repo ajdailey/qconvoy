@@ -33,9 +33,10 @@ Windows for key-file ACLs and file identity.
 | `keyfile` | Key file, environment variable, prompt; key file writing |
 | `escape` | Escaping of peer-supplied text for logs and screens |
 | `oplog` | The INFO lines for a transfer's start and resume, on both sides |
+| `logfile` | Log lines, the appended log file with its roll at 10 MiB, the owner-only log directory and the 7-day prune, for the CLI and the GUI programs |
 | `source` | `FileId`; opening and removing a source file only while it is the file chosen |
 | `durable` | File creation (every file the crate creates), atomic replace, rename and remove with the held-file retry, directory sync, capped reads |
-| `platform` | Directory sync, rename and remove, key-file permission check, private file creation, opening without following a link, file identity, the per-user settings directory, per platform |
+| `platform` | Directory sync, rename and remove, key-file permission check, private file creation, the log directory and log file, opening without following a link, file identity, the per-user settings directory, per platform |
 | `fuzzing` | Fuzz target bodies for records and the settings file; test and fuzz builds only |
 
 ## Threads

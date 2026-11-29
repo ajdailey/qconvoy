@@ -45,6 +45,18 @@ pub fn create_private(path: &Path) -> io::Result<File> {
     platform().create_private(path)
 }
 
+/// Creates the log directory `dir` and its parents; on Unix a created
+/// directory is 0700.
+pub(crate) fn create_log_dir(dir: &Path) -> io::Result<()> {
+    platform().create_log_dir(dir)
+}
+
+/// Opens the log file `path` for appending, creating it; on Unix a created
+/// file is 0600.
+pub(crate) fn open_log(path: &Path) -> io::Result<File> {
+    platform().open_log(path)
+}
+
 /// Links `to` to the file `from`, failing when `to` exists.
 pub(crate) fn hard_link(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::hard_link(from, to)

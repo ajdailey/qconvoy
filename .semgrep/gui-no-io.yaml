@@ -3,8 +3,9 @@ rules:
     languages: [rust]
     severity: ERROR
     message: >-
-      A view crate makes no file, network or key call: the UI thread would
-      block. Send the work to a controller, which runs it on a worker.
+      A view crate makes no file, network, process or key call, nor GIO's
+      blocking file calls: the UI thread would block. Send the work to a
+      controller, which runs it on a worker.
     paths:
       include:
         - "crates/qconvoy-gtk/**"
@@ -12,6 +13,10 @@ rules:
         - "crates/qconvoy-macos/**"
         # The rule's own test file.
         - "gui-no-io.rs"
+      exclude:
+        # Tests set up files; the build script compiles the icon resource.
+        - "crates/*/tests/**"
+        - "crates/*/build.rs"
     pattern-either:
       - pattern: std::fs::$F(...)
       - pattern: std::fs::$T::$F(...)
@@ -24,4 +29,10 @@ rules:
       - pattern: UdpSocket::$F(...)
       - pattern: qconvoy_core::$M::$F(...)
       - pattern: qconvoy_core::$M::$T::$F(...)
+      - pattern: std::process::Command::new(...)
+      - pattern: Command::new(...)
+      - pattern: glib::file_get_contents(...)
+      - pattern: $FILE.load_contents(...)
+      - pattern: $FILE.replace_contents(...)
+      - pattern: $FILE.read(gio::Cancellable::NONE)
       - pattern-regex: \buse\s+(std::(fs|net)|qconvoy_core)\b

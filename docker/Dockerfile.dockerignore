@@ -6,4 +6,5 @@
 !scripts/install-llvm-cov.sh
 !scripts/install-nightly.sh
 !scripts/install-cross.sh
+!scripts/install-gtk-deps.sh
 !scripts/semgrep-requirements.txt

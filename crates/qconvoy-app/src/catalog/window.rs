@@ -1,0 +1,111 @@
+//! Strings of the main windows, dialogs and Help windows that no command or
+//! control label covers. Dialog buttons mark the mnemonic with `&`; window
+//! buttons and tabs carry none, since their commands have keys.
+
+use crate::view::FileKind;
+
+/// The Files tab.
+pub const TAB_FILES: &str = "Files";
+/// The Text tab.
+pub const TAB_TEXT: &str = "Text";
+/// Send table column: name.
+pub const COLUMN_NAME: &str = "Name";
+/// Send table column: size.
+pub const COLUMN_SIZE: &str = "Size";
+/// Send table column: status.
+pub const COLUMN_STATUS: &str = "Status";
+/// Send table column: progress.
+pub const COLUMN_PROGRESS: &str = "Progress";
+/// The Browse button beside a path field.
+pub const BROWSE: &str = "Browse...";
+/// The hint under the Send table.
+pub const DROP_HINT: &str = "Drop files and folders here";
+/// The Details panel's Copy button.
+pub const COPY: &str = "Copy";
+/// The profile switcher while no profile is saved.
+pub const NO_PROFILE: &str = "No saved profile";
+/// The status-bar marker after a new warning.
+pub const NEW_WARNING: &str = "New warning";
+/// The marker's tooltip.
+pub const NEW_WARNING_HINT: &str = "A warning was logged; Help > Show Log shows it";
+
+/// Dialog button: OK.
+pub const OK: &str = "&OK";
+/// Dialog button: Cancel.
+pub const CANCEL: &str = "&Cancel";
+/// Dialog button: Yes.
+pub const YES: &str = "&Yes";
+/// Dialog button: No.
+pub const NO: &str = "&No";
+/// Dialog button: Copy.
+pub const DIALOG_COPY: &str = "&Copy";
+/// The Show Key dialog's Copy button.
+pub const COPY_KEY: &str = "&Copy Key";
+
+/// The Enter Key dialog's title.
+pub const ENTER_KEY_TITLE: &str = "Enter Key";
+/// The Enter Key dialog's prompt.
+pub const ENTER_KEY_PROMPT: &str = "Paste the key text from the receiver";
+/// The key prompt of a profile without a key file.
+pub const PROFILE_KEY_TITLE: &str = "Key for This Profile";
+/// The Show Key dialog's title.
+pub const SHOW_KEY_TITLE: &str = "Key Text";
+/// The Show Key dialog's text.
+pub const SHOW_KEY_TEXT: &str =
+    "Anyone holding this text can send to or receive as this pair. Copy it only to the other side.";
+
+/// Help > Show Log: the window title.
+pub const LOG_TITLE: &str = "Log";
+/// Help > Keyboard Shortcuts: the window title.
+pub const SHORTCUTS_TITLE: &str = "Keyboard Shortcuts";
+/// Keyboard Shortcuts and the palette: the filter field.
+pub const FILTER: &str = "Filter";
+/// Keyboard Shortcuts column: command.
+pub const COLUMN_COMMAND: &str = "Command";
+/// Keyboard Shortcuts column: menu path.
+pub const COLUMN_MENU: &str = "Menu";
+/// Keyboard Shortcuts column: keys.
+pub const COLUMN_KEYS: &str = "Keys";
+/// View > Command Palette: the window title.
+pub const PALETTE_TITLE: &str = "Command Palette";
+/// The palette's field.
+pub const PALETTE_PROMPT: &str = "Type letters of a command";
+
+/// A Help command this build does not have yet.
+pub fn not_available(command: &str) -> String {
+    format!("{command} is not available in this build")
+}
+
+/// Help > User Guide when the guide is not installed.
+pub fn guide_missing(path: &str) -> String {
+    format!("The user guide is not installed: {path}")
+}
+
+/// A browser, file manager or folder that did not open.
+pub fn open_failed(what: &str, why: &str) -> String {
+    format!("Could not open {what}: {why}")
+}
+
+/// A file chooser's title for `kind`, opening or saving.
+pub fn chooser_title(kind: FileKind, save: bool) -> &'static str {
+    match (kind, save) {
+        (FileKind::Key, false) => "Choose Key File",
+        (FileKind::Key, true) => "Save Key File",
+        (FileKind::Profile, false) => "Import Profile",
+        (FileKind::Profile, true) => "Export Profile",
+        (FileKind::Send, _) => "Add Files",
+        (FileKind::SendFolder, _) => "Add Folder",
+        (FileKind::Directory, _) => "Choose Folder",
+        (FileKind::CliConfig, _) => "Export CLI Configuration",
+    }
+}
+
+/// The name a save chooser offers for `kind`.
+pub fn chooser_name(kind: FileKind) -> Option<&'static str> {
+    match kind {
+        FileKind::Key => Some("qconvoy.key"),
+        FileKind::Profile => Some("profile.toml"),
+        FileKind::CliConfig => Some("qconvoy.toml"),
+        FileKind::Send | FileKind::SendFolder | FileKind::Directory => None,
+    }
+}

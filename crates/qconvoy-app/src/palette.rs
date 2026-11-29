@@ -4,8 +4,9 @@
 //! its menu path, its keys in the platform's form and its enabled state from
 //! the controller, then one entry per profile. [`filter`] keeps the entries
 //! whose name holds the query's characters in order, ignoring case and
-//! blanks, else whose menu path and name do, best score first and menu
-//! order among equal scores. A disabled entry is listed and does not run.
+//! blanks, else whose menu path and name do, best score first; among equal
+//! scores an enabled entry ranks before a disabled one, then menu order. A
+//! disabled entry is listed and does not run.
 
 use crate::catalog;
 use crate::enablement::Enabled;
@@ -67,7 +68,8 @@ pub fn entries(
     commands.chain(profiles).collect()
 }
 
-/// The entries `query` matches, best first; every entry for a blank query.
+/// The entries `query` matches, best first, then enabled before disabled,
+/// then menu order; every entry for a blank query.
 pub fn filter(entries: &[Entry], query: &str) -> Vec<Entry> {
     let mut scored: Vec<(u32, usize, &Entry)> = entries
         .iter()
@@ -78,7 +80,11 @@ pub fn filter(entries: &[Entry], query: &str) -> Vec<Entry> {
                 .map(|s| (s, i, e))
         })
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(a.2.enabled.is_err().cmp(&b.2.enabled.is_err()))
+            .then(a.1.cmp(&b.1))
+    });
     scored.into_iter().map(|(_, _, e)| e.clone()).collect()
 }
 
@@ -196,5 +202,26 @@ mod tests {
         assert_eq!(score("ab", "a b"), Some(12));
         assert_eq!(score("ab", "ab"), Some(10));
         assert_eq!(score("ba", "ab"), None);
+    }
+
+    #[test]
+    fn equal_scores_rank_enabled_before_disabled_then_menu_order() {
+        let all = send_entries();
+        // Every entry scores 0 on a blank query: Send, disabled, moves
+        // behind every enabled entry and keeps its menu order among the
+        // disabled ones.
+        let names: Vec<String> = filter(&all, "").into_iter().map(|e| e.name).collect();
+        assert_eq!(names.last().map(String::as_str), Some("Send"));
+        let enabled: Vec<&str> = all
+            .iter()
+            .filter(|e| e.enabled.is_ok())
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(names[..enabled.len()], enabled[..]);
+        // "s" scores Send and Show Key alike (a word start); the enabled
+        // Show Key ranks first although Send comes first in the menu.
+        let s: Vec<String> = filter(&all, "s").into_iter().map(|e| e.name).collect();
+        let at = |n: &str| s.iter().position(|x| x == n).unwrap();
+        assert!(at("Show Key...") < at("Send"), "{s:?}");
     }
 }

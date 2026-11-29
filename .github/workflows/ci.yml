@@ -36,6 +36,8 @@ jobs:
         run: |
           scripts/install-tools.sh "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # GTK 4, pkg-config and Xvfb, as docker/Dockerfile installs them.
+      - run: scripts/install-gtk-deps.sh
       - run: scripts/check.sh
       # Empty outside workflow_dispatch; slow-tests.sh validates the value.
       - name: Slow tests
@@ -79,8 +81,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: scripts/install-gtk-deps.sh
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - run: cargo test --workspace
+      # On Linux under xvfb-run, for the GTK display tests.
+      - shell: bash
+        run: scripts/test.sh
       - name: Slow tests
         shell: bash
         env:
@@ -113,6 +119,8 @@ jobs:
         run: |
           scripts/install-llvm-cov.sh "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - if: runner.os == 'Linux'
+        run: scripts/install-gtk-deps.sh
       - shell: bash
         run: scripts/coverage.sh "lcov-${{ matrix.target }}.info"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

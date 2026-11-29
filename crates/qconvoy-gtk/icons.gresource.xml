@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<gresources>
+  <gresource prefix="/io/github/ajdailey/qconvoy/icons/scalable/apps">
+    <file>qconvoy.svg</file>
+    <file>qconvoy-light.svg</file>
+    <file>qconvoy-receive.svg</file>
+    <file>qconvoy-receive-light.svg</file>
+  </gresource>
+</gresources>

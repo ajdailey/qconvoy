@@ -18,10 +18,10 @@ coverage x3 --------------------------> coverage-badge   push to main
 
 | Job | Runners | Does |
 |---|---|---|
-| `gate` | `ubuntu-latest` | Installs the pinned tools with `install-tools.sh`, runs `scripts/check.sh` and `scripts/slow-tests.sh`, then `check-container-args.ps1`: under `QCONVOY_CONTAINER_DRYRUN=1`, `container.sh` must print the expected `docker compose run` line for each command |
+| `gate` | `ubuntu-latest` | Installs the pinned tools with `install-tools.sh` and the GTK 4 headers, `pkg-config` and Xvfb with `install-gtk-deps.sh`, runs `scripts/check.sh` and `scripts/slow-tests.sh`, then `check-container-args.ps1`: under `QCONVOY_CONTAINER_DRYRUN=1`, `container.sh` must print the expected `docker compose run` line for each command |
 | `fuzz` | `ubuntu-latest` | `scripts/fuzz.sh 60` on the pinned nightly; a crash uploads `fuzz/regressions` as `fuzz-regressions` |
-| `test` | `windows-latest`, `windows-11-arm`, `macos-latest`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `cargo test --workspace` and `slow-tests.sh` natively; Windows runners also run `check-container-args.ps1`, where `container.bat` must print the same lines, and PowerShell and `cmd /c` runs must exit without pausing while a double-click run pauses |
-| `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
+| `test` | `windows-latest`, `windows-11-arm`, `macos-latest`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `scripts/test.sh` and `slow-tests.sh` natively; `ubuntu-24.04-arm` first runs `install-gtk-deps.sh`, and `test.sh` runs the tests under `xvfb-run` there; Windows runners also run `check-container-args.ps1`, where `container.bat` must print the same lines, and PowerShell and `cmd /c` runs must exit without pausing while a double-click run pauses |
+| `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov, on Linux inside `xvfb-run` after `install-gtk-deps.sh`; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
 | `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` runs `scripts/coverage-badge.py` over the three reports and commits `coverage.svg` as the only file on the `badges` branch, creating it as an orphan when missing; it skips a commit older than the one the branch measured unless it is the `main` head |
 | `package` | `ubuntu-24.04`, `macos-15-intel`, `macos-15` | `scripts/package.sh <target>`, the Linux and Windows targets on `ubuntu-24.04` (`linux-aarch64` and both Windows targets after `scripts/install-cross.sh`), macOS on its own runner; `linux-x86_64` adds `scripts/sbom.sh`. Uploads `qconvoy-<os>-<arch>`, kept 90 days for a tag and 14 otherwise |
 | `run-archive` | `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm` | After every `package` job passes: unpacks the `linux-aarch64`, `windows-x86_64` and `windows-aarch64` archives on their own platform and fails unless `qconvoy --version` prints a version |
@@ -52,8 +52,9 @@ What the test logs is in
 ## Coverage
 
 The badge is the line coverage of the shipped crates (`qconvoy-proto`,
-`qconvoy-core`, `qconvoy-sys`, `qconvoy-app`, `qconvoy-cli`) merged over the Linux, Windows
-and macOS reports, rounded down to one decimal. `coverage-badge.py` counts a
+`qconvoy-core`, `qconvoy-sys`, `qconvoy-app`, `qconvoy-cli`, and on Linux
+`qconvoy-gtk`, whose display tests run under Xvfb) merged over the Linux,
+Windows and macOS reports, rounded down to one decimal. `coverage-badge.py` counts a
 source line once when any report instruments it, and as covered when any
 report ran it, so a platform module counts on the host that compiles it.
 `coverage.sh` leaves out test files and `tests/` directories, the test-only
@@ -80,9 +81,10 @@ one archive to `dist/`:
 | `x86_64-apple-darwin` | `macos-15-intel` | `qconvoy-<version>-macos-x86_64-portable.zip` |
 | `aarch64-apple-darwin` | `macos-15` | `qconvoy-<version>-macos-aarch64-portable.zip` |
 
-Each holds `qconvoy/` with the binary, `portable.txt` (CRLF on Windows),
+Each holds `qconvoy/` with the CLI binary, `portable.txt` (CRLF on Windows),
 `LICENSE` and `NOTICE`; `portable.txt` puts the binary in portable mode.
-`scripts/container.sh build` writes the four Linux and Windows archives.
+`scripts/container.sh build` writes the four Linux and Windows archives. No
+archive holds `qconvoy-send` yet.
 
 | Target | C code (blake3) | Link |
 |---|---|---|

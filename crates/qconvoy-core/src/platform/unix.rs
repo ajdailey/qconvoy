@@ -1,8 +1,8 @@
 //! Linux, and the Unix operations macOS shares.
 
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{DirBuilder, File, Metadata, OpenOptions};
 use std::io;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::source::FileId;
@@ -31,6 +31,18 @@ impl super::Platform for Unix {
         OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(0o600)
+            .open(path)
+    }
+
+    fn create_log_dir(&self, dir: &Path) -> io::Result<()> {
+        DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    }
+
+    fn open_log(&self, path: &Path) -> io::Result<File> {
+        OpenOptions::new()
+            .create(true)
+            .append(true)
             .mode(0o600)
             .open(path)
     }

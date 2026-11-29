@@ -31,6 +31,8 @@ pub mod fields;
 pub mod flush;
 pub mod keymap;
 pub mod labels;
+pub mod launch;
+pub mod logs;
 pub mod palette;
 pub mod prefs;
 pub mod profiles;

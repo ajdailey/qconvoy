@@ -39,6 +39,15 @@ impl super::Platform for Windows {
         Ok(file)
     }
 
+    // The log directory and files inherit the settings directory's ACL.
+    fn create_log_dir(&self, dir: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(dir)
+    }
+
+    fn open_log(&self, path: &Path) -> io::Result<File> {
+        OpenOptions::new().create(true).append(true).open(path)
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         retry_held(|| std::fs::rename(from, to))
     }

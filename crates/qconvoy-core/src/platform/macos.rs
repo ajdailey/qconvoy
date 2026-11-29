@@ -32,6 +32,14 @@ impl Platform for MacOs {
         Unix.create_private(path)
     }
 
+    fn create_log_dir(&self, dir: &Path) -> io::Result<()> {
+        Unix.create_log_dir(dir)
+    }
+
+    fn open_log(&self, path: &Path) -> io::Result<File> {
+        Unix.open_log(path)
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         Unix.rename(from, to)
     }

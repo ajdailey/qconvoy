@@ -1,0 +1,18 @@
+//! GTK tests over real windows, all on the main thread (GTK's rule), so the
+//! harness is this `main`. Run under `xvfb-run -a`; on X11 the tests ask for
+//! the X11 backend, so no window opens on a Wayland desktop. Without a
+//! display every case is skipped with that reason.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+#[cfg(target_os = "linux")]
+#[path = "gui/cases.rs"]
+mod cases;
+
+#[cfg(target_os = "linux")]
+fn main() -> std::process::ExitCode {
+    cases::main()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {}

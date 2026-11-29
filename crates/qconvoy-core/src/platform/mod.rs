@@ -34,6 +34,13 @@ pub(crate) trait Platform: Sync {
     /// owner only.
     fn create_private(&self, path: &Path) -> io::Result<File>;
 
+    /// Creates `dir` and its parents; on Unix a created directory is 0700.
+    fn create_log_dir(&self, dir: &Path) -> io::Result<()>;
+
+    /// Opens `path` for appending, creating it; on Unix a created file is
+    /// 0600.
+    fn open_log(&self, path: &Path) -> io::Result<File>;
+
     /// Renames `from` to `to`, replacing `to`. On Windows a move refused
     /// because another process holds either file (a scanner, an indexer) is
     /// retried for up to 2 s; elsewhere it is tried once.

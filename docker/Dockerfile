@@ -9,11 +9,14 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 # gcc, libc6-dev: the linker and blake3's C and assembly. musl-tools: the same
 # for the static CLI. git: check.sh lists files with git ls-files. g++:
 # libFuzzer for the fuzz job. python3-venv: Semgrep. xz-utils: the
-# cargo-cyclonedx and zig archives.
+# cargo-cyclonedx and zig archives. install-gtk-deps.sh: GTK 4, pkg-config
+# and Xvfb, as the Linux CI jobs install them.
+COPY scripts/install-gtk-deps.sh /tmp/gtk/
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl gcc g++ libc6-dev musl-tools git python3 python3-venv xz-utils \
- && rm -rf /var/lib/apt/lists/*
+ && /tmp/gtk/install-gtk-deps.sh \
+ && rm -rf /var/lib/apt/lists/* /tmp/gtk
 
 # HOME and the directories compose.yaml backs with named volumes are
 # world-writable so the container can run as the caller's uid; a new named

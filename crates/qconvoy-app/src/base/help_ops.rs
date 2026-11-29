@@ -24,6 +24,7 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             CommandId::DebugLogFile => {
                 self.prefs.debug_log_file = !self.prefs.debug_log_file;
                 self.save_prefs(view);
+                self.set_log_file(view);
             }
             CommandId::OpenSettingsFolder => {
                 view.request(Request::OpenFolder(self.settings.dir.clone()))
@@ -39,6 +40,21 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             other => return self.view_command(view, other),
         }
         true
+    }
+
+    /// Opens or stops the debug log file on a worker, per the setting.
+    fn set_log_file(&mut self, view: &mut dyn WindowView) {
+        let Some(logs) = crate::logs::get() else {
+            return;
+        };
+        let on = self.prefs.debug_log_file;
+        let wrap = self.wrap;
+        let started = self.tasks.start(Site::LogFile, None, move |_| {
+            logs.set_debug_file(on)
+                .err()
+                .map(|e| wrap(super::BaseEvent::SaveFailed(e)))
+        });
+        self.started(view, started);
     }
 
     /// The enabled state of a shared command; `Ok` for other commands.

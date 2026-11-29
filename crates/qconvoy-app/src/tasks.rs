@@ -77,11 +77,13 @@ pub enum Site {
     UpdateCheckStartup,
     /// The event-loop watchdog.
     Watchdog,
+    /// Help > Debug Log File: open the debug log file or stop writing it.
+    LogFile,
 }
 
 impl Site {
     /// Every site.
-    pub const ALL: [Site; 21] = [
+    pub const ALL: [Site; 22] = [
         Site::SendAddPaths,
         Site::SendQueueText,
         Site::SendReadKey,
@@ -103,6 +105,7 @@ impl Site {
         Site::UpdateCheck,
         Site::UpdateCheckStartup,
         Site::Watchdog,
+        Site::LogFile,
     ];
 
     /// What the operator sees while the site's work runs.
@@ -113,7 +116,8 @@ impl Site {
             | Site::SavePrefs
             | Site::SaveProfiles
             | Site::UpdateCheckStartup
-            | Site::Watchdog => Shows::Upkeep,
+            | Site::Watchdog
+            | Site::LogFile => Shows::Upkeep,
             Site::SendAddPaths
             | Site::SendQueueText
             | Site::SendReadKey
@@ -155,6 +159,7 @@ impl Site {
             Site::UpdateCheck => "update-check",
             Site::UpdateCheckStartup => "update-startup",
             Site::Watchdog => "watchdog",
+            Site::LogFile => "log-file",
         }
     }
 }

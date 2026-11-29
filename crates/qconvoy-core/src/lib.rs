@@ -30,6 +30,7 @@ pub mod fuzzing;
 mod hex;
 pub mod keyfile;
 pub mod landing;
+pub mod logfile;
 mod oplog;
 mod platform;
 pub mod receiver;

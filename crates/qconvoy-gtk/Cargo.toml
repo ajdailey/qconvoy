@@ -1,0 +1,28 @@
+[package]
+name = "qconvoy-gtk"
+description = "QConvoy GTK 4 frontends for Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "qconvoy-send"
+path = "src/bin/qconvoy-send.rs"
+
+[[test]]
+name = "gui"
+harness = false
+
+# Linux only: on Windows and macOS the crate and its binary are empty.
+[target.'cfg(target_os = "linux")'.dependencies]
+glib-unix.workspace = true
+gtk4.workspace = true
+log.workspace = true
+qconvoy-app.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

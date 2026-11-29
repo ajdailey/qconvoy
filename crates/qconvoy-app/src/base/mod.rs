@@ -104,7 +104,7 @@ impl CloseReport {
 /// Results of the shared workers.
 #[derive(Debug)]
 pub enum BaseEvent<F> {
-    /// A settings or profiles write failed.
+    /// A settings, profiles or debug log file write failed.
     SaveFailed(String),
     /// An update check ended.
     UpdateChecked {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The gate CI runs: format, lints, Semgrep rules, dependency policy,
-# toolkit-free core, tests.
+# toolkit-free core, tests (the GTK display tests under Xvfb).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -40,4 +40,4 @@ semgrep scan --metrics=off --config .semgrep --error --quiet crates fuzz \
     || fail "Semgrep project rules found a violation"
 cargo deny check
 scripts/check-mvc.sh
-cargo test --workspace
+scripts/test.sh

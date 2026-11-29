@@ -1,0 +1,124 @@
+//! What a GUI program reads before its window: the command line and the
+//! settings directory.
+//!
+//! The only option is `--settings <dir>` (or `--settings=<dir>`). Without it
+//! the settings directory is the binary's directory when that holds
+//! `portable.txt` or `qconvoy.toml`, else the per-user directory
+//! (`qconvoy_core::settings`).
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+pub use qconvoy_core::settings::{Mode, Settings};
+
+/// The command line, without the program name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Args {
+    /// `--settings <dir>`.
+    pub settings: Option<PathBuf>,
+}
+
+/// The usage line for `program`.
+pub fn usage(program: &str) -> String {
+    format!("usage: {program} [--settings <dir>]")
+}
+
+/// Parses `args`, the program name left out. An unknown or repeated option,
+/// or `--settings` without a value, is an error naming it.
+pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
+    let mut out = Args::default();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let text = arg.to_string_lossy();
+        let value = if text == "--settings" {
+            Some(args.next().ok_or("--settings needs a directory")?)
+        } else {
+            text.strip_prefix("--settings=").map(OsString::from)
+        };
+        match value {
+            Some(_) if out.settings.is_some() => return Err("--settings given twice".into()),
+            Some(dir) if dir.is_empty() => return Err("--settings needs a directory".into()),
+            Some(dir) => out.settings = Some(PathBuf::from(dir)),
+            None => {
+                let shown = qconvoy_core::escape::escape(text.as_bytes());
+                return Err(format!("unknown option {shown}"));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The settings directory for `args`, with `install_dir` the directory
+/// holding the binary; an error when per-user mode applies and the
+/// environment names no home directory.
+pub fn settings(args: &Args, install_dir: &Path) -> Result<Settings, String> {
+    qconvoy_core::settings::resolve(args.settings.as_deref(), install_dir)
+        .ok_or_else(|| "no settings directory: set HOME or give --settings <dir>".to_string())
+}
+
+/// Stops the operating system writing a core or crash dump of this
+/// process, which would hold the key. Call first in `main`; log a failure
+/// once the logger runs.
+pub fn disable_core_dumps() -> Result<(), String> {
+    qconvoy_sys::dump::core_dumps()
+        .disable()
+        .map_err(|e| format!("core dumps not disabled: {e}"))
+}
+
+/// The directory holding the running binary; empty when it cannot be found.
+pub fn install_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testkit::TempDir;
+
+    fn args(list: &[&str]) -> Result<Args, String> {
+        parse(list.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn only_the_settings_option_parses() {
+        assert_eq!(args(&[]), Ok(Args::default()));
+        let want = Ok(Args {
+            settings: Some(PathBuf::from("s")),
+        });
+        assert_eq!(args(&["--settings", "s"]), want);
+        assert_eq!(args(&["--settings=s"]), want);
+        for bad in [
+            &["--settings"][..],
+            &["--settings="],
+            &["--settings", "a", "--settings", "b"],
+            &["--debug"],
+            &["\u{1b}[2J"],
+        ] {
+            let e = args(bad).unwrap_err();
+            assert!(!e.contains('\u{1b}'), "{e}");
+        }
+    }
+
+    #[test]
+    fn an_explicit_directory_is_used_and_a_marker_makes_it_portable() {
+        let dir = TempDir::new("launch");
+        let explicit = settings(
+            &Args {
+                settings: Some(dir.path().join("s")),
+            },
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(
+            (explicit.mode, explicit.dir.clone()),
+            (Mode::Explicit, dir.path().join("s"))
+        );
+        std::fs::write(dir.path().join("portable.txt"), b"").unwrap();
+        let portable = settings(&Args::default(), dir.path()).unwrap();
+        assert_eq!(portable.mode, Mode::Portable);
+        assert!(!install_dir().as_os_str().is_empty());
+    }
+}

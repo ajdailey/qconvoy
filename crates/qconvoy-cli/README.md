@@ -17,9 +17,8 @@
 | `send` | File lists, the folder walk and the watched directory |
 | `receive` | Binds and starts the receiver; one `received` line per landed file, naming the sender except for a landing finished at start |
 | `keys` | The key for a command, `keygen` |
-| `logger` | The `log` backend: stderr, the log file and its roll |
+| `logger` | The `log` backend: stderr and the log file, through `qconvoy_core::logfile` |
 | `output` | Every write to stdout and stderr; clippy `disallowed_methods` keeps `std::io::stdout` and `std::io::stderr` out of other modules |
-| `platform` | Owner-only log directory and file creation, per platform |
 | `usage` | Help text, exit codes, the default port |
 
 ## Option precedence

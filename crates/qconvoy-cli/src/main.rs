@@ -22,7 +22,6 @@ mod keys;
 mod logger;
 mod options;
 mod output;
-mod platform;
 mod receive;
 mod run;
 mod send;

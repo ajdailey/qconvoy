@@ -18,9 +18,13 @@ clatter = { version = "=2.3.0", default-features = false, features = ["getrandom
 curve25519-dalek = { version = "=5.0.0", default-features = false, features = ["zeroize"] }
 fs4 = "=1.1.0"
 getrandom = "=0.4.3"
+glib-unix = "=0.22.8"
+# GTK 4.12 is the floor: nothing above it is called unchecked.
+gtk4 = { version = "=0.11.5", features = ["v4_12"] }
 log = "=0.4.35"
 # Only for its zeroize feature: the MAC state inside chacha20poly1305.
 poly1305 = { version = "=0.9.1", features = ["zeroize"] }
+qconvoy-app = { path = "crates/qconvoy-app", version = "=0.1.0" }
 qconvoy-core = { path = "crates/qconvoy-core", version = "=0.1.0" }
 qconvoy-proto = { path = "crates/qconvoy-proto", version = "=0.1.0" }
 qconvoy-sys = { path = "crates/qconvoy-sys", version = "=0.1.0" }

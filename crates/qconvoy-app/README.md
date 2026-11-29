@@ -35,6 +35,8 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `about` | The About dialog's content |
 | `update` | The update check: `Fetch`, `HttpsFetch`, versions, the releases response |
 | `catalog` | Every user-visible string, English only |
+| `logs` | The GUI programs' logger: stderr, the Show Log ring, the Debug Log File |
+| `launch` | The GUI programs' command line (`--settings`) and settings directory |
 
 ## Threading
 
@@ -60,7 +62,7 @@ creation inside `Workers`.
 |---|---|
 | Busy | add files and folders, queue text, key reads and writes, Test Connection, receiver start and stop, Generate and Export Key, Export and Import Profile, Export CLI Configuration, Check for Updates |
 | Progress | each session of a send batch (rows show progress) |
-| Upkeep | removing Text tab files, settings and profile writes, the check at startup, the watchdog thread |
+| Upkeep | removing Text tab files, settings and profile writes, the check at startup, the watchdog thread, opening or stopping the debug log file |
 
 A running batch or receiver is not counted busy. Work stopped on its own runs
 on a `Run`, a child `Workers` owner: the batch, each row's delivery, the
@@ -199,7 +201,8 @@ the platform's form and its enabled state from `command_state`, then one
 `palette::filter` keeps entries whose name holds the typed characters in
 order, ignoring case and blanks, else whose menu path and name do; rows sort
 by score (1 per character, 3 more right after the previous match, 5 more at a
-word start), then menu order, as QLogg's palette does. `run_entry` runs a
+word start), then enabled before disabled, then menu order, as QLogg's and
+QCaret's palettes do. `run_entry` runs a
 command through `command`, which ignores a disabled one, or switches profile.
 Cut, Copy, Paste and Select All act on the focused field, so the frontend runs
 them itself.
@@ -211,6 +214,20 @@ keymap in the platform's form. The key text field's hint says its text is
 never shown or read aloud. A test fails when a control in `SendControl::ALL`,
 `ReceiveControl::ALL` or `Part::ALL` lacks a name or hint, or two share a
 name.
+
+## Logging
+
+`logs::install` puts the GUI logger behind the `log` facade before the
+settings load. WARN and above go to stderr. INFO and above go to a ring of the
+last 500 lines that Help > Show Log reads; a listener the frontend sets runs on
+the logging thread after each line and must not log. Help > Debug Log File
+calls `Logs::set_debug_file` on an upkeep worker: the first time it prunes
+`qconvoy-*.log` files older than 7 days, creates `<settings>/logs` and opens
+`<program>-<pid>.log` (owner-only on Unix), and QConvoy's crates then log at
+DEBUG there, others at INFO. Turning it off stops the writes and keeps the
+file open for the next toggle. Lines and the 10 MiB roll come from
+`qconvoy_core::logfile`, shared with the CLI. The panic hook logs each panic
+with its thread and place.
 
 ## Update check
 

@@ -8,9 +8,11 @@ use crate::send::table::RowState;
 
 mod controls;
 mod help;
+mod window;
 
 pub use controls::{part, receive_control, send_control};
 pub use help::*;
+pub use window::*;
 
 /// Fixed strings.
 #[allow(missing_docs, reason = "each variant is its text")]

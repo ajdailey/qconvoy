@@ -41,8 +41,9 @@ channel) or `https://api.github.com/repos/ajdailey/qconvoy/releases?per_page=10`
 QConvoy has no release yet; the protocol, command line and settings may
 change before 0.1.0. The protocol is specified in `PROTOCOL.md`
 and implemented in `qconvoy-proto`; `qconvoy-core` runs it over TCP and
-`qconvoy` drives it from the command line. The desktop programs do not exist
-yet.
+`qconvoy` drives it from the command line. On Linux, `qconvoy-send` runs on
+GTK 4.12 or later (`crates/qconvoy-gtk`); `qconvoy-receive` and the Windows
+and macOS programs do not exist yet, and no archive ships a desktop program.
 
 ## Command line
 
@@ -120,10 +121,14 @@ service with `--settings /etc/qconvoy`.
 
 ## Building
 
-Install Rust through `rustup`; `rust-toolchain.toml` selects the toolchain.
+Install Rust through `rustup`; `rust-toolchain.toml` selects the toolchain. On
+Linux the GTK crate needs the GTK 4 headers, `pkg-config`, and `xvfb-run` for
+its display tests; `scripts/install-gtk-deps.sh` installs them on Debian or
+Ubuntu (`libgtk-4-dev pkg-config xvfb xauth`).
 
 ```sh
 cargo build --release
+scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run -a
 scripts/check.sh       # format, lints, Semgrep rules, dependency policy, tests
 scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it;
                        # QCONVOY_MULTI_GB_RUNS=N repeats the multi-GB test up to N times
@@ -132,7 +137,9 @@ scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/cover
 scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
 ```
 
-`scripts/check.sh` also checks the formatting of TOML, shell scripts and YAML,
+`scripts/check.sh` runs the tests through `scripts/test.sh`, so on Linux the GTK
+tests run on their own X server and a missing `xvfb-run` fails the gate. It
+also checks the formatting of TOML, shell scripts and YAML,
 and runs the Semgrep project rules in `.semgrep/` with their test cases. It
 needs `cargo-deny`, `taplo`, `shfmt`, `yamlfmt` and `semgrep` on `PATH` and
 fails when one is missing. `scripts/tools.env` pins their versions and those of
@@ -188,6 +195,7 @@ scope, archives, releases, code scanning and dependency checks are in
 | `crates/qconvoy-sys` | Operating-system calls and every `unsafe` block outside the GUI crates |
 | `crates/qconvoy-app` | Toolkit-free models, controllers and view traits of the two GUI programs |
 | `crates/qconvoy-cli` | The `qconvoy` binary |
+| `crates/qconvoy-gtk` | The GTK 4 desktop program `qconvoy-send`, Linux only |
 | `vectors/` | Golden vectors for `PROTOCOL.md`, byte-exact |
 | `fuzz/` | cargo-fuzz harnesses and kept crash inputs (`regressions/`) |
 | `.semgrep/` | Semgrep project rules, each with its test cases |

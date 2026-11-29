@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs `cargo test --workspace` under cargo-llvm-cov, writes an lcov report to
+# Runs `cargo test --workspace` under cargo-llvm-cov (on Linux inside
+# xvfb-run), writes an lcov report to
 # FILE (default target/coverage/lcov.info) and prints the line summary. The
 # report covers the shipped crates' sources: test files and directories,
 # test-only modules and the vector generator are left out; inline
@@ -16,6 +17,16 @@ command -v cargo-llvm-cov >/dev/null || {
 # Either path separator: the Windows job reports backslash paths.
 ignore='[/\\]tests[/\\]|[/\\]tests\.rs$|_tests\.rs$|[/\\](testutil|testdir|testkit|fuzzing)\.rs$|qconvoy-proto[/\\]src[/\\](loopback\.rs$|vectors[/\\])'
 
+# The GTK display tests need an X server: on Linux the run is under xvfb-run.
+run=()
+if [[ "$(uname -s)" == Linux ]]; then
+    command -v xvfb-run >/dev/null || {
+        echo "coverage: xvfb-run not found; run scripts/install-gtk-deps.sh" >&2
+        exit 1
+    }
+    run=(env -u WAYLAND_DISPLAY xvfb-run -a)
+fi
+
 mkdir -p "$(dirname "$out")"
-cargo llvm-cov --workspace --locked --lcov --output-path "$out" --ignore-filename-regex "$ignore"
+"${run[@]}" cargo llvm-cov --workspace --locked --lcov --output-path "$out" --ignore-filename-regex "$ignore"
 cargo llvm-cov report --summary-only --ignore-filename-regex "$ignore"
