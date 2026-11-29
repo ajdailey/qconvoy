@@ -27,6 +27,7 @@ coverage x3 --------------------------> coverage-badge   push to main
 | `run-archive` | `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm` | After every `package` job passes: unpacks the `linux-aarch64`, `windows-x86_64` and `windows-aarch64` archives on their own platform and fails unless `qconvoy --version` prints a version |
 | `release` | `ubuntu-24.04` | `v*` tags only, after `gate`, `fuzz` and every `test`, `package` and `run-archive` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`, writes `SHA256SUMS` over the six archives, and creates a draft GitHub Release, marked pre-release when the tag has a suffix (`v0.1.0-rc1`) |
 | `continuous` | `ubuntu-24.04` | Pushes to `main` only, after the same jobs pass: writes `SHA256SUMS` and runs `publish-continuous.sh`, which replaces the `continuous` pre-release with the archives, the SBOM and `SHA256SUMS` and moves the `continuous` tag to the commit |
+| `analyze` (`codeql.yml`) | `ubuntu-24.04`, one job per language | CodeQL code scanning of `rust` and `actions`; skipped while the repository is private ([Code scanning](#code-scanning)) |
 
 Only `coverage-badge`, `release` and `continuous` have `contents: write`, and
 they run only on a push to `main` or a `v*` tag.
@@ -135,6 +136,25 @@ To release:
 
 To fix a bad draft, delete the draft and the tag
 (`gh release delete v<version> --cleanup-tag`) and tag again.
+
+## Code scanning
+
+`.github/workflows/codeql.yml` runs GitHub CodeQL on every push to `main`,
+every pull request to `main`, weekly and on manual dispatch. Job `analyze` runs
+once per language with `build-mode: none`, which compiles nothing: `rust`
+extracts every workspace crate from source, so a platform module is scanned
+without a build for its OS, and `actions` checks the workflows. `.github/codeql/codeql-config.yml`, passed
+to `init` as `config-file`, selects the `security-extended` query suite and
+skips the test-only files `coverage.sh` leaves out (see [Coverage](#coverage))
+and the `fuzz/` crate. Alerts appear on the repository's Security tab under
+Code scanning, for the ref the run analyzed.
+
+The job condition `github.event.repository.private == false` skips `analyze`
+while the repository is private, since code scanning of a private repository
+needs a GitHub Advanced Security license; it runs from the first event after
+the repository goes public. CodeQL analysis runs on GitHub-hosted runners and
+uploads to GitHub, so `scripts/check.sh` and the container build have no
+counterpart.
 
 ## Dependencies
 

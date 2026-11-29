@@ -1,0 +1,16 @@
+name: QConvoy CodeQL
+
+queries:
+  - uses: security-extended
+
+# Test-only code is not shipped; the same files coverage.sh leaves out.
+paths-ignore:
+  - "**/tests/**"
+  - "**/tests.rs"
+  - "**/*_tests.rs"
+  - "**/testutil.rs"
+  - "**/testdir.rs"
+  - "**/fuzzing.rs"
+  - "crates/qconvoy-proto/src/loopback.rs"
+  - "crates/qconvoy-proto/src/vectors/**"
+  - "fuzz/**"

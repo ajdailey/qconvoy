@@ -7,6 +7,7 @@
 
 [![CI](https://github.com/ajdailey/qconvoy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ajdailey/qconvoy/actions/workflows/ci.yml)
 [![Coverage](https://raw.githubusercontent.com/ajdailey/qconvoy/badges/coverage.svg)](https://github.com/ajdailey/qconvoy/actions/workflows/ci.yml?query=branch%3Amain)
+[![CodeQL](https://github.com/ajdailey/qconvoy/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ajdailey/qconvoy/security/code-scanning)
 [![Release](https://img.shields.io/github/v/release/ajdailey/qconvoy)](https://github.com/ajdailey/qconvoy/releases/latest)
 [![License](https://img.shields.io/github/license/ajdailey/qconvoy)](LICENSE)
 [![Continuous build](https://img.shields.io/github/release-date-pre/ajdailey/qconvoy?label=continuous)](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
@@ -157,8 +158,11 @@ and `v*` tag, the tests natively on all six targets, and measures coverage on
 Linux, Windows and macOS. It builds the six portable archives, the Linux and
 Windows ones on Linux, and the SBOM, and runs each cross-built binary on its own
 platform; a push to `main` replaces the `continuous` pre-release with them and updates the
-coverage badge, and a `v*` tag drafts a GitHub Release. Jobs, coverage scope,
-archives, releases and dependency checks are in [docs/ci.md](docs/ci.md).
+coverage badge, and a `v*` tag drafts a GitHub Release. CodeQL scans the Rust
+sources and the workflows on every push to `main`, every pull request and
+weekly, once the repository is public; it runs only in CI. Jobs, coverage
+scope, archives, releases, code scanning and dependency checks are in
+[docs/ci.md](docs/ci.md).
 
 ## Layout
 
@@ -174,7 +178,7 @@ archives, releases and dependency checks are in [docs/ci.md](docs/ci.md).
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
 | `packaging/` | The systemd unit |
 | `scripts/` | The build gate, the pinned tool versions, coverage, packaging and the container build |
-| `.github/` | The CI workflows and their scripts |
+| `.github/` | The CI and CodeQL workflows, their scripts and the CodeQL configuration |
 | `docs/` | `ci.md` |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |
 
