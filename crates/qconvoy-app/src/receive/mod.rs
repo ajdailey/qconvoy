@@ -21,10 +21,12 @@ use crate::base::{Base, BaseEvent, CloseReport, KeyInfo, ProfileAsk, Startup};
 use crate::catalog::{self, Text};
 use crate::dispatch::Dispatcher;
 use crate::fields::ReceiveFields;
-use crate::keymap::{CommandId, Program};
-use crate::prefs::WindowSize;
+use crate::keymap::{CommandId, KeyForm, Program};
+use crate::palette;
+use crate::prefs::{Channel, WindowSize};
 use crate::tasks::{Run, Tasks};
 use crate::view::{Answer, Ask, AskId, FileKind, ReceiveView};
+use crate::watchdog::{Breadcrumb, Probe};
 
 mod actions;
 mod enable;
@@ -172,6 +174,7 @@ impl<V: ReceiveView> ReceiveController<V> {
         c.view.set_fields(&c.base.fields);
         c.start_when_keyed = c.base.prefs.receive_at_startup;
         c.read_key();
+        c.base.startup_check(&mut c.view);
         c.refresh();
         c
     }
@@ -250,7 +253,8 @@ impl<V: ReceiveView> ReceiveController<V> {
     /// Applies the answer to the dialog `id`; an older dialog's answer is
     /// dropped.
     pub fn answer(&mut self, id: AskId, answer: Answer) {
-        let Some(pending) = self.base.take_answer(id) else {
+        let Some((pending, answer)) = self.base.take_answer(&mut self.view, id, answer) else {
+            self.refresh();
             return;
         };
         match (pending, answer) {
@@ -361,6 +365,50 @@ impl<V: ReceiveView> ReceiveController<V> {
         self.base
             .profile_command(&mut self.view, command, Some(index), Pending::Profile);
         self.refresh();
+    }
+
+    /// The command palette's entries, keys in `form`.
+    pub fn palette(&self, form: KeyForm) -> Vec<palette::Entry> {
+        let names: Vec<String> = self
+            .base
+            .profiles
+            .list()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        let switch = self.control_state(ReceiveControl::ProfileSwitcher);
+        palette::entries(
+            Program::Receive,
+            form,
+            |id| self.command_state(id),
+            &names,
+            switch,
+        )
+    }
+
+    /// Runs a palette entry; a disabled one does nothing.
+    pub fn run_entry(&mut self, target: palette::Target) {
+        match target {
+            palette::Target::Command(id) => self.command(id),
+            palette::Target::Profile(i) => self.switch_profile(i),
+        }
+    }
+
+    /// The update dialog's options changed.
+    pub fn set_update_options(&mut self, at_startup: bool, channel: Channel) {
+        self.base
+            .set_update_options(&mut self.view, at_startup, channel);
+    }
+
+    /// Starts the event-loop watchdog thread; see [`crate::watchdog`].
+    pub fn start_watchdog(
+        &mut self,
+        probe: Arc<Probe>,
+        crumbs: Arc<Breadcrumb>,
+        post: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        self.base
+            .start_watchdog(&mut self.view, probe, crumbs, post);
     }
 
     /// The main window was resized.

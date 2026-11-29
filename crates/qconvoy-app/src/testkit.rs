@@ -79,12 +79,32 @@ pub fn settings(dir: &Path) -> Settings {
     }
 }
 
-/// A startup with no files read.
+/// A releases API answering with a set body; tests make no outbound call.
+pub struct FakeFetch(pub Mutex<Result<Vec<u8>, String>>);
+
+impl FakeFetch {
+    /// A fake answering `body`.
+    pub fn new(body: Result<&str, &str>) -> Arc<FakeFetch> {
+        let body = body.map(|b| b.as_bytes().to_vec()).map_err(str::to_string);
+        Arc::new(FakeFetch(Mutex::new(body)))
+    }
+}
+
+impl crate::update::Fetch for FakeFetch {
+    fn get(&self, _url: &str, _limit: u64) -> Result<Vec<u8>, String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// A startup with no files read and a releases API that fails.
 pub fn startup<F: Fields>(dir: &Path) -> crate::Startup<F> {
     crate::Startup {
         settings: settings(dir),
         prefs: crate::prefs::Prefs::default(),
         profiles: crate::profiles::Profiles::default(),
+        fetch: FakeFetch::new(Err("no network in tests")),
+        install: crate::update::Install::Standalone,
+        runtime: crate::about::Runtime::default(),
     }
 }
 

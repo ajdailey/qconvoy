@@ -2,7 +2,8 @@
 # Fails if a model or controller crate reaches a GUI toolkit crate, or
 # `windows-sys` with a user-interface or graphics feature. `windows-sys`
 # without those features is the system-call layer that signal, socket and
-# file-lock crates use, and is allowed.
+# file-lock crates use, and is allowed. Fails too if the CLI reaches an HTTP
+# or TLS client: only the GUI programs make the update check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,4 +25,12 @@ for crate in "${core_crates[@]}"; do
         status=1
     fi
 done
+http='^(ureq|ureq-proto|rustls|ring|hyper|reqwest|native-tls|openssl|curl|attohttpc|minreq) '
+hits=$(cargo tree -p qconvoy-cli -e normal,build --prefix none --target all \
+    | grep -E "$http" | sort -u || true)
+if [[ -n "$hits" ]]; then
+    echo "check-mvc: qconvoy-cli reaches an HTTP or TLS client:" >&2
+    echo "$hits" >&2
+    status=1
+fi
 exit $status

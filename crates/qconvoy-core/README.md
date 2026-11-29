@@ -208,7 +208,12 @@ already synced.
   `Psk` are zeroized on drop.
 - `config::load` and `config::load_file` rename a malformed or over-1 MiB
   file to `<name>.invalid` and return the defaults with one warning for the
-  caller to log.
+  caller to log. `config::save_file` refuses a text over 1 MiB and leaves the
+  file as it was.
+- `Receiver::bind` calls `on_received` on the landing thread with the landed
+  record, its path and the sender's address; `peer` is `None` for a landing
+  finished at start from its landing record. `clock::random_key` returns a
+  `Zeroizing` array.
 - `Receiver::transfers` reads how many sessions are receiving a file; a GUI
   asks before stopping a receiver while it is above zero.
 
@@ -276,7 +281,7 @@ test's name after 120 s (1 h for the slow suite), so CI reports the hung test:
 | Suite | Covers |
 |---|---|
 | `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and 20 MiB (past the sync interval); `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; the landed-record cap; a source replaced after it was chosen; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
-| `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
+| `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement, reported with no sender; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
 | `tests/stress.rs` | receiver and sender stopped in a random order after a random delay, then restarted until each file lands exactly once; a stop right after `Receiver::start` and right after `send` starts. Each close must leave no thread, no busy count and no panic; on Linux the descriptor count must return to its start value |
 | `tests/slow.rs` | ignored: a 3 GiB transfer with a cut halfway, and the two deadline measurements |
 

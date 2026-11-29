@@ -29,8 +29,14 @@ Each transfer has these properties:
   authenticated chunks without being held in memory.
 
 QConvoy is a file mover. The receiver writes files into a directory; it does
-not validate, inspect or execute their content. It has no telemetry and no
-update check.
+not validate, inspect or execute their content. It has no telemetry. The CLI
+makes no update call and holds no HTTP client (`scripts/check-mvc.sh`). The
+desktop programs connect for an update check only on Help > Check for Updates,
+or at each start once "Check for updates at startup" (off by default) is
+turned on: one HTTPS GET of
+`https://api.github.com/repos/ajdailey/qconvoy/releases/latest` (Stable
+channel) or `https://api.github.com/repos/ajdailey/qconvoy/releases?per_page=10`
+(Testing). Nothing is downloaded.
 
 QConvoy has no release yet; the protocol, command line and settings may
 change before 0.1.0. The protocol is specified in `PROTOCOL.md`
@@ -49,7 +55,9 @@ qconvoy fingerprint --key-file send.key    # compare with the receiver's
 ```
 
 `send` walks folders without following symbolic links and offers each file
-under its own name; the receiver lands a repeated name as `name (1).ext`.
+under its own name; the receiver lands a repeated name as `name (1).ext` and
+prints `received <name> (<size> bytes) from <address>:<port>` for each file;
+a landing finished at start, after a crash, has no `from`.
 `send --watch` sends each file that appears in the directory once it is
 unchanged for 2 s, and removes it after it lands. `receive` runs until SIGINT,
 SIGTERM, SIGHUP or a console close, then finishes the landing in progress

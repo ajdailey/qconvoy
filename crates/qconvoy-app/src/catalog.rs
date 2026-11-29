@@ -6,6 +6,12 @@ use crate::keymap::{CommandId, Menu};
 use crate::profiles::ProfileError;
 use crate::send::table::RowState;
 
+mod controls;
+mod help;
+
+pub use controls::{part, receive_control, send_control};
+pub use help::*;
+
 /// Fixed strings.
 #[allow(missing_docs, reason = "each variant is its text")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +87,7 @@ pub fn command(id: CommandId) -> &'static str {
         C::ManageProfiles => "Mana&ge Profiles...",
         C::ImportProfile => "&Import Profile...",
         C::ExportProfile => "E&xport Profile...",
+        C::ExportCliConfig => "Exp&ort CLI Configuration...",
         C::Quit => "&Quit",
         C::Cut => "Cu&t",
         C::Copy => "&Copy",
@@ -143,6 +150,7 @@ pub fn reason(r: Reason) -> &'static str {
         Reason::TextTooLong => "Text is limited to 1 MiB",
         Reason::NoProfile => "Choose a profile first",
         Reason::ProfilesFull => "The profile list is full",
+        Reason::Checking => "A check for updates is running",
     }
 }
 

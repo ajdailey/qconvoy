@@ -84,6 +84,9 @@ pub struct Received {
     pub entry: LandedEntry,
     /// Full path of the landed file.
     pub path: PathBuf,
+    /// The sender's address; `None` for a landing finished at start from
+    /// its landing record.
+    pub peer: Option<SocketAddr>,
 }
 
 /// Shared state of a running receiver.
@@ -171,10 +174,11 @@ impl Receiver {
             records: records.clone(),
             registry: Arc::clone(&registry),
             placement,
-            on_landed: Arc::new(move |entry: &LandedEntry| {
+            on_landed: Arc::new(move |entry: &LandedEntry, peer: Option<SocketAddr>| {
                 on_received(Received {
                     entry: entry.clone(),
                     path: landing_dir.join(&entry.landed_name),
+                    peer,
                 });
             }),
         };

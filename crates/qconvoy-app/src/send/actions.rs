@@ -107,24 +107,14 @@ impl<V: SendView> SendController<V> {
                 self.base
                     .profile_command(&mut self.view, id, None, Pending::Profile);
             }
-            CommandId::ManageProfiles => self.view.request(Request::ManageProfiles),
-            CommandId::DebugLogFile => {
-                self.base.prefs.debug_log_file = !self.base.prefs.debug_log_file;
-                self.base.save_prefs(&mut self.view);
-            }
-            CommandId::OpenSettingsFolder => {
-                let dir = self.base.settings.dir.clone();
-                self.view.request(Request::OpenFolder(dir));
-            }
-            CommandId::OpenLogFolder => {
-                let dir = self.base.settings.log_dir();
-                self.view.request(Request::OpenFolder(dir));
-            }
-            CommandId::Quit => self.view.request(Request::CloseWindow),
+            CommandId::ExportCliConfig => self.base.ask(
+                &mut self.view,
+                Ask::Save(FileKind::CliConfig),
+                Pending::ExportCli,
+            ),
             other => {
-                // View commands here; text-field commands run in the view;
-                // the remaining Help commands belong to S4b.
-                self.base.view_command(&mut self.view, other);
+                // Text-field commands run in the view.
+                self.base.shared_command(&mut self.view, other);
             }
         }
         self.refresh();
@@ -394,6 +384,9 @@ impl<V: SendView> SendController<V> {
         if let Some(b) = &self.batch {
             b.cancel();
         }
+        if self.base.checking {
+            self.base.cancel_update();
+        }
     }
 
     /// Removes Text tab files a previous run left behind: those modified
@@ -428,6 +421,7 @@ impl<V: SendView> SendController<V> {
             (Pending::AddFiles, Answer::Paths(paths)) => self.add_paths(paths, None),
             (Pending::AddFolder, Answer::Path(path)) => self.add_paths(vec![path], None),
             (Pending::KeyFile, Answer::Path(path)) => self.set_key_file(Some(path)),
+            (Pending::ExportCli, Answer::Path(path)) => self.export_cli(path),
             (Pending::EnterKey, Answer::Secret(text)) => match Psk::parse(&text) {
                 Ok(psk) => self.base.ask(
                     &mut self.view,

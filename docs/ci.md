@@ -35,7 +35,7 @@ they run only on a push to `main` or a `v*` tag.
 ## Coverage
 
 The badge is the line coverage of the shipped crates (`qconvoy-proto`,
-`qconvoy-core`, `qconvoy-sys`, `qconvoy-cli`) merged over the Linux, Windows
+`qconvoy-core`, `qconvoy-sys`, `qconvoy-app`, `qconvoy-cli`) merged over the Linux, Windows
 and macOS reports, rounded down to one decimal. `coverage-badge.py` counts a
 source line once when any report instruments it, and as covered when any
 report ran it, so a platform module counts on the host that compiles it.

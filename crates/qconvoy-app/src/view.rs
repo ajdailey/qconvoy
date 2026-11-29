@@ -10,12 +10,15 @@ use std::path::PathBuf;
 
 use zeroize::Zeroizing;
 
+use crate::about::About;
+use crate::catalog;
 use crate::enablement::Enabled;
 use crate::fields::{ReceiveFields, SendFields};
 use crate::keymap::CommandId;
-use crate::prefs::Theme;
+use crate::prefs::{Channel, Theme};
 use crate::receive::{ReceiveControl, ReceivedRow};
 use crate::send::{RowView, SendControl};
+use crate::update::{Found, Manager};
 
 /// Key text: zeroized on drop, and its `Debug` shows no text.
 pub struct Secret(pub Zeroizing<String>);
@@ -50,6 +53,52 @@ pub enum FileKind {
     SendFolder,
     /// The landing or staging directory.
     Directory,
+    /// A `qconvoy.toml` for the CLI.
+    CliConfig,
+}
+
+/// The update dialog: what the check found and the update options, which
+/// the dialog edits through the controller's `set_update_options`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateAsk {
+    /// What the check found, or why it failed.
+    pub found: Result<Found, String>,
+    /// Set for a package-managed install, which gets no Open Release Page.
+    pub managed: Option<Manager>,
+    /// "Check for updates at startup".
+    pub at_startup: bool,
+    /// The channel.
+    pub channel: Channel,
+}
+
+impl UpdateAsk {
+    /// The dialog's message.
+    pub fn message(&self) -> String {
+        match (&self.found, self.managed) {
+            (Ok(Found::Newer(r)), None) => catalog::update_available(&r.version.to_string()),
+            (Ok(Found::Newer(r)), Some(m)) => format!(
+                "{} {}",
+                catalog::update_available(&r.version.to_string()),
+                catalog::update_with(m)
+            ),
+            (Ok(Found::Current(v)), _) => catalog::up_to_date(&v.to_string()),
+            (Err(e), _) => catalog::update_failed(e),
+        }
+    }
+
+    /// Release notes to show, escaped; empty unless a newer release.
+    pub fn notes(&self) -> &str {
+        match &self.found {
+            Ok(Found::Newer(r)) => &r.notes,
+            _ => "",
+        }
+    }
+
+    /// True when the dialog shows Open Release Page, answered with
+    /// [`Answer::Yes`].
+    pub fn offers_release_page(&self) -> bool {
+        self.managed.is_none() && matches!(self.found, Ok(Found::Newer(_)))
+    }
 }
 
 /// A dialog.
@@ -79,6 +128,8 @@ pub enum Ask {
     Open(FileKind),
     /// Choose a file to write; the chooser confirms replacing one.
     Save(FileKind),
+    /// The update dialog, modal over the main window.
+    Update(UpdateAsk),
 }
 
 /// A dialog's answer.
@@ -107,6 +158,10 @@ pub enum Request {
     ShowInFolder(PathBuf),
     /// Open a folder in the system file manager.
     OpenFolder(PathBuf),
+    /// Open a fixed project URL (issues, a release page) in the browser.
+    OpenUrl(String),
+    /// Show the About dialog.
+    About(About),
     /// Open the Manage Profiles dialog over the switcher's list; its buttons
     /// call the controller's `manage_profile`.
     ManageProfiles,

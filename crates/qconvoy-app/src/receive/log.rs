@@ -15,6 +15,8 @@ pub struct ReceivedRow {
     pub time: String,
     /// Landed name, escaped.
     pub name: String,
+    /// The sender's address; empty for a landing finished at start.
+    pub from: String,
     /// Size in bytes.
     pub size: u64,
     /// Full path of the landed file.
@@ -35,6 +37,7 @@ impl ReceivedLog {
         &mut self,
         time: String,
         name: String,
+        from: String,
         size: u64,
         path: PathBuf,
     ) -> (ReceivedRow, Option<u64>) {
@@ -43,6 +46,7 @@ impl ReceivedLog {
             id: self.next,
             time,
             name,
+            from,
             size,
             path,
         };
@@ -102,11 +106,23 @@ mod tests {
     fn the_log_keeps_the_newest_rows() {
         let mut log = ReceivedLog::default();
         for i in 0..MAX_LOG {
-            let (_, evicted) = log.push(String::new(), format!("f{i}"), 1, PathBuf::new());
+            let (_, evicted) = log.push(
+                String::new(),
+                format!("f{i}"),
+                String::new(),
+                1,
+                PathBuf::new(),
+            );
             assert_eq!(evicted, None);
         }
         log.select(&[1]);
-        let (row, evicted) = log.push(String::new(), "last".into(), 1, PathBuf::new());
+        let (row, evicted) = log.push(
+            String::new(),
+            "last".into(),
+            String::new(),
+            1,
+            PathBuf::new(),
+        );
         assert_eq!((evicted, log.rows().len()), (Some(1), MAX_LOG));
         assert!(log.selected().is_empty());
         log.select(&[row.id, 2]);

@@ -61,19 +61,27 @@ pub enum Site {
     ReceiveGenerateKey,
     /// Export Key.
     ReceiveExportKey,
-    /// Write the program settings file.
+    /// Write the program settings file, coalesced.
     SavePrefs,
-    /// Write the profiles file.
+    /// Write the profiles file, coalesced.
     SaveProfiles,
     /// Export Profile.
     ExportProfile,
     /// Import Profile.
     ImportProfile,
+    /// Export CLI Configuration.
+    ExportCliConfig,
+    /// Help > Check for Updates.
+    UpdateCheck,
+    /// The check at startup.
+    UpdateCheckStartup,
+    /// The event-loop watchdog.
+    Watchdog,
 }
 
 impl Site {
     /// Every site.
-    pub const ALL: [Site; 17] = [
+    pub const ALL: [Site; 21] = [
         Site::SendAddPaths,
         Site::SendQueueText,
         Site::SendReadKey,
@@ -91,13 +99,21 @@ impl Site {
         Site::SaveProfiles,
         Site::ExportProfile,
         Site::ImportProfile,
+        Site::ExportCliConfig,
+        Site::UpdateCheck,
+        Site::UpdateCheckStartup,
+        Site::Watchdog,
     ];
 
     /// What the operator sees while the site's work runs.
     pub fn shows(self) -> Shows {
         match self {
             Site::SendSession => Shows::Progress,
-            Site::SendRemoveText => Shows::Upkeep,
+            Site::SendRemoveText
+            | Site::SavePrefs
+            | Site::SaveProfiles
+            | Site::UpdateCheckStartup
+            | Site::Watchdog => Shows::Upkeep,
             Site::SendAddPaths
             | Site::SendQueueText
             | Site::SendReadKey
@@ -109,10 +125,10 @@ impl Site {
             | Site::ReceiveReadKey
             | Site::ReceiveGenerateKey
             | Site::ReceiveExportKey
-            | Site::SavePrefs
-            | Site::SaveProfiles
             | Site::ExportProfile
-            | Site::ImportProfile => Shows::Busy,
+            | Site::ImportProfile
+            | Site::ExportCliConfig
+            | Site::UpdateCheck => Shows::Busy,
         }
     }
 
@@ -135,6 +151,10 @@ impl Site {
             Site::SaveProfiles => "save-profiles",
             Site::ExportProfile => "export-profile",
             Site::ImportProfile => "import-profile",
+            Site::ExportCliConfig => "export-cli",
+            Site::UpdateCheck => "update-check",
+            Site::UpdateCheckStartup => "update-startup",
+            Site::Watchdog => "watchdog",
         }
     }
 }

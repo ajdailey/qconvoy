@@ -140,6 +140,9 @@ fn an_interrupted_landing_is_finished_at_the_next_start() {
     assert_eq!(records.landed(after).unwrap().unwrap().landed_name, "b.txt");
     assert!(records.intents().is_empty());
     assert!(!records.staging_file(before).exists());
+    let received = rx.received.lock().unwrap().clone();
+    assert_eq!(received.len(), 2, "{received:?}");
+    assert!(received.iter().all(|r| r.peer.is_none()), "{received:?}");
     rx.stop();
 }
 

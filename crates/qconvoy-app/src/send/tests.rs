@@ -46,7 +46,7 @@ impl Drop for Rig {
 impl Rig {
     fn settle(&mut self) {
         pump(&self.d, &mut self.c, SendController::handle, |c| {
-            !c.base.busy()
+            !c.base.busy() && !c.base.saving()
         });
         self.d.drain(|m| self.c.handle(m)).unwrap();
     }
@@ -265,8 +265,8 @@ fn profiles_save_switch_and_ask_for_a_missing_key() {
     );
     assert_eq!(
         r.state(SendControl::ProfileSwitcher),
-        Err(Reason::Busy),
-        "the save is running"
+        Ok(()),
+        "a coalesced save shows no busy state"
     );
     r.settle();
     r.c.set_key_file(None);

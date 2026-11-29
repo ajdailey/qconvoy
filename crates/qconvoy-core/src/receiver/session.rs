@@ -348,6 +348,7 @@ impl Driver<'_> {
                     id,
                     size: active.size,
                     base_name: active.base_name,
+                    peer: self.peer,
                     reply,
                 });
                 if sent.is_ok() {

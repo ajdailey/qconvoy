@@ -15,8 +15,12 @@ use crate::run::Run;
 pub fn start(settings: &ReceiverSettings, psk: Psk, run: &Run) -> Result<(), String> {
     let on_received = Arc::new(|r: Received| {
         let name = escape(r.entry.landed_name.as_bytes());
-        info!("received {} ({} bytes) as {name}", r.entry.id, r.entry.size);
-        output::out_line(&format!("received {name} ({} bytes)", r.entry.size));
+        let from = r.peer.map(|p| format!(" from {p}")).unwrap_or_default();
+        info!(
+            "received {} ({} bytes) as {name}{from}",
+            r.entry.id, r.entry.size
+        );
+        output::out_line(&format!("received {name} ({} bytes){from}", r.entry.size));
     });
     let receiver = Receiver::bind(settings, psk, on_received).map_err(|e| e.to_string())?;
     let addr = receiver.local_addr().map_err(|e| e.to_string())?;

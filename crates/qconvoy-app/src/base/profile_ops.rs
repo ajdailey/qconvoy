@@ -18,22 +18,13 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
     /// Applies a shared worker result.
     pub fn event(&mut self, view: &mut dyn WindowView, event: BaseEvent<F>) {
         match event {
-            BaseEvent::PrefsSaved(r) => {
-                if let Err(e) = r {
-                    self.fail(view, e);
-                }
-                if self.prefs_saver.done() {
-                    self.save_prefs(view);
-                }
-            }
-            BaseEvent::ProfilesSaved(r) => {
-                if let Err(e) = r {
-                    self.fail(view, e);
-                }
-                if self.profiles_saver.done() {
-                    self.save_profiles(view);
-                }
-            }
+            // The writer logged it.
+            BaseEvent::SaveFailed(e) => self.set_status(view, e),
+            BaseEvent::UpdateChecked {
+                seq,
+                manual,
+                result,
+            } => self.update_checked(view, seq, manual, result),
             BaseEvent::Exported(Ok(path)) => {
                 let text = catalog::exported(&escape::path(&path));
                 self.set_status(view, text);

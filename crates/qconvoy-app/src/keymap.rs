@@ -56,6 +56,7 @@ pub enum CommandId {
     ManageProfiles,
     ImportProfile,
     ExportProfile,
+    ExportCliConfig,
     Quit,
     Cut,
     Copy,
@@ -302,7 +303,7 @@ const RECEIVE_FILE: [Command; 5] = [
     with(cmd(C::ReceiveAtStartup, File, 1, ps('r')), Item::Check),
 ];
 
-const PROFILE_FILE: [Command; 8] = [
+const PROFILE_FILE: [Command; 7] = [
     cmd(C::SaveProfile, File, 3, p('s')),
     cmd(C::SaveProfileAs, File, 3, ps('s')),
     cmd(C::RenameProfile, File, 3, k(false, false, false, Key::F(2))),
@@ -310,8 +311,11 @@ const PROFILE_FILE: [Command; 8] = [
     cmd(C::ManageProfiles, File, 3, ps('m')),
     cmd(C::ImportProfile, File, 4, p('i')),
     cmd(C::ExportProfile, File, 4, ps('e')),
-    cmd(C::Quit, File, 5, p('q')),
 ];
+
+const SEND_EXPORT: [Command; 1] = [cmd(C::ExportCliConfig, File, 4, p('e'))];
+
+const QUIT: [Command; 1] = [cmd(C::Quit, File, 5, p('q'))];
 
 const CLIPBOARD: [Command; 4] = [
     cmd(C::Cut, Edit, 0, p('x')),
@@ -367,11 +371,21 @@ const HELP: [Command; 10] = [
 
 /// Every command of `program`, in menu order.
 pub fn commands(program: Program) -> Vec<Command> {
-    let (file, edit): (&[Command], &[Command]) = match program {
-        Program::Send => (&SEND_FILE, &SEND_EDIT),
-        Program::Receive => (&RECEIVE_FILE, &RECEIVE_EDIT),
+    let (file, export, edit): (&[Command], &[Command], &[Command]) = match program {
+        Program::Send => (&SEND_FILE, &SEND_EXPORT, &SEND_EDIT),
+        Program::Receive => (&RECEIVE_FILE, &[], &RECEIVE_EDIT),
     };
-    [file, &PROFILE_FILE, &CLIPBOARD, edit, &VIEW, &HELP].concat()
+    [
+        file,
+        &PROFILE_FILE,
+        export,
+        &QUIT,
+        &CLIPBOARD,
+        edit,
+        &VIEW,
+        &HELP,
+    ]
+    .concat()
 }
 
 /// The command `id` of `program`.

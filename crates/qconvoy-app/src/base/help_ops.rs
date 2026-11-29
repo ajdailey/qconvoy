@@ -1,0 +1,159 @@
+//! Commands both programs share: Help, settings folders, Quit, the update
+//! check and the watchdog thread.
+
+use std::sync::Arc;
+
+use log::{info, warn};
+
+use super::{Base, Purpose};
+use crate::about::{About, ISSUES_URL};
+use crate::enablement::{Enabled, Reason};
+use crate::fields::Fields;
+use crate::keymap::CommandId;
+use crate::prefs::Channel;
+use crate::tasks::Site;
+use crate::update::{self, Found, Install, version};
+use crate::view::{Ask, Request, UpdateAsk, WindowView};
+use crate::watchdog::{self, Breadcrumb, Probe};
+
+impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
+    /// Runs a command both programs share; false when `id` is not one.
+    pub fn shared_command(&mut self, view: &mut dyn WindowView, id: CommandId) -> bool {
+        match id {
+            CommandId::ManageProfiles => view.request(Request::ManageProfiles),
+            CommandId::DebugLogFile => {
+                self.prefs.debug_log_file = !self.prefs.debug_log_file;
+                self.save_prefs(view);
+            }
+            CommandId::OpenSettingsFolder => {
+                view.request(Request::OpenFolder(self.settings.dir.clone()))
+            }
+            CommandId::OpenLogFolder => view.request(Request::OpenFolder(self.settings.log_dir())),
+            CommandId::ReportIssue => view.request(Request::OpenUrl(ISSUES_URL.to_string())),
+            CommandId::CheckForUpdates => self.check_updates(view, true),
+            CommandId::About => {
+                let about = About::new(self.program, &self.settings, &self.runtime);
+                view.request(Request::About(about));
+            }
+            CommandId::Quit => view.request(Request::CloseWindow),
+            other => return self.view_command(view, other),
+        }
+        true
+    }
+
+    /// The enabled state of a shared command; `Ok` for other commands.
+    pub fn shared_state(&self, id: CommandId) -> Enabled {
+        match id {
+            CommandId::CheckForUpdates if self.checking => Err(Reason::Checking),
+            _ => self.profile_state(id),
+        }
+    }
+
+    /// Starts the check at startup when its setting is on.
+    pub fn startup_check(&mut self, view: &mut dyn WindowView) {
+        if self.prefs.check_updates_at_startup {
+            self.check_updates(view, false);
+        }
+    }
+
+    fn check_updates(&mut self, view: &mut dyn WindowView, manual: bool) {
+        if self.checking {
+            return;
+        }
+        self.update_gen = self.update_gen.wrapping_add(1);
+        let seq = self.update_gen;
+        let fetch = Arc::clone(&self.fetch);
+        let channel = self.prefs.update_channel;
+        let wrap = self.wrap;
+        let work = move |_: &_| {
+            let result = update::check(&*fetch, channel, version::current());
+            Some(wrap(super::BaseEvent::UpdateChecked {
+                seq,
+                manual,
+                result,
+            }))
+        };
+        let started = if manual {
+            self.tasks.start(Site::UpdateCheck, None, work)
+        } else {
+            self.tasks.start(Site::UpdateCheckStartup, None, work)
+        };
+        self.checking = started.is_ok();
+        self.started(view, started);
+    }
+
+    /// Drops the running check's result; Cancel calls it.
+    pub fn cancel_update(&mut self) {
+        self.update_gen = self.update_gen.wrapping_add(1);
+        self.checking = false;
+    }
+
+    pub(super) fn update_checked(
+        &mut self,
+        view: &mut dyn WindowView,
+        seq: u64,
+        manual: bool,
+        result: Result<Found, String>,
+    ) {
+        if seq != self.update_gen {
+            return;
+        }
+        self.checking = false;
+        // The check at startup opens the dialog only for a newer release.
+        match (&result, manual) {
+            (Ok(Found::Newer(r)), _) => info!("update check: {} is available", r.version),
+            (Ok(Found::Current(v)), false) => {
+                info!("update check: {v} is the newest");
+                return;
+            }
+            (Err(e), false) => {
+                warn!("update check: {e}");
+                return;
+            }
+            _ => {}
+        }
+        let managed = match self.install {
+            Install::Managed(m) => Some(m),
+            Install::Standalone => None,
+        };
+        let url = match (&result, managed) {
+            (Ok(Found::Newer(r)), None) => Some(r.url.clone()),
+            _ => None,
+        };
+        let ask = UpdateAsk {
+            found: result,
+            managed,
+            at_startup: self.prefs.check_updates_at_startup,
+            channel: self.prefs.update_channel,
+        };
+        self.open(view, Ask::Update(ask), Purpose::Update(url));
+    }
+
+    /// The update dialog's options changed.
+    pub fn set_update_options(
+        &mut self,
+        view: &mut dyn WindowView,
+        at_startup: bool,
+        channel: Channel,
+    ) {
+        self.prefs.check_updates_at_startup = at_startup;
+        self.prefs.update_channel = channel;
+        self.save_prefs(view);
+    }
+
+    /// Starts the watchdog thread: it posts a probe through `post`, which
+    /// queues a UI-thread task calling [`Probe::ran`].
+    pub fn start_watchdog(
+        &mut self,
+        view: &mut dyn WindowView,
+        probe: Arc<Probe>,
+        crumbs: Arc<Breadcrumb>,
+        post: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        let started = self.tasks.start(Site::Watchdog, None, move |token| {
+            watchdog::watch(&probe, &crumbs, &*post, token);
+            None
+        });
+        self.started(view, started);
+    }
+}

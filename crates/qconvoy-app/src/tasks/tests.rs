@@ -7,7 +7,7 @@ use crate::dispatch::ManualDispatcher;
 /// The start-site table: every site and what it shows. A site added to
 /// [`Site`], a changed display or a site no code starts fails
 /// `every_site_is_listed_and_started`.
-const TABLE: [(Site, Shows); 17] = [
+const TABLE: [(Site, Shows); 21] = [
     (Site::SendAddPaths, Shows::Busy),
     (Site::SendQueueText, Shows::Busy),
     (Site::SendReadKey, Shows::Busy),
@@ -21,10 +21,14 @@ const TABLE: [(Site, Shows); 17] = [
     (Site::ReceiveReadKey, Shows::Busy),
     (Site::ReceiveGenerateKey, Shows::Busy),
     (Site::ReceiveExportKey, Shows::Busy),
-    (Site::SavePrefs, Shows::Busy),
-    (Site::SaveProfiles, Shows::Busy),
+    (Site::SavePrefs, Shows::Upkeep),
+    (Site::SaveProfiles, Shows::Upkeep),
     (Site::ExportProfile, Shows::Busy),
     (Site::ImportProfile, Shows::Busy),
+    (Site::ExportCliConfig, Shows::Busy),
+    (Site::UpdateCheck, Shows::Busy),
+    (Site::UpdateCheckStartup, Shows::Upkeep),
+    (Site::Watchdog, Shows::Upkeep),
 ];
 
 fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
@@ -61,9 +65,13 @@ fn every_site_is_listed_and_started() {
         .filter(|(name, _)| !is_test_source(name) && !name.ends_with("/tasks.rs"))
         .collect();
     let mut started = std::collections::BTreeSet::new();
+    // A site starts through `Tasks::start`, or through a `Flush` writer.
     for (_, text) in &product {
-        for (at, _) in text.match_indices(".start(") {
-            let rest = text.get(at + ".start(".len()..).unwrap().trim_start();
+        let starts = text
+            .match_indices(".start(")
+            .chain(text.match_indices("Flush::new("));
+        for (at, call) in starts {
+            let rest = text.get(at + call.len()..).unwrap().trim_start();
             if let Some(site) = rest.strip_prefix("Site::") {
                 let end = site.find(|c: char| !c.is_alphanumeric()).unwrap();
                 started.insert(site[..end].to_string());
@@ -96,7 +104,7 @@ fn a_busy_site_raises_the_count_and_lowers_it_on_every_path() {
     let (d, tasks) = tasks();
     let (go, wait) = mpsc::channel::<()>();
     tasks
-        .start(Site::SavePrefs, None, move |_| {
+        .start(Site::ExportProfile, None, move |_| {
             let _ = wait.recv_timeout(Duration::from_secs(30));
             Some(Msg::Done(1))
         })
@@ -107,12 +115,12 @@ fn a_busy_site_raises_the_count_and_lowers_it_on_every_path() {
         .unwrap();
     assert!(tasks.busy_count() <= 1, "a progress site is not busy");
     tasks
-        .start(Site::SaveProfiles, None, |_| panic!("test panic"))
+        .start(Site::ImportProfile, None, |_| panic!("test panic"))
         .unwrap();
     go.send(()).unwrap();
     tasks.close(Duration::from_secs(5)).unwrap();
     assert_eq!(tasks.busy_count(), 0);
-    assert_eq!(tasks.take_panicked(), vec!["save-profiles".to_string()]);
+    assert_eq!(tasks.take_panicked(), vec!["import-profile".to_string()]);
     let mut seen = Vec::new();
     d.drain(|m| seen.push(m)).unwrap();
     assert!(seen.contains(&Msg::Done(1)) && seen.contains(&Msg::Done(2)));
@@ -127,7 +135,7 @@ fn a_busy_site_raises_the_count_and_lowers_it_on_every_path() {
 fn a_start_after_close_is_refused_with_the_count_lowered() {
     let (d, tasks) = tasks();
     tasks.close(Duration::from_secs(1)).unwrap();
-    let r = tasks.start(Site::SavePrefs, None, |_| Some(Msg::Done(0)));
+    let r = tasks.start(Site::ExportProfile, None, |_| Some(Msg::Done(0)));
     assert!(matches!(r, Err(SpawnError::Closed)));
     assert!(tasks.run().is_err());
     assert_eq!(tasks.busy_count(), 0);

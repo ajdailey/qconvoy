@@ -19,15 +19,18 @@ use crate::base::{Base, BaseEvent, CloseReport, KeyInfo, ProfileAsk, Startup};
 use crate::catalog;
 use crate::dispatch::Dispatcher;
 use crate::fields::SendFields;
-use crate::keymap::Program;
-use crate::prefs::WindowSize;
+use crate::keymap::{KeyForm, Program};
+use crate::palette;
+use crate::prefs::{Channel, WindowSize};
 use crate::tasks::{Run, Tasks};
 use crate::view::{Answer, Ask, AskId, Request, Secret, SendView};
+use crate::watchdog::{Breadcrumb, Probe};
 
 mod actions;
 mod batch;
 mod enable;
 pub mod engine;
+pub mod export;
 mod rows;
 pub mod table;
 
@@ -125,6 +128,8 @@ pub enum SendMsg {
         /// Batch generation.
         seq: u64,
     },
+    /// Export CLI Configuration wrote this file, or why not.
+    CliExported(Result<PathBuf, String>),
 }
 
 /// A dialog in flight.
@@ -137,6 +142,7 @@ enum Pending {
     EnterKey,
     SaveKey(Psk),
     KeyForProfile,
+    ExportCli,
 }
 
 /// The Send controller. Not `Send`: it stays on the UI thread.
@@ -186,6 +192,7 @@ impl<V: SendView> SendController<V> {
         c.render_rows();
         c.remove_stale_text();
         c.read_key();
+        c.base.startup_check(&mut c.view);
         c.refresh();
         c
     }
@@ -246,6 +253,7 @@ impl<V: SendView> SendController<V> {
             | SendMsg::Progress { .. }
             | SendMsg::Finished { .. }
             | SendMsg::SessionEnded { .. } => {}
+            SendMsg::CliExported(r) => self.cli_exported(r),
         }
         self.refresh();
     }
@@ -257,10 +265,54 @@ impl<V: SendView> SendController<V> {
     /// Applies the answer to the dialog `id`; an older dialog's answer is
     /// dropped.
     pub fn answer(&mut self, id: AskId, answer: Answer) {
-        if let Some(pending) = self.base.take_answer(id) {
+        if let Some((pending, answer)) = self.base.take_answer(&mut self.view, id, answer) {
             self.answered(pending, answer);
         }
         self.refresh();
+    }
+
+    /// The command palette's entries, keys in `form`.
+    pub fn palette(&self, form: KeyForm) -> Vec<palette::Entry> {
+        let names: Vec<String> = self
+            .base
+            .profiles
+            .list()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        let switch = self.control_state(SendControl::ProfileSwitcher);
+        palette::entries(
+            Program::Send,
+            form,
+            |id| self.command_state(id),
+            &names,
+            switch,
+        )
+    }
+
+    /// Runs a palette entry; a disabled one does nothing.
+    pub fn run_entry(&mut self, target: palette::Target) {
+        match target {
+            palette::Target::Command(id) => self.command(id),
+            palette::Target::Profile(i) => self.switch_profile(i),
+        }
+    }
+
+    /// The update dialog's options changed.
+    pub fn set_update_options(&mut self, at_startup: bool, channel: Channel) {
+        self.base
+            .set_update_options(&mut self.view, at_startup, channel);
+    }
+
+    /// Starts the event-loop watchdog thread; see [`crate::watchdog`].
+    pub fn start_watchdog(
+        &mut self,
+        probe: Arc<Probe>,
+        crumbs: Arc<Breadcrumb>,
+        post: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        self.base
+            .start_watchdog(&mut self.view, probe, crumbs, post);
     }
 
     /// The main window was resized.
@@ -354,5 +406,7 @@ impl<V: SendView> SendController<V> {
     }
 }
 
+#[cfg(test)]
+mod help_tests;
 #[cfg(test)]
 mod tests;

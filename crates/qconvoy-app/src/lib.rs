@@ -23,17 +23,23 @@
     )
 )]
 
+pub mod about;
 pub mod catalog;
 pub mod dispatch;
 pub mod enablement;
 pub mod fields;
+pub mod flush;
 pub mod keymap;
+pub mod labels;
+pub mod palette;
 pub mod prefs;
 pub mod profiles;
 pub mod receive;
 pub mod send;
 pub mod tasks;
+pub mod update;
 pub mod view;
+pub mod watchdog;
 
 mod base;
 

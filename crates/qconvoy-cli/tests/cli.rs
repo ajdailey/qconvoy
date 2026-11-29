@@ -118,7 +118,8 @@ fn files_and_a_walked_folder_land_and_a_rerun_is_answered_as_landed() {
     );
     assert!(stdout.lines().any(|l| l == shown), "{shown} in {stdout}");
     for name in ["a.txt", "b.txt"] {
-        rx.wait_line(&format!("received {name}"), Duration::from_secs(10));
+        let line = rx.wait_line(&format!("received {name}"), Duration::from_secs(10));
+        assert!(line.contains(" bytes) from 127.0.0.1:"), "{line}");
     }
     assert_eq!(
         std::fs::read(dir.path().join("in").join("big.bin")).expect("read"),

@@ -62,22 +62,8 @@ impl<V: ReceiveView> ReceiveController<V> {
                 self.base
                     .profile_command(&mut self.view, id, None, Pending::Profile);
             }
-            CommandId::ManageProfiles => self.view.request(Request::ManageProfiles),
-            CommandId::DebugLogFile => {
-                self.base.prefs.debug_log_file = !self.base.prefs.debug_log_file;
-                self.base.save_prefs(&mut self.view);
-            }
-            CommandId::OpenSettingsFolder => {
-                let dir = self.base.settings.dir.clone();
-                self.view.request(Request::OpenFolder(dir));
-            }
-            CommandId::OpenLogFolder => {
-                let dir = self.base.settings.log_dir();
-                self.view.request(Request::OpenFolder(dir));
-            }
-            CommandId::Quit => self.view.request(Request::CloseWindow),
             other => {
-                self.base.view_command(&mut self.view, other);
+                self.base.shared_command(&mut self.view, other);
             }
         }
         self.refresh();
@@ -227,7 +213,8 @@ impl<V: ReceiveView> ReceiveController<V> {
     pub(super) fn received(&mut self, r: Received) {
         let name = escape::escape(r.entry.landed_name.as_bytes());
         let time = self.time.format(r.entry.landed_ms);
-        let (row, evicted) = self.log.push(time, name, r.entry.size, r.path);
+        let from = r.peer.map(|p| p.to_string()).unwrap_or_default();
+        let (row, evicted) = self.log.push(time, name, from, r.entry.size, r.path);
         if let Some(id) = evicted {
             self.view.received_removed(&[id]);
         }
@@ -251,7 +238,7 @@ impl<V: ReceiveView> ReceiveController<V> {
             .tasks
             .start(Site::ReceiveGenerateKey, None, move |_| {
                 let result = qconvoy_core::clock::random_key()
-                    .map(Psk::from_bytes)
+                    .map(|key| Psk::from_bytes(*key))
                     .and_then(|psk| {
                         qconvoy_core::keyfile::write_key_file(&path, &psk).map(|()| psk)
                     })

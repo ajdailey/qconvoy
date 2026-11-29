@@ -3,6 +3,7 @@
 //! flight. Each controller embeds one [`Base`].
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use log::warn;
@@ -12,13 +13,16 @@ use qconvoy_core::settings::Settings;
 use qconvoy_core::workers::StillRunning;
 use qconvoy_proto::key::Psk;
 
+use crate::about::Runtime;
 use crate::catalog::{self, Text};
 use crate::fields::Fields;
+use crate::flush::Flush;
 use crate::keymap::{CommandId, Program};
 use crate::prefs::{self, Prefs, Theme, WindowSize};
-use crate::profiles::{self, Profile, ProfileId, Profiles};
+use crate::profiles::{self, Profile, ProfileId, Profiles, Stored};
 use crate::tasks::{Site, Tasks};
-use crate::view::{Ask, AskId, WindowView};
+use crate::update::{Fetch, Found, Install};
+use crate::view::{Answer, Ask, AskId, Request, WindowView};
 
 /// Zoom steps in percent; zoom is not stored.
 pub const ZOOM: [u16; 9] = [50, 67, 80, 90, 100, 110, 125, 150, 200];
@@ -32,6 +36,12 @@ pub struct Startup<F: Fields> {
     pub prefs: Prefs,
     /// The profiles.
     pub profiles: Profiles<F>,
+    /// The update check's HTTPS client.
+    pub fetch: Arc<dyn Fetch>,
+    /// How this copy was installed; the frontend sets it.
+    pub install: Install,
+    /// Toolkit and OS facts for About; the frontend sets them.
+    pub runtime: Runtime,
 }
 
 /// Loads the settings and profile files of `program` on the calling thread,
@@ -47,6 +57,9 @@ pub fn load<F: Fields>(program: Program, settings: Settings) -> Startup<F> {
         settings,
         prefs,
         profiles,
+        fetch: crate::update::https(),
+        install: Install::Standalone,
+        runtime: Runtime::default(),
     }
 }
 
@@ -91,10 +104,17 @@ impl CloseReport {
 /// Results of the shared workers.
 #[derive(Debug)]
 pub enum BaseEvent<F> {
-    /// The program settings file was written.
-    PrefsSaved(Result<(), String>),
-    /// The profiles file was written.
-    ProfilesSaved(Result<(), String>),
+    /// A settings or profiles write failed.
+    SaveFailed(String),
+    /// An update check ended.
+    UpdateChecked {
+        /// Check generation.
+        seq: u64,
+        /// Started from the Help menu, not at startup.
+        manual: bool,
+        /// What it found, or why not.
+        result: Result<Found, String>,
+    },
     /// A profile was exported to this path.
     Exported(Result<PathBuf, String>),
     /// An export file was read.
@@ -116,31 +136,12 @@ pub enum ProfileAsk {
     Import,
 }
 
-/// One file written by one worker at a time. A change while a write is in
-/// flight writes again when it ends, so the last state is the one on disk.
-#[derive(Debug, Default)]
-pub struct Saver {
-    in_flight: bool,
-    dirty: bool,
-}
-
-impl Saver {
-    /// True when the caller starts a write now.
-    fn want(&mut self) -> bool {
-        if self.in_flight {
-            self.dirty = true;
-            false
-        } else {
-            self.in_flight = true;
-            true
-        }
-    }
-
-    /// The write ended; true when another is due.
-    fn done(&mut self) -> bool {
-        self.in_flight = false;
-        std::mem::take(&mut self.dirty)
-    }
+/// What an open dialog answers.
+enum Purpose<P> {
+    /// The program's own dialog.
+    Program(P),
+    /// The update dialog; Yes opens this release page.
+    Update(Option<String>),
 }
 
 /// The shared part of a controller.
@@ -155,15 +156,39 @@ pub struct Base<M: Send + 'static, F: Fields, P> {
     /// Generation of the key read; a result of an older read is dropped.
     pub key_gen: u64,
     pub status: String,
+    pub fetch: Arc<dyn Fetch>,
+    pub install: Install,
+    pub runtime: Runtime,
+    /// Generation of the update check; `checking` while one runs.
+    pub update_gen: u64,
+    pub checking: bool,
     wrap: fn(BaseEvent<F>) -> M,
-    prefs_saver: Saver,
-    profiles_saver: Saver,
+    prefs_flush: Flush<Prefs>,
+    profiles_flush: Flush<Stored<F::Disk>>,
     zoom: usize,
     next_ask: u64,
-    pending: Option<(AskId, P)>,
+    pending: Option<(AskId, Purpose<P>)>,
 }
 
+mod help_ops;
 mod profile_ops;
+
+fn writer<T: Send + 'static>(
+    site: Site,
+    path: PathBuf,
+    save: fn(&Path, &T) -> std::io::Result<()>,
+) -> Flush<T> {
+    Flush::new(
+        site,
+        Arc::new(move |value: &T| {
+            save(&path, value).map_err(|e| {
+                let text = format!("{}: {e}", escape::path(&path));
+                warn!("{text}");
+                text
+            })
+        }),
+    )
+}
 
 impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
     pub fn new(
@@ -177,6 +202,16 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             .selected()
             .map(|p| p.fields.clone())
             .unwrap_or_default();
+        let prefs_flush = writer(
+            Site::SavePrefs,
+            prefs::path(&startup.settings, program),
+            prefs::save,
+        );
+        let profiles_flush = writer(
+            Site::SaveProfiles,
+            profiles::path(&startup.settings, program),
+            |path, stored: &Stored<F::Disk>| stored.save(path),
+        );
         Base {
             program,
             tasks,
@@ -187,9 +222,14 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             key: None,
             key_gen: 0,
             status: catalog::text(Text::Ready).to_string(),
+            fetch: startup.fetch,
+            install: startup.install,
+            runtime: startup.runtime,
+            update_gen: 0,
+            checking: false,
             wrap,
-            prefs_saver: Saver::default(),
-            profiles_saver: Saver::default(),
+            prefs_flush,
+            profiles_flush,
             zoom: ZOOM_DEFAULT,
             next_ask: 0,
             pending: None,
@@ -202,16 +242,32 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
 
     /// Opens `ask` for `purpose`, replacing any dialog in flight.
     pub fn ask(&mut self, view: &mut dyn WindowView, ask: Ask, purpose: P) {
+        self.open(view, ask, Purpose::Program(purpose));
+    }
+
+    fn open(&mut self, view: &mut dyn WindowView, ask: Ask, purpose: Purpose<P>) {
         self.next_ask = self.next_ask.wrapping_add(1);
         let id = AskId(self.next_ask);
         self.pending = Some((id, purpose));
         view.ask(id, ask);
     }
 
-    /// The purpose of the dialog `id`; `None` for an older dialog.
-    pub fn take_answer(&mut self, id: AskId) -> Option<P> {
+    /// The program's purpose of the dialog `id` with its answer; `None` for
+    /// an older dialog or a shared one, which is answered here.
+    pub fn take_answer(
+        &mut self,
+        view: &mut dyn WindowView,
+        id: AskId,
+        answer: Answer,
+    ) -> Option<(P, Answer)> {
         match self.pending.take() {
-            Some((open, purpose)) if open == id => Some(purpose),
+            Some((open, Purpose::Program(p))) if open == id => Some((p, answer)),
+            Some((open, Purpose::Update(url))) if open == id => {
+                if let (Some(url), Answer::Yes) = (url, answer) {
+                    view.request(Request::OpenUrl(url));
+                }
+                None
+            }
             other => {
                 self.pending = other;
                 None
@@ -287,45 +343,35 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         self.prefs.window = Some(size.clamped());
     }
 
-    /// Writes the settings file on a worker.
+    /// Publishes the settings for the coalesced writer.
     pub fn save_prefs(&mut self, view: &mut dyn WindowView) {
-        if !self.prefs_saver.want() {
-            return;
-        }
-        let path = prefs::path(&self.settings, self.program);
-        let snapshot = self.prefs.clone();
         let wrap = self.wrap;
-        let started = self.tasks.start(Site::SavePrefs, None, move |_| {
-            let r =
-                prefs::save(&path, &snapshot).map_err(|e| format!("{}: {e}", escape::path(&path)));
-            Some(wrap(BaseEvent::PrefsSaved(r)))
-        });
+        let started = self
+            .prefs_flush
+            .publish(&self.tasks, self.prefs.clone(), move |e| {
+                wrap(BaseEvent::SaveFailed(e))
+            });
         if let Err(e) = started {
-            self.prefs_saver.done();
             self.fail(view, e.to_string());
         }
-        view.set_busy(self.busy());
     }
 
-    /// Writes the profiles file on a worker.
+    /// Publishes the profiles for the coalesced writer.
     pub fn save_profiles(&mut self, view: &mut dyn WindowView) {
-        if !self.profiles_saver.want() {
-            return;
-        }
-        let path = profiles::path(&self.settings, self.program);
-        let stored = self.profiles.stored(&self.settings);
         let wrap = self.wrap;
-        let started = self.tasks.start(Site::SaveProfiles, None, move |_| {
-            let r = stored
-                .save(&path)
-                .map_err(|e| format!("{}: {e}", escape::path(&path)));
-            Some(wrap(BaseEvent::ProfilesSaved(r)))
-        });
+        let stored = self.profiles.stored(&self.settings);
+        let started = self
+            .profiles_flush
+            .publish(&self.tasks, stored, move |e| wrap(BaseEvent::SaveFailed(e)));
         if let Err(e) = started {
-            self.profiles_saver.done();
             self.fail(view, e.to_string());
         }
-        view.set_busy(self.busy());
+    }
+
+    /// True while a settings or profiles write is due or running.
+    #[cfg(test)]
+    pub fn saving(&self) -> bool {
+        self.prefs_flush.pending() || self.profiles_flush.pending()
     }
 
     /// Shows a refused start and the busy state.
@@ -354,9 +400,21 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         Some(())
     }
 
-    /// Closes every worker within `bound`, then writes the settings and
-    /// profile files on the calling thread. Call after the window is hidden.
+    /// Publishes the settings, then closes every worker within `bound`; a
+    /// settings or profiles write still due runs at once inside the bound.
+    /// Call after the window is hidden.
     pub fn close(&mut self, bound: Duration) -> CloseReport {
+        // The window size is published only here; the close cancels the
+        // writers' wait, so every write left runs inside the bound.
+        let wrap = self.wrap;
+        let published = self
+            .prefs_flush
+            .publish(&self.tasks, self.prefs.clone(), move |e| {
+                wrap(BaseEvent::SaveFailed(e))
+            });
+        if let Err(e) = published {
+            warn!("{e}");
+        }
         let still_running = match self.tasks.close(bound) {
             Ok(()) => Vec::new(),
             Err(StillRunning(names)) => names,
@@ -368,16 +426,6 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         panicked
             .iter()
             .for_each(|n| warn!("thread {n} ended in a panic"));
-        let prefs_path = prefs::path(&self.settings, self.program);
-        if let Err(e) = prefs::save(&prefs_path, &self.prefs) {
-            warn!("{}: {e}", escape::path(&prefs_path));
-        }
-        if self.profiles_saver.done() {
-            let path = profiles::path(&self.settings, self.program);
-            if let Err(e) = self.profiles.stored(&self.settings).save(&path) {
-                warn!("{}: {e}", escape::path(&path));
-            }
-        }
         CloseReport {
             still_running,
             panicked,

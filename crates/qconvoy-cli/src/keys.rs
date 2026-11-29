@@ -38,7 +38,7 @@ pub fn load(file: Option<&Path>, run: &mut Run) -> Result<Psk, String> {
 
 /// Writes a new key to `path`, owner-only, and returns its fingerprint.
 pub fn keygen(path: &Path) -> Result<String, String> {
-    let psk = Psk::from_bytes(random_key().map_err(|e| format!("random source: {e}"))?);
+    let psk = Psk::from_bytes(*random_key().map_err(|e| format!("random source: {e}"))?);
     keyfile::write_key_file(path, &psk).map_err(|e| format!("key file {}: {e}", path.display()))?;
     Ok(psk.fingerprint().to_string())
 }

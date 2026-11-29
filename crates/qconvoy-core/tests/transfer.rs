@@ -68,7 +68,15 @@ fn files_land_intact_under_unique_names() {
             "{name}"
         );
     }
-    assert_eq!(rx.received.lock().unwrap().len(), items.len());
+    let received = rx.received.lock().unwrap().clone();
+    assert_eq!(received.len(), items.len());
+    // The sender's source address: the loopback interface the test bound.
+    assert!(
+        received
+            .iter()
+            .all(|r| r.peer.is_some_and(|p| p.ip().is_loopback())),
+        "{received:?}"
+    );
     rx.stop();
     let leftovers: Vec<_> = std::fs::read_dir(&rx.staging)
         .unwrap()

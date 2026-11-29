@@ -15,7 +15,7 @@
 | `options` | The command line over the configuration file over the defaults; `--save` |
 | `run` | `Run`: the stop listener, the `Workers` owner and the ordered shutdown |
 | `send` | File lists, the folder walk and the watched directory |
-| `receive` | Binds and starts the receiver |
+| `receive` | Binds and starts the receiver; one `received` line per landed file, naming the sender except for a landing finished at start |
 | `keys` | The key for a command, `keygen` |
 | `logger` | The `log` backend: stderr, the log file and its roll |
 | `output` | Every write to stdout and stderr; clippy `disallowed_methods` keeps `std::io::stdout` and `std::io::stderr` out of other modules |

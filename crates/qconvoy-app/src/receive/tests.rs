@@ -51,7 +51,7 @@ impl Drop for Rig {
 impl Rig {
     fn settle(&mut self) {
         pump(&self.d, &mut self.c, ReceiveController::handle, |c| {
-            !c.base.busy()
+            !c.base.busy() && !c.base.saving()
         });
         self.d.drain(|m| self.c.handle(m)).unwrap();
     }
@@ -60,7 +60,7 @@ impl Rig {
         self.c.view().controls[&control]
     }
 
-    fn landed(&mut self, name: &str) {
+    fn landed(&mut self, name: &str, peer: Option<&str>) {
         let entry = LandedEntry {
             id: MessageId::new_v7(1, [0; 10]),
             size: 3,
@@ -68,8 +68,11 @@ impl Rig {
             landed_ms: 1234,
         };
         let path = self.dir.path().join("in").join(name);
-        self.c
-            .handle(ReceiveMsg::Received(Received { entry, path }));
+        self.c.handle(ReceiveMsg::Received(Received {
+            entry,
+            path,
+            peer: peer.map(|p| p.parse().unwrap()),
+        }));
     }
 }
 
@@ -166,11 +169,16 @@ fn switching_profile_stops_the_receiver_and_asks_during_a_transfer() {
 #[test]
 fn the_received_log_rows_and_requests() {
     let mut r = rig();
-    r.landed("a.txt");
-    r.landed("b\u{202e}.txt");
+    r.landed("a.txt", Some("192.0.2.7:50123"));
+    r.landed("b\u{202e}.txt", None);
     let rows = &r.c.view().received;
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].time, "t1234");
+    assert_eq!(rows[0].from, "192.0.2.7:50123");
+    assert_eq!(
+        rows[1].from, "",
+        "a landing finished at start has no sender"
+    );
     assert_eq!(rows[1].name, "b\\u{202e}.txt", "peer names are escaped");
     let first = rows[0].id;
     assert_eq!(

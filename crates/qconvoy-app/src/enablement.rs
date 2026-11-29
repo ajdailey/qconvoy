@@ -30,11 +30,12 @@ pub enum Reason {
     TextTooLong,
     NoProfile,
     ProfilesFull,
+    Checking,
 }
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Reason; 24] = [
+    pub const ALL: [Reason; 25] = [
         Reason::Busy,
         Reason::Sending,
         Reason::Receiving,
@@ -59,6 +60,7 @@ impl Reason {
         Reason::TextTooLong,
         Reason::NoProfile,
         Reason::ProfilesFull,
+        Reason::Checking,
     ];
 }
 

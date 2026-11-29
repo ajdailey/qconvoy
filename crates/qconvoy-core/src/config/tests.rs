@@ -57,3 +57,17 @@ fn a_saved_file_loads_back_without_unset_keys() {
     assert!(!text.contains("receive"), "{text}");
     assert_eq!(load(&path).config, config);
 }
+
+#[test]
+fn a_write_over_the_read_limit_is_refused_and_the_file_kept() {
+    let dir = TempDir::new("cfg");
+    let path = dir.path().join("qconvoy.toml");
+    let mut config = Config::default();
+    config.send.peer = Some("host.example:7655".into());
+    save(&path, &config).unwrap();
+    let mut big = config.clone();
+    big.send.peer = Some("h".repeat(MAX_CONFIG as usize));
+    let e = save(&path, &big).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(load(&path).config, config);
+}

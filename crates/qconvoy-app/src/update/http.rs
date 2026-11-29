@@ -1,0 +1,95 @@
+//! [`HttpsFetch`], the update check's HTTPS client over `ureq` and `rustls`
+//! with `ring`, verifying the server against the operating system's trust
+//! store.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ureq::Agent;
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+
+use super::Fetch;
+
+/// The whole request, from resolving to the last body byte.
+pub const TIMEOUT: Duration = Duration::from_secs(8);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// HTTPS GET only: a plain `http` URL or redirect is refused, a non-2xx
+/// status is an error, and the body is read up to the caller's limit.
+pub struct HttpsFetch {
+    agent: Agent,
+}
+
+impl HttpsFetch {
+    /// A client sending `qconvoy/<version>` as its user agent.
+    pub fn new(version: &str) -> HttpsFetch {
+        let tls = TlsConfig::builder()
+            .provider(TlsProvider::Rustls)
+            .root_certs(RootCerts::PlatformVerifier)
+            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .build();
+        let agent = Agent::config_builder()
+            .tls_config(tls)
+            .https_only(true)
+            .max_redirects(3)
+            .timeout_global(Some(TIMEOUT))
+            .timeout_connect(Some(CONNECT_TIMEOUT))
+            .user_agent(format!("qconvoy/{version}"))
+            .accept("application/vnd.github+json")
+            .build()
+            .new_agent();
+        HttpsFetch { agent }
+    }
+}
+
+impl Fetch for HttpsFetch {
+    fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+        let mut response = self
+            .agent
+            .get(url)
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .call()
+            .map_err(|e| e.to_string())?;
+        response
+            .body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_vec()
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    fn plain_http_is_refused_without_a_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        assert!(HttpsFetch::new("0.0.0").get(&url, 1024).is_err());
+        assert!(listener.accept().is_err(), "no connection was made");
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "a local server for the test")]
+    fn a_server_without_tls_fails_inside_the_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut hello = [0u8; 512];
+            let _ = conn.read(&mut hello);
+            let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        });
+        let start = Instant::now();
+        assert!(HttpsFetch::new("0.0.0").get(&url, 1024).is_err());
+        assert!(start.elapsed() < TIMEOUT + Duration::from_secs(2));
+        server.join().unwrap();
+    }
+}

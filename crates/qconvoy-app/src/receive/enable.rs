@@ -115,7 +115,7 @@ impl<V: ReceiveView> ReceiveController<V> {
             CommandId::ShowInFolder => ReceiveControl::ShowInFolder,
             CommandId::CopyPath => ReceiveControl::CopyPath,
             CommandId::RemoveFromLog => ReceiveControl::RemoveFromLog,
-            _ => return self.base.profile_state(id),
+            _ => return self.base.shared_state(id),
         };
         self.control_state(control)
     }

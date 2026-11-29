@@ -151,7 +151,15 @@ impl<V: SendView> SendController<V> {
             CommandId::MoveToBottom => SendControl::MoveToBottom,
             CommandId::CopyDetails => SendControl::CopyDetails,
             CommandId::ShowInFolder => SendControl::ShowInFolder,
-            _ => return self.base.profile_state(id),
+            CommandId::ExportCliConfig => {
+                let f = &self.base.fields;
+                return first(&[
+                    (!self.base.busy(), Reason::Busy),
+                    (!f.host.is_empty(), Reason::NoHost),
+                    (f.port.is_some(), Reason::NoPort),
+                ]);
+            }
+            _ => return self.base.shared_state(id),
         };
         self.control_state(control)
     }

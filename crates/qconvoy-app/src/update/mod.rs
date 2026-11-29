@@ -1,0 +1,153 @@
+//! The update check of the GUI programs: Help > Check for Updates and the
+//! check at startup, OFF by default.
+//!
+//! [`check`] reads one GitHub releases API endpoint per channel through a
+//! [`Fetch`], at most [`MAX_RESPONSE`] bytes, and returns a newer release or
+//! `None`. Nothing is downloaded or installed: a newer release is shown with
+//! its notes and its release page, and a package-managed install is told to
+//! update through its package manager. The CLI makes no update call; its
+//! dependency tree holds no HTTP client (`scripts/check-mvc.sh`).
+
+use std::sync::Arc;
+
+use crate::prefs::Channel;
+
+pub mod http;
+pub mod release;
+pub mod version;
+
+pub use release::Release;
+pub use version::Version;
+
+/// The Stable channel's endpoint: the latest final release.
+pub const STABLE_URL: &str = "https://api.github.com/repos/ajdailey/qconvoy/releases/latest";
+/// The Testing channel's endpoint: the 10 newest releases, pre-releases
+/// included.
+pub const TESTING_URL: &str = "https://api.github.com/repos/ajdailey/qconvoy/releases?per_page=10";
+/// The largest response read, in bytes.
+pub const MAX_RESPONSE: u64 = 1024 * 1024;
+
+/// An HTTPS GET. Runs on a worker; tests supply a fake.
+pub trait Fetch: Send + Sync {
+    /// The body of `url`, failing past `limit` bytes.
+    fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, String>;
+}
+
+/// The real client for this build's version.
+pub fn https() -> Arc<dyn Fetch> {
+    let version = version::current().map_or_else(|| "unknown".to_string(), |v| v.to_string());
+    Arc::new(http::HttpsFetch::new(&version))
+}
+
+/// The package manager that installed this copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Manager {
+    /// apt.
+    Apt,
+    /// yum or dnf.
+    Yum,
+    /// WinGet.
+    Winget,
+}
+
+/// How this copy was installed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Install {
+    /// A download, an installer or a portable folder.
+    #[default]
+    Standalone,
+    /// A package manager.
+    Managed(Manager),
+}
+
+/// What a check found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    /// A newer release.
+    Newer(Release),
+    /// This build is the newest `channel` offers.
+    Current(Version),
+}
+
+/// Checks `channel` for a release newer than `current`. Blocks; runs on a
+/// worker.
+pub fn check(
+    fetch: &dyn Fetch,
+    channel: Channel,
+    current: Option<Version>,
+) -> Result<Found, String> {
+    let current = current.ok_or("this build's version is not a release version")?;
+    let url = match channel {
+        Channel::Stable => STABLE_URL,
+        Channel::Testing => TESTING_URL,
+    };
+    let body = fetch.get(url, MAX_RESPONSE)?;
+    Ok(match release::newest(&body, channel)? {
+        Some(r) if r.version > current => Found::Newer(r),
+        _ => Found::Current(current),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    struct Fake {
+        body: Result<Vec<u8>, String>,
+        asked: Mutex<Vec<(String, u64)>>,
+    }
+
+    impl Fetch for Fake {
+        fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+            self.asked.lock().unwrap().push((url.to_string(), limit));
+            self.body.clone()
+        }
+    }
+
+    fn fake(body: &str) -> Fake {
+        Fake {
+            body: Ok(body.as_bytes().to_vec()),
+            asked: Mutex::new(Vec::new()),
+        }
+    }
+
+    #[test]
+    fn a_newer_release_is_found_on_the_channel_endpoint() {
+        let v = |t| Version::parse(t);
+        let f = fake(r#"{"tag_name": "v0.2.0", "body": "notes"}"#);
+        let found = check(&f, Channel::Stable, v("0.1.0")).unwrap();
+        assert!(matches!(found, Found::Newer(r) if r.version == v("0.2.0").unwrap()));
+        assert_eq!(
+            *f.asked.lock().unwrap(),
+            vec![(STABLE_URL.to_string(), MAX_RESPONSE)]
+        );
+        assert_eq!(
+            check(&f, Channel::Stable, v("0.2.0")),
+            Ok(Found::Current(v("0.2.0").unwrap()))
+        );
+        let f = fake(r#"[{"tag_name": "v0.2.0-rc1", "prerelease": true}]"#);
+        let found = check(&f, Channel::Testing, v("0.1.0")).unwrap();
+        assert!(matches!(found, Found::Newer(_)));
+        assert_eq!(f.asked.lock().unwrap()[0].0, TESTING_URL);
+        // A release candidate is newer than the candidate before it.
+        assert!(matches!(
+            check(&f, Channel::Testing, v("0.2.0-rc0")),
+            Ok(Found::Newer(_))
+        ));
+    }
+
+    #[test]
+    fn a_fetch_error_or_an_unknown_build_version_is_an_error() {
+        let f = Fake {
+            body: Err("timed out".into()),
+            asked: Mutex::new(Vec::new()),
+        };
+        assert_eq!(
+            check(&f, Channel::Stable, Version::parse("0.1.0")),
+            Err("timed out".into())
+        );
+        assert!(check(&fake("{}"), Channel::Stable, None).is_err());
+    }
+}

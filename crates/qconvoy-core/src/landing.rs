@@ -8,6 +8,7 @@
 //! creates under that name in between is replaced.
 
 use std::io;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
@@ -44,9 +45,15 @@ pub struct LandJob {
     pub size: u64,
     /// Landed name before collision handling.
     pub base_name: String,
+    /// The sending peer.
+    pub peer: SocketAddr,
     /// Receives the landed name or the failure; the session may be gone.
     pub reply: Sender<Result<String, LandingFailure>>,
 }
+
+/// Called with each landed record and its sender; `None` for a landing
+/// finished by [`Lander::recover`].
+pub type OnLanded = Arc<dyn Fn(&LandedEntry, Option<SocketAddr>) + Send + Sync>;
 
 /// Placement settings and shared state for the landing thread.
 pub struct Lander {
@@ -59,7 +66,7 @@ pub struct Lander {
     /// The placement mode found by [`probe`].
     pub placement: Placement,
     /// Called with each landed record.
-    pub on_landed: Arc<dyn Fn(&LandedEntry) + Send + Sync>,
+    pub on_landed: OnLanded,
 }
 
 impl Lander {
@@ -67,7 +74,7 @@ impl Lander {
     /// the receiver stops are still landed.
     pub fn run(&self, jobs: Receiver<LandJob>) {
         for job in jobs {
-            let outcome = self.land(job.id, job.size, &job.base_name);
+            let outcome = self.land(job.id, job.size, &job.base_name, Some(job.peer));
             if outcome.is_err() {
                 // Staged data stays for a resume.
                 self.registry.finish_landing(job.id);
@@ -76,7 +83,13 @@ impl Lander {
         }
     }
 
-    fn land(&self, id: MessageId, size: u64, base: &str) -> Result<String, LandingFailure> {
+    fn land(
+        &self,
+        id: MessageId,
+        size: u64,
+        base: &str,
+        peer: Option<SocketAddr>,
+    ) -> Result<String, LandingFailure> {
         let staging = self.records.staging_file(id);
         let mut n = 0;
         loop {
@@ -114,7 +127,7 @@ impl Lander {
                     return Err(LandingFailure::LandingFailed);
                 }
             }
-            return self.complete(&intent).map(|()| name);
+            return self.complete(&intent, peer).map(|()| name);
         }
     }
 
@@ -139,7 +152,11 @@ impl Lander {
 
     /// Steps 4 and 5 after placement: sync the landing directory, record the
     /// id, then remove the resume and landing records.
-    fn complete(&self, intent: &IntentEntry) -> Result<(), LandingFailure> {
+    fn complete(
+        &self,
+        intent: &IntentEntry,
+        peer: Option<SocketAddr>,
+    ) -> Result<(), LandingFailure> {
         let id = intent.id;
         let durable = sync_parent(&self.landing_dir.join(&intent.landed_name)).and_then(|()| {
             let entry = LandedEntry {
@@ -149,7 +166,7 @@ impl Lander {
                 landed_ms: now_ms(),
             };
             self.records.put_landed(&entry)?;
-            (self.on_landed)(&entry);
+            (self.on_landed)(&entry, peer);
             Ok(())
         });
         if let Err(e) = durable {
@@ -204,10 +221,10 @@ impl Lander {
                 "recovering landed {id} as {}",
                 escape(intent.landed_name.as_bytes())
             );
-            let _ = self.complete(intent);
+            let _ = self.complete(intent, None);
         } else if staged.is_some_and(|s| s.len() == intent.size) {
             info!("recovering the landing of {id}");
-            let outcome = self.land(id, intent.size, &intent.landed_name);
+            let outcome = self.land(id, intent.size, &intent.landed_name, None);
             if outcome.is_err() {
                 self.registry.finish_landing(id);
             }
@@ -224,7 +241,8 @@ impl Lander {
 /// can only be renamed there. Fails when the two directories are on different
 /// file systems, since placement would then copy the file.
 pub fn probe(staging: &Path, landing: &Path) -> io::Result<Placement> {
-    let token = crate::hex::encode(&crate::clock::random_key()?[..8]);
+    let key = crate::clock::random_key()?;
+    let token = crate::hex::encode(key.get(..8).unwrap_or_default());
     let src = staging.join(format!(".probe-{token}"));
     let dst = landing.join(format!(".qconvoy-probe-{token}"));
     drop(durable::create_new(&src)?);

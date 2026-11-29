@@ -150,9 +150,17 @@ pub fn save(path: &Path, config: &Config) -> io::Result<()> {
     save_file(path, config)
 }
 
-/// Writes `value` as TOML to `path` atomically, creating its directory.
+/// Writes `value` as TOML to `path` atomically, creating its directory. A
+/// text over [`MAX_CONFIG`] is refused and the file is left as it was, since
+/// [`load_file`] would set it aside.
 pub fn save_file<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     let text = toml::to_string(value).map_err(io::Error::other)?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_CONFIG {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} bytes is over the {MAX_CONFIG}-byte limit", text.len()),
+        ));
+    }
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }

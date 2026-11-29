@@ -3,6 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qconvoy_proto::id::MessageId;
+use zeroize::Zeroizing;
 
 /// Milliseconds since the Unix epoch; 0 for a clock before the epoch.
 pub fn now_ms() -> u64 {
@@ -18,9 +19,9 @@ pub fn new_id() -> std::io::Result<MessageId> {
     Ok(MessageId::new_v7(now_ms(), random))
 }
 
-/// 32 bytes from the operating system's random source.
-pub fn random_key() -> std::io::Result<[u8; 32]> {
-    let mut key = [0u8; 32];
-    getrandom::fill(&mut key).map_err(|e| std::io::Error::other(e.to_string()))?;
+/// 32 bytes from the operating system's random source, zeroized on drop.
+pub fn random_key() -> std::io::Result<Zeroizing<[u8; 32]>> {
+    let mut key = Zeroizing::new([0u8; 32]);
+    getrandom::fill(key.as_mut()).map_err(|e| std::io::Error::other(e.to_string()))?;
     Ok(key)
 }
