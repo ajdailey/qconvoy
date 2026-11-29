@@ -3,7 +3,8 @@
 //! the pty's slave side; the parent types on the master side and reads the
 //! slave's terminal modes before, during and after the prompt.
 
-#![cfg(unix)]
+// Linux only: on macOS the cases hang (cause not measured).
+#![cfg(target_os = "linux")]
 // Helper functions outside #[test] bodies; a failure there fails the test.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

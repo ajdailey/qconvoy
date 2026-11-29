@@ -1,10 +1,14 @@
 //! `StopListener` in this process: one per process, requests, wakes and
 //! timeouts, and the refusals of `request_stop` and `ConsoleChild`.
 
+#[cfg(not(windows))]
 use std::io::ErrorKind;
+#[cfg(unix)]
 use std::time::Duration;
 
-use qconvoy_sys::stop::{StopEvent, StopListener, Wake, request_stop};
+use qconvoy_sys::stop::StopEvent;
+#[cfg(unix)]
+use qconvoy_sys::stop::{StopListener, Wake, request_stop};
 
 #[test]
 fn stop_events_display_their_platform_names() {
