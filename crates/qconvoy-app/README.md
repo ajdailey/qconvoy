@@ -257,11 +257,13 @@ views, which fail any call off the UI thread or after dispose, scripted
 engines and `ManualDispatcher`, which fails a drain from a second thread. The
 suites cover enablement and its reasons, busy on every exit path, the moves
 (single rows, selections, first and last row, rows in transfer), send order,
-cancel and delete during a transfer, the profile and settings file rules and
-keymap uniqueness, the palette filter, every control's name and tooltip, the
-watchdog's stall, panic and probe cases on a fake clock, the coalesced
-writer, the release parser and version order, and the update dialog over a
-fake `Fetch`. `lifecycle_tests` closes each controller right after
+cancel and delete during a transfer, the profile commands (save, rename,
+delete, export, import, the full list), key entry and Show Key, the choosers,
+Text tab file cleanup, the Received log cap, the profile and settings file
+rules and keymap uniqueness, the palette filter, every control's name and
+tooltip, the watchdog's stall, panic and probe cases on a fake clock, the
+coalesced writer, the release parser and version order, and the update dialog
+over a fake `Fetch`. `lifecycle_tests` closes each controller right after
 starting each operation, runs a seeded random sequence of actions before a
 close, and moves a 9 MiB file between the two controllers over loopback. The
 seed prints first; `QCONVOY_APP_STRESS_SEED` replays it and

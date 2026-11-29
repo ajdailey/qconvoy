@@ -92,8 +92,16 @@ before writing the key.
 ## Testing
 
 The stop paths are tested through the `qconvoy` binary in
-`crates/qconvoy-cli/tests/stop.rs`. The `ConsoleChild` command-line quoting
-has a unit test. Each `dump` module has a test that calls
+`crates/qconvoy-cli/tests/stop.rs`. `tests/stop_listener.rs` checks one
+listener per process, a request, a wake and a timeout (Unix), the
+`request_stop` refusals and each event's name. The `ConsoleChild`
+command-line quoting has a unit test.
+
+`tests/prompt_pty.rs` (Unix) runs `read_hidden` in a child process whose
+controlling terminal is a pseudo-terminal: echo is off while it waits and
+restored after, the typed key is not echoed, Ctrl+D ends the read, a line that
+is not UTF-8 or longer than 4096 bytes is `InvalidData`, a cancel is
+`Interrupted`, and a process with no terminal gets `Ok(None)`. Each `dump` module has a test that calls
 `disable` and reads the setting back: `getrlimit` and `PR_GET_DUMPABLE` on
 Linux, `getrlimit` elsewhere on Unix, `GetErrorMode` on Windows. The Windows
 modules compile only on Windows and are checked by the Windows CI jobs.

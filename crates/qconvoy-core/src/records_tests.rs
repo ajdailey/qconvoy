@@ -102,3 +102,53 @@ fn the_landed_count_follows_writes_prunes_and_reopens() {
     assert_eq!(removed, 2);
     assert_eq!(records.landed_count(), 0);
 }
+
+fn resume(n: u64, touched_ms: u64) -> ResumeEntry {
+    ResumeEntry {
+        id: id(n),
+        size: 10,
+        offered_name: b"r".to_vec(),
+        confirmed: 1,
+        touched_ms,
+    }
+}
+
+#[test]
+fn prune_removes_stale_resumes_and_strays_and_skips_active_ids() {
+    let dir = TempDir::new("rec");
+    let records = Records::open(dir.path()).unwrap();
+    let (stale, fresh, active) = (resume(1, 10), resume(2, 9_000), resume(3, 10));
+    for e in [&stale, &fresh, &active] {
+        records.put_resume(e).unwrap();
+        std::fs::write(records.staging_file(e.id), b"x").unwrap();
+    }
+    let stray = records.staging_file(id(4));
+    let stray_active = records.staging_file(id(5));
+    let tmp = dir.path().join("records/landed/x.tmp");
+    for p in [&stray, &stray_active, &tmp] {
+        std::fs::write(p, b"x").unwrap();
+    }
+    let busy = |i: MessageId| i == active.id || i == id(5);
+    let removed = records.prune(10_000, u64::MAX, 5_000, &busy, &|| false);
+    assert_eq!(removed, 1, "one resume record past its retention");
+    assert_eq!(records.resume(stale.id), None);
+    assert!(!records.staging_file(stale.id).exists());
+    assert_eq!(records.resume(fresh.id), Some(fresh.clone()));
+    assert_eq!(records.resume(active.id), Some(active.clone()));
+    assert!(!stray.exists() && !tmp.exists());
+    assert!(stray_active.exists(), "a staging file in use stays");
+}
+
+#[test]
+fn a_canceled_prune_removes_nothing() {
+    let dir = TempDir::new("rec");
+    let records = Records::open(dir.path()).unwrap();
+    let old = resume(1, 0);
+    records.put_resume(&old).unwrap();
+    let stray = records.staging_file(id(4));
+    std::fs::write(&stray, b"x").unwrap();
+    let removed = records.prune(u64::MAX, 0, 0, &|_| false, &|| true);
+    assert_eq!(removed, 0);
+    assert_eq!(records.resume(old.id), Some(old));
+    assert!(stray.exists());
+}

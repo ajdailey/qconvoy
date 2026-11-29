@@ -57,10 +57,10 @@ and macOS reports, rounded down to one decimal. `coverage-badge.py` counts a
 source line once when any report instruments it, and as covered when any
 report ran it, so a platform module counts on the host that compiles it.
 `coverage.sh` leaves out test files and `tests/` directories, the test-only
-modules (`testutil.rs`, `testdir.rs`, `fuzzing.rs`, `loopback.rs`) and the
-vector generator (`qconvoy-proto/src/vectors/`); inline `#[cfg(test)]`
-modules stay in. The `fuzz/` crate is outside the workspace and is not
-measured. CI enforces no coverage floor.
+modules (`testutil.rs`, `testdir.rs`, `testkit.rs`, `fuzzing.rs`,
+`loopback.rs`) and the vector generator (`qconvoy-proto/src/vectors/`);
+inline `#[cfg(test)]` modules stay in. The `fuzz/` crate is outside the
+workspace and is not measured. CI enforces no coverage floor.
 
 The badge counts the lcov `DA` records. cargo-llvm-cov's own line summary
 counts more lines per file, so for a single report it reads lower than the

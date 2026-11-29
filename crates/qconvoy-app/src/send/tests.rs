@@ -9,24 +9,33 @@ use crate::keymap::CommandId;
 use crate::testkit::{FakeEngine, FakeSend, TempDir, key_file, pump, startup};
 use crate::view::{Answer, Ask, Request};
 
-struct Rig {
-    d: Arc<ManualDispatcher<SendMsg>>,
-    c: SendController<FakeSend>,
-    engine: Arc<FakeEngine>,
-    dir: TempDir,
+pub(super) struct Rig {
+    pub(super) d: Arc<ManualDispatcher<SendMsg>>,
+    pub(super) c: SendController<FakeSend>,
+    pub(super) engine: Arc<FakeEngine>,
+    pub(super) dir: TempDir,
 }
 
-fn bare(hold: bool) -> Rig {
+pub(super) fn bare(hold: bool) -> Rig {
+    bare_with(FakeEngine::new(hold), |_| {})
+}
+
+/// A controller over `engine` and the test startup as `edit` leaves it.
+pub(super) fn bare_with(
+    engine: Arc<FakeEngine>,
+    edit: impl FnOnce(&mut crate::Startup<crate::fields::SendFields>),
+) -> Rig {
     let dir = TempDir::new("send");
+    let mut s = startup(dir.path());
+    edit(&mut s);
     let d = Arc::new(ManualDispatcher::default());
-    let engine = FakeEngine::new(hold);
     let post: Arc<dyn Dispatcher<SendMsg>> = d.clone();
     let e: Arc<dyn SendEngine> = engine.clone();
-    let c = SendController::new(FakeSend::new(), startup(dir.path()), post, e);
+    let c = SendController::new(FakeSend::new(), s, post, e);
     Rig { d, c, engine, dir }
 }
 
-fn rig(hold: bool) -> Rig {
+pub(super) fn rig(hold: bool) -> Rig {
     let mut r = bare(hold);
     let (key, _) = key_file(r.dir.path());
     r.c.set_host("receiver.example.test");
@@ -44,18 +53,18 @@ impl Drop for Rig {
 }
 
 impl Rig {
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         pump(&self.d, &mut self.c, SendController::handle, |c| {
             !c.base.busy() && !c.base.saving()
         });
         self.d.drain(|m| self.c.handle(m)).unwrap();
     }
 
-    fn until(&mut self, done: impl Fn(&SendController<FakeSend>) -> bool) {
+    pub(super) fn until(&mut self, done: impl Fn(&SendController<FakeSend>) -> bool) {
         pump(&self.d, &mut self.c, SendController::handle, done);
     }
 
-    fn add(&mut self, names: &[&str]) {
+    pub(super) fn add(&mut self, names: &[&str]) {
         let src = self.dir.path().join("src");
         std::fs::create_dir_all(&src).unwrap();
         let paths: Vec<PathBuf> = names
@@ -72,7 +81,7 @@ impl Rig {
         self.settle();
     }
 
-    fn state(&self, control: SendControl) -> Enabled {
+    pub(super) fn state(&self, control: SendControl) -> Enabled {
         self.c.view().controls[&control]
     }
 }

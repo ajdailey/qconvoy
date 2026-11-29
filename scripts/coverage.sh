@@ -14,7 +14,7 @@ command -v cargo-llvm-cov >/dev/null || {
     exit 1
 }
 # Either path separator: the Windows job reports backslash paths.
-ignore='[/\\]tests[/\\]|[/\\]tests\.rs$|_tests\.rs$|[/\\](testutil|testdir|fuzzing)\.rs$|qconvoy-proto[/\\]src[/\\](loopback\.rs$|vectors[/\\])'
+ignore='[/\\]tests[/\\]|[/\\]tests\.rs$|_tests\.rs$|[/\\](testutil|testdir|testkit|fuzzing)\.rs$|qconvoy-proto[/\\]src[/\\](loopback\.rs$|vectors[/\\])'
 
 mkdir -p "$(dirname "$out")"
 cargo llvm-cov --workspace --locked --lcov --output-path "$out" --ignore-filename-regex "$ignore"

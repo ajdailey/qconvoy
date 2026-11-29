@@ -435,4 +435,6 @@ impl<V: ReceiveView> ReceiveController<V> {
 }
 
 #[cfg(test)]
+mod command_tests;
+#[cfg(test)]
 mod tests;

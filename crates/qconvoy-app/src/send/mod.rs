@@ -407,6 +407,10 @@ impl<V: SendView> SendController<V> {
 }
 
 #[cfg(test)]
+mod command_tests;
+#[cfg(test)]
 mod help_tests;
+#[cfg(test)]
+mod profile_tests;
 #[cfg(test)]
 mod tests;

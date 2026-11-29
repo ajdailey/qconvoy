@@ -12,14 +12,14 @@ use crate::profiles::ProfileId;
 use crate::testkit::{FakeReceive, FakeReceiver, TempDir, Utc, key_file, pump, startup};
 use crate::view::{Answer, Ask, Request};
 
-struct Rig {
-    d: Arc<ManualDispatcher<ReceiveMsg>>,
-    c: ReceiveController<FakeReceive>,
-    engine: Arc<FakeReceiver>,
-    dir: TempDir,
+pub(super) struct Rig {
+    pub(super) d: Arc<ManualDispatcher<ReceiveMsg>>,
+    pub(super) c: ReceiveController<FakeReceive>,
+    pub(super) engine: Arc<FakeReceiver>,
+    pub(super) dir: TempDir,
 }
 
-fn build(dir: TempDir, s: crate::Startup<ReceiveFields>) -> Rig {
+pub(super) fn build(dir: TempDir, s: crate::Startup<ReceiveFields>) -> Rig {
     let d = Arc::new(ManualDispatcher::default());
     let engine = FakeReceiver::new();
     let post: Arc<dyn Dispatcher<ReceiveMsg>> = d.clone();
@@ -30,7 +30,7 @@ fn build(dir: TempDir, s: crate::Startup<ReceiveFields>) -> Rig {
     r
 }
 
-fn rig() -> Rig {
+pub(super) fn rig() -> Rig {
     let dir = TempDir::new("recv");
     let s = startup(dir.path());
     let mut r = build(dir, s);
@@ -49,18 +49,18 @@ impl Drop for Rig {
 }
 
 impl Rig {
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         pump(&self.d, &mut self.c, ReceiveController::handle, |c| {
             !c.base.busy() && !c.base.saving()
         });
         self.d.drain(|m| self.c.handle(m)).unwrap();
     }
 
-    fn state(&self, control: ReceiveControl) -> Enabled {
+    pub(super) fn state(&self, control: ReceiveControl) -> Enabled {
         self.c.view().controls[&control]
     }
 
-    fn landed(&mut self, name: &str, peer: Option<&str>) {
+    pub(super) fn landed(&mut self, name: &str, peer: Option<&str>) {
         let entry = LandedEntry {
             id: MessageId::new_v7(1, [0; 10]),
             size: 3,

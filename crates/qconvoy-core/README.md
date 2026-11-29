@@ -273,7 +273,7 @@ record or per read.
 
 ## Testing
 
-`cargo test -p qconvoy-core` runs the unit tests and four integration suites
+`cargo test -p qconvoy-core` runs the unit tests and eight integration suites
 on loopback with ephemeral ports and temp directories removed by `Drop`. Each
 integration test runs under a watchdog that aborts the test process with the
 test's name after 120 s (1 h for the slow suite), so CI reports the hung test:
@@ -282,6 +282,10 @@ test's name after 120 s (1 h for the slow suite), so CI reports the hung test:
 |---|---|
 | `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and 20 MiB (past the sync interval); `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; the landed-record cap; a source replaced after it was chosen; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
 | `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement, reported with no sender; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
+| `tests/recovery.rs` | landing recovery at start: a hard-linked file completed, a record already landed, both files missing, a short staging file, a corrupt landing record left in place |
+| `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up at `retry_for`; an unreachable receiver; a peer that is not a receiver; no common version; a corrupt landed record answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; a removed source; the text of each session end |
+| `tests/limits.rs` | the connection cap; a silent connection closed at the handshake deadline (10 s); a landed name with no free suffix retried as `LANDING_FAILED`, then resumed once a name is free |
+| `tests/sources.rs` | `collect` errors for a missing path, a socket, a non-UTF-8 name (Linux) and an unreadable folder (Unix); a canceled walk; `hash_file` |
 | `tests/stress.rs` | receiver and sender stopped in a random order after a random delay, then restarted until each file lands exactly once; a stop right after `Receiver::start` and right after `send` starts. Each close must leave no thread, no busy count and no panic; on Linux the descriptor count must return to its start value |
 | `tests/slow.rs` | ignored: a 3 GiB transfer with a cut halfway, and the two deadline measurements |
 
