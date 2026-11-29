@@ -12,6 +12,10 @@ publish.workspace = true
 name = "qconvoy-send"
 path = "src/bin/qconvoy-send.rs"
 
+[[bin]]
+name = "qconvoy-receive"
+path = "src/bin/qconvoy-receive.rs"
+
 [[test]]
 name = "gui"
 harness = false
@@ -23,6 +27,12 @@ gtk4.workspace = true
 log.workspace = true
 qconvoy-app.workspace = true
 zeroize.workspace = true
+
+# The display tests write key files and post landed files to the Receive
+# controller.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+qconvoy-core.workspace = true
+qconvoy-proto.workspace = true
 
 [lints]
 workspace = true

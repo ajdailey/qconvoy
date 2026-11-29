@@ -71,9 +71,58 @@ pub const PALETTE_TITLE: &str = "Command Palette";
 /// The palette's field.
 pub const PALETTE_PROMPT: &str = "Type letters of a command";
 
-/// A Help command this build does not have yet.
-pub fn not_available(command: &str) -> String {
-    format!("{command} is not available in this build")
+/// Received log column: landing time.
+pub const COLUMN_TIME: &str = "Time (local)";
+/// Received log column: the landed name.
+pub const COLUMN_LANDED_AS: &str = "Landed as";
+/// Received log column: the sender's address.
+pub const COLUMN_FROM: &str = "From";
+/// The heading over the Received log.
+pub const RECEIVED_HEADING: &str = "Received";
+/// The note beside the Received log's buttons.
+pub const NO_OPEN_HINT: &str = "Received files are not opened from here";
+
+/// The Received log's row cap, beside its heading.
+pub fn received_cap(rows: usize) -> String {
+    let text = rows.to_string();
+    let mut out = String::new();
+    for (i, c) in text.chars().enumerate() {
+        if i > 0 && text.len().checked_sub(i).is_some_and(|r| r % 3 == 0) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("{out} max")
+}
+
+/// The staging field while it is the default beside the landing folder.
+pub fn staging_default(path: &str) -> String {
+    format!("Default: {path}")
+}
+/// The staging field's clear icon.
+pub const STAGING_RESET_HINT: &str =
+    "Use the default beside the landing folder (Delete or Backspace in the field)";
+
+/// Manage Profiles: the window title.
+pub const MANAGE_TITLE: &str = "Manage Profiles";
+/// Manage Profiles: Rename.
+pub const MANAGE_RENAME: &str = "&Rename...";
+/// Manage Profiles: Delete.
+pub const MANAGE_DELETE: &str = "&Delete...";
+/// Manage Profiles: Export.
+pub const MANAGE_EXPORT: &str = "&Export...";
+/// Manage Profiles: Import.
+pub const MANAGE_IMPORT: &str = "&Import...";
+
+/// Help > Command Line Options: the text for `program`.
+pub fn command_line_help(program: &str) -> String {
+    format!(
+        "usage: {program} [--settings <dir>]\n\n\
+         --settings <dir>\n    Keep the settings, profiles and logs in <dir>.\n\n\
+         Without --settings the settings directory is the program's own folder when it \
+         holds portable.txt or qconvoy.toml, else the per-user folder. About shows the \
+         one in use."
+    )
 }
 
 /// Help > User Guide when the guide is not installed.

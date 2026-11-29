@@ -41,9 +41,25 @@ channel) or `https://api.github.com/repos/ajdailey/qconvoy/releases?per_page=10`
 QConvoy has no release yet; the protocol, command line and settings may
 change before 0.1.0. The protocol is specified in `PROTOCOL.md`
 and implemented in `qconvoy-proto`; `qconvoy-core` runs it over TCP and
-`qconvoy` drives it from the command line. On Linux, `qconvoy-send` runs on
-GTK 4.12 or later (`crates/qconvoy-gtk`); `qconvoy-receive` and the Windows
+`qconvoy` drives it from the command line. On Linux, `qconvoy-send` and
+`qconvoy-receive` run on GTK 4.12 or later (`crates/qconvoy-gtk`); the Windows
 and macOS programs do not exist yet, and no archive ships a desktop program.
+
+## GTK 4 floor
+
+The Linux desktop programs need GTK 4.12 or later and exit 1 below it; a host
+with an older GTK runs the `qconvoy` command line only. Oldest supported
+release of each distribution whose packaged GTK 4 meets the floor, read from
+its package index on 2026-11-29:
+
+| Distribution | Oldest release with GTK 4.12 or later | Supported releases below it (command line only) |
+|---|---|---|
+| Debian | 13 trixie (4.18.6) | 12 bookworm (4.8.3) |
+| Ubuntu LTS | 24.04 (4.14.5) | 22.04 (4.6.9) |
+| Fedora | 43 (4.20.4), every supported release | none |
+| RHEL, Rocky Linux, AlmaLinux | 9 (4.12.3, read from Rocky and Alma) | 8 (no GTK 4 package) |
+| openSUSE Leap | 16.0 (4.18.6) | none |
+| Linux Mint | 22 (4.14.5), LMDE 7 (4.18.6) | 21.x (4.6.9) |
 
 ## Command line
 
@@ -111,6 +127,10 @@ address = "0.0.0.0:7655"
 landing_dir = "/srv/in"
 key_file = "receive.key"
 ```
+
+In portable and `--settings` mode the desktop programs also keep the graphics
+shader cache there (`cache/`); otherwise Mesa writes it under `~/.cache`
+(measured). `crates/qconvoy-gtk/README.md` lists what GTK still writes outside.
 
 By default only warnings and errors are logged, to stderr. `--log <file>`
 adds a file at INFO, and `--debug` logs at DEBUG to
@@ -195,7 +215,7 @@ scope, archives, releases, code scanning and dependency checks are in
 | `crates/qconvoy-sys` | Operating-system calls and every `unsafe` block outside the GUI crates |
 | `crates/qconvoy-app` | Toolkit-free models, controllers and view traits of the two GUI programs |
 | `crates/qconvoy-cli` | The `qconvoy` binary |
-| `crates/qconvoy-gtk` | The GTK 4 desktop program `qconvoy-send`, Linux only |
+| `crates/qconvoy-gtk` | The GTK 4 desktop programs `qconvoy-send` and `qconvoy-receive`, Linux only |
 | `vectors/` | Golden vectors for `PROTOCOL.md`, byte-exact |
 | `fuzz/` | cargo-fuzz harnesses and kept crash inputs (`regressions/`) |
 | `.semgrep/` | Semgrep project rules, each with its test cases |

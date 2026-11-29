@@ -36,7 +36,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `update` | The update check: `Fetch`, `HttpsFetch`, versions, the releases response |
 | `catalog` | Every user-visible string, English only |
 | `logs` | The GUI programs' logger: stderr, the Show Log ring, the Debug Log File |
-| `launch` | The GUI programs' command line (`--settings`) and settings directory |
+| `launch` | The GUI programs' command line (`--settings`), settings directory and shader cache directories |
 
 ## Threading
 
@@ -136,10 +136,11 @@ are disabled while it runs. Switching profile stops the receiver, and asks
 first while `Receiver::transfers` is above zero. With Receive at Startup on,
 the receiver starts once the key is read.
 
-The Received log keeps the newest 10,000 rows. Landed names are escaped before
+The Received log keeps the newest 10,000 rows in id order, so selecting and
+finding a row is a binary search. Landed names are escaped before
 they reach the view. The From column is the sender's address, empty for a
-landing finished at start from its landing record. Times come from the frontend's `LocalTime`, since local
-time needs the toolkit's clock. Show in Folder and Copy Path are `Request`s the
+landing finished at start from its landing record. Times come from the
+frontend's `LocalTime`, since local time needs the toolkit's clock. Show in Folder and Copy Path are `Request`s the
 view carries out; the controller never opens a received file.
 
 Generate Key and Export Key write owner-only files and never replace an
@@ -178,6 +179,16 @@ the base by a relative value. Export writes one profile with absolute paths;
 Import reads at most 1 MiB, needs exactly one valid profile, skips an id
 already present and suffixes a taken name with ` (n)`. A profile without a
 key path asks for the key text when selected, held in memory only.
+
+Manage Profiles runs Rename, Delete, Export and Import on a list row through
+`manage_profile(index, command)`, which does nothing when
+`manage_state(command, Some(index))` is disabled: Rename, Delete and Export
+need a row in the list, Import room in it.
+
+In portable and explicit mode `launch::confine_caches` points
+`MESA_SHADER_CACHE_DIR` and `__GL_SHADER_DISK_CACHE_PATH` at
+`<settings>/cache/mesa` and `<settings>/cache/nvidia`, unless the environment
+sets them; the frontend calls it before the toolkit or any thread starts.
 
 ## Keymap and catalog
 

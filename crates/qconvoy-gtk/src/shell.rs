@@ -10,8 +10,12 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use qconvoy_app::watchdog::{Breadcrumb, Ran, Runner};
+
+/// How long one drain applies messages before it yields the main loop.
+pub const DRAIN_BUDGET: Duration = Duration::from_millis(30);
 
 /// What stopped the program, for its exit code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,13 +124,16 @@ impl<C> Shell<C> {
 
     /// Applies queued worker messages in order through `apply`, each under
     /// `label(&msg)`; false, leaving the rest queued, while the controller is
-    /// borrowed. Messages for a controller already taken are dropped.
+    /// borrowed or once [`DRAIN_BUDGET`] has passed, so a burst (hundreds of
+    /// small files landing) yields to input and painting between turns.
+    /// Messages for a controller already taken are dropped.
     pub fn drain<M>(
         &self,
         queue: &mut VecDeque<M>,
         label: fn(&M) -> &'static str,
         apply: fn(&mut C, M),
     ) -> bool {
+        let started = Instant::now();
         match self.controller.try_borrow() {
             Ok(slot) if slot.is_none() => {
                 queue.clear();
@@ -137,7 +144,7 @@ impl<C> Shell<C> {
         }
         while let Some(msg) = queue.pop_front() {
             let name = label(&msg);
-            if !self.with(name, |c| apply(c, msg)) {
+            if !self.with(name, |c| apply(c, msg)) || started.elapsed() >= DRAIN_BUDGET {
                 return false;
             }
         }
@@ -148,5 +155,31 @@ impl<C> Shell<C> {
 impl<C> Default for Shell<C> {
     fn default() -> Self {
         Shell::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drain_yields_after_its_budget_and_keeps_the_rest_in_order() {
+        let shell: Shell<Vec<u32>> = Shell::new();
+        shell.install(Vec::new());
+        let mut queue: VecDeque<u32> = (0..200).collect();
+        let slow = |c: &mut Vec<u32>, m: u32| {
+            std::thread::sleep(Duration::from_millis(1));
+            c.push(m);
+        };
+        assert!(
+            !shell.drain(&mut queue, |_| "slow", slow),
+            "the budget ends it"
+        );
+        let done = 200 - queue.len();
+        assert!(done > 0 && !queue.is_empty(), "{done} applied");
+        while !shell.drain(&mut queue, |_| "slow", slow) {}
+        let mut applied = Vec::new();
+        shell.with("check", |c| applied = c.clone());
+        assert_eq!(applied, (0..200).collect::<Vec<_>>());
     }
 }

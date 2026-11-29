@@ -156,6 +156,16 @@ impl Default for ReceiveFields {
     }
 }
 
+impl ReceiveFields {
+    /// The staging directory the receiver uses when none is chosen:
+    /// `<landing>.staging` beside the landing directory.
+    pub fn default_staging(&self) -> Option<PathBuf> {
+        self.landing_dir
+            .as_deref()
+            .map(qconvoy_core::receiver::default_staging_dir)
+    }
+}
+
 /// The stored Receive fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
@@ -293,6 +303,14 @@ mod tests {
         assert_eq!(f.bind, ReceiveFields::default().bind);
         assert_eq!(f.port, Some(DEFAULT_PORT));
         assert_eq!(w.len(), 3, "{w:?}");
+    }
+
+    #[test]
+    fn the_default_staging_directory_sits_beside_the_landing_directory() {
+        let mut f = ReceiveFields::default();
+        assert_eq!(f.default_staging(), None);
+        f.landing_dir = Some(PathBuf::from("in"));
+        assert_eq!(f.default_staging(), Some(PathBuf::from("in.staging")));
     }
 
     #[test]

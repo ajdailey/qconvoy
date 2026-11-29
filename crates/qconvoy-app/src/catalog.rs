@@ -378,6 +378,13 @@ mod tests {
     }
 
     #[test]
+    fn the_received_cap_groups_thousands() {
+        assert_eq!(received_cap(10_000), "10,000 max");
+        assert_eq!(received_cap(999), "999 max");
+        assert_eq!(received_cap(1_234_567), "1,234,567 max");
+    }
+
+    #[test]
     fn text_names_carry_the_utc_time() {
         assert_eq!(text_file_name(0), "text-19700101-000000.txt");
         // 2026-11-28 21:14:02 UTC.

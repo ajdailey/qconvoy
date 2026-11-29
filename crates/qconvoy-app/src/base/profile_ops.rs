@@ -172,6 +172,21 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         self.started(view, started);
     }
 
+    /// The enabled state of a Manage Profiles button on the list row
+    /// `index`: Rename, Delete and Export need a row, Import room.
+    pub fn manage_state(&self, id: CommandId, index: Option<usize>) -> Enabled {
+        let row = (
+            index.is_some_and(|i| i < self.profiles.list().len()),
+            Reason::NoProfile,
+        );
+        match id {
+            CommandId::RenameProfile | CommandId::DeleteProfile | CommandId::ExportProfile => {
+                first(&[(!self.busy(), Reason::Busy), row])
+            }
+            other => self.profile_state(other),
+        }
+    }
+
     /// The enabled state of a profile command; `Ok` for other commands.
     pub fn profile_state(&self, id: CommandId) -> Enabled {
         let not_busy = (!self.busy(), Reason::Busy);

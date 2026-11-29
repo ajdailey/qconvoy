@@ -8,6 +8,15 @@
 #[cfg(target_os = "linux")]
 #[path = "gui/cases.rs"]
 mod cases;
+#[cfg(target_os = "linux")]
+#[path = "gui/harness.rs"]
+mod harness;
+#[cfg(target_os = "linux")]
+#[path = "gui/receive_cases.rs"]
+mod receive_cases;
+#[cfg(target_os = "linux")]
+#[path = "gui/send_cases.rs"]
+mod send_cases;
 
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {

@@ -1,0 +1,483 @@
+//! Display cases of `qconvoy-send`.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use gtk4::prelude::*;
+use gtk4::{gio, glib};
+use qconvoy_app::enablement::Reason;
+use qconvoy_app::fields::SendFields;
+use qconvoy_app::keymap::{self, KeyForm, Program};
+use qconvoy_app::labels::{self, Control};
+use qconvoy_app::send::SendControl;
+use qconvoy_gtk::lifecycle::{self, Stop};
+use qconvoy_gtk::menus;
+use qconvoy_gtk::send::{self, App};
+
+use super::harness::*;
+
+thread_local! {
+    // One registered application for every Send case: registering a second
+    // one with the same id fails.
+    static APP: gtk4::Application = {
+        let app = gtk4::Application::builder()
+            .application_id("io.github.ajdailey.qconvoy.SendTest")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        app
+    };
+}
+
+pub struct Fixture {
+    pub _dir: TempDir,
+    pub gtk_app: gtk4::Application,
+    pub app: Rc<App>,
+}
+
+pub fn fixture(tag: &str) -> Fixture {
+    fixture_with(tag, |_| {})
+}
+
+/// A shown Send window over settings `edit` changes first.
+pub fn fixture_with(
+    tag: &str,
+    edit: impl FnOnce(&mut qconvoy_app::Startup<SendFields>),
+) -> Fixture {
+    let dir = TempDir::new(tag);
+    let mut startup = qconvoy_app::load::<SendFields>(Program::Send, dir.settings());
+    edit(&mut startup);
+    let gtk_app = APP.with(Clone::clone);
+    let app = send::build(&gtk_app, startup);
+    app.frame.window.present();
+    pump(Duration::from_millis(100));
+    Fixture {
+        _dir: dir,
+        gtk_app,
+        app,
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.app.quit();
+        self.app.frame.window.destroy();
+        pump(Duration::from_millis(20));
+    }
+}
+
+pub fn enablement_renders_from_the_controller() {
+    let f = fixture("enable");
+    let w = &f.app.w;
+    assert!(!w.send.is_sensitive());
+    let want = labels::tooltip(
+        Program::Send,
+        Control::Send(SendControl::Send),
+        KeyForm::Gtk,
+        Err(Reason::NoHost),
+    );
+    assert_eq!(tooltip(&w.send), want);
+    w.host.set_text("receiver.invalid");
+    pump(Duration::from_millis(20));
+    let want = labels::tooltip(
+        Program::Send,
+        Control::Send(SendControl::Send),
+        KeyForm::Gtk,
+        Err(Reason::NoKey),
+    );
+    assert_eq!(tooltip(&w.send), want);
+    // An enabled control's tooltip carries its keys in GTK's form.
+    assert!(w.add_files.is_sensitive());
+    assert_eq!(tooltip(&w.add_files), "Add files to send (Ctrl+O)");
+    assert!(!w.cancel.is_sensitive());
+    // The menu action follows the same state.
+    let send = f.app.frame.window.lookup_action("send").unwrap();
+    assert!(!send.is_enabled());
+}
+
+pub fn menus_and_accelerators_cover_the_keymap() {
+    let f = fixture("menus");
+    for c in keymap::commands(Program::Send) {
+        let name = menus::action_name(c.id);
+        let base = name.split("::").next().unwrap();
+        assert!(f.app.frame.window.lookup_action(base).is_some(), "{name}");
+        if let (true, Some(keys)) = (menus::is_accelerator(&c), c.keys) {
+            let accels = f.gtk_app.accels_for_action(&format!("win.{name}"));
+            assert!(
+                accels.iter().any(|a| a.as_str() == menus::accel(keys)),
+                "{name}: {accels:?}"
+            );
+        }
+    }
+    for c in keymap::commands(Program::Send) {
+        if let Some(keys) = c.keys {
+            let text = menus::accel(keys);
+            assert!(gtk4::accelerator_parse(&text).is_some(), "{text}");
+        }
+    }
+    // Table keys and clipboard keys are not window accelerators.
+    for id in [
+        "win.remove-selected",
+        "win.delete-rows",
+        "win.copy",
+        "win.paste",
+    ] {
+        assert!(f.gtk_app.accels_for_action(id).is_empty(), "{id}");
+    }
+}
+
+pub fn theme_switches_at_run_time_and_reinks_icons() {
+    let f = fixture("theme");
+    let settings = gtk4::Settings::default().unwrap();
+    WidgetExt::activate_action(&f.app.frame.window, "win.theme", Some(&"dark".to_variant()))
+        .unwrap();
+    pump(Duration::from_millis(20));
+    assert!(settings.is_gtk_application_prefer_dark_theme());
+    assert!(f.app.frame.icons.dark());
+    WidgetExt::activate_action(
+        &f.app.frame.window,
+        "win.theme",
+        Some(&"light".to_variant()),
+    )
+    .unwrap();
+    pump(Duration::from_millis(20));
+    assert!(!settings.is_gtk_application_prefer_dark_theme());
+    assert!(!f.app.frame.icons.dark());
+    let state = f
+        .app
+        .frame
+        .window
+        .lookup_action("theme")
+        .unwrap()
+        .state()
+        .unwrap();
+    assert_eq!(state.str(), Some("light"));
+}
+
+pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
+    let f = fixture("busy");
+    let file = f._dir.path().join("a.txt");
+    std::fs::write(&file, b"hello").unwrap();
+    let cursor = |app: &App| {
+        app.frame
+            .window
+            .cursor()
+            .and_then(|c| c.name())
+            .map(|n| n.to_string())
+    };
+    // A key read from a FIFO blocks until a writer comes: busy meanwhile.
+    let fifo = f._dir.path().join("key.fifo");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    f.app
+        .frame
+        .shell
+        .with("test-key", |c| c.set_key_file(Some(fifo.clone())));
+    assert_eq!(cursor(&f.app).as_deref(), Some("progress"));
+    assert!(!f.app.w.test.is_sensitive());
+    assert!(
+        f.app.w.cancel.is_sensitive(),
+        "Cancel stays enabled while busy"
+    );
+    std::fs::write(&fifo, b"not a key\n").unwrap();
+    assert!(pump_until(Duration::from_secs(5), || cursor(&f.app).is_none()));
+    f.app
+        .frame
+        .shell
+        .with("test-add", |c| c.add_paths(vec![file], None));
+    assert!(pump_until(Duration::from_secs(5), || f
+        .app
+        .w
+        .store
+        .n_items()
+        == 1));
+    assert!(pump_until(Duration::from_secs(5), || cursor(&f.app).is_none()));
+    assert_eq!(f.app.frame.status.text(), "Added 1 files");
+    // Selecting the row in the view reaches the controller: Details fills.
+    f.app.w.selection.select_item(0, true);
+    pump(Duration::from_millis(20));
+    assert!(
+        f.app.w.details.text().starts_with("a.txt"),
+        "{}",
+        f.app.w.details.text()
+    );
+    assert!(f.app.w.remove.is_sensitive());
+}
+
+pub fn context_keys_are_bound_and_open_the_menu() {
+    let f = fixture("context");
+    let table: gtk4::Widget = f.app.w.table.clone().upcast();
+    let bound = shortcuts(&table);
+    for key in ["<Shift>F10", "Menu", "Delete", "<Shift>Delete", "<Alt>Up"] {
+        assert!(
+            bound.iter().any(|s| trigger_text(s) == key),
+            "table lacks {key}"
+        );
+    }
+    let menu = bound
+        .iter()
+        .find(|s| trigger_text(s) == "Menu")
+        .and_then(|s| s.action())
+        .unwrap();
+    assert!(!f.app.w.context.is_visible());
+    menu.activate(gtk4::ShortcutActionFlags::empty(), &table, None);
+    assert!(pump_until(Duration::from_secs(2), || f
+        .app
+        .w
+        .context
+        .is_visible()));
+    f.app.w.context.popdown();
+    for field in [
+        f.app.w.host.clone().upcast::<gtk4::Widget>(),
+        f.app.w.text.clone().upcast(),
+    ] {
+        let keys = shortcuts(&field);
+        for key in ["<Shift>F10", "Menu"] {
+            assert!(
+                keys.iter().any(|s| trigger_text(s) == key),
+                "field lacks {key}"
+            );
+        }
+    }
+}
+
+pub fn about_opens_with_the_program_icon() {
+    let f = fixture("about");
+    assert_eq!(f.app.frame.window.icon_name().as_deref(), Some("qconvoy"));
+    WidgetExt::activate_action(&f.app.frame.window, "win.about", None).unwrap();
+    let about = || {
+        gtk4::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk4::Window>().ok())
+            .find(|w| w.title().is_some_and(|t| t.starts_with("QConvoy Send ")))
+    };
+    assert!(pump_until(Duration::from_secs(2), || about().is_some()));
+    let w = about().unwrap();
+    assert!(w.is_modal());
+    assert_eq!(w.icon_name().as_deref(), Some("qconvoy"));
+    let image = find_image(w.upcast_ref(), 48).unwrap();
+    // GTK 4.14 stores the SVG resource as a paintable, 4.18 as an icon.
+    assert_ne!(image.storage_type(), gtk4::ImageType::Empty);
+    w.close();
+}
+
+pub fn the_watchdog_starts_after_the_first_frame() {
+    let before = probe_warnings();
+    let f = fixture("watchdog");
+    assert!(pump_until(Duration::from_secs(2), || worker_thread_names()
+        .contains(&"watchdog".to_string())));
+    pump(Duration::from_millis(600));
+    assert_eq!(probe_warnings(), before, "a normal start logged a stall");
+    // A block of the main loop after start still warns.
+    glib::idle_add_local_once(|| std::thread::sleep(Duration::from_millis(300)));
+    assert!(pump_until(Duration::from_secs(3), || probe_warnings() > before));
+    drop(f);
+}
+
+pub fn the_ordered_quit_leaves_no_worker() {
+    let f = fixture("quit");
+    assert!(pump_until(Duration::from_secs(2), || worker_thread_names()
+        .contains(&"watchdog".to_string())));
+    f.app.quit();
+    assert!(f.app.quitting());
+    assert_eq!(f.app.frame.shell.stop(), Stop::Clean);
+    assert!(!f.app.frame.window.is_visible());
+    assert!(
+        pump_until(Duration::from_secs(2), || worker_thread_names().is_empty()),
+        "{:?}",
+        worker_thread_names()
+    );
+    // A second quit does nothing.
+    f.app.quit();
+    assert_eq!(
+        lifecycle::exit_code(
+            glib::ExitCode::SUCCESS,
+            Stop::Running,
+            Some(f.app.frame.shell.stop())
+        ),
+        0
+    );
+}
+
+pub fn sigterm_closes_the_window_through_the_ordered_quit() {
+    let f = fixture("sigterm");
+    lifecycle::watch_signals(&f.app.frame.window);
+    let status = std::process::Command::new("kill")
+        .args(["-TERM", &std::process::id().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(pump_until(Duration::from_secs(5), || f.app.quitting()));
+    assert_eq!(f.app.frame.shell.stop(), Stop::Clean);
+}
+
+/// Queues files named `names` and waits for their rows.
+fn add_rows(f: &Fixture, names: &[&str]) {
+    let files: Vec<std::path::PathBuf> = names
+        .iter()
+        .map(|n| {
+            let p = f._dir.path().join(n);
+            std::fs::write(&p, n.as_bytes()).unwrap();
+            p
+        })
+        .collect();
+    let want = f.app.w.store.n_items() + u32::try_from(files.len()).unwrap();
+    f.app
+        .frame
+        .shell
+        .with("test-add", |c| c.add_paths(files, None));
+    assert!(pump_until(Duration::from_secs(5), || f
+        .app
+        .w
+        .store
+        .n_items()
+        == want));
+}
+
+fn row_names(f: &Fixture) -> Vec<String> {
+    (0..f.app.w.store.n_items())
+        .filter_map(|i| f.app.w.store.item(i))
+        .map(|o| o.property::<String>("name"))
+        .collect()
+}
+
+pub fn row_drag_moves_rows_through_the_controller() {
+    let f = fixture("drag");
+    add_rows(&f, &["a.txt", "b.txt", "c.txt"]);
+    let rows = send::drag::RowDrag(vec![0]).to_value();
+    assert!(send::drag::drop_value(&f.app, &rows, 3));
+    pump(Duration::from_millis(20));
+    assert_eq!(row_names(&f), ["b.txt", "c.txt", "a.txt"]);
+    assert_eq!(f.app.frame.status.text(), "Moved to 3 of 3");
+    assert_eq!(f.app.w.selected(), [2], "the moved row stays selected");
+    // The drop position: the upper half of a row drops before it, the
+    // lower half after it, below every row at the end.
+    pump(Duration::from_millis(100));
+    let scroll: &gtk4::Widget = f.app.w.table_scroll.upcast_ref();
+    let cell = find_label(f.app.w.table.upcast_ref(), "c.txt").unwrap();
+    let b = cell.compute_bounds(scroll).unwrap();
+    let (top, bottom) = (f64::from(b.y()), f64::from(b.y() + b.height()));
+    assert_eq!(send::drag::drop_index(&f.app, top + 1.0).0, 1);
+    assert_eq!(send::drag::drop_index(&f.app, bottom - 1.0).0, 2);
+    assert_eq!(send::drag::drop_index(&f.app, 10_000.0), (3, None));
+    // Files dropped from outside queue at the drop position.
+    let d = f._dir.path().join("d.txt");
+    std::fs::write(&d, b"d").unwrap();
+    let files = gtk4::gdk::FileList::from_array(&[gio::File::for_path(&d)]).to_value();
+    assert!(send::drag::drop_value(&f.app, &files, 1));
+    assert!(pump_until(Duration::from_secs(5), || f
+        .app
+        .w
+        .store
+        .n_items()
+        == 4));
+    assert_eq!(row_names(&f), ["b.txt", "d.txt", "c.txt", "a.txt"]);
+    // Any other value is refused.
+    assert!(!send::drag::drop_value(&f.app, &"text".to_value(), 0));
+}
+
+pub fn a_keyboard_move_announces_the_new_position() {
+    let f = fixture("move");
+    add_rows(&f, &["a.txt", "b.txt", "c.txt"]);
+    f.app.w.selection.select_item(0, true);
+    pump(Duration::from_millis(20));
+    WidgetExt::activate_action(&f.app.frame.window, "win.move-down", None).unwrap();
+    pump(Duration::from_millis(20));
+    assert_eq!(row_names(&f), ["b.txt", "a.txt", "c.txt"]);
+    assert_eq!(f.app.frame.status.text(), "Moved to 2 of 3");
+    assert_eq!(
+        f.app.frame.status.accessible_role(),
+        gtk4::AccessibleRole::Status
+    );
+}
+
+pub fn the_table_menu_opens_below_the_focused_row() {
+    let f = fixture("focus-menu");
+    add_rows(&f, &["a.txt", "b.txt"]);
+    let table = &f.app.w.table;
+    table.grab_focus();
+    table.scroll_to(1, None, gtk4::ListScrollFlags::FOCUS, None);
+    pump(Duration::from_millis(100));
+    let (x, y) = qconvoy_gtk::table::focus_point(&f.app.frame.window, table);
+    let cell = find_label(table.upcast_ref(), "b.txt").unwrap();
+    let b = cell.compute_bounds(table).unwrap();
+    assert_eq!(x, f64::from(b.x()), "the row's text edge");
+    assert!(
+        y >= f64::from(b.y() + b.height()) - 1.0,
+        "below the row: {y}"
+    );
+    press(table, "<Shift>F10");
+    assert!(pump_until(Duration::from_secs(2), || f
+        .app
+        .w
+        .context
+        .is_visible()));
+    let (_, at) = f.app.w.context.pointing_to();
+    #[allow(clippy::cast_possible_truncation)]
+    let want = (x as i32, y as i32);
+    assert_eq!((at.x(), at.y()), want);
+    f.app.w.context.popdown();
+}
+
+/// Fails past 2.5 times the 100 ms UI task bound, so a loaded runner does
+/// not fail it; the measured times print.
+const LIST_GUARD: Duration = Duration::from_millis(250);
+
+pub fn two_hundred_profiles_open_without_a_stall() {
+    for count in [0, 200] {
+        lists_open_within_the_guard(count);
+    }
+}
+
+fn lists_open_within_the_guard(count: usize) {
+    let f = fixture_with("profiles", |s| {
+        for n in 0..count {
+            let id = qconvoy_app::profiles::ProfileId::fresh().unwrap();
+            s.profiles
+                .add(id, &format!("profile {n:03}"), SendFields::default())
+                .unwrap();
+        }
+    });
+    pump(Duration::from_millis(300));
+    assert_eq!(
+        f.app.frame.profile_names.n_items(),
+        u32::try_from(count.max(1)).unwrap()
+    );
+    let t = std::time::Instant::now();
+    f.app.frame.profiles.emit_by_name::<()>("activate", &[]);
+    let switcher = t.elapsed().max(slowest_turn(Duration::from_millis(300)));
+    let t = std::time::Instant::now();
+    WidgetExt::activate_action(&f.app.frame.window, "win.command-palette", None).unwrap();
+    let palette = t.elapsed().max(slowest_turn(Duration::from_millis(300)));
+    let field = toplevel(qconvoy_app::catalog::PALETTE_TITLE)
+        .and_then(|w| {
+            std::iter::successors(Some(w.upcast::<gtk4::Widget>()), |w| {
+                w.first_child().or_else(|| w.next_sibling())
+            })
+            .find_map(|w| w.downcast::<gtk4::SearchEntry>().ok())
+        })
+        .unwrap();
+    let t = std::time::Instant::now();
+    field.set_text("prof");
+    field.emit_by_name::<()>("search-changed", &[]);
+    let filter = t.elapsed().max(slowest_turn(Duration::from_millis(300)));
+    println!(
+        "gui: {count} profiles, longest turn: switcher open {switcher:?}, palette open \
+         {palette:?}, palette filter {filter:?}"
+    );
+    for (what, took) in [
+        ("switcher", switcher),
+        ("palette", palette),
+        ("filter", filter),
+    ] {
+        assert!(took < LIST_GUARD, "{what} took {took:?}");
+    }
+    if let Some(w) = toplevel(qconvoy_app::catalog::PALETTE_TITLE) {
+        w.close();
+    }
+}

@@ -1137,6 +1137,8 @@ dependencies = [
  "gtk4",
  "log",
  "qconvoy-app",
+ "qconvoy-core",
+ "qconvoy-proto",
  "zeroize",
 ]
 

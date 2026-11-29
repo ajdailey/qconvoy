@@ -15,9 +15,11 @@ The crate has no GUI dependency and is inside the `scripts/check-mvc.sh` check.
 | `prompt` | Unix, Windows | `read_hidden`: one line from the terminal with echo off |
 | `dump` | Linux, other Unix, Windows | `core_dumps().disable()`: no core or crash dump of this process |
 | `file` | Unix, Windows | `open_no_follow`: a source file opened without following a link; Windows `identity` (volume serial number and file id) |
+| `env` | Linux | `set_alone`: an environment variable set only while the process runs one thread (`/proc/self/task`); `Unsupported` elsewhere |
 | `windows_acl` | Windows | The key-file read check on an open handle and the owner-only DACL of a new key file |
 
-The Unix modules use `signal-hook` and `rustix` and contain no `unsafe`.
+The Unix modules use `signal-hook` and `rustix`; the one Unix `unsafe` block is
+`env`'s `set_var`.
 
 ## Core dumps
 

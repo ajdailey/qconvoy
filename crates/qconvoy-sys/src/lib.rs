@@ -1,7 +1,7 @@
 //! Operating-system calls that `std` does not expose: stop requests from
 //! signals and console events, the hidden key prompt, source files opened
-//! without following a link, core dumps off, and Windows file ACLs and
-//! identity.
+//! without following a link, core dumps off, an environment write while
+//! the process runs one thread, and Windows file ACLs and identity.
 //!
 //! Every `unsafe` block outside the GUI crates is in this crate, each with a
 //! `// SAFETY:` comment.
@@ -22,6 +22,7 @@
 )]
 
 pub mod dump;
+pub mod env;
 pub mod file;
 pub mod prompt;
 pub mod stop;

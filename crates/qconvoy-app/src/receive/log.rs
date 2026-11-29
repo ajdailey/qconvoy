@@ -66,13 +66,20 @@ impl ReceivedLog {
         &self.rows
     }
 
-    /// Selects the rows `ids`; unknown ids are ignored.
+    /// Selects the rows `ids`; unknown ids are ignored. Rows are in id
+    /// order, so each id is a binary search: Select All on a full log stays
+    /// inside the UI task bound.
     pub fn select(&mut self, ids: &[u64]) {
         self.selected = ids
             .iter()
             .copied()
-            .filter(|id| self.rows.iter().any(|r| r.id == *id))
+            .filter(|id| self.position(*id).is_some())
             .collect();
+    }
+
+    /// The row position of `id`.
+    pub fn position(&self, id: u64) -> Option<usize> {
+        self.rows.binary_search_by_key(&id, |r| r.id).ok()
     }
 
     /// Selected ids.
@@ -84,7 +91,7 @@ impl ReceivedLog {
     pub fn single(&self) -> Option<&ReceivedRow> {
         let mut ids = self.selected.iter();
         match (ids.next(), ids.next()) {
-            (Some(id), None) => self.rows.iter().find(|r| r.id == *id),
+            (Some(id), None) => self.position(*id).and_then(|i| self.rows.get(i)),
             _ => None,
         }
     }
@@ -129,5 +136,11 @@ mod tests {
         assert_eq!(log.single(), None);
         assert_eq!(log.remove_selected(), vec![2, row.id]);
         assert_eq!(log.rows().len(), MAX_LOG - 2);
+        // Select All on a full log is one binary search per id.
+        let all: Vec<u64> = log.rows().iter().map(|r| r.id).collect();
+        let started = std::time::Instant::now();
+        log.select(&all);
+        assert_eq!(log.selected().len(), MAX_LOG - 2);
+        assert!(started.elapsed() < std::time::Duration::from_millis(100));
     }
 }

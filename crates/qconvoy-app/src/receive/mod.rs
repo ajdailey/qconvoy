@@ -360,11 +360,24 @@ impl<V: ReceiveView> ReceiveController<V> {
         self.refresh();
     }
 
-    /// Runs a Manage Profiles button on the profile at `index`.
+    /// Runs a Manage Profiles button on the profile at `index`; a disabled
+    /// one does nothing.
     pub fn manage_profile(&mut self, index: usize, command: CommandId) {
-        self.base
-            .profile_command(&mut self.view, command, Some(index), Pending::Profile);
+        if self.base.manage_state(command, Some(index)).is_ok() {
+            self.base
+                .profile_command(&mut self.view, command, Some(index), Pending::Profile);
+        }
         self.refresh();
+    }
+
+    /// The enabled state of a Manage Profiles button on the list row
+    /// `index`.
+    pub fn manage_state(
+        &self,
+        command: CommandId,
+        index: Option<usize>,
+    ) -> crate::enablement::Enabled {
+        self.base.manage_state(command, index)
     }
 
     /// The command palette's entries, keys in `form`.

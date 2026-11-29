@@ -159,10 +159,16 @@ fn a_full_list_refuses_save_as_and_an_import_from_manage_profiles() {
         "a disabled command opens nothing"
     );
 
+    assert_eq!(
+        r.c.manage_state(CommandId::ImportProfile, Some(0)),
+        Err(Reason::ProfilesFull)
+    );
     r.c.manage_profile(0, CommandId::ImportProfile);
-    let any = r.dir.path().join("any.toml");
-    answer(&mut r, Answer::Path(any));
-    assert_eq!(r.c.view().rec.status, "The profile list is full");
+    assert_eq!(
+        r.c.view().rec.asks.len(),
+        asks,
+        "a disabled Manage Profiles button opens nothing"
+    );
     assert!(!r.c.base.busy(), "no import worker starts");
 }
 
@@ -184,6 +190,11 @@ fn manage_profiles_acts_on_the_listed_profile_not_the_selected_one() {
     r.c.manage_profile(0, CommandId::DeleteProfile);
     answer(&mut r, Answer::Yes);
     assert_eq!(r.c.view().rec.profiles, (vec!["B".into()], Some(0)));
+    assert_eq!(
+        r.c.manage_state(CommandId::DeleteProfile, Some(5)),
+        Err(Reason::NoProfile)
+    );
+    assert_eq!(r.c.manage_state(CommandId::RenameProfile, Some(0)), Ok(()));
     let asks = r.c.view().rec.asks.len();
     r.c.manage_profile(5, CommandId::DeleteProfile);
     assert_eq!(

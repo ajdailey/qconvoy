@@ -1,0 +1,314 @@
+//! The Receive window's widgets and their layout (`layout.md`): the listen
+//! address, folders and key, the Received log with its buttons, and Receive
+//! and Stop, inside the shared [`Chrome`].
+
+use gtk4::gio;
+use gtk4::prelude::*;
+use qconvoy_app::catalog;
+use qconvoy_app::keymap::{CommandId, Program, display};
+use qconvoy_app::labels::{self, Control, Part};
+use qconvoy_app::receive::{MAX_LOG, ReceiveControl};
+
+use super::row::ReceivedObject;
+use crate::frame::Chrome;
+use crate::icons::{Icon, button};
+use crate::menus::action_name;
+use crate::table::text_column;
+use crate::widgets::{describe, field_label, path_field, row};
+
+/// The Receive widgets the view renders; the shared ones are in the frame.
+pub struct Widgets {
+    pub bind: gtk4::Entry,
+    pub port: gtk4::Entry,
+    pub at_startup: gtk4::CheckButton,
+    pub landing: gtk4::Entry,
+    pub browse_landing: gtk4::Button,
+    pub staging: gtk4::Entry,
+    pub browse_staging: gtk4::Button,
+    pub key: gtk4::Entry,
+    pub browse_key: gtk4::Button,
+    pub generate_key: gtk4::Button,
+    pub export_key: gtk4::Button,
+    pub store: gio::ListStore,
+    pub selection: gtk4::MultiSelection,
+    pub table: gtk4::ColumnView,
+    pub table_scroll: gtk4::ScrolledWindow,
+    pub context: gtk4::PopoverMenu,
+    pub show_in_folder: gtk4::Button,
+    pub copy_path: gtk4::Button,
+    pub remove: gtk4::Button,
+    pub receive: gtk4::Button,
+    pub stop: gtk4::Button,
+}
+
+/// The commands of the Received log's context menu, in order.
+pub const CONTEXT: [CommandId; 3] = [
+    CommandId::ShowInFolder,
+    CommandId::CopyPath,
+    CommandId::RemoveFromLog,
+];
+
+fn name(c: ReceiveControl) -> &'static str {
+    labels::label(Control::Receive(c)).name
+}
+
+fn command_label(id: CommandId) -> String {
+    display(catalog::command(id))
+}
+
+impl Widgets {
+    /// Builds the Receive widgets into `chrome`'s window.
+    pub fn build(chrome: &Chrome) -> Widgets {
+        let icons = &chrome.icons;
+        let bind = gtk4::Entry::new();
+        bind.set_hexpand(true);
+        let port = gtk4::Entry::new();
+        port.set_input_purpose(gtk4::InputPurpose::Digits);
+        port.set_width_chars(6);
+        port.set_max_length(5);
+        // The check box shows and toggles the menu's stateful action.
+        let at_startup = gtk4::CheckButton::with_label(&command_label(CommandId::ReceiveAtStartup));
+        at_startup.set_action_name(Some(&format!(
+            "win.{}",
+            action_name(CommandId::ReceiveAtStartup)
+        )));
+        let landing = path_field();
+        let browse_landing = button(icons, Some(Icon::Open), catalog::BROWSE);
+        let staging = path_field();
+        staging.set_icon_from_icon_name(
+            gtk4::EntryIconPosition::Secondary,
+            Some("edit-clear-symbolic"),
+        );
+        staging.set_icon_tooltip_text(
+            gtk4::EntryIconPosition::Secondary,
+            Some(catalog::STAGING_RESET_HINT),
+        );
+        let browse_staging = button(icons, Some(Icon::Open), catalog::BROWSE);
+        let key = path_field();
+        let browse_key = button(icons, Some(Icon::Open), catalog::BROWSE);
+        let generate_key = button(
+            icons,
+            Some(Icon::Add),
+            &command_label(CommandId::GenerateKey),
+        );
+        let export_key = button(
+            icons,
+            Some(Icon::Copy),
+            &command_label(CommandId::ExportKey),
+        );
+
+        let grid = gtk4::Grid::new();
+        grid.set_row_spacing(6);
+        grid.set_column_spacing(6);
+        let fields: [(&str, &gtk4::Widget, Vec<&gtk4::Widget>); 6] = [
+            (
+                name(ReceiveControl::ProfileSwitcher),
+                chrome.profiles.upcast_ref(),
+                Vec::new(),
+            ),
+            (
+                name(ReceiveControl::BindField),
+                bind.upcast_ref(),
+                Vec::new(),
+            ),
+            (
+                name(ReceiveControl::LandingField),
+                landing.upcast_ref(),
+                vec![browse_landing.upcast_ref()],
+            ),
+            (
+                name(ReceiveControl::StagingField),
+                staging.upcast_ref(),
+                vec![browse_staging.upcast_ref()],
+            ),
+            (
+                name(ReceiveControl::KeyField),
+                key.upcast_ref(),
+                vec![
+                    browse_key.upcast_ref(),
+                    generate_key.upcast_ref(),
+                    export_key.upcast_ref(),
+                ],
+            ),
+            (
+                labels::label(Control::Part(Part::Fingerprint)).name,
+                chrome.fingerprint.upcast_ref(),
+                Vec::new(),
+            ),
+        ];
+        for (line, (text, field, after)) in (0..).zip(fields) {
+            grid.attach(&field_label(text, field), 0, line, 1, 1);
+            grid.attach(field, 1, line, 1, 1);
+            if !after.is_empty() {
+                grid.attach(&row(&after), 2, line, 3, 1);
+            }
+        }
+        grid.attach(
+            &field_label(name(ReceiveControl::PortField), &port),
+            2,
+            1,
+            1,
+            1,
+        );
+        grid.attach(&port, 3, 1, 1, 1);
+        grid.attach(&at_startup, 4, 1, 1, 1);
+
+        let store = gio::ListStore::new::<ReceivedObject>();
+        let selection = gtk4::MultiSelection::new(Some(store.clone()));
+        let table = gtk4::ColumnView::new(Some(selection.clone()));
+        for (title, property, expand) in [
+            (catalog::COLUMN_TIME, "time", false),
+            (catalog::COLUMN_LANDED_AS, "name", true),
+            (catalog::COLUMN_SIZE, "size", false),
+            (catalog::COLUMN_FROM, "from", false),
+        ] {
+            table.append_column(&text_column::<ReceivedObject>(
+                title, property, expand, &selection, None,
+            ));
+        }
+        describe(&table, Control::Part(Part::ReceivedLog));
+        let context = crate::table::context_menu(Program::Receive, &CONTEXT, &table);
+        let table_scroll = gtk4::ScrolledWindow::new();
+        table_scroll.set_child(Some(&table));
+        table_scroll.set_vexpand(true);
+        let heading = gtk4::Label::new(Some(catalog::RECEIVED_HEADING));
+        heading.add_css_class("heading");
+        heading.set_xalign(0.0);
+        heading.set_hexpand(true);
+        let cap = gtk4::Label::new(Some(&catalog::received_cap(MAX_LOG)));
+        cap.add_css_class("dim-label");
+        let show_in_folder = button(
+            icons,
+            Some(Icon::Open),
+            &command_label(CommandId::ShowInFolder),
+        );
+        let copy_path = button(icons, Some(Icon::Copy), &command_label(CommandId::CopyPath));
+        let remove = button(
+            icons,
+            Some(Icon::Remove),
+            &command_label(CommandId::RemoveFromLog),
+        );
+        let no_open = gtk4::Label::new(Some(catalog::NO_OPEN_HINT));
+        no_open.add_css_class("dim-label");
+        no_open.set_hexpand(true);
+        no_open.set_xalign(1.0);
+        let log = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+        log.append(&row(&[heading.upcast_ref(), cap.upcast_ref()]));
+        log.append(&table_scroll);
+        log.append(&row(&[
+            show_in_folder.upcast_ref(),
+            copy_path.upcast_ref(),
+            remove.upcast_ref(),
+            no_open.upcast_ref(),
+        ]));
+        log.set_vexpand(true);
+
+        let receive = button(icons, None, &command_label(CommandId::Receive));
+        receive.add_css_class("suggested-action");
+        let stop = button(icons, Some(Icon::Stop), &command_label(CommandId::Stop));
+        let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        let actions_row = row(&[spacer.upcast_ref(), receive.upcast_ref(), stop.upcast_ref()]);
+
+        let body = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+        body.append(&grid);
+        body.append(&log);
+        body.append(&actions_row);
+        chrome.set_body(&body);
+
+        let w = Widgets {
+            bind,
+            port,
+            at_startup,
+            landing,
+            browse_landing,
+            staging,
+            browse_staging,
+            key,
+            browse_key,
+            generate_key,
+            export_key,
+            store,
+            selection,
+            table,
+            table_scroll,
+            context,
+            show_in_folder,
+            copy_path,
+            remove,
+            receive,
+            stop,
+        };
+        for (c, widget) in w.controls(&chrome.profiles) {
+            describe(widget, Control::Receive(c));
+        }
+        w
+    }
+
+    /// The widget of each Receive control; `profiles` is the frame's
+    /// switcher.
+    pub fn controls<'a>(
+        &'a self,
+        profiles: &'a gtk4::DropDown,
+    ) -> Vec<(ReceiveControl, &'a gtk4::Widget)> {
+        vec![
+            (ReceiveControl::BindField, self.bind.upcast_ref()),
+            (ReceiveControl::PortField, self.port.upcast_ref()),
+            (ReceiveControl::LandingField, self.landing.upcast_ref()),
+            (
+                ReceiveControl::BrowseLanding,
+                self.browse_landing.upcast_ref(),
+            ),
+            (ReceiveControl::StagingField, self.staging.upcast_ref()),
+            (
+                ReceiveControl::BrowseStaging,
+                self.browse_staging.upcast_ref(),
+            ),
+            (ReceiveControl::KeyField, self.key.upcast_ref()),
+            (ReceiveControl::BrowseKey, self.browse_key.upcast_ref()),
+            (ReceiveControl::GenerateKey, self.generate_key.upcast_ref()),
+            (ReceiveControl::ExportKey, self.export_key.upcast_ref()),
+            (
+                ReceiveControl::ReceiveAtStartup,
+                self.at_startup.upcast_ref(),
+            ),
+            (ReceiveControl::ProfileSwitcher, profiles.upcast_ref()),
+            (ReceiveControl::Receive, self.receive.upcast_ref()),
+            (ReceiveControl::Stop, self.stop.upcast_ref()),
+            (
+                ReceiveControl::ShowInFolder,
+                self.show_in_folder.upcast_ref(),
+            ),
+            (ReceiveControl::CopyPath, self.copy_path.upcast_ref()),
+            (ReceiveControl::RemoveFromLog, self.remove.upcast_ref()),
+        ]
+    }
+
+    /// Ids of the selected rows.
+    pub fn selected(&self) -> Vec<u64> {
+        crate::table::selected(&self.selection)
+            .into_iter()
+            .filter_map(|i| self.store.item(i).and_downcast::<ReceivedObject>())
+            .map(|o| o.id())
+            .collect()
+    }
+
+    /// The store position of the row `id`; rows are in id order.
+    pub fn position(&self, id: u64) -> Option<u32> {
+        let (mut lo, mut hi) = (0u32, self.store.n_items());
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let at = self
+                .store
+                .item(mid)
+                .and_downcast::<ReceivedObject>()
+                .map(|o| o.id())?;
+            match at.cmp(&id) {
+                std::cmp::Ordering::Equal => return Some(mid),
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+            }
+        }
+        None
+    }
+}

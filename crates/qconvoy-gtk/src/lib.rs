@@ -11,12 +11,18 @@
 
 pub mod about;
 pub mod dialogs;
+pub mod frame;
 pub mod help;
 pub mod icons;
 pub mod lifecycle;
+pub mod manage;
 pub mod menus;
 pub mod open;
+pub mod palette;
+pub mod receive;
 pub mod send;
 pub mod shell;
+pub mod table;
 pub mod theme;
 pub mod wake;
+pub mod widgets;

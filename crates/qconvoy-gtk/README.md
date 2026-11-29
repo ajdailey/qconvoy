@@ -1,9 +1,10 @@
 # qconvoy-gtk
 
 `qconvoy-gtk` holds the GTK 4 views of the QConvoy desktop programs on Linux
-and builds `qconvoy-send`. The views implement `qconvoy-app`'s view traits and
-forward every input to its controllers; they decide no enabled state and hold
-no domain state. On Windows and macOS the crate and its binary are empty.
+and builds `qconvoy-send` and `qconvoy-receive`. The views implement
+`qconvoy-app`'s view traits and forward every input to its controllers; they
+decide no enabled state and hold no domain state. On Windows and macOS the
+crate and its binaries are empty.
 
 ---
 
@@ -11,18 +12,23 @@ no domain state. On Windows and macOS the crate and its binary are empty.
 
 | Module | Responsibility |
 |---|---|
-| `send` | `qconvoy-send`: startup, the window over `SendController`, the ordered quit |
-| `send::widgets` | The Send window's widgets and layout |
-| `send::view` | `GtkSendView`, the `SendView` and `WindowView` implementation |
-| `send::signals` | Field edits, buttons, table selection, keys, context menu, drops, window close |
-| `send::commands` | Commands that act on the window itself; every other command goes to the controller |
-| `send::row` | `RowObject`, a table row as a GObject with bound properties |
+| `frame` | `Frame`: what both windows share, every `WindowView` call, Manage Profiles and About requests, the ordered quit |
+| `frame::chrome` | `Chrome`: the window, menu bar, actions, profile switcher, fingerprint and status bar |
+| `frame::commands` | `handler`, the handler of every command, and the commands that act on the window |
+| `frame::startup` | The dispatcher, the controller's install, the watchdog start, `run` |
+| `send` | `qconvoy-send`: `App` over `SendController`, Queue Text |
+| `send::widgets`, `send::view`, `send::signals` | The Send widgets, `GtkSendView`, their input |
+| `send::drag` | Send table row drag and drops from outside |
+| `receive` | `qconvoy-receive`: `App` over `ReceiveController`, `GlibTime` |
+| `receive::widgets`, `receive::view`, `receive::signals` | The Receive widgets, `GtkReceiveView`, their input |
+| `table` | Text columns, the context menu and its keys, for the Send table and the Received log |
+| `manage` | File > Manage Profiles |
 | `shell` | `Shell`: the controller slot and the watchdog `Runner` every handler goes through |
 | `wake` | `Waker` and `GlibDispatcher`, the path from a worker to the main loop |
 | `menus` | Menu bar, context menus, window actions, accelerators, table and text-field keys |
 | `dialogs` | The dialog window helper, the `Ask` dialogs, Show Key, text windows |
 | `about` | About and the update dialog |
-| `help` | Show Log, Keyboard Shortcuts, the command palette |
+| `help`, `palette` | Show Log, Keyboard Shortcuts; the command palette |
 | `theme` | Light, Dark and System at run time; the zoom |
 | `icons` | UI icons inked for the theme; the program icons |
 | `open` | Opening a URL, a folder or a file's folder without waiting |
@@ -49,8 +55,10 @@ More than 10 panics within 1 s close the window through the ordered quit, and
 the program exits 1.
 
 `GlibDispatcher` queues worker messages under a mutex and wakes the main loop
-with one idle source per burst; the drain hands each message to
-`SendController::handle` through `Shell`. The UI-thread callback sits in a
+with one idle source per burst; the drain hands each message to the
+controller's `handle` through `Shell`. A drain stops after 30 ms
+(`DRAIN_BUDGET`) and continues from the next idle turn, so a burst of landed
+files yields to input and painting. The UI-thread callback sits in a
 thread-local table, so no closure that touches a widget crosses a thread. The
 watchdog thread starts one main-loop turn after the window's first frame (a
 tick callback), so the one-time cost of realizing the window and loading the
@@ -63,20 +71,66 @@ that caused it.
 
 ## Menus and keys
 
-Every command is the window action `win.<name>` from the keymap table. A
-window-scope key is an application accelerator. Cut, Copy, Paste and Select
+Every command is the window action `win.<name>` from the keymap table, and
+`frame::handler` names how each runs: the focused field's own action (Cut,
+Copy, Paste, Select All), a window the frame opens (palette, Keyboard
+Shortcuts, Show Log, Command Line Options), the user guide, the program's
+code (Queue Text), or the controller's `command`. Its match lists every
+command, so a new one does not build without a handler. A check item (Debug
+Log File, Receive at Startup) is a stateful action whose state only the
+controller's render sets; the Receive at Startup check box shows that action.
+
+A window-scope key is an application accelerator. Cut, Copy, Paste and Select
 All act on the focused field through its own `clipboard.*` and
 `selection.select-all` actions and are not bound, so a text field keeps its
 keys; table-scope keys (Delete, Shift+Delete, the Alt moves) sit in the
 table's own shortcut controller. The menu shows those keys through the item's
-`accel` attribute. Shift+F10 and the Menu key are bound explicitly: on the
-table they open the row menu at the focused row, on each text field GTK's
-`menu.popup` at the caret. GTK 4 delivers no context-menu key event to rely
-on.
+`accel` attribute.
+
+Shift+F10 and the Menu key are bound explicitly; GTK 4 delivers no
+context-menu key event. On the Send table and the Received log they open the
+row menu below the focused row at the left edge of its first text, or at the
+table's top left without a focused row; on each text field they run GTK's
+`menu.popup`, which opens at the caret. A right click opens the menu at the
+pointer after selecting the row under it.
 
 Plan row "Icons and menus" takes this form on GTK: menu items carry no icon,
 since GTK 4's popover menus show none beside a labeled item, and the UI icons
 are on the buttons.
+
+## Dialogs
+
+Every dialog is built on `dialogs::window`: modal, transient for its owner,
+the program icon, Escape to close. `Frame::owner` is Manage Profiles while it
+is open, else the main window, so a name, confirmation or chooser opened from
+Manage Profiles stays above it. Manage Profiles lists the profiles and runs
+Rename, Delete, Export and Import on the selected row through the
+controller's `manage_profile`; each button's state comes from
+`manage_state` from a later main-loop turn, since the controller is borrowed
+while it renders. Help > Command Line Options shows `catalog::command_line_help`.
+Help > User Guide opens `guide.html` beside the binary; no build ships it yet,
+and the status line then reads "The user guide is not installed: <path>"
+(measured under Xvfb).
+
+## Send table row drag
+
+Each cell of the Send table has a `GtkDragSource`. A drag from a selected row
+carries the selection, from another row that row alone, which it selects
+first. The value is a `RowDrag`, a boxed type that never leaves the process.
+One `GtkDropTarget` on the table's scrolled window takes a `RowDrag` (move)
+or a file list (copy). While a drag is over the table a line shows the drop
+position, and within 24 px of the top or bottom edge the table scrolls. A
+drop hands the position to the controller: `drag` for rows, `add_paths` for
+files and folders, which queue there. The order is the controller's.
+
+## Received log
+
+The Received log is a `ColumnView` over the controller's rows in id order, so
+a removal finds its rows by binary search; Select All on a full log (10,000
+rows) reaches the controller with no watchdog stall (measured). Landing times
+are formatted by `GlibTime` in local time. The staging field shows the
+default beside the landing folder as placeholder text; its clear icon,
+Delete or Backspace return a chosen folder to that default.
 
 ## Theme
 
@@ -84,55 +138,104 @@ Light and Dark set `gtk-application-prefer-dark-theme`. System reads
 `org.freedesktop.appearance color-scheme` from the settings portal at start
 and on every `SettingChanged`, so an OS switch applies while running. The
 portal refuses a process that turned off core dumps (it reads
-`/proc/<pid>/root`), as `qconvoy-send` does at start; System then reads and
+`/proc/<pid>/root`), as both programs do at start; System then reads and
 follows GNOME's `org.gnome.desktop.interface color-scheme`. On a desktop
-other than GNOME, System is Light. A switch reinks every UI icon. The zoom is a CSS
-font size on the program's windows.
+other than GNOME, System is Light. A switch reinks every UI icon. The zoom is
+a CSS font size on the program's windows.
 
 ## Startup
 
-`run` turns off core dumps first (`qconvoy_sys::dump`; a dump would hold the
-key), resolves the settings directory, installs the logger, loads the
-settings and profiles before the first window, opens the debug log file when
-it is on, and runs a non-unique `GtkApplication` (`io.github.ajdailey.qconvoy.Send`).
-On X11 the window's `WM_CLASS` is `qconvoy-send` (measured under Xvfb).
+`frame::run` turns off core dumps first (`qconvoy_sys::dump`; a dump would
+hold the key), resolves the settings directory, points the shader caches into
+it ([Portable mode](#portable-mode)), installs the logger, loads the settings
+and profiles before the first window, opens the debug log file when it is on,
+and runs a non-unique `GtkApplication`:
+
+| Program | Application id | X11 `WM_CLASS` (measured under Xvfb) | Icon |
+|---|---|---|---|
+| `qconvoy-send` | `io.github.ajdailey.qconvoy.Send` | `qconvoy-send` | `qconvoy` |
+| `qconvoy-receive` | `io.github.ajdailey.qconvoy.Receive` | `qconvoy-receive` | `qconvoy-receive` |
+
+## Portable mode
+
+In portable and `--settings` mode `launch::confine_caches` sets
+`MESA_SHADER_CACHE_DIR` to `<settings>/cache/mesa` and
+`__GL_SHADER_DISK_CACHE_PATH` to `<settings>/cache/nvidia` before GTK starts,
+unless the environment sets them. The write goes through
+`qconvoy_sys::env`, which refuses once a second thread runs. Measured under
+Xvfb with an empty home directory, both programs and both modes: without it
+Mesa writes `~/.cache/mesa_shader_cache`; with it nothing under the home
+directory except an empty `~/.config/ibus/bus` directory, which the IBus
+input method module creates and which stays, since turning the module off
+removes input methods. The dconf client touches `$XDG_RUNTIME_DIR/dconf/user`
+while System follows GNOME's color scheme. The NVIDIA cache is not measured,
+and neither is a run under Wayland.
 
 ## Ordered quit
 
 The window's close, File > Quit, SIGINT, SIGTERM and SIGHUP (GLib Unix signal
-sources) and the application's `shutdown` all run `App::quit` once: it
-publishes the window size, hides the window, calls the controller's
-`close(10 s)`, disposes the dispatcher and the log listener and stops the
-theme portal. The exit code is 0 after a clean close and 1 when a thread
-outlived the bound, a worker panicked or GTK failed.
+sources) and the application's `shutdown` all run `Frame::quit` once: it
+publishes the window size, closes Manage Profiles, hides the window, calls
+the controller's `close(10 s)`, which stops a running receiver, disposes the
+dispatcher and the log listener and stops the theme portal. The exit code is
+0 after a clean close and 1 when a thread outlived the bound, a worker
+panicked or GTK failed.
 
 ## Accessibility
 
 Each control has the accessible name and description of `labels::label` and
 the tooltip of `labels::tooltip` in GTK's key form. A field is labeled by its
 visible label. `gtk_accessible_announce` needs GTK 4.14, above the floor, so
-an announcement sets the status line, whose accessible role is Status, and its
-accessible label (unverified with Orca).
+an announcement ("Moved to 3 of 12", "Received report.pdf") sets the status
+line, whose accessible role is Status, and its accessible label (unverified
+with Orca).
+
+## Long lists
+
+The profile switcher is a `GtkDropDown` over a list model. The command
+palette is a `GtkListView` over a list model and is filled through one
+splice per keystroke. Measured under Xvfb (software rendering, debug build),
+longest main-loop turn:
+
+| Profiles | Switcher open | Palette open | Palette filter |
+|---|---|---|---|
+| 0 | 35 to 48 ms | 45 to 55 ms | 7 to 13 ms |
+| 200 | 32 to 52 ms | 114 to 170 ms | 115 to 150 ms |
+
+With 200 profiles the palette exceeds the 100 ms task bound: the list view
+binds every row on each fill (counted: 756 binds over 506 entries), not only
+the visible ones. The case `two_hundred_profiles_open_without_a_stall` fails
+past 250 ms.
 
 ## Testing
 
 `cargo test -p qconvoy-gtk` runs the unit tests (menu model, accelerator and
-mnemonic forms, icon inking, the portal's color-scheme value) without a
-display. `tests/gui.rs` builds real windows on the main thread with its own
-harness; `scripts/test.sh` runs it under `xvfb-run -a` with the X11 backend,
-and without a display it prints the reason and passes.
+mnemonic forms, icon inking, the portal's color-scheme value, the drain
+budget) without a display. `tests/gui.rs` builds real windows on the main
+thread with its own harness; `scripts/test.sh` runs it under `xvfb-run -a`
+with the X11 backend, and without a display it prints the reason and passes.
 
 | Case | Checks |
 |---|---|
+| `the_watchdog_starts_after_the_first_frame` | Runs first, since only the process's first window pays the one-time cost: a normal start logs no probe stall WARN; a 300 ms block of the main loop after start logs one. Fails when the watchdog starts with the window (measured) |
 | `enablement_renders_from_the_controller` | Send's sensitivity and disabled-reason tooltip follow the controller as fields change; an enabled tooltip carries GTK keys |
 | `menus_and_accelerators_cover_the_keymap` | Every keymap command has its action; every window-scope key is its accelerator; table and clipboard keys are not |
 | `theme_switches_at_run_time_and_reinks_icons` | `win.theme` dark and light set GTK's dark preference, the icon ink and the radio state |
 | `busy_cursor_follows_the_busy_count_and_rows_render` | A key read blocked on a FIFO shows the busy cursor with Cancel enabled; an add renders a row, the status line and the Details panel |
 | `context_keys_are_bound_and_open_the_menu` | The table binds Shift+F10, Menu and the table keys, and the Menu shortcut opens the row menu; the text fields bind Shift+F10 and Menu |
 | `about_opens_with_the_program_icon` | The window's icon name is `qconvoy`; About opens modal with the same icon and the program image from the GResource |
-| `the_watchdog_starts_after_the_first_frame` | Runs first, since only the process's first window pays the one-time cost: a normal start logs no probe stall WARN; a 300 ms block of the main loop after start logs one. Fails when the watchdog starts with the window (measured) |
+| `row_drag_moves_rows_through_the_controller` | A `RowDrag` drop moves the row and announces its position; the drop position follows the row halves; dropped files queue at the drop position; another value is refused |
+| `a_keyboard_move_announces_the_new_position` | Move Down moves the row and sets "Moved to 2 of 3" on the Status-role line |
+| `the_table_menu_opens_below_the_focused_row` | Shift+F10 points the menu at the focused row's text edge and bottom |
+| `two_hundred_profiles_open_without_a_stall` | Prints the long-list times above and fails past 250 ms |
+| `receive_fields_and_enablement_render_from_the_controller` | Receive's fields, staging placeholder and reset, disabled reasons, the key read enabling Receive, the Receive at Startup check box and action |
+| `a_key_read_shows_busy_with_receive_disabled` | A key read blocked on a FIFO shows the busy cursor and the Busy reason |
+| `the_received_log_keeps_its_cap_and_its_menu` | 10,001 landings keep 10,000 rows with local time and sender; one row enables Show in Folder and Copy Path; the Menu key opens the menu below the focused row; Select All logs no stall; Delete removes a row |
+| `the_receiver_runs_and_the_ordered_quit_leaves_no_thread` | Receive starts a receiver on loopback and disables the fields; the quit is clean and leaves no worker, accept or landing thread |
+| `manage_profiles_renders_its_buttons_from_the_controller` | Manage Profiles enables its buttons from `manage_state` and owns the Rename dialog |
+| `every_command_has_a_handler_in_both_programs` | Every keymap command of each program has its action; every command the frame runs opens its window or status line |
 | `the_ordered_quit_leaves_no_worker` | Quit closes cleanly, hides the window, ends every QConvoy worker thread and is idempotent |
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |
 
-The key cases call the bound shortcut's action; no test synthesizes a key
-press, so key delivery is checked by hand.
+The key cases call the bound shortcut's action and no case runs a real drag
+between processes, so key delivery and drag and drop are checked by hand.

@@ -16,7 +16,7 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use qconvoy_app::catalog;
 use qconvoy_app::enablement::Enabled;
-use qconvoy_app::keymap::{self, Command, CommandId, Key, Keys, Menu, Program, Scope};
+use qconvoy_app::keymap::{self, Command, CommandId, Item, Key, Keys, Menu, Program, Scope};
 
 /// The action name of `id`, without the `win.` prefix.
 pub fn action_name(id: CommandId) -> String {
@@ -167,11 +167,14 @@ pub fn context(program: Program, ids: &[CommandId]) -> gio::Menu {
     menu
 }
 
-/// The window actions of one program and the command each runs.
+/// The window actions of one program and the command each runs. A check
+/// item (Debug Log File, Receive at Startup) is a stateful boolean action
+/// whose state only the controller's render changes.
+#[derive(Clone)]
 pub struct Actions {
     plain: BTreeMap<CommandId, gio::SimpleAction>,
+    checks: BTreeMap<CommandId, gio::SimpleAction>,
     theme: gio::SimpleAction,
-    debug_log: gio::SimpleAction,
 }
 
 impl Actions {
@@ -182,6 +185,7 @@ impl Actions {
         run: Rc<dyn Fn(CommandId)>,
     ) -> Actions {
         let mut plain = BTreeMap::new();
+        let mut checks = BTreeMap::new();
         let theme = gio::SimpleAction::new_stateful(
             "theme",
             Some(glib::VariantTy::STRING),
@@ -197,25 +201,29 @@ impl Actions {
             on_theme(id);
         });
         map.add_action(&theme);
-        let debug_log = gio::SimpleAction::new_stateful("debug-log-file", None, &false.into());
-        let on_debug = Rc::clone(&run);
-        debug_log.connect_activate(move |_, _| on_debug(CommandId::DebugLogFile));
-        map.add_action(&debug_log);
         for c in keymap::commands(program) {
-            if theme_target(c.id).is_some() || c.id == CommandId::DebugLogFile {
+            if theme_target(c.id).is_some() {
                 continue;
             }
-            let action = gio::SimpleAction::new(&action_name(c.id), None);
+            let action = if c.item == Item::Check {
+                gio::SimpleAction::new_stateful(&action_name(c.id), None, &false.into())
+            } else {
+                gio::SimpleAction::new(&action_name(c.id), None)
+            };
             let on = Rc::clone(&run);
             let id = c.id;
             action.connect_activate(move |_, _| on(id));
             map.add_action(&action);
-            plain.insert(c.id, action);
+            if c.item == Item::Check {
+                checks.insert(c.id, action);
+            } else {
+                plain.insert(c.id, action);
+            }
         }
         Actions {
             plain,
+            checks,
             theme,
-            debug_log,
         }
     }
 
@@ -236,10 +244,12 @@ impl Actions {
                 if *check == Some(true) {
                     self.theme.set_state(&target.to_variant());
                 }
-            } else if *id == CommandId::DebugLogFile {
-                self.debug_log
-                    .set_state(&check.unwrap_or(false).to_variant());
-                self.debug_log.set_enabled(enabled.is_ok());
+            } else if let Some(action) = self.checks.get(id) {
+                let on = check.unwrap_or(false);
+                if action.state().and_then(|v| v.get::<bool>()) != Some(on) {
+                    action.set_state(&on.to_variant());
+                }
+                action.set_enabled(enabled.is_ok());
             } else if let Some(action) = self.plain.get(id) {
                 action.set_enabled(enabled.is_ok());
             }
@@ -250,8 +260,11 @@ impl Actions {
     pub fn enabled(&self, id: CommandId) -> bool {
         match theme_target(id) {
             Some(_) => self.theme.is_enabled(),
-            None if id == CommandId::DebugLogFile => self.debug_log.is_enabled(),
-            None => self.plain.get(&id).is_some_and(|a| a.is_enabled()),
+            None => self
+                .plain
+                .get(&id)
+                .or_else(|| self.checks.get(&id))
+                .is_some_and(|a| a.is_enabled()),
         }
     }
 }
@@ -371,7 +384,7 @@ mod tests {
         assert!(
             keymap::commands(Program::Send)
                 .iter()
-                .any(|c| c.item == keymap::Item::Check)
+                .any(|c| c.item == Item::Check)
         );
     }
 }

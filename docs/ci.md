@@ -84,7 +84,7 @@ one archive to `dist/`:
 Each holds `qconvoy/` with the CLI binary, `portable.txt` (CRLF on Windows),
 `LICENSE` and `NOTICE`; `portable.txt` puts the binary in portable mode.
 `scripts/container.sh build` writes the four Linux and Windows archives. No
-archive holds `qconvoy-send` yet.
+archive holds a desktop program yet.
 
 | Target | C code (blake3) | Link |
 |---|---|---|
