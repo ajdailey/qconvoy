@@ -18,7 +18,10 @@ fn collect_names_each_path_it_cannot_send_and_keeps_the_rest() {
     let ok = dir.path().join("ok.txt");
     std::fs::write(&ok, b"x").unwrap();
     let missing = dir.path().join("missing");
+    // Extended below on Unix only.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut paths = vec![ok.clone(), missing.clone()];
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut expected = vec![format!("{}: ", escape::path(&missing))];
     #[cfg(unix)]
     let _socket = {
