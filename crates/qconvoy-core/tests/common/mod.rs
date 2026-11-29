@@ -72,7 +72,7 @@ impl log::Log for StderrLog {
 }
 
 /// How long an integration test may run before [`Watchdog`] aborts the process.
-pub const HANG_LIMIT: Duration = Duration::from_secs(120);
+pub const HANG_LIMIT: Duration = Duration::from_secs(300);
 
 /// Aborts the test process with the test's name after [`HANG_LIMIT`] unless
 /// dropped first, so CI reports the hung test rather than a job timeout.

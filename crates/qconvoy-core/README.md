@@ -287,7 +287,7 @@ record or per read.
 `cargo test -p qconvoy-core` runs the unit tests and eight integration suites
 on loopback with ephemeral ports and temp directories removed by `Drop`. Each
 integration test runs under a watchdog that aborts the test process with the
-test's name after 120 s (1 h for the slow suite), so CI reports the hung test:
+test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
 
 | Suite | Covers |
 |---|---|

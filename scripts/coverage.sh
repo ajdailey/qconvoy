@@ -28,5 +28,5 @@ if [[ "$(uname -s)" == Linux ]]; then
 fi
 
 mkdir -p "$(dirname "$out")"
-"${run[@]}" cargo llvm-cov --workspace --locked --lcov --output-path "$out" --ignore-filename-regex "$ignore"
+${run[@]+"${run[@]}"} cargo llvm-cov --workspace --locked --lcov --output-path "$out" --ignore-filename-regex "$ignore"
 cargo llvm-cov report --summary-only --ignore-filename-regex "$ignore"
