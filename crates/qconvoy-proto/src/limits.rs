@@ -28,8 +28,8 @@ pub const DEFAULT_SESSIONS: usize = 16;
 pub const EXTRA_CONNECTIONS: usize = 8;
 /// Advertised resume retention a receiver should use, in seconds.
 pub const DEFAULT_RESUME_RETENTION_SECS: u32 = 24 * 3600;
-/// Most chunks the receiver accepts between staging-file syncs.
-pub const SYNC_INTERVAL_CHUNKS: u64 = 512;
+/// Chunks between the starts of two staging-file syncs; a sync waits for the one before it.
+pub const SYNC_INTERVAL_CHUNKS: u64 = 2048;
 
 /// Number of chunks in a file of `size` bytes.
 pub fn chunk_count(size: u64) -> u64 {

@@ -25,12 +25,15 @@ use qconvoy_core::workers::Workers;
 use qconvoy_proto::frame::Offer;
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::key::Psk;
+use qconvoy_proto::limits::{CHUNK_SIZE, SYNC_INTERVAL_CHUNKS};
 use qconvoy_proto::preamble::SUPPORTED;
 use qconvoy_proto::sender::{SenderAction, SenderOutput, SenderSession, SessionEnd};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub const MIB: u64 = 1024 * 1024;
+/// Bytes the receiver stages between two staging-file syncs.
+pub const SYNC_BYTES: u64 = SYNC_INTERVAL_CHUNKS * CHUNK_SIZE;
 
 /// Writes log records at DEBUG and above to stderr, each prefixed with the
 /// seconds since the first [`log_to_stderr`] call and the thread name.

@@ -55,9 +55,10 @@ fn a_multi_gb_file_survives_a_cut_and_lands_intact() {
         "{outcomes:?}; proxy error: {:?}",
         proxy.error()
     );
+    let resumed = events.resumed();
     assert!(
-        !events.resumed().is_empty(),
-        "no resume after the cut; proxy error: {:?}",
+        resumed.first().is_some_and(|r| r % SYNC_BYTES == 0),
+        "no resume at a sync boundary after the cut: {resumed:?}; proxy error: {:?}",
         proxy.error()
     );
     assert_eq!(hash_of(&src), hash_of(&rx.landing.join("big.bin")));
@@ -65,7 +66,7 @@ fn a_multi_gb_file_survives_a_cut_and_lands_intact() {
         "multi-GB: {} bytes in {:.1} s, resumed at {:?}",
         size,
         took.as_secs_f64(),
-        events.resumed().first()
+        resumed.first()
     );
     rx.stop();
 }

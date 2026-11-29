@@ -6,7 +6,7 @@
 //! sends `ACCEPT`.
 //!
 //! The slot lock is held across staging I/O: `Staging::begin`, each chunk
-//! write, the wait for the previous sync when the next is due every 512
+//! write, the wait for the previous sync when the next is due every 2048
 //! chunks, the close of a staging file, which waits for its sync in flight,
 //! and one catch-up hashing slice (8 MiB). This is a recorded exception to
 //! "no lock across I/O": the lock

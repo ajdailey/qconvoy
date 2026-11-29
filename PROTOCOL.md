@@ -420,9 +420,11 @@ sufficient: after a restart, a missing staging file and a present landed file
 mean placement completed.
 
 The work after `DIGEST` MUST NOT be proportional to the file size, so the
-outcome arrives within the sender's reply deadline. The receiver MUST sync the
-staging file at least every 512 chunks (16 MiB), hash chunks as they arrive,
-and hash a resumed prefix after `ACCEPT`, so no hashing remains after `DIGEST`.
+outcome arrives within the sender's reply deadline. The receiver MUST start a
+sync of the staging file at least every 2048 chunks (64 MiB), and a sync waits
+for the one before it; the confirmed count covers only chunks a completed sync
+made durable. The receiver MUST hash chunks as they arrive and hash a resumed
+prefix after `ACCEPT`, so no hashing remains after `DIGEST`.
 
 ## Names
 

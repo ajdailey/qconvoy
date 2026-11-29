@@ -46,8 +46,8 @@ fn files_land_intact_under_unique_names() {
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("src");
     std::fs::create_dir_all(src.join("b")).unwrap();
-    // 20 MiB crosses the 16 MiB sync interval and the chunk and read buffers.
-    let sizes = [0, 1, CHUNK_SIZE, CHUNK_SIZE + 1, 20 * MIB + 7];
+    // The last size crosses the sync interval and the chunk and read buffers.
+    let sizes = [0, 1, CHUNK_SIZE, CHUNK_SIZE + 1, SYNC_BYTES + 4 * MIB + 7];
     let mut items = Vec::new();
     for (i, size) in sizes.iter().enumerate() {
         let p = src.join(format!("f{i}.bin"));
@@ -214,8 +214,8 @@ fn a_cut_connection_resumes_from_the_confirmed_chunk() {
     let dir = TempDir::new("resume");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("big.bin");
-    generate(&src, 64 * MIB + 3, 7);
-    let proxy = Proxy::new(rx.addr, 40 * MIB);
+    generate(&src, 2 * SYNC_BYTES + 3, 7);
+    let proxy = Proxy::new(rx.addr, SYNC_BYTES + 32 * MIB);
     let events = Events::default();
     let outcomes = run_send(
         sender_settings(proxy.addr),
@@ -227,7 +227,7 @@ fn a_cut_connection_resumes_from_the_confirmed_chunk() {
     assert_eq!(hash_of(&src), hash_of(&rx.landing.join("big.bin")));
     let resumed = events.resumed();
     assert!(!resumed.is_empty(), "no resume");
-    assert_eq!(resumed[0] % (SYNC_INTERVAL_CHUNKS * CHUNK_SIZE), 0);
+    assert_eq!(resumed[0] % SYNC_BYTES, 0);
     rx.stop();
 }
 
@@ -237,9 +237,9 @@ fn a_cut_after_the_retry_window_still_resumes() {
     let dir = TempDir::new("window");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("big.bin");
-    generate(&src, 64 * MIB + 3, 8);
+    generate(&src, 2 * SYNC_BYTES + 3, 8);
     // The first attempt outlasts the window: it stalls 3 s at the cut.
-    let proxy = Proxy::stalling(rx.addr, 40 * MIB, Duration::from_secs(3));
+    let proxy = Proxy::stalling(rx.addr, SYNC_BYTES + 32 * MIB, Duration::from_secs(3));
     let mut settings = sender_settings(proxy.addr);
     settings.retry_for = Duration::from_secs(2);
     let events = Events::default();
@@ -261,8 +261,8 @@ fn content_changed_before_a_resume_is_hash_mismatch_then_restarts() {
     let dir = TempDir::new("mismatch");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("big.bin");
-    generate(&src, 48 * MIB, 8);
-    let proxy = Proxy::new(rx.addr, 30 * MIB);
+    generate(&src, SYNC_BYTES + 32 * MIB, 8);
+    let proxy = Proxy::new(rx.addr, SYNC_BYTES + 16 * MIB);
     let events = Events::default();
     let ev = events.clone();
     let path = src.clone();
@@ -316,16 +316,17 @@ fn a_second_session_on_the_same_id_displaces_the_first() {
     let dir = TempDir::new("displace");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("d.bin");
-    let size = 40 * MIB;
+    let size = SYNC_BYTES + 8 * MIB;
     generate(&src, size, 9);
     let id = new_id().unwrap();
     let mut first = Raw::connect(rx.addr, psk());
     assert_eq!(first.offer(id, size, "d.bin"), 0);
     first.send_chunks(&src, 0, SYNC_INTERVAL_CHUNKS + 10);
-    // The confirmed count reaches 512 once that sync is recorded.
+    // The confirmed count reaches the interval once that sync is recorded.
     let resume = rx.staging.join("records/resume").join(id.to_string());
+    let synced = format!("confirmed={SYNC_INTERVAL_CHUNKS}");
     assert!(wait_until(Duration::from_secs(10), || {
-        std::fs::read_to_string(&resume).is_ok_and(|t| t.contains("confirmed=512"))
+        std::fs::read_to_string(&resume).is_ok_and(|t| t.contains(&synced))
     }));
     let workers = Workers::new();
     let token = CancelToken::new();
@@ -355,7 +356,7 @@ fn a_staging_failure_keeps_the_intact_prefix_for_the_resume() {
     let dir = TempDir::new("stagefail");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("s.bin");
-    let size = 40 * MIB;
+    let size = 2 * SYNC_BYTES + 8 * MIB;
     generate(&src, size, 10);
     let id = new_id().unwrap();
     let mut raw = Raw::connect(rx.addr, psk());
@@ -363,8 +364,9 @@ fn a_staging_failure_keeps_the_intact_prefix_for_the_resume() {
     raw.send_chunks(&src, 0, SYNC_INTERVAL_CHUNKS);
     let resume_dir = rx.staging.join("records/resume");
     let record = resume_dir.join(id.to_string());
+    let synced = format!("confirmed={SYNC_INTERVAL_CHUNKS}");
     assert!(wait_until(Duration::from_secs(10), || {
-        std::fs::read_to_string(&record).is_ok_and(|t| t.contains("confirmed=512"))
+        std::fs::read_to_string(&record).is_ok_and(|t| t.contains(&synced))
     }));
     // A read-only record directory fails the next record write.
     std::fs::set_permissions(&resume_dir, std::fs::Permissions::from_mode(0o500)).unwrap();

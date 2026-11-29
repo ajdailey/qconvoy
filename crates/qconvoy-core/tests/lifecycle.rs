@@ -31,15 +31,16 @@ fn a_stop_mid_transfer_ends_with_shutting_down_and_a_restart_resumes() {
     let dir = TempDir::new("stop");
     let rx = start_with(settings(dir.path()), psk());
     let src = dir.path().join("s.bin");
-    let size = 40 * MIB;
+    let size = SYNC_BYTES + 8 * MIB;
     generate(&src, size, 3);
     let id = new_id().unwrap();
     let mut raw = Raw::connect(rx.addr, psk());
     raw.offer(id, size, "s.bin");
     raw.send_chunks(&src, 0, SYNC_INTERVAL_CHUNKS + 5);
     let record = rx.staging.join("records/resume").join(id.to_string());
+    let synced = format!("confirmed={SYNC_INTERVAL_CHUNKS}");
     assert!(wait_until(Duration::from_secs(10), || {
-        std::fs::read_to_string(&record).is_ok_and(|t| t.contains("confirmed=512"))
+        std::fs::read_to_string(&record).is_ok_and(|t| t.contains(&synced))
     }));
     rx.stop();
     assert_eq!(
@@ -152,7 +153,7 @@ fn a_canceled_send_keeps_its_id_and_the_next_run_resumes() {
     let dir = TempDir::new("cancel");
     let rx = start_with(settings(dir.path()), psk());
     let src = dir.path().join("c.bin");
-    generate(&src, 64 * MIB, 4);
+    generate(&src, 2 * SYNC_BYTES, 4);
     let mut cfg = sender_settings(rx.addr);
     cfg.outbox_dir = Some(dir.path().join("outbox"));
     let items = vec![Item::new(src.clone(), "c.bin".into()).unwrap()];
@@ -167,7 +168,7 @@ fn a_canceled_send_keeps_its_id_and_the_next_run_resumes() {
         &workers,
         Arc::new(move |e| {
             if let SendEvent::Progress { sent, .. } = e
-                && sent > 24 * MIB
+                && sent > SYNC_BYTES + 24 * MIB
                 && !*st.lock().unwrap()
             {
                 *st.lock().unwrap() = true;

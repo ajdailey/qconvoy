@@ -19,7 +19,7 @@ Windows for key-file ACLs and file identity.
 | `receiver` | `Receiver::bind` and `start`: directories, recovery, pruning, the accept loop, connection and session limits |
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
-| `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 512 chunks and the resume record update on the file's sync thread |
+| `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 2048 chunks and the resume record update on the file's sync thread |
 | `landing` | The landing thread: create-only placement, the landed record, crash recovery; `probe` chooses the placement mode |
 | `records` | Landed, resume and landing records, one checked text file per id, and pruning |
 | `sender` | `send`: items over N sessions, retry with backoff, outcomes and events |
@@ -68,7 +68,7 @@ catch-up, compares the hash, waits for the sync in flight and syncs the staging
 file; the landing thread then places the file and records the id. Hashing and
 the final sync run in parallel across sessions; only placement is serialized.
 
-Every 512 chunks the session thread hands the written chunk count to the
+Every 2048 chunks the session thread hands the written chunk count to the
 staging file's `staging-sync` thread and keeps reading its socket. That thread
 runs `sync_data`, then writes the resume record with the count. At most one
 sync is in flight: the next request waits for the previous one. A failed sync
@@ -113,7 +113,7 @@ of the bytes before it.
 
 | Record | Written | Removed |
 |---|---|---|
-| resume | at `Begin`, then after each sync of the staging file (every 512 chunks and after the last) | on landing, `ABORT` discard, `HASH_MISMATCH`, a size change, or pruning after the advertised resume retention since the last chunk |
+| resume | at `Begin`, then after each sync of the staging file (every 2048 chunks and after the last) | on landing, `ABORT` discard, `HASH_MISMATCH`, a size change, or pruning after the advertised resume retention since the last chunk |
 | landing | after the hash check and the final sync, before placement | after the landed record |
 | landed | after placement and the landing directory sync | by pruning, once the landing time and the id timestamp are both more than 7 days old |
 
@@ -290,7 +290,7 @@ test's name after 120 s (1 h for the slow suite), so CI reports the hung test:
 
 | Suite | Covers |
 |---|---|
-| `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and 20 MiB (past the sync interval); `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; the landed-record cap; a source replaced after it was chosen; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
+| `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and the sync interval plus 4 MiB; `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; the landed-record cap; a source replaced after it was chosen; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
 | `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement, reported with no sender; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
 | `tests/recovery.rs` | landing recovery at start: a hard-linked file completed, a record already landed, both files missing, a short staging file, a corrupt landing record left in place |
 | `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up at `retry_for`; an unreachable receiver; a peer that is not a receiver; no common version; a corrupt landed record answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; a removed source; the text of each session end |
