@@ -77,14 +77,19 @@ any crate.
 
 Every `snow::Builder` takes `resolver::Resolver`; `snow` is built without its
 default resolver, so `Builder::new` does not exist. The resolver wraps the
-RustCrypto crates `snow`'s default resolver uses, `curve25519-dalek`,
-`chacha20poly1305` and `blake2`, and the RNG is `getrandom`.
+RustCrypto crates `curve25519-dalek`, `chacha20poly1305` and `blake2`, and the
+RNG is `getrandom`.
 
 | Type | Holds | Zeroized |
 |---|---|---|
 | `X25519` | a static or ephemeral private key | in a `Zeroizing` array, on drop; `set` and `generate` overwrite it in place; the DH output after it is copied to `snow` |
-| `ChaChaPoly` | a handshake or transport key | inside `ChaCha20Poly1305`, on drop, so `set` wipes the key it replaces; the per-message ChaCha20 and Poly1305 states on drop (`poly1305` `zeroize` feature) |
-| `Blake2s` | HMAC and HKDF keys | the pads, the inner hash and the HKDF PRK on return; the hasher's buffer and state by hashing one zero block after each HMAC and on drop, since `blake2` does not zeroize |
+| `ChaChaPoly` | a handshake or transport key | inside `ChaCha20Poly1305`, on drop, so `set` wipes the key it replaces (`chacha20poly1305` `zeroize` feature); the per-message ChaCha20 and Poly1305 states on drop (the same feature and `poly1305`'s) |
+| `Blake2s` | HMAC and HKDF keys | the pads, the inner hash and the HKDF PRK on return; the hasher's buffer and state by hashing one zero block after each HMAC, and on drop (`blake2` `zeroize` feature) |
+
+Each of these crates zeroizes only with its `zeroize` feature on. The test
+`the_cipher_and_hasher_zeroize_on_drop` and the `MontgomeryPoint` wipe in
+`X25519::dh` fail to compile without the features, except `poly1305`'s, whose
+type has no marker trait.
 
 `Handshake::new` holds the generated static private key in a `Zeroizing`
 buffer until `snow` has its copy.
@@ -102,7 +107,9 @@ through `resolve_kem`.
 
 `snow` is built without default features, with no resolver and without `std`,
 which enables `ring` and `sha2`. The cipher suite's crates are direct
-dependencies, pinned to the versions `snow` 0.10.0 resolves.
+dependencies with exact pins, independent of the versions `snow`'s own
+resolver would use. The `clatter` dev-dependency resolves older copies of the
+same crates for the cross-check; they never reach a shipped binary.
 
 ## Testing
 

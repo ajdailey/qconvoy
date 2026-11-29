@@ -13,10 +13,10 @@ updates:
     directory: /fuzz
     schedule:
       interval: weekly
-    groups:
-      fuzz:
-        patterns:
-          - "*"
+    # The other fuzz dependencies come from the root manifest, which the
+    # root entry updates with its lockfile.
+    allow:
+      - dependency-name: libfuzzer-sys
   - package-ecosystem: github-actions
     directory: /
     schedule:

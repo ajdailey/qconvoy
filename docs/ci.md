@@ -159,8 +159,11 @@ counterpart.
 ## Dependencies
 
 - Dependabot (`.github/dependabot.yml`) opens one grouped version-update pull
-  request a week per ecosystem: the workspace crates, the `fuzz/` crates, the
-  workflow actions and the build image's digest (Debian trixie only).
+  request a week per ecosystem: the workspace crates, `libfuzzer-sys` in
+  `fuzz/`, the workflow actions and the build image's digest (Debian trixie
+  only). The `fuzz/` entry is limited to `libfuzzer-sys` because the fuzz
+  crate's other dependencies resolve from the root manifest, and an update
+  there would edit it without the root `Cargo.lock`.
   Dependabot security updates are off. Tools pinned in `scripts/tools.env` are
   updated by hand.
 - `scripts/sbom.sh` writes the CycloneDX 1.6 SBOM with cargo-cyclonedx: the

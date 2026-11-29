@@ -6,7 +6,8 @@
 //! protocol name.
 
 use blake2::{Blake2s256, Digest};
-use chacha20poly1305::aead::AeadInPlace;
+use chacha20poly1305::aead::AeadInOut;
+use chacha20poly1305::aead::inout::InOutBuf;
 use chacha20poly1305::{ChaCha20Poly1305, Key, KeyInit, Nonce, Tag};
 use curve25519_dalek::montgomery::MontgomeryPoint;
 use snow::Error;
@@ -147,7 +148,7 @@ impl Cipher for ChaChaPoly {
     }
 
     fn set(&mut self, key: &[u8; KEY_LEN]) {
-        self.aead = ChaCha20Poly1305::new(Key::from_slice(key));
+        self.aead = ChaCha20Poly1305::new(<&Key>::from(key));
     }
 
     // `snow` sizes `out` and caps a message at 65535 bytes, so neither failure
@@ -162,11 +163,13 @@ impl Cipher for ChaChaPoly {
             out.fill(0);
             return out.len();
         };
-        body.copy_from_slice(plaintext);
-        match self
-            .aead
-            .encrypt_in_place_detached(&nonce(nonce_n), authtext, body)
-        {
+        let sealed = InOutBuf::new(plaintext, body)
+            .map_err(|_| chacha20poly1305::Error)
+            .and_then(|buf| {
+                self.aead
+                    .encrypt_inout_detached(&nonce(nonce_n), authtext, buf)
+            });
+        match sealed {
             Ok(t) => tag.copy_from_slice(&t),
             Err(_) => {
                 body.fill(0);
@@ -188,18 +191,19 @@ impl Cipher for ChaChaPoly {
             .checked_sub(TAG_LEN)
             .ok_or(Error::Decrypt)?;
         let (body, tag) = ciphertext.split_at_checked(len).ok_or(Error::Decrypt)?;
+        let tag = <&Tag>::try_from(tag).map_err(|_| Error::Decrypt)?;
         let out = out.get_mut(..len).ok_or(Error::Decrypt)?;
-        out.copy_from_slice(body);
+        let buf = InOutBuf::new(body, out).map_err(|_| Error::Decrypt)?;
         self.aead
-            .decrypt_in_place_detached(&nonce(nonce_n), authtext, out, Tag::from_slice(tag))
+            .decrypt_inout_detached(&nonce(nonce_n), authtext, buf, tag)
             .map_err(|_| Error::Decrypt)?;
         Ok(len)
     }
 }
 
-/// BLAKE2s with HMAC and HKDF whose intermediate keys are zeroized. `blake2`
-/// does not zeroize its state, so `scrub` overwrites it after every HMAC and
-/// on drop.
+/// BLAKE2s with HMAC and HKDF whose intermediate keys are zeroized. `blake2`'s
+/// `zeroize` feature wipes the hasher state on drop; `scrub` overwrites it
+/// after every HMAC, because `snow` keeps one hasher for the whole session.
 #[derive(Default)]
 struct Blake2s {
     hasher: Blake2s256,
@@ -211,12 +215,6 @@ impl Blake2s {
     fn scrub(&mut self) {
         self.hasher.update([0u8; BLOCK_LEN]);
         self.hasher.finalize_reset().as_mut_slice().zeroize();
-    }
-}
-
-impl Drop for Blake2s {
-    fn drop(&mut self) {
-        self.scrub();
     }
 }
 
@@ -303,6 +301,9 @@ impl Hash for Blake2s {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use blake2::Blake2sVarCore;
+    use blake2::digest::block_api::{Buffer, CtOutWrapper};
+    use blake2::digest::consts::U32;
 
     #[test]
     fn only_the_v1_suite_resolves() {
@@ -374,6 +375,15 @@ mod tests {
         ));
         assert_eq!(c.decrypt(0, &[], &sealed, &mut out).ok(), Some(4));
         assert_eq!(out[..4], [5; 4]);
+    }
+
+    #[test]
+    fn the_cipher_and_hasher_zeroize_on_drop() {
+        fn zeroized_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+        zeroized_on_drop::<ChaCha20Poly1305>();
+        // `Blake2s256` has no marker of its own; its two fields carry it.
+        zeroized_on_drop::<CtOutWrapper<Blake2sVarCore, U32>>();
+        zeroized_on_drop::<Buffer<Blake2sVarCore>>();
     }
 
     #[test]
