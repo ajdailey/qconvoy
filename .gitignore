@@ -23,6 +23,7 @@ desktop.ini
 !/PROTOCOL.md
 !/crates/*/README.md
 !/crates/*/TESTING.md
+!/docs/building.md
 !/docs/ci.md
 !/scripts/gui-check/README.md
 

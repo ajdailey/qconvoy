@@ -13,39 +13,61 @@
 [![Continuous build](https://img.shields.io/github/release-date-pre/ajdailey/qconvoy?label=continuous)](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
 
 QConvoy moves files between two hosts over an authenticated, encrypted TCP
-link. It ships a command-line binary, `qconvoy`, and two native desktop
-programs, `qconvoy-send` and `qconvoy-receive`, for Windows (Win32), Linux
-(GTK 4) and macOS (AppKit).
-
-Each transfer has these properties:
-
-- **Exactly once.** The sender assigns each file a message id that survives a
-  reconnect; the receiver lands a repeated id once.
-- **Durable acknowledgement.** The receiver acknowledges a file only after it
-  is synced to disk under its final name.
-- **Mutual authentication.** Both ends prove they hold the same pre-shared key
-  through a Noise `XXpsk3` handshake; nothing on the wire can be replayed.
-- **Streaming with per-chunk integrity.** Files of any size stream in
-  authenticated chunks without being held in memory.
+link. It ships a command-line binary, `qconvoy`, and two desktop programs,
+`qconvoy-send` and `qconvoy-receive`, which exist on Linux (GTK 4) so far
+([Targets](#targets)). QConvoy has no release yet; the protocol, command line
+and settings may change before 0.1.0.
 
 QConvoy is a file mover. The receiver writes files into a directory; it does
 not validate, inspect or execute their content. It has no telemetry. The CLI
 makes no update call and holds no HTTP client (`scripts/check-mvc.sh`). The
 desktop programs connect for an update check only on Help > Check for Updates,
 or at each start once "Check for updates at startup" (off by default) is
-turned on: one HTTPS GET of
-`https://api.github.com/repos/ajdailey/qconvoy/releases/latest` (Stable
-channel) or `https://api.github.com/repos/ajdailey/qconvoy/releases?per_page=10`
-(Testing). Nothing is downloaded.
+turned on: one HTTPS GET of the GitHub releases API
+([endpoints](crates/qconvoy-app/README.md#update-check)). Nothing is
+downloaded.
 
-QConvoy has no release yet; the protocol, command line and settings may
-change before 0.1.0. The protocol is specified in `PROTOCOL.md`
-and implemented in `qconvoy-proto`; `qconvoy-core` runs it over TCP and
-`qconvoy` drives it from the command line. On Linux, `qconvoy-send` and
-`qconvoy-receive` run on GTK 4.12 or later (`crates/qconvoy-gtk`); the Windows
-and macOS programs do not exist yet, and no archive ships a desktop program.
+## Features
 
-## GTK 4 floor
+| Area | Summary | Details |
+|---|---|---|
+| Exactly once | The sender assigns each file a message id that survives a reconnect; the receiver lands a repeated id once | [Duplicate rule](PROTOCOL.md#duplicate-rule) |
+| Durable acknowledgement | The receiver acknowledges a file only after it is synced to disk under its final name | [Landing](PROTOCOL.md#landing-and-acknowledgement) |
+| Resume | An interrupted transfer restarts from the last confirmed chunk | [Resume](PROTOCOL.md#resume) |
+| Mutual authentication | Both ends prove they hold the same pre-shared key through a Noise `XXpsk3` handshake; nothing on the wire can be replayed; operators compare keys by fingerprint | [Handshake](PROTOCOL.md#handshake) |
+| Streaming | Files of any size stream in authenticated chunks without being held in memory | [Framing](PROTOCOL.md#framing) |
+| Command line | `send` (files, walked folders, a watched directory), `receive`, `keygen`, `fingerprint`; a TOML configuration file under the command-line options; a systemd unit for the receiver | [Command line](#command-line) |
+| Send program | A file table filled by Add Files, Add Folder or a drop; table order is send order, changed by row drag or the Move commands; a Text tab queued as one file; 1 to 4 parallel sessions; Test Connection, Cancel, row states and a Details panel; Export CLI Configuration | [Send](crates/qconvoy-app/README.md#send) |
+| Receive program | Receive and Stop, Receive at Startup, a Received log of the newest 10,000 landings with Show in Folder and Copy Path, Generate Key and Export Key | [Receive](crates/qconvoy-app/README.md#receive) |
+| Profiles | Named connections in both programs: a switcher, Save As, Rename, Delete, Manage Profiles, Export and Import of one profile; a profile stores the key file path, never the key | [Profiles](crates/qconvoy-app/README.md#settings-and-profiles) |
+| Both programs | Light, Dark and System themes switched at run time, zoom, command palette, Keyboard Shortcuts, Show Log and Debug Log File, Check for Updates, Report an Issue, About; every control reachable by keyboard | [qconvoy-gtk](crates/qconvoy-gtk/README.md) |
+| Portable settings | Settings beside the binary when `portable.txt` or `qconvoy.toml` is there, or in `--settings <dir>` | [Settings directory](#settings-directory) |
+
+## Building
+
+Install Rust through `rustup`; `rust-toolchain.toml` selects the toolchain. On
+Linux the GTK crate needs the GTK 4 headers and `pkg-config`
+(`scripts/install-gtk-deps.sh` installs them on Debian or Ubuntu). Build
+everything with:
+
+```sh
+cargo build --release
+```
+
+[docs/building.md](docs/building.md) covers the gate, the GUI tests, coverage,
+archives and the container build; [docs/ci.md](docs/ci.md) covers CI, signing,
+releases and dependency checks.
+
+## Targets
+
+QConvoy targets Linux, Windows and macOS, each on x86_64 and aarch64. Each
+target's portable archive holds the `qconvoy` CLI
+([Archives](docs/building.md#archives)), on Linux a static musl binary. The
+desktop programs run on Linux with GTK 4 (`crates/qconvoy-gtk`); the Windows
+(Win32) and macOS (AppKit) programs do not exist yet, and no archive holds a
+desktop program.
+
+### GTK 4 floor
 
 The Linux desktop programs need GTK 4.12 or later and exit 1 below it; a host
 with an older GTK runs the `qconvoy` command line only. Oldest supported
@@ -93,6 +115,13 @@ The key is read from `--key-file` or the configuration file, then from the
 never read from the command line. A key file other users can read is warned
 about. Logs show the key's fingerprint, never the key.
 
+By default only warnings and errors are logged, to stderr. `--log <file>`
+adds a file at INFO, and `--debug` logs at DEBUG to
+`<settings>/logs/qconvoy-<pid>.log` unless `--log` is given.
+
+`packaging/systemd/qconvoy-receive.service` runs the receiver as a system
+service with `--settings /etc/qconvoy`.
+
 | Exit code | Meaning |
 |---|---|
 | 0 | every file landed, or the receiver stopped cleanly |
@@ -102,7 +131,7 @@ about. Logs show the key's fingerprint, never the key.
 | 4 | stopped before every file had an outcome, or an outcome is unknown; the next `send` with the same outbox resolves it |
 | 5 | the shutdown did not finish within 10 s, or a second stop request arrived |
 
-### Settings directory
+## Settings directory
 
 The settings directory holds `qconvoy.toml`, `logs/` and the sender's
 `outbox/`:
@@ -130,97 +159,8 @@ key_file = "receive.key"
 
 In portable and `--settings` mode the desktop programs also keep the graphics
 shader cache there (`cache/`); otherwise Mesa writes it under `~/.cache`
-(measured). `crates/qconvoy-gtk/README.md` lists what GTK still writes outside.
-
-By default only warnings and errors are logged, to stderr. `--log <file>`
-adds a file at INFO, and `--debug` logs at DEBUG to
-`<settings>/logs/qconvoy-<pid>.log` unless `--log` is given.
-
-`packaging/systemd/qconvoy-receive.service` runs the receiver as a system
-service with `--settings /etc/qconvoy`.
-
-## Building
-
-Install Rust through `rustup`; `rust-toolchain.toml` selects the toolchain. On
-Linux the GTK crate needs the GTK 4 headers, `pkg-config`, and `xvfb-run` for
-its display tests; `scripts/install-gtk-deps.sh` installs them on Debian or
-Ubuntu (`libgtk-4-dev pkg-config xvfb xauth`).
-
-```sh
-cargo build --release
-scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run -a
-scripts/check.sh       # format, lints, Semgrep rules, dependency policy, tests
-scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it;
-                       # QCONVOY_MULTI_GB_RUNS=N repeats the multi-GB test up to N times
-scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
-scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
-scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
-scripts/gui-check/run.sh [x11|wayland|all]     # drives the GTK programs by real input on
-                       # private X11 and Wayland servers; not in the gate (scripts/gui-check/README.md)
-```
-
-`scripts/check.sh` runs the tests through `scripts/test.sh`, so on Linux the GTK
-tests run on their own X server and a missing `xvfb-run` fails the gate. It
-also checks the formatting of TOML, shell scripts and YAML,
-and runs the Semgrep project rules in `.semgrep/` with their test cases. It
-needs `cargo-deny`, `taplo`, `shfmt`, `yamlfmt` and `semgrep` on `PATH` and
-fails when one is missing. `scripts/tools.env` pins their versions and those of
-`cargo-fuzz`, the fuzz nightly, `cargo-llvm-cov`, `cargo-cyclonedx` and the
-cross toolchain. On Linux x86_64, `scripts/install-tools.sh DIR` installs the
-tools into `DIR`, and Semgrep into a Python virtual environment in
-`DIR/../lib/qconvoy-semgrep`; `scripts/install-nightly.sh` installs the
-nightly. `package.sh` builds the aarch64 musl and Windows targets with the
-cross toolchain that `scripts/install-cross.sh DIR` installs, read from
-`QCONVOY_CROSS=DIR` ([docs/ci.md](docs/ci.md#cross-toolchain)). Semgrep runs
-with metrics and the version check off; traced under `strace`, its scan and test runs made no network connection. A
-fuzz input that crashed a target is kept in `fuzz/regressions/<target>/` and
-replayed by `cargo test`.
-
-To build in a container, with Docker as the only host requirement:
-
-| Command | Runs |
-|---|---|
-| `scripts/container.sh gate` | `scripts/check.sh` |
-| `scripts/container.sh slow` | `scripts/slow-tests.sh` |
-| `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
-| `scripts/container.sh coverage` | `scripts/coverage.sh`, report in `dist/lcov.info` |
-| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64, the static musl CLI, the portable archives for Linux and Windows on x86_64 and arm64, and the SBOM |
-| `scripts/container.sh shell` | A shell in the build image |
-| `scripts/container.sh clean` | Empties `dist/` |
-
-On Windows with Docker Desktop, `scripts\container.bat` takes the same commands
-from cmd or PowerShell. A double-clicked `container.bat` waits for a key before
-its window closes; a run from cmd or PowerShell never waits.
-`compose.yaml` passes `QCONVOY_MULTI_GB_RUNS` from the caller's environment
-into the container.
-
-Both scripts stamp the image's `io.github.ajdailey.qconvoy.dockerfile-sha256`
-label, when they build it, with the SHA-256 of `docker/Dockerfile` followed by
-each file `docker/Dockerfile.dockerignore` admits, and print a note when the
-label differs or is missing, as on an image a plain `docker compose build`
-made. `--rebuild` refreshes the image; nothing rebuilds on its own.
-`QCONVOY_CONTAINER_DRYRUN=1` prints the output directory, that hash and the
-`docker compose` lines, and runs nothing.
-
-On Linux the container runs as the calling user, so files in `dist/` belong to
-that user. `container.sh` first runs `chmod -R a+rwX` as root on the three
-cache volumes, so a volume that a root run or an older image left root-owned
-stays writable. `container.bat` runs the container as root, which writes any
-volume, and Docker Desktop maps the ownership of files in the bind mounts.
-
-### Continuous integration
-
-CI runs the gate, the fuzz targets and the tests on every push, pull request
-and `v*` tag, the tests natively on all six targets, and measures coverage on
-Linux, Windows and macOS. It builds the six portable archives, the Linux and
-Windows ones on Linux, and the SBOM, and runs each cross-built binary on its own
-platform; a push to `main` replaces the `continuous` pre-release with them and updates the
-coverage badge, and a `v*` tag drafts a GitHub Release. CodeQL scans the Rust
-sources and the workflows on every push to `main`, every pull request and
-weekly, once the repository is public; it runs only in CI. A manual run takes a
-repeat count for the multi-GB test. Jobs, coverage
-scope, archives, releases, code scanning and dependency checks are in
-[docs/ci.md](docs/ci.md).
+(measured). [qconvoy-gtk](crates/qconvoy-gtk/README.md#portable-mode) lists
+what GTK still writes outside.
 
 ## Layout
 
@@ -239,7 +179,7 @@ scope, archives, releases, code scanning and dependency checks are in
 | `packaging/` | The systemd unit |
 | `scripts/` | The build gate, the pinned tool versions, coverage, packaging, the container build and the GTK input harness (`gui-check/`) |
 | `.github/` | The CI and CodeQL workflows, their scripts and the CodeQL configuration |
-| `docs/` | `ci.md` |
+| `docs/` | `building.md`, `ci.md` |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |
 
 ## Documents
@@ -247,9 +187,8 @@ scope, archives, releases, code scanning and dependency checks are in
 | Document | Covers |
 |---|---|
 | `PROTOCOL.md` | The wire protocol, normative |
-| `crates/<crate>/README.md` | The crate's design and contracts |
-| `docs/ci.md` | CI jobs, coverage, archives, releases, dependency checks |
-
-## License
-
-Apache License 2.0; see `LICENSE` and `NOTICE`.
+| `crates/<crate>/README.md` | The crate's design, contracts and tests |
+| `docs/building.md` | Build commands, GUI tests, coverage, archives, container build |
+| `docs/ci.md` | CI jobs, signing, releases, code scanning, dependency checks |
+| `scripts/gui-check/README.md` | The GTK input harness |
+| `LICENSE`, `NOTICE` | The Apache License 2.0 and third-party notices |

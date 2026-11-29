@@ -1,8 +1,10 @@
 # Continuous integration
 
 `.github/workflows/ci.yml` runs on every push to `main`, every pull request and
-every pushed `v*` tag, with the toolchain `rust-toolchain.toml` pins. A newer
-run of the same event on the same ref cancels the running one. Actions are pinned by commit SHA,
+every pushed `v*` tag, with the toolchain `rust-toolchain.toml` pins. A manual
+run repeats the multi-GB test
+([building.md](building.md#repeating-the-multi-gb-test)). A newer run of the
+same event on the same ref cancels the running one. Actions are pinned by commit SHA,
 and every checkout sets `persist-credentials: false`. Every pinned tool is
 downloaded with `curl --retry 5 --retry-all-errors --retry-delay 10` and
 checked against a pinned SHA-256, from `scripts/tools.env` unless the workflow
@@ -31,91 +33,6 @@ coverage x3 --------------------------> coverage-badge   push to main
 
 Only `coverage-badge`, `release` and `continuous` have `contents: write`, and
 they run only on a push to `main` or a `v*` tag.
-
-## Repeating the multi-GB test
-
-A manual run (`workflow_dispatch`) takes `multi_gb_runs` (default 1), which
-the `Slow tests` step of `gate` and every `test` runner passes to
-`scripts/slow-tests.sh` as `QCONVOY_MULTI_GB_RUNS`. The script runs the
-multi-GB test up to that many times, stops at the first failure and prints the
-pass count; it rejects anything but a whole number from 1 to 9999. A manual
-run publishes nothing, and its concurrency group is separate from the push
-runs on the same ref:
-
-```sh
-gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f multi_gb_runs=20
-```
-
-What the test logs is in
-[crates/qconvoy-core/README.md](../crates/qconvoy-core/README.md#testing).
-
-## Coverage
-
-The badge is the line coverage of the shipped crates (`qconvoy-proto`,
-`qconvoy-core`, `qconvoy-sys`, `qconvoy-app`, `qconvoy-cli`, and on Linux
-`qconvoy-gtk`, whose display tests run under Xvfb) merged over the Linux,
-Windows and macOS reports, rounded down to one decimal. `coverage-badge.py` counts a
-source line once when any report instruments it, and as covered when any
-report ran it, so a platform module counts on the host that compiles it.
-`coverage.sh` leaves out test files and `tests/` directories, the test-only
-modules (`testutil.rs`, `testdir.rs`, `testkit.rs`, `fuzzing.rs`,
-`loopback.rs`) and the vector generator (`qconvoy-proto/src/vectors/`);
-inline `#[cfg(test)]` modules stay in. The `fuzz/` crate is outside the
-workspace and is not measured. CI enforces no coverage floor.
-
-The badge counts the lcov `DA` records. cargo-llvm-cov's own line summary
-counts more lines per file, so for a single report it reads lower than the
-badge.
-
-## Archives
-
-`scripts/package.sh <target>` builds `qconvoy` in release mode and writes
-one archive to `dist/`:
-
-| Target | Runner | Archive |
-|---|---|---|
-| `x86_64-unknown-linux-musl` | `ubuntu-24.04` | `qconvoy-<version>-linux-x86_64-portable.tar.gz` |
-| `aarch64-unknown-linux-musl` | `ubuntu-24.04` | `qconvoy-<version>-linux-aarch64-portable.tar.gz` |
-| `x86_64-pc-windows-msvc` | `ubuntu-24.04` | `qconvoy-<version>-windows-x86_64-portable.zip` |
-| `aarch64-pc-windows-msvc` | `ubuntu-24.04` | `qconvoy-<version>-windows-aarch64-portable.zip` |
-| `x86_64-apple-darwin` | `macos-15-intel` | `qconvoy-<version>-macos-x86_64-portable.zip` |
-| `aarch64-apple-darwin` | `macos-15` | `qconvoy-<version>-macos-aarch64-portable.zip` |
-
-Each holds `qconvoy/` with the CLI binary, `portable.txt` (CRLF on Windows),
-`LICENSE` and `NOTICE`; `portable.txt` puts the binary in portable mode.
-`scripts/container.sh build` writes the four Linux and Windows archives. No
-archive holds a desktop program yet.
-
-| Target | C code (blake3) | Link |
-|---|---|---|
-| `x86_64-unknown-linux-musl` | `musl-gcc` from `musl-tools` | `cc` against the Rust toolchain's musl, static-pie |
-| `aarch64-unknown-linux-musl` | `zig cc` with zig's musl headers | `rust-lld` against the Rust toolchain's musl, static, not PIE (the Rust target has no static-pie) |
-| `*-pc-windows-msvc` | zig's clang as clang-cl, CRT and SDK headers from xwin | `rust-lld` against the CRT and SDK from xwin, `+crt-static` |
-
-`+crt-static` links the C runtime into the Windows binaries, so they need no
-Visual C++ Redistributable. The Windows link writes no PDB and passes
-`/Brepro`, which puts a content hash in place of the PE timestamp.
-`scripts/archive.py` writes entries in sorted order with the commit time, owner
-0 and fixed modes. Two builds in the build container give byte-identical
-archives.
-
-### Cross toolchain
-
-`scripts/install-cross.sh DIR` installs zig in `DIR/zig` and the MSVC CRT and
-Windows SDK for x86_64 and aarch64 in `DIR/xwin`, 1.5 GB in all;
-`package.sh` reads it from `QCONVOY_CROSS=DIR` (`/opt/cross` in the build
-image) through the wrappers in `scripts/cross/`. `scripts/tools.env` pins zig,
-xwin, the Visual Studio channel manifest and the package manifest it names by
-SHA-256, and xwin checks every CRT and SDK package against the SHA-256 in that
-package manifest. Fetching the CRT and SDK accepts the Microsoft license at
-<https://go.microsoft.com/fwlink/?LinkId=2086102> (`xwin --accept-license`).
-`package.sh` on a Windows host uses the native MSVC tools, and on an aarch64
-Linux host `musl-gcc`; neither needs the cross toolchain.
-
-`<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which the
-`package` job sets to the tag without its `v` on a `v*` tag, else the
-workspace version plus `+<short commit>` (`0.1.0+efcb5f4`). `qconvoy
---version` prints the workspace version only.
 
 ## Signing
 
@@ -164,7 +81,7 @@ once per language with `build-mode: none`, which compiles nothing: `rust`
 extracts every workspace crate from source, so a platform module is scanned
 without a build for its OS, and `actions` checks the workflows. `.github/codeql/codeql-config.yml`, passed
 to `init` as `config-file`, selects the `security-extended` query suite and
-skips the test-only files `coverage.sh` leaves out (see [Coverage](#coverage))
+skips the test-only files `coverage.sh` leaves out (see [Coverage](building.md#coverage))
 and the `fuzz/` crate. Alerts appear on the repository's Security tab under
 Code scanning, for the ref the run analyzed.
 

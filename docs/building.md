@@ -1,0 +1,180 @@
+# Building
+
+QConvoy builds with the Rust toolchain that `rust-toolchain.toml` pins,
+installed through `rustup`. `scripts/check.sh` is the gate CI runs: rustfmt,
+TOML, shell and YAML formatting, Clippy with `-D warnings`, the Semgrep project
+rules and their test cases, `cargo deny check`, the toolkit-free dependency
+check (`scripts/check-mvc.sh`) and the tests. Fix formatting with
+`cargo fmt --all`, `taplo fmt`, `shfmt -w scripts` and
+`yamlfmt .github/workflows compose.yaml`. CI jobs, signing and releases are in
+[ci.md](ci.md).
+
+## Build commands
+
+```sh
+cargo build --release
+scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run -a
+scripts/check.sh       # the gate
+scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it
+scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
+scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
+scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
+```
+
+`scripts/check.sh` needs `cargo-deny`, `taplo`, `shfmt`, `yamlfmt` and
+`semgrep` on `PATH` and fails when one is missing. `scripts/tools.env` pins
+their versions and those of `cargo-fuzz`, the fuzz nightly, `cargo-llvm-cov`,
+`cargo-cyclonedx` and the cross toolchain. On Linux x86_64,
+`scripts/install-tools.sh DIR` installs the tools into `DIR`, and Semgrep into
+a Python virtual environment in `DIR/../lib/qconvoy-semgrep`;
+`scripts/install-nightly.sh` installs the nightly. Semgrep runs with metrics
+and the version check off; traced under `strace`, its scan and test runs made
+no network connection.
+
+A fuzz input that crashed a target is kept in `fuzz/regressions/<target>/` and
+replayed by `cargo test`.
+
+### Repeating the multi-GB test
+
+`QCONVOY_MULTI_GB_RUNS=N` makes `scripts/slow-tests.sh` run the multi-GB test
+up to N times; it stops at the first failure, prints the pass count, and
+rejects anything but a whole number from 1 to 9999. `compose.yaml` passes the
+variable from the caller's environment into the container.
+
+A manual CI run (`workflow_dispatch`) takes `multi_gb_runs` (default 1), which
+the `Slow tests` step of `gate` and every `test` runner passes to the script.
+A manual run publishes nothing, and its concurrency group is separate from the
+push runs on the same ref:
+
+```sh
+gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f multi_gb_runs=20
+```
+
+What the test logs is in
+[crates/qconvoy-core/README.md](../crates/qconvoy-core/README.md#testing).
+
+## GUI tests
+
+On Linux `qconvoy-gtk` needs the GTK 4 headers and `pkg-config` to build, and
+its display tests need `xvfb-run`; `scripts/install-gtk-deps.sh` installs them
+on Debian or Ubuntu (`libgtk-4-dev pkg-config xvfb xauth`). On Windows and
+macOS the crate is empty.
+
+`scripts/test.sh` runs `cargo test --workspace`, on Linux under `xvfb-run -a`
+with `WAYLAND_DISPLAY` unset, so the display tests run on their own X server
+and open no window on the desktop. `check.sh` runs the tests through it, and
+`coverage.sh` wraps its run the same way; both fail when `xvfb-run` is
+missing. A `cargo test` without a display skips each display case and prints
+the reason.
+
+`scripts/gui-check/run.sh [x11|wayland|all]` drives the built programs through
+real key and pointer input on private X11 and Wayland servers. It is not part
+of the gate or CI; its packages, cases and limits are in
+[scripts/gui-check/README.md](../scripts/gui-check/README.md).
+
+## Split gate
+
+QConvoy has no split gate: `scripts/check.sh` runs every check and test in one
+pass, with the display tests on a private `xvfb-run -a` server.
+
+## Coverage
+
+`scripts/coverage.sh [FILE]` runs `cargo test --workspace` under
+cargo-llvm-cov and writes an lcov report (default
+`target/coverage/lcov.info`). It leaves out test files and `tests/`
+directories, the test-only modules (`testutil.rs`, `testdir.rs`, `testkit.rs`,
+`fuzzing.rs`, `loopback.rs`) and the vector generator
+(`qconvoy-proto/src/vectors/`); inline `#[cfg(test)]` modules stay in. The
+`fuzz/` crate is outside the workspace and is not measured.
+
+The badge is the line coverage of the shipped crates (`qconvoy-proto`,
+`qconvoy-core`, `qconvoy-sys`, `qconvoy-app`, `qconvoy-cli`, and on Linux
+`qconvoy-gtk`) merged over CI's Linux, Windows and macOS reports, rounded down
+to one decimal. `coverage-badge.py` counts a source line once when any report
+instruments it, and as covered when any report ran it, so a platform module
+counts on the host that compiles it. CI enforces no coverage floor.
+
+The badge counts the lcov `DA` records. cargo-llvm-cov's own line summary
+counts more lines per file, so for a single report it reads lower than the
+badge.
+
+## Archives
+
+`scripts/package.sh <target>` builds `qconvoy` in release mode and writes one
+archive to `dist/`:
+
+| Target | Runner | Archive |
+|---|---|---|
+| `x86_64-unknown-linux-musl` | `ubuntu-24.04` | `qconvoy-<version>-linux-x86_64-portable.tar.gz` |
+| `aarch64-unknown-linux-musl` | `ubuntu-24.04` | `qconvoy-<version>-linux-aarch64-portable.tar.gz` |
+| `x86_64-pc-windows-msvc` | `ubuntu-24.04` | `qconvoy-<version>-windows-x86_64-portable.zip` |
+| `aarch64-pc-windows-msvc` | `ubuntu-24.04` | `qconvoy-<version>-windows-aarch64-portable.zip` |
+| `x86_64-apple-darwin` | `macos-15-intel` | `qconvoy-<version>-macos-x86_64-portable.zip` |
+| `aarch64-apple-darwin` | `macos-15` | `qconvoy-<version>-macos-aarch64-portable.zip` |
+
+Each holds `qconvoy/` with the CLI binary, `portable.txt` (CRLF on Windows),
+`LICENSE` and `NOTICE`; `portable.txt` puts the binary in portable mode.
+
+`<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which the
+`package` job sets to the tag without its `v` on a `v*` tag, else the
+workspace version plus `+<short commit>` (`0.1.0+efcb5f4`). `qconvoy
+--version` prints the workspace version only.
+
+| Target | C code (blake3) | Link |
+|---|---|---|
+| `x86_64-unknown-linux-musl` | `musl-gcc` from `musl-tools` | `cc` against the Rust toolchain's musl, static-pie |
+| `aarch64-unknown-linux-musl` | `zig cc` with zig's musl headers | `rust-lld` against the Rust toolchain's musl, static, not PIE (the Rust target has no static-pie) |
+| `*-pc-windows-msvc` | zig's clang as clang-cl, CRT and SDK headers from xwin | `rust-lld` against the CRT and SDK from xwin, `+crt-static` |
+
+`+crt-static` links the C runtime into the Windows binaries, so they need no
+Visual C++ Redistributable. The Windows link writes no PDB and passes
+`/Brepro`, which puts a content hash in place of the PE timestamp.
+`scripts/archive.py` writes entries in sorted order with the commit time, owner
+0 and fixed modes. Two builds in the build container give byte-identical
+archives.
+
+### Cross toolchain
+
+`package.sh` builds the aarch64 musl and Windows targets on Linux x86_64 with
+the cross toolchain. `scripts/install-cross.sh DIR` installs zig in `DIR/zig`
+and the MSVC CRT and Windows SDK for x86_64 and aarch64 in `DIR/xwin`, 1.5 GB
+in all; `package.sh` reads it from `QCONVOY_CROSS=DIR` (`/opt/cross` in the
+build image) through the wrappers in `scripts/cross/`. `scripts/tools.env` pins
+zig, xwin, the Visual Studio channel manifest and the package manifest it names
+by SHA-256, and xwin checks every CRT and SDK package against the SHA-256 in
+that package manifest. Fetching the CRT and SDK accepts the Microsoft license
+at <https://go.microsoft.com/fwlink/?LinkId=2086102> (`xwin --accept-license`).
+`package.sh` on a Windows host uses the native MSVC tools, and on an aarch64
+Linux host `musl-gcc`; neither needs the cross toolchain.
+
+## Container build
+
+A host with Docker as the only requirement builds in the image
+`docker/Dockerfile` defines; `compose.yaml` holds its mounts and caches.
+
+| Command | Runs |
+|---|---|
+| `scripts/container.sh gate` | `scripts/check.sh` |
+| `scripts/container.sh slow` | `scripts/slow-tests.sh` |
+| `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
+| `scripts/container.sh coverage` | `scripts/coverage.sh`, report in `dist/lcov.info` |
+| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64, the static musl CLI, the portable archives for Linux and Windows on x86_64 and arm64, and the SBOM |
+| `scripts/container.sh shell` | A shell in the build image |
+| `scripts/container.sh clean` | Empties `dist/` |
+
+- On Windows with Docker Desktop, `scripts\container.bat` takes the same
+  commands from cmd or PowerShell. A double-clicked `container.bat` waits for
+  a key before its window closes; a run from cmd or PowerShell never waits.
+- Both scripts stamp the image's `io.github.ajdailey.qconvoy.dockerfile-sha256`
+  label, when they build it, with the SHA-256 of `docker/Dockerfile` followed
+  by each file `docker/Dockerfile.dockerignore` admits, and print a note when
+  the label differs or is missing, as on an image a plain `docker compose
+  build` made. `--rebuild` refreshes the image; nothing rebuilds on its own.
+- `QCONVOY_CONTAINER_DRYRUN=1` prints the output directory, that hash and the
+  `docker compose` lines, and runs nothing.
+- On Linux the container runs as the calling user, so files in `dist/` belong
+  to that user. `container.sh` first runs `chmod -R a+rwX` as root on the
+  three cache volumes, so a volume that a root run or an older image left
+  root-owned stays writable. `container.bat` runs the container as root, which
+  writes any volume, and Docker Desktop maps the ownership of files in the
+  bind mounts.

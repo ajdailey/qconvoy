@@ -327,8 +327,8 @@ cargo test --release -p qconvoy-core --test slow -- --ignored --nocapture --test
 ```
 
 The second command adds the measurements; `--test-threads=1` keeps them from
-sharing the disk. `QCONVOY_MULTI_GB_RUNS=N` makes `slow-tests.sh` run the
-multi-GB test up to N times, stopping at the first failure.
+sharing the disk. Repeating the multi-GB test is in
+[docs/building.md](../../docs/building.md#repeating-the-multi-gb-test).
 
 The multi-GB test installs `log_to_stderr` from `tests/common`, which writes
 every record at DEBUG with the seconds since start and the thread name: the
