@@ -120,6 +120,17 @@ pub struct Receiver {
     resume_retention_ms: u64,
 }
 
+/// The number of sessions of one receiver in `RECEIVING`.
+#[derive(Clone)]
+pub struct Transfers(Arc<Ctx>);
+
+impl Transfers {
+    /// Sessions receiving a file now.
+    pub fn count(&self) -> usize {
+        self.0.sessions.load(Ordering::SeqCst)
+    }
+}
+
 /// Receiver setup failures.
 #[derive(Debug)]
 pub struct SetupError(pub String);
@@ -203,6 +214,12 @@ impl Receiver {
             lander,
             resume_retention_ms,
         })
+    }
+
+    /// A handle reading how many sessions are receiving a file, valid after
+    /// [`Self::start`].
+    pub fn transfers(&self) -> Transfers {
+        Transfers(Arc::clone(&self.ctx))
     }
 
     /// The bound address.

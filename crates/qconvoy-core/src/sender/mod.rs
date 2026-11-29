@@ -16,9 +16,11 @@ use crate::escape::escape;
 use crate::source::FileId;
 use crate::workers::Workers;
 
+mod collect;
 mod link;
 mod outbox;
 
+pub use collect::{collect, default_outbox, named_item};
 pub use link::{Attempt, Link, LinkError, describe_code, describe_end, hash_file};
 pub use outbox::Outbox;
 

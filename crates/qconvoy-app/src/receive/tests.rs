@@ -1,0 +1,254 @@
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use qconvoy_core::records::LandedEntry;
+use qconvoy_proto::id::MessageId;
+
+use super::*;
+use crate::dispatch::ManualDispatcher;
+use crate::enablement::{Enabled, Reason};
+use crate::fields::ReceiveFields;
+use crate::profiles::ProfileId;
+use crate::testkit::{FakeReceive, FakeReceiver, TempDir, Utc, key_file, pump, startup};
+use crate::view::{Answer, Ask, Request};
+
+struct Rig {
+    d: Arc<ManualDispatcher<ReceiveMsg>>,
+    c: ReceiveController<FakeReceive>,
+    engine: Arc<FakeReceiver>,
+    dir: TempDir,
+}
+
+fn build(dir: TempDir, s: crate::Startup<ReceiveFields>) -> Rig {
+    let d = Arc::new(ManualDispatcher::default());
+    let engine = FakeReceiver::new();
+    let post: Arc<dyn Dispatcher<ReceiveMsg>> = d.clone();
+    let e: Arc<dyn ReceiveEngine> = engine.clone();
+    let c = ReceiveController::new(FakeReceive::new(), s, post, e, Arc::new(Utc));
+    let mut r = Rig { d, c, engine, dir };
+    r.settle();
+    r
+}
+
+fn rig() -> Rig {
+    let dir = TempDir::new("recv");
+    let s = startup(dir.path());
+    let mut r = build(dir, s);
+    let (key, _) = key_file(r.dir.path());
+    r.c.set_landing(Some(r.dir.path().join("in")));
+    r.c.set_key_file(Some(key));
+    r.settle();
+    r
+}
+
+// Joins the workers before the temp directory goes.
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = self.c.base.tasks.close(std::time::Duration::from_secs(10));
+    }
+}
+
+impl Rig {
+    fn settle(&mut self) {
+        pump(&self.d, &mut self.c, ReceiveController::handle, |c| {
+            !c.base.busy()
+        });
+        self.d.drain(|m| self.c.handle(m)).unwrap();
+    }
+
+    fn state(&self, control: ReceiveControl) -> Enabled {
+        self.c.view().controls[&control]
+    }
+
+    fn landed(&mut self, name: &str) {
+        let entry = LandedEntry {
+            id: MessageId::new_v7(1, [0; 10]),
+            size: 3,
+            landed_name: name.into(),
+            landed_ms: 1234,
+        };
+        let path = self.dir.path().join("in").join(name);
+        self.c
+            .handle(ReceiveMsg::Received(Received { entry, path }));
+    }
+}
+
+#[test]
+fn receive_is_enabled_by_address_landing_and_key() {
+    let dir = TempDir::new("recv");
+    let s = startup(dir.path());
+    let mut r = build(dir, s);
+    assert_eq!(r.state(ReceiveControl::Receive), Err(Reason::NoLanding));
+    r.c.set_landing(Some(r.dir.path().join("in")));
+    assert_eq!(r.state(ReceiveControl::Receive), Err(Reason::NoKey));
+    r.c.set_bind("not an address");
+    assert_eq!(r.state(ReceiveControl::Receive), Err(Reason::NoAddress));
+    r.c.set_bind("127.0.0.1");
+    let (key, _) = key_file(r.dir.path());
+    r.c.set_key_file(Some(key));
+    r.settle();
+    assert_eq!(r.state(ReceiveControl::Receive), Ok(()));
+    assert_eq!(r.state(ReceiveControl::Stop), Err(Reason::NotReceiving));
+    assert_eq!(r.state(ReceiveControl::ExportKey), Ok(()));
+}
+
+#[test]
+fn receive_and_stop_toggle_and_fields_lock_while_running() {
+    let mut r = rig();
+    r.c.command(CommandId::Receive);
+    assert_eq!(r.state(ReceiveControl::LandingField), Err(Reason::Busy));
+    r.settle();
+    assert!(r.c.receiving());
+    assert_eq!(
+        r.state(ReceiveControl::LandingField),
+        Err(Reason::Receiving)
+    );
+    assert_eq!(r.state(ReceiveControl::Receive), Err(Reason::Receiving));
+    assert_eq!(r.state(ReceiveControl::Stop), Ok(()));
+    assert!(
+        r.c.view()
+            .rec
+            .status
+            .starts_with("Receiving on 0.0.0.0:7655")
+    );
+    r.c.command(CommandId::Stop);
+    assert_eq!(r.state(ReceiveControl::Receive), Err(Reason::Busy));
+    r.settle();
+    assert_eq!(r.c.view().rec.status, "Stopped");
+    assert_eq!(r.state(ReceiveControl::Receive), Ok(()));
+}
+
+#[test]
+fn a_failed_start_reports_and_stops() {
+    let mut r = rig();
+    r.engine.fail.store(true, Ordering::SeqCst);
+    r.c.command(CommandId::Receive);
+    r.settle();
+    assert!(!r.c.receiving());
+    r.settle();
+    assert_eq!(r.state(ReceiveControl::Receive), Ok(()));
+}
+
+#[test]
+fn switching_profile_stops_the_receiver_and_asks_during_a_transfer() {
+    let mut r = rig();
+    r.c.command(CommandId::SaveProfileAs);
+    let ask = r.c.view().rec.last_ask();
+    r.c.answer(ask, Answer::Text("Here".into()));
+    r.settle();
+    r.c.command(CommandId::Receive);
+    r.settle();
+    r.engine.transfers.store(1, Ordering::SeqCst);
+    r.c.switch_profile(0);
+    assert!(r.c.receiving(), "a transfer asks first");
+    assert!(matches!(
+        r.c.view().rec.asks.last(),
+        Some((_, Ask::Confirm { .. }))
+    ));
+    let ask = r.c.view().rec.last_ask();
+    r.c.answer(ask, Answer::Canceled);
+    assert!(r.c.receiving());
+    r.c.switch_profile(0);
+    let ask = r.c.view().rec.last_ask();
+    r.c.answer(ask, Answer::Yes);
+    assert!(!r.c.receiving());
+    r.settle();
+    r.c.command(CommandId::Receive);
+    r.settle();
+    r.engine.transfers.store(0, Ordering::SeqCst);
+    let asks = r.c.view().rec.asks.len();
+    r.c.switch_profile(0);
+    assert_eq!(r.c.view().rec.asks.len(), asks, "no transfer: no question");
+    assert!(!r.c.receiving());
+    r.settle();
+}
+
+#[test]
+fn the_received_log_rows_and_requests() {
+    let mut r = rig();
+    r.landed("a.txt");
+    r.landed("b\u{202e}.txt");
+    let rows = &r.c.view().received;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].time, "t1234");
+    assert_eq!(rows[1].name, "b\\u{202e}.txt", "peer names are escaped");
+    let first = rows[0].id;
+    assert_eq!(
+        r.state(ReceiveControl::ShowInFolder),
+        Err(Reason::NotOneRow)
+    );
+    r.c.select(&[first]);
+    r.c.command(CommandId::ShowInFolder);
+    r.c.command(CommandId::CopyPath);
+    let want = r.dir.path().join("in").join("a.txt");
+    let reqs = &r.c.view().rec.requests;
+    assert!(
+        reqs.iter()
+            .any(|q| matches!(q, Request::ShowInFolder(p) if *p == want))
+    );
+    assert!(
+        reqs.iter()
+            .any(|q| matches!(q, Request::CopyText(t) if std::path::Path::new(t) == want))
+    );
+    r.c.command(CommandId::RemoveFromLog);
+    assert_eq!(r.c.view().received.len(), 1);
+    assert_eq!(
+        r.state(ReceiveControl::RemoveFromLog),
+        Err(Reason::NoSelection)
+    );
+}
+
+#[test]
+fn receive_at_startup_starts_once_the_key_is_read() {
+    let dir = TempDir::new("recv");
+    let (key, _) = key_file(dir.path());
+    let mut s = startup::<ReceiveFields>(dir.path());
+    s.prefs.receive_at_startup = true;
+    let fields = ReceiveFields {
+        landing_dir: Some(dir.path().join("in")),
+        key_file: Some(key),
+        ..ReceiveFields::default()
+    };
+    let id = ProfileId::fresh().unwrap();
+    s.profiles.add(id, "Here", fields).unwrap();
+    let mut r = build(dir, s);
+    r.settle();
+    assert!(r.c.receiving());
+    assert_eq!(r.engine.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        r.c.view().rec.commands[&CommandId::ReceiveAtStartup].1,
+        Some(true)
+    );
+}
+
+#[test]
+fn generate_and_export_key_write_owner_only_files() {
+    let mut r = rig();
+    r.c.command(CommandId::GenerateKey);
+    let target = r.dir.path().join("new.key");
+    let ask = r.c.view().rec.last_ask();
+    r.c.answer(ask, Answer::Path(target.clone()));
+    r.settle();
+    assert_eq!(r.c.view().fields.key_file, Some(target.clone()));
+    let generated = qconvoy_core::keyfile::read_key_file(&target).unwrap();
+    assert!(generated.1.is_empty(), "owner only: {:?}", generated.1);
+    let shown = r.c.view().rec.fingerprint.clone().unwrap();
+    assert_eq!(shown, generated.0.fingerprint().to_string());
+    r.c.command(CommandId::ExportKey);
+    let copy = r.dir.path().join("copy.key");
+    let ask = r.c.view().rec.last_ask();
+    r.c.answer(ask, Answer::Path(copy.clone()));
+    r.settle();
+    assert_eq!(
+        qconvoy_core::keyfile::read_key_file(&copy).unwrap().0,
+        generated.0
+    );
+    r.c.command(CommandId::ExportKey);
+    let ask = r.c.view().rec.last_ask();
+    r.c.answer(ask, Answer::Path(copy));
+    r.settle();
+    assert!(
+        r.c.view().rec.status.contains("exist"),
+        "an existing file is not replaced"
+    );
+}

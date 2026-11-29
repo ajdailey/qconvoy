@@ -1,13 +1,13 @@
 //! `send`: a list of files and walked folders, or a watched directory.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use log::{debug, info, warn};
+use log::{info, warn};
 use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::escape;
 use qconvoy_core::sender::{self, Item, ItemOutcome, OnEvent, SendEvent, SenderSettings};
@@ -22,88 +22,7 @@ use crate::usage::Exit;
 /// and modification time are unchanged across two scans.
 pub const WATCH_INTERVAL: Duration = Duration::from_secs(2);
 
-/// The files under `paths`: files as given, folders walked without
-/// following symbolic links, each file once. A link named in `paths` is
-/// followed here, once; the item holds its target. The walk stops early when
-/// `token` is canceled. Errors name the path.
-pub fn collect(paths: &[PathBuf], token: &CancelToken) -> (Vec<Item>, Vec<String>) {
-    // Source path -> the path its offered name comes from.
-    let mut files = BTreeMap::new();
-    let mut errors = Vec::new();
-    for path in paths {
-        match fs::metadata(path) {
-            Ok(m) if m.is_file() => match link_target(path) {
-                Ok(real) => {
-                    files.insert(real, path.clone());
-                }
-                Err(e) => errors.push(format!("{}: {e}", escape::path(path))),
-            },
-            Ok(m) if m.is_dir() => walk(path, &mut files, &mut errors, token),
-            Ok(_) => errors.push(format!("{}: not a file or folder", escape::path(path))),
-            Err(e) => errors.push(format!("{}: {e}", escape::path(path))),
-        }
-    }
-    let mut items = Vec::new();
-    for (path, named) in files {
-        match item(path, &named) {
-            Ok(i) => items.push(i),
-            Err(e) => errors.push(e),
-        }
-    }
-    (items, errors)
-}
-
-/// `path`, or the file it links to.
-fn link_target(path: &Path) -> io::Result<PathBuf> {
-    if fs::symlink_metadata(path)?.file_type().is_symlink() {
-        fs::canonicalize(path)
-    } else {
-        Ok(path.to_path_buf())
-    }
-}
-
-/// The item for the regular file at `path`, offered under the final
-/// component of `named`.
-fn item(path: PathBuf, named: &Path) -> Result<Item, String> {
-    let Some(name) = sender::offered_name(named) else {
-        return Err(format!("{}: name is not UTF-8", escape::path(named)));
-    };
-    Item::new(path, name).map_err(|e| format!("{}: {e}", escape::path(named)))
-}
-
-fn walk(
-    root: &Path,
-    files: &mut BTreeMap<PathBuf, PathBuf>,
-    errors: &mut Vec<String>,
-    token: &CancelToken,
-) {
-    let mut dirs = vec![root.to_path_buf()];
-    while let Some(dir) = dirs.pop() {
-        if token.is_canceled() {
-            return;
-        }
-        let entries = match fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(e) => {
-                errors.push(format!("{}: {e}", escape::path(&dir)));
-                continue;
-            }
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            match entry.file_type() {
-                Ok(t) if t.is_file() => {
-                    files.insert(path.clone(), path);
-                }
-                Ok(t) if t.is_dir() => dirs.push(path),
-                Ok(t) if t.is_symlink() => debug!("{}: symbolic link skipped", escape::path(&path)),
-                Ok(_) => debug!("{}: not a regular file; skipped", escape::path(&path)),
-                Err(e) => errors.push(format!("{}: {e}", escape::path(&path))),
-            }
-        }
-    }
-}
-
+/// The result line for one item.
 fn outcome_line(path: &Path, outcome: &ItemOutcome) -> String {
     let shown = escape::path(path);
     match outcome {
@@ -161,7 +80,7 @@ pub fn send_list(
     workers: &Workers,
     token: &CancelToken,
 ) -> Exit {
-    let (items, errors) = collect(paths, token);
+    let (items, errors) = sender::collect(paths, usize::MAX, token);
     for e in &errors {
         output::out_line(&format!("failed {e}"));
     }
@@ -229,7 +148,7 @@ pub fn watch(
             // The scan skips links; a link here replaced a file since the scan.
             let mut items = Vec::new();
             for path in ready {
-                match item(path.clone(), &path) {
+                match sender::named_item(path.clone(), &path) {
                     Ok(i) => items.push(i),
                     Err(e) => warn!("{e}"),
                 }

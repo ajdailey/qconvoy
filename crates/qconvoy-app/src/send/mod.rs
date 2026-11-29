@@ -1,0 +1,358 @@
+//! The `qconvoy-send` controller.
+//!
+//! [`SendController`] owns the Send table, the fields, the key and the
+//! running batch, and lives on the UI thread. Input arrives as method calls
+//! from the view; worker results arrive as [`SendMsg`] through
+//! [`SendController::handle`]. After every change it renders the affected
+//! state and the enabled state of every control.
+
+use std::marker::PhantomData;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use qconvoy_core::sender::{Item, ItemOutcome};
+use qconvoy_proto::key::Psk;
+
+use crate::base::{Base, BaseEvent, CloseReport, KeyInfo, ProfileAsk, Startup};
+use crate::catalog;
+use crate::dispatch::Dispatcher;
+use crate::fields::SendFields;
+use crate::keymap::Program;
+use crate::prefs::WindowSize;
+use crate::tasks::{Run, Tasks};
+use crate::view::{Answer, Ask, AskId, Request, Secret, SendView};
+
+mod actions;
+mod batch;
+mod enable;
+pub mod engine;
+mod rows;
+pub mod table;
+
+use batch::Batch;
+pub use enable::SendControl;
+use engine::{Progress, SendEngine};
+use table::{RowId, RowState, Source, Table};
+
+/// The largest Text tab text queued, in bytes.
+pub const MAX_TEXT: usize = 1024 * 1024;
+/// The most rows the table holds; an add past it stops with an error.
+pub const MAX_ROWS: usize = 100_000;
+
+/// A row as the view shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowView {
+    /// Offered name.
+    pub name: String,
+    /// Size in bytes.
+    pub size: u64,
+    /// Status column text.
+    pub status: String,
+    /// Bytes done and the size while Sending.
+    pub progress: Option<(u64, u64)>,
+}
+
+/// Worker results for the Send controller.
+#[derive(Debug)]
+pub enum SendMsg {
+    /// The busy count changed.
+    Busy,
+    /// A shared worker result.
+    Base(BaseEvent<SendFields>),
+    /// Files to add, at a drop position or the end.
+    Added {
+        /// Operation generation; `None` for an add Cancel does not stop.
+        seq: Option<u64>,
+        /// Drop position.
+        at: Option<usize>,
+        /// File, size and source of each row.
+        rows: Vec<(Item, u64, Source)>,
+        /// One line per path that could not be added.
+        errors: Vec<String>,
+    },
+    /// The key file was read.
+    KeyRead {
+        /// Key generation.
+        seq: u64,
+        /// The key, or why not.
+        result: Result<KeyInfo, String>,
+    },
+    /// Key text for Show Key.
+    KeyText(Result<Secret, String>),
+    /// An entered key was written to a key file.
+    KeyWritten {
+        /// Key generation.
+        seq: u64,
+        /// The file and the key, or why not.
+        result: Result<(PathBuf, KeyInfo), String>,
+    },
+    /// Test Connection ended.
+    Tested {
+        /// Operation generation.
+        seq: u64,
+        /// The peer address, or why not.
+        result: Result<String, String>,
+    },
+    /// A session took a row.
+    Claimed {
+        /// Batch generation.
+        seq: u64,
+        /// The row.
+        id: RowId,
+    },
+    /// A row's delivery progressed.
+    Progress {
+        /// Batch generation.
+        seq: u64,
+        /// The row.
+        id: RowId,
+        /// Its progress.
+        progress: Progress,
+    },
+    /// A row has its outcome.
+    Finished {
+        /// Batch generation.
+        seq: u64,
+        /// The row.
+        id: RowId,
+        /// Its outcome.
+        outcome: ItemOutcome,
+    },
+    /// A session of the batch ended.
+    SessionEnded {
+        /// Batch generation.
+        seq: u64,
+    },
+}
+
+/// A dialog in flight.
+#[derive(Debug)]
+enum Pending {
+    Profile(ProfileAsk),
+    AddFiles,
+    AddFolder,
+    KeyFile,
+    EnterKey,
+    SaveKey(Psk),
+    KeyForProfile,
+}
+
+/// The Send controller. Not `Send`: it stays on the UI thread.
+pub struct SendController<V: SendView> {
+    view: V,
+    base: Base<SendMsg, SendFields, Pending>,
+    engine: Arc<dyn SendEngine>,
+    table: Table,
+    batch: Option<Batch>,
+    batch_gen: u64,
+    /// The cancelable operation in flight (an add or a test) and its
+    /// generation; Cancel bumps the generation so its result is dropped.
+    op: Option<Run>,
+    op_gen: u64,
+    /// Rows deleted while in transfer, with their text file, until their
+    /// delivery ends.
+    orphans: Vec<(RowId, Option<PathBuf>)>,
+    text_len: usize,
+    _ui: PhantomData<Rc<()>>,
+}
+
+impl<V: SendView> SendController<V> {
+    /// A controller over `view`, rendering everything, posting worker
+    /// results to `post`.
+    pub fn new(
+        view: V,
+        startup: Startup<SendFields>,
+        post: Arc<dyn Dispatcher<SendMsg>>,
+        engine: Arc<dyn SendEngine>,
+    ) -> SendController<V> {
+        let tasks = Tasks::new(post, || SendMsg::Busy);
+        let mut c = SendController {
+            view,
+            base: Base::new(Program::Send, startup, tasks, SendMsg::Base),
+            engine,
+            table: Table::default(),
+            batch: None,
+            batch_gen: 0,
+            op: None,
+            op_gen: 0,
+            orphans: Vec::new(),
+            text_len: 0,
+            _ui: PhantomData,
+        };
+        c.base.render(&mut c.view);
+        c.view.set_fields(&c.base.fields);
+        c.render_rows();
+        c.remove_stale_text();
+        c.read_key();
+        c.refresh();
+        c
+    }
+
+    /// The view.
+    pub fn view(&self) -> &V {
+        &self.view
+    }
+
+    /// The view, mutable.
+    pub fn view_mut(&mut self) -> &mut V {
+        &mut self.view
+    }
+
+    /// Applies a worker result.
+    pub fn handle(&mut self, msg: SendMsg) {
+        match msg {
+            SendMsg::Busy => {}
+            SendMsg::Base(e) => self.base.event(&mut self.view, e),
+            SendMsg::Added {
+                seq,
+                at,
+                rows,
+                errors,
+            } => self.added(seq, at, rows, &errors),
+            SendMsg::KeyRead { seq, result } if seq == self.base.key_gen => self.key_read(result),
+            SendMsg::KeyWritten { seq, result } if seq == self.base.key_gen => match result {
+                Ok((path, key)) => {
+                    self.base.fields.key_file = Some(path);
+                    self.view.set_fields(&self.base.fields);
+                    self.key_read(Ok(key));
+                }
+                Err(e) => self.base.fail(&mut self.view, e),
+            },
+            SendMsg::KeyRead { .. } | SendMsg::KeyWritten { .. } => {}
+            SendMsg::KeyText(Ok(text)) => self.view.request(Request::ShowKeyText(text)),
+            SendMsg::KeyText(Err(e)) => self.base.fail(&mut self.view, e),
+            SendMsg::Tested { seq, result } if seq == self.op_gen => {
+                self.op = None;
+                let text = match result {
+                    Ok(peer) => catalog::connected(&peer),
+                    Err(e) => catalog::connect_failed(&e),
+                };
+                self.base.set_status(&mut self.view, text);
+            }
+            SendMsg::Tested { .. } => {}
+            SendMsg::Claimed { seq, id } if self.is_batch(seq) => {
+                self.set_state(id, RowState::Connecting, None);
+            }
+            SendMsg::Progress { seq, id, progress } if self.is_batch(seq) => {
+                self.progress(id, progress)
+            }
+            SendMsg::Finished { seq, id, outcome } if self.is_batch(seq) => {
+                self.finished(id, outcome)
+            }
+            SendMsg::SessionEnded { seq } if self.is_batch(seq) => self.session_ended(),
+            SendMsg::Claimed { .. }
+            | SendMsg::Progress { .. }
+            | SendMsg::Finished { .. }
+            | SendMsg::SessionEnded { .. } => {}
+        }
+        self.refresh();
+    }
+
+    fn is_batch(&self, seq: u64) -> bool {
+        self.batch.as_ref().is_some_and(|b| b.seq == seq)
+    }
+
+    /// Applies the answer to the dialog `id`; an older dialog's answer is
+    /// dropped.
+    pub fn answer(&mut self, id: AskId, answer: Answer) {
+        if let Some(pending) = self.base.take_answer(id) {
+            self.answered(pending, answer);
+        }
+        self.refresh();
+    }
+
+    /// The main window was resized.
+    pub fn resized(&mut self, size: WindowSize) {
+        self.base.resized(size);
+    }
+
+    /// Selects the rows at `indices`.
+    pub fn select(&mut self, indices: &[usize]) {
+        self.table.select(indices);
+        self.render_details();
+        self.refresh();
+    }
+
+    /// The Text tab now holds `bytes` bytes.
+    pub fn set_text_length(&mut self, bytes: usize) {
+        self.text_len = bytes;
+        self.refresh();
+    }
+
+    /// The receiver host field changed.
+    pub fn set_host(&mut self, text: &str) {
+        self.base.fields.host = text.trim().to_string();
+        self.refresh();
+    }
+
+    /// The port field changed; text that is not a port clears the port.
+    pub fn set_port(&mut self, text: &str) {
+        self.base.fields.port = text.trim().parse::<u16>().ok().filter(|p| *p != 0);
+        self.refresh();
+    }
+
+    /// The sessions field changed.
+    pub fn set_sessions(&mut self, sessions: u8) {
+        self.base.fields.sessions = sessions.clamp(1, crate::fields::MAX_SESSIONS);
+        self.view.set_fields(&self.base.fields);
+        self.refresh();
+    }
+
+    /// The key file field changed; the file is read on a worker.
+    pub fn set_key_file(&mut self, path: Option<PathBuf>) {
+        self.base.fields.key_file = path;
+        self.read_key();
+        self.refresh();
+    }
+
+    /// Switches to the profile at `index`: its fields, then its key.
+    pub fn switch_profile(&mut self, index: usize) {
+        if self.batch.is_none() && self.base.switch(&mut self.view, index).is_some() {
+            self.view.set_fields(&self.base.fields);
+            if self.base.fields.key_file.is_some() {
+                self.read_key();
+            } else {
+                // A profile without a key file asks for the key at use.
+                self.base
+                    .ask(&mut self.view, Ask::KeyText, Pending::KeyForProfile);
+            }
+        }
+        self.refresh();
+    }
+
+    /// Runs a Manage Profiles button on the profile at `index`.
+    pub fn manage_profile(&mut self, index: usize, command: crate::keymap::CommandId) {
+        self.base
+            .profile_command(&mut self.view, command, Some(index), Pending::Profile);
+        self.refresh();
+    }
+
+    /// Stops every worker within `bound`, then writes the settings files.
+    /// Call once the window is hidden; the controller is gone afterwards.
+    pub fn close(mut self, bound: Duration) -> CloseReport {
+        if let Some(b) = &self.batch {
+            b.cancel();
+        }
+        if let Some(op) = &self.op {
+            op.cancel();
+        }
+        let joined = self.base.close(bound);
+        let texts: Vec<PathBuf> = self
+            .table
+            .rows()
+            .iter()
+            .filter_map(|r| match &r.source {
+                Source::Text(p) => Some(p.clone()),
+                Source::File => None,
+            })
+            .chain(self.orphans.iter().filter_map(|(_, p)| p.clone()))
+            .collect();
+        actions::remove_texts(&texts);
+        joined
+    }
+}
+
+#[cfg(test)]
+mod tests;

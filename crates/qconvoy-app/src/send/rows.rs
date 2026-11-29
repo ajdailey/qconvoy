@@ -1,0 +1,238 @@
+//! Rendering of the Send table and the handling of row events from a batch.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use qconvoy_core::escape;
+use qconvoy_core::sender::{Item, ItemOutcome};
+
+use super::{RowView, SendController, actions};
+use crate::catalog;
+use crate::send::engine::Progress;
+use crate::send::table::{Row, RowId, RowState, Source};
+use crate::tasks::Site;
+use crate::view::{Request, SendView};
+
+impl<V: SendView> SendController<V> {
+    pub(super) fn render_rows(&mut self) {
+        let rows: Vec<RowView> = self.table.rows().iter().map(row_view).collect();
+        self.view.set_rows(&rows);
+        self.view.set_selection(&self.table.selected_indices());
+        self.render_details();
+    }
+
+    pub(super) fn render_row(&mut self, id: RowId) {
+        if let Some((index, row)) = self.table.find(id) {
+            let shown = row_view(row);
+            self.view.set_row(index, &shown);
+            if self.table.selected().len() == 1 && self.table.selected().contains(&id) {
+                self.render_details();
+            }
+        }
+    }
+
+    pub(super) fn render_details(&mut self) {
+        let text = self.single().map(details).unwrap_or_default();
+        self.view.set_details(&text);
+    }
+
+    /// The one selected row.
+    pub(super) fn single(&self) -> Option<&Row> {
+        let mut ids = self.table.selected().iter();
+        match (ids.next(), ids.next()) {
+            (Some(id), None) => self.table.find(*id).map(|(_, r)| r),
+            _ => None,
+        }
+    }
+
+    /// Renders busy, status and the enabled state of every control and
+    /// command.
+    pub(super) fn refresh(&mut self) {
+        self.view.set_busy(self.base.busy());
+        let controls = self.controls();
+        self.view.set_controls(&controls);
+        let commands = self.commands();
+        self.view.set_commands(&commands);
+    }
+
+    pub(super) fn set_state(&mut self, id: RowId, state: RowState, note: Option<String>) {
+        if let Some((_, row)) = self.table.get_mut(id) {
+            row.state = state;
+            row.note = note;
+        }
+        self.render_row(id);
+    }
+
+    pub(super) fn progress(&mut self, id: RowId, progress: Progress) {
+        let Some((_, row)) = self.table.get_mut(id) else {
+            return;
+        };
+        match progress {
+            Progress::Done(done) if done >= row.size => {
+                row.state = RowState::AwaitingAck;
+                row.note = None;
+            }
+            Progress::Done(done) => {
+                row.state = RowState::Sending { done };
+                row.note = None;
+            }
+            Progress::Retrying(why) => {
+                row.state = RowState::Connecting;
+                row.note = Some(why);
+            }
+        }
+        self.render_row(id);
+    }
+
+    pub(super) fn finished(&mut self, id: RowId, outcome: ItemOutcome) {
+        if let Some(pos) = self.orphans.iter().position(|(o, _)| *o == id) {
+            let (_, text) = self.orphans.swap_remove(pos);
+            self.remove_texts(text.into_iter().collect());
+            return;
+        }
+        let (state, announce) = match outcome {
+            ItemOutcome::Landed { name, earlier } => (RowState::Landed { name, earlier }, true),
+            ItemOutcome::Failed(why) => (RowState::Failed(why), true),
+            ItemOutcome::Unknown(why) => (RowState::Unknown(why), true),
+            ItemOutcome::Canceled => (RowState::Canceled, false),
+        };
+        let name = self.table.find(id).map(|(_, r)| r.item.name.clone());
+        let landed = matches!(state, RowState::Landed { .. });
+        let shown = catalog::row_state(&state).to_string();
+        self.set_state(id, state, None);
+        if announce && let Some(name) = name {
+            self.view
+                .request(Request::Announce(catalog::row_announcement(&name, &shown)));
+        }
+        if landed {
+            let text = self.table.find(id).and_then(|(_, r)| match &r.source {
+                Source::Text(p) => Some(p.clone()),
+                Source::File => None,
+            });
+            self.remove_texts(text.into_iter().collect());
+        }
+        self.batch_status();
+    }
+
+    pub(super) fn session_ended(&mut self) {
+        let ended = match &mut self.batch {
+            Some(b) => {
+                b.live = b.live.saturating_sub(1);
+                b.live == 0
+            }
+            None => false,
+        };
+        if ended {
+            self.batch = None;
+            // Rows a canceled batch never claimed go back to Queued; rows
+            // claimed but never finished are Canceled.
+            let stranded: Vec<RowId> = self
+                .table
+                .rows()
+                .iter()
+                .filter(|r| r.state.in_transfer())
+                .map(|r| r.id)
+                .collect();
+            stranded
+                .into_iter()
+                .for_each(|id| self.set_state(id, RowState::Canceled, None));
+            let text = catalog::batch_done(&self.counts());
+            self.base.set_status(&mut self.view, text);
+        }
+    }
+
+    pub(super) fn batch_status(&mut self) {
+        if self.batch.is_some() {
+            let text = catalog::batch_running(&self.counts());
+            self.base.set_status(&mut self.view, text);
+        }
+    }
+
+    pub(super) fn counts(&self) -> catalog::Counts {
+        let mut c = catalog::Counts::default();
+        for r in self.table.rows() {
+            c.total = c.total.saturating_add(1);
+            let slot = match r.state {
+                RowState::Queued => &mut c.queued,
+                RowState::Connecting | RowState::Sending { .. } | RowState::AwaitingAck => {
+                    &mut c.sending
+                }
+                RowState::Landed { .. } => &mut c.landed,
+                RowState::Failed(_) => &mut c.failed,
+                RowState::Canceled => &mut c.canceled,
+                RowState::Unknown(_) => &mut c.unknown,
+            };
+            *slot = slot.saturating_add(1);
+        }
+        c
+    }
+
+    /// Keeps a running batch's queue equal to the Queued rows in order.
+    pub(super) fn sync_queue(&self) {
+        if let Some(b) = &self.batch {
+            b.set_queue(self.queued_items());
+        }
+    }
+
+    pub(super) fn queued_items(&self) -> Vec<(RowId, Item)> {
+        self.table
+            .rows()
+            .iter()
+            .filter(|r| r.state == RowState::Queued)
+            .map(|r| (r.id, r.item.clone()))
+            .collect()
+    }
+
+    pub(super) fn remove_texts(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let started = self.base.tasks.start(Site::SendRemoveText, None, move |_| {
+            actions::remove_texts(&paths);
+            None
+        });
+        if let Err(e) = started {
+            self.base.fail(&mut self.view, e.to_string());
+        }
+    }
+
+    pub(super) fn removed(&mut self, ids: &BTreeSet<RowId>) {
+        let gone = self.table.remove(ids);
+        let texts = gone
+            .into_iter()
+            .filter_map(|r| match r.source {
+                Source::Text(p) => Some(p),
+                Source::File => None,
+            })
+            .collect();
+        self.remove_texts(texts);
+        self.sync_queue();
+        self.render_rows();
+    }
+}
+
+pub(super) fn row_view(row: &Row) -> RowView {
+    let progress = match row.state {
+        RowState::Sending { done } => Some((done, row.size)),
+        _ => None,
+    };
+    RowView {
+        name: escape::escape(row.item.name.as_bytes()),
+        size: row.size,
+        status: catalog::row_state(&row.state).to_string(),
+        progress,
+    }
+}
+
+pub(super) fn details(row: &Row) -> String {
+    catalog::row_details(
+        &escape::escape(row.item.name.as_bytes()),
+        &match &row.source {
+            Source::File => escape::path(&row.item.path),
+            Source::Text(_) => catalog::text(catalog::Text::TextRowSource).to_string(),
+        },
+        row.size,
+        &row.state,
+        row.note.as_deref(),
+    )
+}

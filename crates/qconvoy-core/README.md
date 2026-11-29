@@ -25,9 +25,10 @@ Windows for key-file ACLs and file identity.
 | `sender` | `send`: items over N sessions, retry with backoff, outcomes and events |
 | `sender::link` | `Link`: one connection, `deliver` of one file, the second-read prefix hash |
 | `sender::outbox` | Pending message ids by source path, kept across sender restarts |
+| `sender::collect` | The files a send names: files as given, folders walked without following links, up to a cap; `default_outbox`, one outbox per peer |
 | `wire` | `Conn`: tick-bounded reads, the 2-byte framing, the lingering close |
 | `workers`, `cancel` | `Workers`, `CancelToken`, `BusyGuard` |
-| `config` | The TOML file and its `.invalid` handling |
+| `config` | The TOML file and its `.invalid` handling; `load_file` and `save_file` for any settings file |
 | `settings` | The settings directory (explicit, portable, per user) and stored-path resolution |
 | `keyfile` | Key file, environment variable, prompt; key file writing |
 | `escape` | Escaping of peer-supplied text for logs and screens |
@@ -202,8 +203,11 @@ already synced.
   callback. The configuration file never holds a key. The permission warning
   reads the handle the key was read through. The bytes read, key text and
   `Psk` are zeroized on drop.
-- `config::load` renames a malformed or over-1 MiB file to `<name>.invalid`
-  and returns the defaults with one warning for the caller to log.
+- `config::load` and `config::load_file` rename a malformed or over-1 MiB
+  file to `<name>.invalid` and return the defaults with one warning for the
+  caller to log.
+- `Receiver::transfers` reads how many sessions are receiving a file; a GUI
+  asks before stopping a receiver while it is above zero.
 
 ## Settings directory
 

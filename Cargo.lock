@@ -355,6 +355,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "qconvoy-app"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "qconvoy-core",
+ "qconvoy-proto",
+ "serde",
+ "toml",
+ "zeroize",
+]
+
+[[package]]
 name = "qconvoy-cli"
 version = "0.1.0"
 dependencies = [

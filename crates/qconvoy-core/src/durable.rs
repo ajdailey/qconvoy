@@ -11,7 +11,7 @@ use crate::platform::platform;
 /// new, never a mix: write a `.tmp` sibling, sync it, rename it over `path`,
 /// sync the directory. The `.tmp` is created with `create_new` after a stale
 /// one is removed, so a link planted under its name is removed, not followed.
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = tmp_path(path);
     remove(&tmp)?;
     {
@@ -37,6 +37,12 @@ pub(crate) fn open_or_create(path: &Path) -> io::Result<File> {
 /// Creates the empty file `path`, failing when it exists.
 pub(crate) fn create_new(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
+}
+
+/// Creates `path` readable and writable by its owner only, failing when it
+/// exists.
+pub fn create_private(path: &Path) -> io::Result<File> {
+    platform().create_private(path)
 }
 
 /// Links `to` to the file `from`, failing when `to` exists.

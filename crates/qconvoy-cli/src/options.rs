@@ -74,7 +74,7 @@ pub fn send_plan(
         .outbox
         .clone()
         .or_else(|| stored(settings, s.outbox_dir.as_ref()))
-        .unwrap_or_else(|| default_outbox(settings, &peer));
+        .unwrap_or_else(|| qconvoy_core::sender::default_outbox(&settings.dir, &peer));
     let watch = if args.paths.is_empty() {
         args.watch
             .clone()
@@ -99,16 +99,6 @@ pub fn send_plan(
             .or_else(|| stored(settings, s.key_file.as_ref())),
         watch,
     })
-}
-
-/// `<settings>/outbox/<hash of the peer address>`: one outbox per receiver,
-/// so an id pending at one receiver is not finished by a landing at another.
-fn default_outbox(settings: &Settings, peer: &str) -> PathBuf {
-    let hash = blake3::hash(peer.as_bytes()).to_hex();
-    settings
-        .dir
-        .join("outbox")
-        .join(hash.get(..16).unwrap_or_default())
 }
 
 /// Merges `receive` options. `key_file` is the command-line `--key-file`.

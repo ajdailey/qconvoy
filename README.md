@@ -172,6 +172,7 @@ scope, archives, releases, code scanning and dependency checks are in
 | `crates/qconvoy-proto` | Wire format and session state machine, no I/O |
 | `crates/qconvoy-core` | TCP transport: receiver, sender, staging, landing, records, configuration, key files |
 | `crates/qconvoy-sys` | Operating-system calls and every `unsafe` block outside the GUI crates |
+| `crates/qconvoy-app` | Toolkit-free models, controllers and view traits of the two GUI programs |
 | `crates/qconvoy-cli` | The `qconvoy` binary |
 | `vectors/` | Golden vectors for `PROTOCOL.md`, byte-exact |
 | `fuzz/` | cargo-fuzz harnesses and kept crash inputs (`regressions/`) |

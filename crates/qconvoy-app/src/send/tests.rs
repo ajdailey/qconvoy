@@ -1,0 +1,320 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::*;
+use crate::dispatch::ManualDispatcher;
+use crate::enablement::{Enabled, Reason};
+use crate::keymap::CommandId;
+use crate::testkit::{FakeEngine, FakeSend, TempDir, key_file, pump, startup};
+use crate::view::{Answer, Ask, Request};
+
+struct Rig {
+    d: Arc<ManualDispatcher<SendMsg>>,
+    c: SendController<FakeSend>,
+    engine: Arc<FakeEngine>,
+    dir: TempDir,
+}
+
+fn bare(hold: bool) -> Rig {
+    let dir = TempDir::new("send");
+    let d = Arc::new(ManualDispatcher::default());
+    let engine = FakeEngine::new(hold);
+    let post: Arc<dyn Dispatcher<SendMsg>> = d.clone();
+    let e: Arc<dyn SendEngine> = engine.clone();
+    let c = SendController::new(FakeSend::new(), startup(dir.path()), post, e);
+    Rig { d, c, engine, dir }
+}
+
+fn rig(hold: bool) -> Rig {
+    let mut r = bare(hold);
+    let (key, _) = key_file(r.dir.path());
+    r.c.set_host("receiver.example.test");
+    r.c.set_key_file(Some(key));
+    r.settle();
+    assert!(r.c.view().rec.fingerprint.is_some());
+    r
+}
+
+// Joins the workers before the temp directory goes.
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = self.c.base.tasks.close(std::time::Duration::from_secs(10));
+    }
+}
+
+impl Rig {
+    fn settle(&mut self) {
+        pump(&self.d, &mut self.c, SendController::handle, |c| {
+            !c.base.busy()
+        });
+        self.d.drain(|m| self.c.handle(m)).unwrap();
+    }
+
+    fn until(&mut self, done: impl Fn(&SendController<FakeSend>) -> bool) {
+        pump(&self.d, &mut self.c, SendController::handle, done);
+    }
+
+    fn add(&mut self, names: &[&str]) {
+        let src = self.dir.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let paths: Vec<PathBuf> = names
+            .iter()
+            .map(|n| {
+                let p = src.join(n);
+                std::fs::write(&p, n.as_bytes()).unwrap();
+                p
+            })
+            .collect();
+        let before = self.c.table.rows().len();
+        self.c.add_paths(paths, None);
+        self.until(|c| c.table.rows().len() == before + names.len());
+        self.settle();
+    }
+
+    fn state(&self, control: SendControl) -> Enabled {
+        self.c.view().controls[&control]
+    }
+}
+
+#[test]
+fn send_is_enabled_by_peer_key_and_queued_rows() {
+    let mut r = bare(false);
+    assert_eq!(r.state(SendControl::Send), Err(Reason::NoHost));
+    r.c.set_host("receiver.example.test");
+    r.c.set_port("x");
+    assert_eq!(r.state(SendControl::Send), Err(Reason::NoPort));
+    r.c.set_port("7400");
+    assert_eq!(r.state(SendControl::Send), Err(Reason::NoKey));
+    let (key, _) = key_file(r.dir.path());
+    r.c.set_key_file(Some(key));
+    r.settle();
+    assert_eq!(r.state(SendControl::Send), Err(Reason::NothingQueued));
+    r.add(&["a"]);
+    assert_eq!(r.state(SendControl::Send), Ok(()));
+    assert_eq!(r.state(SendControl::Cancel), Err(Reason::NothingToCancel));
+    assert_eq!(r.c.view().rec.commands[&CommandId::Send].0, Ok(()));
+    assert_eq!(
+        r.c.view().rec.commands[&CommandId::CheckForUpdates].0,
+        Ok(())
+    );
+}
+
+#[test]
+fn row_controls_follow_the_selection() {
+    let mut r = rig(false);
+    r.add(&["a", "b", "c"]);
+    assert_eq!(r.state(SendControl::MoveUp), Err(Reason::NoSelection));
+    r.c.select(&[0]);
+    assert_eq!(r.state(SendControl::MoveUp), Err(Reason::AtTop));
+    assert_eq!(r.state(SendControl::MoveToTop), Err(Reason::AtTop));
+    assert_eq!(r.state(SendControl::MoveDown), Ok(()));
+    assert_eq!(r.state(SendControl::ShowInFolder), Ok(()));
+    assert!(r.c.view().details.starts_with('a'));
+    r.c.select(&[1, 2]);
+    assert_eq!(r.state(SendControl::MoveDown), Err(Reason::AtBottom));
+    assert_eq!(r.state(SendControl::CopyDetails), Err(Reason::NotOneRow));
+    assert_eq!(r.state(SendControl::RemoveSelected), Ok(()));
+    r.c.set_text_length(0);
+    assert_eq!(r.state(SendControl::QueueText), Err(Reason::NoText));
+    r.c.set_text_length(MAX_TEXT + 1);
+    assert_eq!(r.state(SendControl::QueueText), Err(Reason::TextTooLong));
+}
+
+#[test]
+fn a_move_reorders_the_view_and_is_announced() {
+    let mut r = rig(false);
+    r.add(&["a", "b", "c"]);
+    r.c.select(&[2]);
+    r.c.command(CommandId::MoveToTop);
+    assert_eq!(r.c.view().names(), ["c", "a", "b"]);
+    assert_eq!(r.c.view().selection, [0]);
+    let announced =
+        r.c.view()
+            .rec
+            .requests
+            .iter()
+            .any(|q| matches!(q, Request::Announce(t) if t == "Moved to 1 of 3"));
+    assert!(announced);
+    r.c.drag(&[0], 3);
+    assert_eq!(r.c.view().names(), ["a", "b", "c"]);
+}
+
+#[test]
+fn busy_is_raised_while_work_runs_and_lowered_on_error() {
+    let mut r = rig(true);
+    r.c.command(CommandId::TestConnection);
+    assert!(r.c.view().rec.busy);
+    assert_eq!(r.state(SendControl::HostField), Err(Reason::Busy));
+    assert_eq!(r.state(SendControl::Cancel), Ok(()));
+    r.engine.release();
+    r.settle();
+    assert!(!r.c.view().rec.busy);
+    r.c.set_key_file(Some(r.dir.path().join("missing.key")));
+    r.settle();
+    assert!(!r.c.view().rec.busy);
+    assert!(r.c.view().rec.status.contains("missing.key"));
+    assert_eq!(r.state(SendControl::Send), Err(Reason::NoKey));
+}
+
+#[test]
+fn cancel_ends_a_test_connection_and_drops_its_result() {
+    let mut r = rig(true);
+    r.c.command(CommandId::TestConnection);
+    assert!(r.c.view().rec.busy);
+    r.c.command(CommandId::Cancel);
+    r.settle();
+    assert!(!r.c.view().rec.busy);
+    assert_eq!(r.c.view().rec.status, "Canceled");
+    r.engine.release();
+    r.c.command(CommandId::TestConnection);
+    r.settle();
+    assert_eq!(
+        r.c.view().rec.status,
+        "Connected to 127.0.0.1:7655; the key matches"
+    );
+}
+
+#[test]
+fn sessions_take_the_topmost_queued_row() {
+    let mut r = rig(true);
+    r.c.set_sessions(1);
+    r.add(&["a", "b", "c"]);
+    r.c.command(CommandId::Send);
+    assert_eq!(r.state(SendControl::Send), Err(Reason::Sending));
+    assert_eq!(r.state(SendControl::HostField), Err(Reason::Sending));
+    r.until(|c| c.table.rows()[0].state.in_transfer());
+    r.c.select(&[2]);
+    r.c.command(CommandId::MoveToTop);
+    assert_eq!(r.c.view().names(), ["c", "a", "b"]);
+    assert!(
+        r.c.table.rows()[1].state.in_transfer(),
+        "the moved row keeps its transfer"
+    );
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    assert_eq!(*r.engine.delivered.lock().unwrap(), ["a", "c", "b"]);
+    assert_eq!(r.c.view().statuses(), ["Landed", "Landed", "Landed"]);
+    assert!(r.c.view().rec.status.starts_with("Done - 3 landed"));
+}
+
+#[test]
+fn delete_cancels_a_sending_row_and_remove_skips_it() {
+    let mut r = rig(true);
+    r.c.set_sessions(1);
+    r.add(&["a", "b"]);
+    r.c.command(CommandId::Send);
+    r.until(|c| c.table.rows()[0].state.in_transfer());
+    r.c.select(&[0]);
+    assert_eq!(
+        r.state(SendControl::RemoveSelected),
+        Err(Reason::AllInTransfer)
+    );
+    r.c.command(CommandId::DeleteRows);
+    assert_eq!(r.c.view().names(), ["b"]);
+    r.until(|c| c.table.rows()[0].state.in_transfer());
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    assert_eq!(*r.engine.delivered.lock().unwrap(), ["a", "b"]);
+    assert_eq!(r.c.view().statuses(), ["Landed"]);
+}
+
+#[test]
+fn cancel_stops_the_batch_and_leaves_unclaimed_rows_queued() {
+    let mut r = rig(true);
+    r.c.set_sessions(1);
+    r.add(&["a", "b"]);
+    r.c.command(CommandId::Send);
+    r.until(|c| c.table.rows()[0].state.in_transfer());
+    r.c.command(CommandId::Cancel);
+    r.until(|c| c.batch.is_none());
+    assert_eq!(r.c.view().statuses(), ["Canceled", "Queued"]);
+    assert_eq!(r.state(SendControl::Send), Ok(()));
+}
+
+#[test]
+fn a_text_row_is_a_private_file_removed_with_its_row() {
+    let mut r = rig(false);
+    r.c.set_text_length(5);
+    r.c.queue_text("hello".into());
+    r.until(|c| c.table.rows().len() == 1);
+    let Source::Text(path) = r.c.table.rows()[0].source.clone() else {
+        panic!("a text row");
+    };
+    assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+    assert!(r.c.view().names()[0].starts_with("text-"));
+    r.c.select(&[0]);
+    assert_eq!(r.state(SendControl::ShowInFolder), Err(Reason::TextRow));
+    r.c.command(CommandId::RemoveSelected);
+    let start = std::time::Instant::now();
+    while path.exists() {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn profiles_save_switch_and_ask_for_a_missing_key() {
+    let mut r = rig(false);
+    r.c.command(CommandId::SaveProfileAs);
+    let ask = r.c.view().rec.last_ask();
+    r.c.answer(ask, Answer::Text("Office".into()));
+    assert_eq!(
+        r.c.view().rec.profiles,
+        (vec!["Office".to_string()], Some(0))
+    );
+    assert_eq!(
+        r.state(SendControl::ProfileSwitcher),
+        Err(Reason::Busy),
+        "the save is running"
+    );
+    r.settle();
+    r.c.set_key_file(None);
+    r.c.command(CommandId::SaveProfileAs);
+    let older = r.c.view().rec.last_ask();
+    r.c.command(CommandId::SaveProfileAs);
+    r.c.answer(older, Answer::Text("Stale".into()));
+    let ask = r.c.view().rec.last_ask();
+    r.c.answer(ask, Answer::Text("Keyless".into()));
+    assert_eq!(r.c.view().rec.profiles.0, ["Office", "Keyless"]);
+    r.settle();
+    let file = crate::profiles::path(&r.c.base.settings, crate::keymap::Program::Send);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("Keyless"));
+    r.c.switch_profile(0);
+    r.settle();
+    assert!(r.c.view().rec.fingerprint.is_some());
+    r.c.switch_profile(1);
+    assert!(matches!(
+        r.c.view().rec.asks.last(),
+        Some((_, Ask::KeyText))
+    ));
+    let ask = r.c.view().rec.last_ask();
+    let text = qconvoy_proto::key::Psk::from_bytes([7; 32]).to_key_text();
+    r.c.answer(ask, Answer::Secret(crate::view::Secret(text)));
+    assert!(r.c.view().rec.fingerprint.is_some());
+    assert_eq!(r.c.view().fields.key_file, None);
+}
+
+#[test]
+fn theme_is_stored_and_zoom_is_not() {
+    let mut r = rig(false);
+    r.c.command(CommandId::ThemeDark);
+    r.c.command(CommandId::ZoomIn);
+    assert_eq!(r.c.view().rec.zoom, 110);
+    assert_eq!(r.c.view().rec.commands[&CommandId::ThemeDark].1, Some(true));
+    r.settle();
+    let path = crate::prefs::path(&r.c.base.settings, crate::keymap::Program::Send);
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(
+        text.contains("theme = \"dark\"") && !text.contains("zoom"),
+        "{text}"
+    );
+}
+
+#[test]
+#[should_panic(expected = "view call after dispose")]
+fn a_view_call_after_dispose_fails() {
+    let mut r = rig(false);
+    r.c.view_mut().rec.dispose();
+    r.c.select(&[]);
+}

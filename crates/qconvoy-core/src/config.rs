@@ -6,6 +6,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::durable::{read_capped, write_atomic};
@@ -99,59 +100,59 @@ pub struct Loaded {
 
 /// Reads `path`. A missing file loads the defaults with no warning.
 pub fn load(path: &Path) -> Loaded {
+    let (config, warning) = load_file(path);
+    Loaded { config, warning }
+}
+
+/// Reads a TOML file of type `T` from `path`, at most [`MAX_CONFIG`] bytes.
+/// A missing file returns the defaults with no warning. A file that is
+/// larger, not UTF-8 or does not parse is renamed to `<name>.invalid` and the
+/// defaults return with one warning for the caller to log.
+pub fn load_file<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<String>) {
     let malformed = match read_capped(path, MAX_CONFIG) {
         Ok(bytes) => match std::str::from_utf8(&bytes) {
-            Ok(text) => match toml::from_str::<Config>(text) {
-                Ok(config) => {
-                    return Loaded {
-                        config,
-                        warning: None,
-                    };
-                }
+            Ok(text) => match toml::from_str::<T>(text) {
+                Ok(value) => return (value, None),
                 Err(e) => e.message().to_string(),
             },
             Err(_) => "not UTF-8".to_string(),
         },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            return Loaded {
-                config: Config::default(),
-                warning: None,
-            };
-        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (T::default(), None),
         Err(e) if e.kind() == io::ErrorKind::InvalidData => e.to_string(),
         Err(e) => {
-            return Loaded {
-                config: Config::default(),
-                warning: Some(format!(
-                    "cannot read {}: {e}; using defaults",
-                    path.display()
-                )),
-            };
+            let warning = format!("cannot read {}: {e}; using defaults", path.display());
+            return (T::default(), Some(warning));
         }
     };
+    (T::default(), Some(set_aside(path, &malformed)))
+}
+
+/// Renames a malformed `path` to `<name>.invalid` and returns the warning
+/// naming both.
+pub fn set_aside(path: &Path, why: &str) -> String {
     let kept = invalid_path(path);
-    let moved = crate::durable::rename(path, &kept);
-    let warning = match moved {
+    match crate::durable::rename(path, &kept) {
         Ok(()) => format!(
-            "{} is malformed ({malformed}); kept as {}, using defaults",
+            "{} is malformed ({why}); kept as {}, using defaults",
             path.display(),
             kept.display()
         ),
         Err(e) => format!(
-            "{} is malformed ({malformed}) and cannot be renamed ({e}); using defaults",
+            "{} is malformed ({why}) and cannot be renamed ({e}); using defaults",
             path.display()
         ),
-    };
-    Loaded {
-        config: Config::default(),
-        warning: Some(warning),
     }
 }
 
 /// Writes `config` to `path` atomically, creating its directory. Fields that
 /// are `None` are left out.
 pub fn save(path: &Path, config: &Config) -> io::Result<()> {
-    let text = toml::to_string(config).map_err(io::Error::other)?;
+    save_file(path, config)
+}
+
+/// Writes `value` as TOML to `path` atomically, creating its directory.
+pub fn save_file<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    let text = toml::to_string(value).map_err(io::Error::other)?;
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
