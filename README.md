@@ -32,7 +32,8 @@ QConvoy is a file mover. The receiver writes files into a directory; it does
 not validate, inspect or execute their content. It has no telemetry and no
 update check.
 
-QConvoy is in early development. The protocol is specified in `PROTOCOL.md`
+QConvoy has no release yet; the protocol, command line and settings may
+change before 0.1.0. The protocol is specified in `PROTOCOL.md`
 and implemented in `qconvoy-proto`; `qconvoy-core` runs it over TCP and
 `qconvoy` drives it from the command line. The desktop programs do not exist
 yet.
