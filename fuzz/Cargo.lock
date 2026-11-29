@@ -163,6 +163,7 @@ dependencies = [
  "fiat-crypto",
  "rustc_version",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -336,6 +337,7 @@ dependencies = [
  "cpufeatures 0.2.17",
  "opaque-debug",
  "universal-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -377,7 +379,12 @@ dependencies = [
 name = "qconvoy-proto"
 version = "0.1.0"
 dependencies = [
+ "blake2",
  "blake3",
+ "chacha20poly1305",
+ "curve25519-dalek",
+ "getrandom 0.3.4",
+ "poly1305",
  "snow",
  "unicode-general-category",
  "zeroize",
@@ -519,10 +526,6 @@ version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "599b506ccc4aff8cf7844bc42cf783009a434c1e26c964432560fb6d6ad02d82"
 dependencies = [
- "blake2",
- "chacha20poly1305",
- "curve25519-dalek",
- "getrandom 0.3.4",
  "rustc_version",
  "subtle",
 ]

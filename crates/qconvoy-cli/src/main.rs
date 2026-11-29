@@ -43,6 +43,8 @@ use run::{Run, Shutdown};
 use usage::{Exit, HELP};
 
 fn main() -> ExitCode {
+    // Before any key is read; a failure is logged once logging starts.
+    let dumps = qconvoy_sys::dump::core_dumps().disable();
     let cwd = std::env::current_dir().unwrap_or_default();
     let cli = match args::parse(std::env::args_os().skip(1), &cwd) {
         Ok(cli) => cli,
@@ -60,25 +62,38 @@ fn main() -> ExitCode {
             output::out_line(&format!("qconvoy {}", env!("CARGO_PKG_VERSION")));
             Exit::Ok.into()
         }
-        Command::Keygen(path) => match keys::keygen(path) {
-            Ok(fingerprint) => {
-                output::out_line(&format!(
-                    "wrote {}, fingerprint {fingerprint}",
-                    path.display()
-                ));
-                Exit::Ok.into()
+        Command::Keygen(path) => {
+            if let Err(e) = &dumps {
+                output::err_line(&format!("qconvoy: warning: {}", dump_warning(e)));
             }
-            Err(e) => {
-                output::err_line(&format!("qconvoy: {e}"));
-                Exit::Failed.into()
-            }
-        },
-        _ => run_command(&cli).into(),
+            keygen(path)
+        }
+        _ => run_command(&cli, &dumps).into(),
+    }
+}
+
+fn dump_warning(e: &std::io::Error) -> String {
+    format!("core dumps not disabled: {e}")
+}
+
+fn keygen(path: &Path) -> ExitCode {
+    match keys::keygen(path) {
+        Ok(fingerprint) => {
+            output::out_line(&format!(
+                "wrote {}, fingerprint {fingerprint}",
+                path.display()
+            ));
+            Exit::Ok.into()
+        }
+        Err(e) => {
+            output::err_line(&format!("qconvoy: {e}"));
+            Exit::Failed.into()
+        }
     }
 }
 
 /// Settings, configuration, logger and stop handlers, then the command.
-fn run_command(cli: &Cli) -> Exit {
+fn run_command(cli: &Cli, dumps: &std::io::Result<()>) -> Exit {
     let install_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -98,6 +113,9 @@ fn run_command(cli: &Cli) -> Exit {
         return Exit::Usage;
     }
     install_panic_hook();
+    if let Err(e) = dumps {
+        warn!("{}", dump_warning(e));
+    }
     if let Some(w) = &loaded.warning {
         warn!("{w}");
     }

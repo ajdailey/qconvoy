@@ -11,10 +11,16 @@ repository = "https://github.com/ajdailey/qconvoy"
 publish = false
 
 [workspace.dependencies]
+blake2 = { version = "=0.10.6", default-features = false }
 blake3 = "=1.8.8"
+chacha20poly1305 = { version = "=0.10.1", default-features = false }
+clatter = { version = "=2.3.0", default-features = false, features = ["getrandom", "use-25519", "use-blake2", "use-chacha20poly1305"] }
+curve25519-dalek = { version = "=4.1.3", default-features = false, features = ["zeroize"] }
 fs4 = "=1.1.0"
 getrandom = "=0.3.4"
 log = "=0.4.35"
+# Only for its zeroize feature: the MAC state inside chacha20poly1305.
+poly1305 = { version = "=0.8.0", features = ["zeroize"] }
 qconvoy-core = { path = "crates/qconvoy-core", version = "=0.1.0" }
 qconvoy-proto = { path = "crates/qconvoy-proto", version = "=0.1.0" }
 qconvoy-sys = { path = "crates/qconvoy-sys", version = "=0.1.0" }
@@ -23,10 +29,11 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 signal-hook = { version = "=0.4.6", default-features = false }
 socket2 = { version = "=0.6.5", features = ["all"] }
-snow = { version = "=0.10.0", default-features = false, features = ["default-resolver", "use-blake2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
+# No resolver features: every builder takes qconvoy-proto's resolver.
+snow = { version = "=0.10.0", default-features = false }
 toml = { version = "=1.2.3", default-features = false, features = ["display", "parse", "serde", "std"] }
 unicode-general-category = "=1.1.0"
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_Debug"] }
 zeroize = "=1.9.2"
 
 [workspace.lints.rust]

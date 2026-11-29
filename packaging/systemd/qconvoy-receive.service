@@ -18,6 +18,8 @@ TimeoutStopSec=20
 Restart=on-failure
 RestartSec=5
 UMask=0077
+# No core file; the process also clears its own dumpable flag at start.
+LimitCORE=0
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

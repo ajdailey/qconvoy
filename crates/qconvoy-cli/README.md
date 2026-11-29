@@ -10,7 +10,7 @@
 
 | Module | Responsibility |
 |---|---|
-| `main` | Settings, configuration, logger and panic hook, then the command and the shutdown |
+| `main` | Core dumps off, then settings, configuration, logger and panic hook, the command and the shutdown |
 | `args` | Command-line parsing; command-line paths resolve against the working directory |
 | `options` | The command line over the configuration file over the defaults; `--save` |
 | `run` | `Run`: the stop listener, the `Workers` owner and the ordered shutdown |
@@ -35,6 +35,13 @@ configuration file, keeping its other values, and stores paths through
 unless `--outbox` or `outbox_dir` names a directory. One outbox per receiver
 keeps an id that is outcome-unknown at one receiver from being finished by a
 landing at another.
+
+## Core dumps
+
+`main` calls `qconvoy_sys::dump::core_dumps().disable()` before it parses the
+command line, so no key is in memory yet. A dump would hold the pre-shared key
+and the session keys. A failure is one WARN line once logging starts; `keygen`
+prints it to stderr. The process continues either way.
 
 ## Ordered shutdown
 
@@ -88,7 +95,7 @@ with the test's name:
 
 | Suite | Covers |
 |---|---|
-| `tests/cli.rs` | version, help and the usage exit code; `keygen` and `fingerprint` through `QCONVOY_KEY`; files and a walked folder landing, then a second run; `--save` storing a path relative to the settings folder; a watched directory |
+| `tests/cli.rs` | version, help and the usage exit code; `keygen` and `fingerprint` through `QCONVOY_KEY`; files and a walked folder landing, then a second run; `--save` storing a path relative to the settings folder; a watched directory; on Linux, a running receiver's core limit is 0 and its `/proc` entries are owned by root (not dumpable) |
 | `tests/stop.rs` | Unix: a receiver stopped by SIGINT, SIGTERM and SIGHUP exits 0; a sender held in its handshake exits 4 on SIGINT. Windows: a receiver in its own process group exits 0 on CTRL_BREAK, skipped when the runner has no console |
 
 Each stop test waits for the process to exit, checks the code and that stderr

@@ -1,18 +1,21 @@
 //! The Noise `XXpsk3` handshake and transport over `snow`.
 //!
 //! Each connection uses a fresh static key pair and empty handshake payloads.
+//! Every builder takes [`Resolver`], which zeroizes the keys it holds.
 //! Writes return wire bytes with the 2-byte length; reads take the message
 //! that followed the length.
 
 use std::fmt;
 
 use snow::params::NoiseParams;
-use snow::{Builder, HandshakeState, TransportState};
+use snow::{Builder, HandshakeState, Keypair, TransportState};
+use zeroize::Zeroizing;
 
 use crate::framing::frame;
 use crate::key::Psk;
 use crate::limits::{MAX_NOISE_MESSAGE, MAX_PLAINTEXT};
 use crate::reason::Reason;
+use crate::resolver::Resolver;
 
 /// The Noise protocol name.
 pub const PROTOCOL_NAME: &str = "Noise_XXpsk3_25519_ChaChaPoly_BLAKE2s";
@@ -49,13 +52,15 @@ pub struct Handshake {
 }
 
 impl Handshake {
-    /// A handshake for `role` with a fresh static key pair.
+    /// A handshake for `role` with a fresh static key pair. The private key
+    /// `snow` returns is zeroized once the handshake holds its copy.
     pub fn new(role: Role, psk: &Psk, prologue: &[u8; 16]) -> Result<Handshake, NoiseError> {
-        let builder = Builder::new(params()?);
-        let keypair = builder
+        let builder = builder()?;
+        let Keypair { private, .. } = builder
             .generate_keypair()
             .map_err(|_| NoiseError("generate static key pair"))?;
-        build(role, builder, psk, prologue, &keypair.private)
+        let private = Zeroizing::new(private);
+        build(role, builder, psk, prologue, &private)
     }
 
     /// A handshake with fixed static and ephemeral private keys, for the golden vectors.
@@ -68,8 +73,7 @@ impl Handshake {
         ephemeral_private: &[u8; 32],
     ) -> Result<Handshake, NoiseError> {
         #[allow(clippy::disallowed_methods)]
-        let builder =
-            Builder::new(params()?).fixed_ephemeral_key_for_testing_only(ephemeral_private);
+        let builder = builder()?.fixed_ephemeral_key_for_testing_only(ephemeral_private);
         build(role, builder, psk, prologue, static_private)
     }
 
@@ -128,10 +132,11 @@ impl Handshake {
     }
 }
 
-fn params() -> Result<NoiseParams, NoiseError> {
-    PROTOCOL_NAME
+fn builder() -> Result<Builder<'static>, NoiseError> {
+    let params: NoiseParams = PROTOCOL_NAME
         .parse()
-        .map_err(|_| NoiseError("protocol name"))
+        .map_err(|_| NoiseError("protocol name"))?;
+    Ok(Builder::with_resolver(params, Box::new(Resolver)))
 }
 
 fn build(

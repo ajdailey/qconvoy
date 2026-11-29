@@ -36,6 +36,7 @@ pub mod offer;
 pub mod preamble;
 pub mod reason;
 pub mod receiver;
+mod resolver;
 pub mod sender;
 #[cfg(test)]
 mod vectors;

@@ -13,10 +13,29 @@ The crate has no GUI dependency and is inside the `scripts/check-mvc.sh` check.
 |---|---|---|
 | `stop` | Unix, Windows | `StopListener`: stop requests from signals and console events |
 | `prompt` | Unix, Windows | `read_hidden`: one line from the terminal with echo off |
+| `dump` | Linux, other Unix, Windows | `core_dumps().disable()`: no core or crash dump of this process |
 | `file` | Unix, Windows | `open_no_follow`: a source file opened without following a link; Windows `identity` (volume serial number and file id) |
 | `windows_acl` | Windows | The key-file read check on an open handle and the owner-only DACL of a new key file |
 
 The Unix modules use `signal-hook` and `rustix` and contain no `unsafe`.
+
+## Core dumps
+
+`dump::CoreDumps::disable` stops the operating system writing a dump of the
+process and returns the first failure. Each setting lasts for the life of the
+process; none changes a system setting.
+
+| Platform | Calls | Effect |
+|---|---|---|
+| Linux | `setrlimit(RLIMIT_CORE, 0)`, `prctl(PR_SET_DUMPABLE, 0)` | no core file; not dumpable, so the kernel dumps to neither a file nor a `core_pattern` pipe such as systemd-coredump, unless `fs.suid_dumpable` is 2; a same-user `ptrace` attach fails |
+| macOS, other Unix | `setrlimit(RLIMIT_CORE, 0)` | no core file |
+| Windows | `SetErrorMode` adding `SEM_NOGPFAULTERRORBOX` | Windows Error Reporting is not invoked for an unhandled fault |
+
+Windows does not use `WerAddExcludedApplication`, which writes the exclusion to
+the registry for every later run, or `WerSetFlags`, whose flags shape a report
+rather than prevent it. Not verified: whether a fail-fast exit
+(`__fastfail`, assumed to back `process::abort`) still reaches WER and writes a
+dump.
 
 ## Source files
 
@@ -69,5 +88,7 @@ before writing the key.
 ## Testing
 
 The stop paths are tested through the `qconvoy` binary in
-`crates/qconvoy-cli/tests/stop.rs`. The Windows modules compile only on Windows
-and are checked by the Windows CI jobs.
+`crates/qconvoy-cli/tests/stop.rs`. Each `dump` module has a test that calls
+`disable` and reads the setting back: `getrlimit` and `PR_GET_DUMPABLE` on
+Linux, `getrlimit` elsewhere on Unix, `GetErrorMode` on Windows. The Windows
+modules compile only on Windows and are checked by the Windows CI jobs.

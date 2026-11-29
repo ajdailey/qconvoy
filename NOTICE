@@ -2,3 +2,9 @@ QConvoy
 Copyright 2026 Adam Dailey
 
 This product is licensed under the Apache License, Version 2.0 (LICENSE).
+
+crates/qconvoy-proto/tests/data/cacophony_xxpsk3.json is one test vector from
+cacophony (https://github.com/haskell-cryptography/cacophony,
+vectors/cacophony.txt at commit 8ee9d41e34a1a596cfa3ab12aa4069ff87dc1247),
+released into the public domain under the Unlicense. It is a test fixture and
+is not part of any binary.

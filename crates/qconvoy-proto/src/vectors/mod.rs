@@ -15,6 +15,7 @@ use crate::noise::{Handshake, MESSAGE_LENS, PROTOCOL_NAME, Role, Transport};
 use crate::preamble::{SUPPORTED, VersionRange, prologue, receiver_preamble, sender_preamble};
 use crate::reason::Reason;
 
+mod cacophony;
 mod describe;
 mod transcripts;
 

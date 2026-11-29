@@ -19,6 +19,7 @@ starts no thread; `qconvoy-core` supplies all of that.
 | `preamble` | Preamble build and parse, version selection, the 16-byte prologue |
 | `framing` | The 2-byte length header and the 3-byte cleartext refusal |
 | `noise` | `Handshake` and `Transport` over `snow`: fresh static keys, empty payloads, reason mapping for handshake failures |
+| `resolver` | The `snow` crypto resolver: X25519, ChaChaPoly and BLAKE2s that zeroize their keys |
 | `key` | `Psk`, key text parse and format, `Fingerprint`; `Psk` and key text are zeroized on drop |
 | `names` | Landed-name mapping and the `name (n).ext` collision candidates, each at most 255 bytes |
 | `id` | `MessageId`: UUIDv7 minting from caller-supplied time and randomness, version and window checks |
@@ -72,11 +73,36 @@ disallows that method; its one call carries
 `#[allow(clippy::disallowed_methods)]`, and the gate fails any other call in
 any crate.
 
+## Key zeroization
+
+Every `snow::Builder` takes `resolver::Resolver`; `snow` is built without its
+default resolver, so `Builder::new` does not exist. The resolver wraps the
+RustCrypto crates `snow`'s default resolver uses, `curve25519-dalek`,
+`chacha20poly1305` and `blake2`, and the RNG is `getrandom`.
+
+| Type | Holds | Zeroized |
+|---|---|---|
+| `X25519` | a static or ephemeral private key | in a `Zeroizing` array, on drop; `set` and `generate` overwrite it in place; the DH output after it is copied to `snow` |
+| `ChaChaPoly` | a handshake or transport key | inside `ChaCha20Poly1305`, on drop, so `set` wipes the key it replaces; the per-message ChaCha20 and Poly1305 states on drop (`poly1305` `zeroize` feature) |
+| `Blake2s` | HMAC and HKDF keys | the pads, the inner hash and the HKDF PRK on return; the hasher's buffer and state by hashing one zero block after each HMAC and on drop, since `blake2` does not zeroize |
+
+`Handshake::new` holds the generated static private key in a `Zeroizing`
+buffer until `snow` has its copy.
+
+Not zeroized, all owned by `snow` or its dependencies, the residual of Trail of
+Bits finding TOB-SNOW-8: the chaining key and the HKDF outputs in `snow`'s
+symmetric state, its copy of the PSK in the handshake state, the key arrays
+`snow` passes to `set`, and stack temporaries inside `snow` and
+`curve25519-dalek`, including copies left by moves.
+
+Protocol v2's ML-KEM-768 (`XXhfs+psk3`) adds a `Kem` to the same resolver
+through `resolve_kem`.
+
 ## Dependencies
 
-`snow` is built without default features, with the ChaChaPoly, BLAKE2s and
-25519 resolvers only. Its `std` feature is left off because it enables `ring`
-and `sha2`, which the cipher suite does not use.
+`snow` is built without default features, with no resolver and without `std`,
+which enables `ring` and `sha2`. The cipher suite's crates are direct
+dependencies, pinned to the versions `snow` 0.10.0 resolves.
 
 ## Testing
 
@@ -99,5 +125,16 @@ cargo test -p qconvoy-proto -- --ignored regenerate_vectors
 A vector that moves is a protocol change: edit `PROTOCOL.md` first. Transcript
 steps name a `DATA` frame by source file and chunk index; the files are defined
 in the `files` group, so the transcripts carry no chunk bytes.
+
+Two cross-checks run the cipher suite against implementations other than
+`snow`:
+
+- `the_cacophony_xxpsk3_vector_passes_through_the_resolver` runs the one
+  public cacophony vector for the protocol name
+  (`tests/data/cacophony_xxpsk3.json`, Unlicense, see `NOTICE`) through `snow`
+  and the resolver: non-empty payloads and three transport messages each way.
+- `tests/clatter_vectors.rs` regenerates handshake messages 1 to 3, the
+  handshake hash and the first `WELCOME` of `vectors/v1.json` through clatter,
+  a dev-dependency built without post-quantum code.
 
 `fuzzing` replays every input under `fuzz/regressions/` for its targets.

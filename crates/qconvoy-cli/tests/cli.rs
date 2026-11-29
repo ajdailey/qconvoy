@@ -185,3 +185,27 @@ fn a_watched_directory_sends_each_new_file_and_removes_it_once_landed() {
         assert_eq!(tx.wait_exit(Duration::from_secs(20)).code(), Some(0));
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_running_receiver_has_core_dumps_off() {
+    use std::os::unix::fs::MetadataExt;
+    let _watchdog = watchdog("a_running_receiver_has_core_dumps_off");
+    let dir = TempDir::new("dumps");
+    let (rx, _) = receiver(dir.path(), |_| {});
+    let proc = std::path::PathBuf::from(format!("/proc/{}", rx.child.id()));
+    let limits = std::fs::read_to_string(proc.join("limits")).expect("read limits");
+    let core: Vec<&str> = limits
+        .lines()
+        .find(|l| l.starts_with("Max core file size"))
+        .expect("core line")
+        .split_whitespace()
+        .collect();
+    assert_eq!(core[4..6], ["0", "0"], "{limits}");
+    // A process that is not dumpable has its /proc entries owned by root.
+    let me = std::fs::metadata(dir.path()).expect("stat").uid();
+    if me != 0 {
+        let owner = std::fs::metadata(proc.join("status")).expect("stat").uid();
+        assert_eq!(owner, 0, "prctl PR_SET_DUMPABLE 0 not in effect");
+    }
+}
