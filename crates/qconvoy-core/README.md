@@ -32,6 +32,7 @@ Windows for key-file ACLs and file identity.
 | `settings` | The settings directory (explicit, portable, per user) and stored-path resolution |
 | `keyfile` | Key file, environment variable, prompt; key file writing |
 | `escape` | Escaping of peer-supplied text for logs and screens |
+| `oplog` | The INFO lines for a transfer's start and resume, on both sides |
 | `source` | `FileId`; opening and removing a source file only while it is the file chosen |
 | `durable` | File creation (every file the crate creates), atomic replace, rename and remove with the held-file retry, directory sync, capped reads |
 | `platform` | Directory sync, rename and remove, key-file permission check, private file creation, opening without following a link, file identity, the per-user settings directory, per platform |
@@ -196,7 +197,9 @@ already synced.
   the directories the threads use.
 - Escape peer-supplied text with `escape::escape`, and a path another user
   may have named with `escape::path`, before it reaches a log or a screen.
-  `ItemOutcome::Landed` names are escaped already.
+  `escape::path` prints each separator as one character; a backslash inside
+  a Unix file name is doubled. `ItemOutcome::Landed` names are escaped
+  already.
 - Remove or rename a file another program may hold with `durable::remove` or
   `durable::rename`.
 - `keyfile::load_key` takes the key file, then `QCONVOY_KEY`, then the prompt

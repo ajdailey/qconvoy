@@ -268,10 +268,8 @@ impl Driver<'_> {
         });
         match begun {
             Ok(()) => {
-                debug!(
-                    "{}: receiving {} from chunk {}",
-                    self.peer, t.id, t.first_chunk
-                );
+                crate::oplog::start(self.peer, "receiving", t.id, &t.offered_name, t.size);
+                crate::oplog::resume(self.peer, t.id, t.first_chunk, t.size);
                 Vec::new()
             }
             Err(e) => self.fail_staging(t.id, &e),

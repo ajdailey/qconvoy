@@ -53,7 +53,9 @@ under its own name; the receiver lands a repeated name as `name (1).ext`.
 `send --watch` sends each file that appears in the directory once it is
 unchanged for 2 s, and removes it after it lands. `receive` runs until SIGINT,
 SIGTERM, SIGHUP or a console close, then finishes the landing in progress
-and exits 0. `qconvoy --help` lists every option.
+and exits 0. After a Windows console close, logoff or shutdown the exit
+status is 0 or 0xC000013A, the status Windows sets when it ends the process.
+`qconvoy --help` lists every option.
 
 The default port is 7655, for `--peer` and `--listen` alike. It is unassigned
 in the IANA service name and port number registry (range 7649-7662, registry

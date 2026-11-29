@@ -19,6 +19,7 @@ use qconvoy_proto::receiver::LandingFailure;
 
 use crate::clock::now_ms;
 use crate::durable::{self, remove, sync_parent};
+use crate::escape::escape;
 use crate::platform::platform;
 use crate::receiver::registry::Registry;
 use crate::records::{IntentEntry, LandedEntry, Records};
@@ -84,7 +85,7 @@ impl Lander {
             if target.symlink_metadata().is_ok() {
                 n = n.saturating_add(1);
                 if n > MAX_CANDIDATES {
-                    error!("landing {id}: no free name for {base:?}");
+                    error!("landing {id}: no free name for {}", escape(base.as_bytes()));
                     return Err(LandingFailure::LandingFailed);
                 }
                 continue;
@@ -105,7 +106,10 @@ impl Lander {
                     continue;
                 }
                 Err(e) => {
-                    error!("landing {id}: cannot place {name:?}: {e}");
+                    error!(
+                        "landing {id}: cannot place {}: {e}",
+                        escape(name.as_bytes())
+                    );
                     let _ = self.records.remove_intent(id);
                     return Err(LandingFailure::LandingFailed);
                 }
@@ -158,7 +162,7 @@ impl Lander {
         if let Err(e) = self.records.remove_intent(id) {
             warn!("landing {id}: cannot remove the landing record: {e}");
         }
-        info!("landed {id} as {:?}", intent.landed_name);
+        info!("landed {id} as {}", escape(intent.landed_name.as_bytes()));
         Ok(())
     }
 
@@ -196,7 +200,10 @@ impl Lander {
             _ => false,
         };
         if completed {
-            info!("recovering landed {id} as {:?}", intent.landed_name);
+            info!(
+                "recovering landed {id} as {}",
+                escape(intent.landed_name.as_bytes())
+            );
             let _ = self.complete(intent);
         } else if staged.is_some_and(|s| s.len() == intent.size) {
             info!("recovering the landing of {id}");

@@ -272,12 +272,14 @@ impl Link {
             Ok(wire) => self.write(&wire),
             Err(e) => return Attempt::SourceChanged(e.to_string()),
         }
+        crate::oplog::start(self.peer, "sending", id, item.name.as_bytes(), size);
         if !self.wait_reply(token, DeadlineKind::OfferReply) {
             return Attempt::Canceled;
         }
         let Some(first) = self.accepted.take() else {
             return self.finished();
         };
+        crate::oplog::resume(self.peer, id, first, size);
         if let Err(changed) = self.stream(&mut file, item, size, first, workers, token, progress) {
             return changed;
         }

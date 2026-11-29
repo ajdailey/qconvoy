@@ -33,7 +33,7 @@ mod usage;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use log::{error, warn};
+use log::{error, info, warn};
 use qconvoy_core::config::{self, Config};
 use qconvoy_core::settings::{self, Settings};
 
@@ -139,13 +139,16 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>) -> Exit {
         _ => Exit::Usage,
     };
     // The end of the command is a stop path like any other.
-    let ended = run.shutdown();
-    log::logger().flush();
-    match ended {
+    let exit = match run.shutdown() {
         Shutdown::Clean => exit,
         Shutdown::Panicked => exit.max(Exit::Failed),
         Shutdown::Forced => Exit::Forced,
-    }
+    };
+    info!("stopped, exit code {}", exit as u8);
+    log::logger().flush();
+    // Last: Windows ends the process when a held console handler returns.
+    run.release();
+    exit
 }
 
 struct Ctx<'a> {

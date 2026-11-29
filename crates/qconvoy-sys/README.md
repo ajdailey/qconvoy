@@ -59,11 +59,15 @@ returns them. One listener exists per process.
 
 Windows ends the process when the handler of the last three returns, and at
 its own limit regardless (5 s for CTRL_CLOSE). Callers must call `finished`
-once the ordered shutdown is done; dropping the listener also does.
+last, after the final log line is written and flushed; dropping the listener
+also does. Windows can end the process before work after `finished` runs.
 
-`request_stop` delivers a request to another process for tests: a signal on
-Unix, CTRL_BREAK on Windows to a process started in a new process group on the
-same console.
+Two helpers serve tests. `request_stop` delivers a request to another process:
+a signal on Unix, CTRL_BREAK on Windows to a process started in a new process
+group on the same console. `ConsoleChild` starts a process on a Windows
+pseudoconsole; `close_console` closes it, and the console host sends the
+process CTRL_CLOSE. The caller must read `output` to the end on a thread of its
+own, or the console host blocks on a full pipe.
 
 ## Hidden prompt
 
@@ -88,7 +92,8 @@ before writing the key.
 ## Testing
 
 The stop paths are tested through the `qconvoy` binary in
-`crates/qconvoy-cli/tests/stop.rs`. Each `dump` module has a test that calls
+`crates/qconvoy-cli/tests/stop.rs`. The `ConsoleChild` command-line quoting
+has a unit test. Each `dump` module has a test that calls
 `disable` and reads the setting back: `getrlimit` and `PR_GET_DUMPABLE` on
 Linux, `getrlimit` elsewhere on Unix, `GetErrorMode` on Windows. The Windows
 modules compile only on Windows and are checked by the Windows CI jobs.

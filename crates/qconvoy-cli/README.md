@@ -57,7 +57,13 @@ and waits for all of them at once for up to 10 s:
 | every worker ended, one panicked | at least 1 |
 | the 10 s bound expired, or a second stop request arrived | 5, logging the threads still running |
 
-`main` returns in every case; nothing calls `std::process::exit`. The key
+`main` then logs `stopped, exit code <n>`, flushes the log, calls
+`Run::release` and returns; nothing calls `std::process::exit`.
+`Run::release` releases a Windows console handler held on CTRL_CLOSE,
+CTRL_LOGOFF or CTRL_SHUTDOWN, and Windows ends the process when that handler
+returns, so the release is the last step. The exit status after one of these
+events is whichever exit comes first: 0xC000013A (`STATUS_CONTROL_C_EXIT`)
+from Windows, or the code above from `main`. The key
 prompt polls for a stop request every 50 ms on Unix. On Windows the console
 read cannot be interrupted, so a stop request during the prompt takes effect
 after Enter.
@@ -75,10 +81,14 @@ list is collected; the item then holds its target.
 
 ## Logging
 
-Without a log file, WARN and above go to stderr. `--log <file>` adds the file
-at INFO; `--debug` raises QConvoy's own crates to DEBUG and, without `--log`,
-writes `<settings>/logs/qconvoy-<pid>.log`, pruning `qconvoy-*.log` files
-older than 7 days at startup. Other crates log to the file at INFO at most.
+Without a log file, WARN and above go to stderr. At INFO the sender and the
+receiver log each transfer's start (`<peer>: sending <id> <name> (<size>
+bytes)`, `receiving` on the receiver) and a resume (`<peer>: resuming <id> at
+chunk <n> of <count>`); the last line of a run is `stopped, exit code <n>`.
+`--log <file>` adds the file at INFO; `--debug` raises QConvoy's own crates to
+DEBUG and, without `--log`, writes `<settings>/logs/qconvoy-<pid>.log`, pruning
+`qconvoy-*.log` files older than 7 days at startup. Other crates log to the
+file at INFO at most.
 
 Each line is one unbuffered append, so a crash loses no written line. A line
 break inside a message is written as `\u{a}`. On Unix the log directory is
@@ -96,9 +106,10 @@ with the test's name:
 | Suite | Covers |
 |---|---|
 | `tests/cli.rs` | version, help and the usage exit code; `keygen` and `fingerprint` through `QCONVOY_KEY`; files and a walked folder landing, then a second run; `--save` storing a path relative to the settings folder; a watched directory; on Linux, a running receiver's core limit is 0 and its `/proc` entries are owned by root (not dumpable) |
-| `tests/stop.rs` | Unix: a receiver stopped by SIGINT, SIGTERM and SIGHUP exits 0; a sender held in its handshake exits 4 on SIGINT. Windows: a receiver in its own process group exits 0 on CTRL_BREAK, skipped when the runner has no console |
+| `tests/stop.rs` | Unix: a receiver stopped by SIGINT, SIGTERM and SIGHUP exits 0 with `stopped, exit code 0` as its last log line; a sender held in its handshake exits 4 on SIGINT. Windows: a receiver in its own process group exits 0 on CTRL_BREAK, skipped when the runner has no console; a receiver whose pseudoconsole is closed logs `stop requested: CTRL_CLOSE` and ends its log with `stopped, exit code 0`, skipped when no pseudoconsole can be created |
 
 Each stop test waits for the process to exit, checks the code and that stderr
 has no "still running" line, then removes its directory, which fails on
-Windows while a handle is open. CTRL_C, CTRL_CLOSE, CTRL_LOGOFF and
-CTRL_SHUTDOWN cannot be delivered to one child process and are not tested.
+Windows while a handle is open. CTRL_C cannot be delivered to one child
+process; CTRL_LOGOFF and CTRL_SHUTDOWN need a real session end. These three
+are not tested.

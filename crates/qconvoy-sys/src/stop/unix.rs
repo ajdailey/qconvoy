@@ -148,3 +148,27 @@ pub(super) fn request_stop(pid: u32, event: StopEvent) -> io::Result<()> {
         .ok_or(io::ErrorKind::InvalidInput)?;
     Ok(kill_process(pid, signal)?)
 }
+
+/// No pseudoconsole outside Windows; the type has no values.
+pub(super) enum ConsoleChild {}
+
+impl ConsoleChild {
+    pub(super) fn spawn(
+        _program: &std::path::Path,
+        _args: &[&std::ffi::OsStr],
+    ) -> io::Result<ConsoleChild> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub(super) fn output(&mut self) -> Option<std::fs::File> {
+        match *self {}
+    }
+
+    pub(super) fn close_console(&mut self) {
+        match *self {}
+    }
+
+    pub(super) fn wait(&mut self, _limit: Duration) -> io::Result<Option<u32>> {
+        match *self {}
+    }
+}

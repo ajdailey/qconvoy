@@ -9,8 +9,10 @@
 //! [`StopListener::finished`] or [`HANDLER_WAIT`], because Windows ends the
 //! process when the handler returns.
 
+use std::ffi::OsStr;
 use std::fmt;
 use std::io;
+use std::path::Path;
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -21,6 +23,12 @@ use unix as imp;
 mod windows;
 #[cfg(windows)]
 use windows as imp;
+#[cfg(windows)]
+mod windows_console;
+#[cfg(unix)]
+use unix::ConsoleChild as ConsoleImp;
+#[cfg(windows)]
+use windows_console::ConsoleChild as ConsoleImp;
 
 /// The longest a Windows CTRL_CLOSE, CTRL_LOGOFF or CTRL_SHUTDOWN handler
 /// waits for [`StopListener::finished`]. Windows ends the process at its own
@@ -124,4 +132,36 @@ impl Waker {
 /// new process group on this console. Other events are `Unsupported`.
 pub fn request_stop(pid: u32, event: StopEvent) -> io::Result<()> {
     imp::request_stop(pid, event)
+}
+
+/// A child process on a console of its own, for tests of the Windows
+/// CTRL_CLOSE path. Dropping it ends the child if it is still running.
+pub struct ConsoleChild {
+    imp: ConsoleImp,
+}
+
+impl ConsoleChild {
+    /// Starts `program` with `args` on a new pseudoconsole. `Unsupported`
+    /// outside Windows.
+    pub fn spawn(program: &Path, args: &[&OsStr]) -> io::Result<ConsoleChild> {
+        Ok(ConsoleChild {
+            imp: ConsoleImp::spawn(program, args)?,
+        })
+    }
+
+    /// The console's output, once. The caller must read it to the end on a
+    /// thread of its own: the console host blocks when the pipe is full.
+    pub fn output(&mut self) -> Option<std::fs::File> {
+        self.imp.output()
+    }
+
+    /// Closes the console, which sends the child CTRL_CLOSE.
+    pub fn close_console(&mut self) {
+        self.imp.close_console();
+    }
+
+    /// Waits up to `limit` for the child to exit; its exit code once it has.
+    pub fn wait(&mut self, limit: Duration) -> io::Result<Option<u32>> {
+        self.imp.wait(limit)
+    }
 }

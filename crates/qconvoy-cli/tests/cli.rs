@@ -111,6 +111,12 @@ fn files_and_a_walked_folder_land_and_a_rerun_is_answered_as_landed() {
         3,
         "{stdout}"
     );
+    // A path prints as the platform writes it: one backslash on Windows.
+    let shown = format!(
+        "landed {} as b.txt",
+        src.join("sub").join("b.txt").display()
+    );
+    assert!(stdout.lines().any(|l| l == shown), "{shown} in {stdout}");
     for name in ["a.txt", "b.txt"] {
         rx.wait_line(&format!("received {name}"), Duration::from_secs(10));
     }

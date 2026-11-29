@@ -1,7 +1,7 @@
 //! The ordered shutdown. Every stop path enters [`Run::shutdown`]: a stop
 //! request (SIGINT, SIGTERM, SIGHUP, a Windows console event) and the end of
-//! the command alike. `main` returns after it; nothing calls
-//! `std::process::exit`.
+//! the command alike. `main` then logs its last line, flushes the log, calls
+//! [`Run::release`] and returns; nothing calls `std::process::exit`.
 
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -126,6 +126,14 @@ impl Run {
         }
     }
 
+    /// Releases a Windows console handler held on CTRL_CLOSE, CTRL_LOGOFF or
+    /// CTRL_SHUTDOWN, then removes the handlers. Windows ends the process as
+    /// soon as that handler returns, so the caller writes its last log line
+    /// and flushes the log first.
+    pub fn release(self) {
+        self.listener.finished();
+    }
+
     /// Refuses new work, cancels every worker and waits up to
     /// [`SHUTDOWN_BOUND`] for all of them at once. A second stop request
     /// ends the wait early. Idempotent.
@@ -159,8 +167,6 @@ impl Run {
         for name in &panicked {
             error!("thread {name} panicked");
         }
-        self.listener.finished();
-        log::logger().flush();
         match outcome {
             Shutdown::Clean if !panicked.is_empty() => Shutdown::Panicked,
             other => other,
