@@ -93,15 +93,17 @@ def toplevel_of(a):
     return None
 
 
-def find_all(app_name, name=None, role=None, title=None, contains=False):
+def find_all(app_name, name=None, role=None, title=None, contains=False, desc=None):
     out = []
     for app in apps(app_name):
         for top in toplevels(app):
             if title is not None and top.get_name() != title:
                 continue
             for a, _ in walk(top):
-                r, n, _ = info(a)
+                r, n, d = info(a)
                 if role is not None and r != role:
+                    continue
+                if desc is not None and d != desc:
                     continue
                 if name is not None:
                     if contains and name not in n:
@@ -113,7 +115,7 @@ def find_all(app_name, name=None, role=None, title=None, contains=False):
 
 
 def find(args):
-    found = find_all(args.app, args.name, args.role, args.title, args.contains)
+    found = find_all(args.app, args.name, args.role, args.title, args.contains, args.desc)
     return found[args.index] if len(found) > args.index else None
 
 
@@ -417,6 +419,7 @@ def main():
         sp.add_argument("--app", required=True)
         sp.add_argument("--name")
         sp.add_argument("--role")
+        sp.add_argument("--desc")
         sp.add_argument("--title")
         sp.add_argument("--index", type=int, default=0)
         sp.add_argument("--contains", action="store_true")

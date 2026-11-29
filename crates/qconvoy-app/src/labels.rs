@@ -18,6 +18,8 @@ use crate::send::SendControl;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
     SendTable,
+    /// The Files and Text tabs of Send.
+    SendTabs,
     TextField,
     Details,
     ReceivedLog,
@@ -29,8 +31,9 @@ pub enum Part {
 
 impl Part {
     /// Every part.
-    pub const ALL: [Part; 7] = [
+    pub const ALL: [Part; 8] = [
         Part::SendTable,
+        Part::SendTabs,
         Part::TextField,
         Part::Details,
         Part::ReceivedLog,
@@ -154,7 +157,10 @@ pub fn controls(program: Program) -> Vec<Control> {
     };
     let parts = Part::ALL.iter().copied().filter(|p| match program {
         Program::Send => *p != Part::ReceivedLog,
-        Program::Receive => !matches!(p, Part::SendTable | Part::TextField | Part::Details),
+        Program::Receive => !matches!(
+            p,
+            Part::SendTable | Part::SendTabs | Part::TextField | Part::Details
+        ),
     });
     own.into_iter().chain(parts.map(Control::Part)).collect()
 }

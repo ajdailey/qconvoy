@@ -298,9 +298,12 @@ gc_focus() {
     probe focus --app "$GC_APP"
 }
 
+# The status line: the label described as the program's status.
+GC_STATUS=(--role label --desc "What the program is doing")
+
 # Text of the status line.
 gc_status() {
-    probe text --app "$GC_APP" --title "$GC_TITLE" --role "status bar"
+    probe text --app "$GC_APP" --title "$GC_TITLE" "${GC_STATUS[@]}"
 }
 
 gc_status_has() {

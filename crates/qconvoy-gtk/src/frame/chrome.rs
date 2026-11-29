@@ -1,12 +1,14 @@
 //! The window chrome both programs share: menu bar, actions, profile
 //! switcher, fingerprint and status bar.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
+use gtk4::glib;
 use gtk4::prelude::*;
 use qconvoy_app::catalog::{self, Text};
 use qconvoy_app::keymap::{CommandId, Program};
-use qconvoy_app::labels::{Control, Part};
+use qconvoy_app::labels::{self, Control, Part};
 
 use super::icon_name;
 use crate::icons::Icons;
@@ -56,19 +58,24 @@ impl Chrome {
         let actions = Actions::new(program, &window, run);
         let icons = Rc::new(Icons::default());
         let bar = gtk4::PopoverMenuBar::from_model(Some(&menus::menubar(program)));
+        escape_leaves_the_bar(&window, &bar);
         let profile_names = gtk4::StringList::new(&[]);
         let profiles = gtk4::DropDown::new(Some(profile_names.clone()), gtk4::Expression::NONE);
         let fingerprint = gtk4::Label::new(None);
         fingerprint.set_xalign(0.0);
         fingerprint.set_selectable(true);
         describe(&fingerprint, Control::Part(Part::Fingerprint));
+        // The Label role, with no accessible label of its own: its name is
+        // its text, so each change reaches AT-SPI as a name change. GTK 4.14
+        // exposes a Status-role label with an empty name.
         let status = gtk4::Label::builder()
-            .accessible_role(gtk4::AccessibleRole::Status)
             .xalign(0.0)
             .hexpand(true)
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .build();
-        describe(&status, Control::Part(Part::Status));
+        status.update_property(&[gtk4::accessible::Property::Description(
+            labels::label(Control::Part(Part::Status)).hint,
+        )]);
         let warning = gtk4::Button::with_label(catalog::NEW_WARNING);
         warning.set_tooltip_text(Some(catalog::NEW_WARNING_HINT));
         warning.set_visible(false);
@@ -105,4 +112,35 @@ impl Chrome {
         top.append(body);
         self.window.set_child(Some(&top));
     }
+}
+
+/// Escape on the menu bar, with no menu open, returns the focus to the
+/// control focused before F10 or a mnemonic moved it to the bar; GTK leaves
+/// it on the bar.
+fn escape_leaves_the_bar(window: &gtk4::ApplicationWindow, bar: &gtk4::PopoverMenuBar) {
+    let before: Rc<RefCell<glib::WeakRef<gtk4::Widget>>> = Rc::default();
+    let seen = Rc::clone(&before);
+    let bar_ref = bar.downgrade();
+    window.connect_focus_widget_notify(move |w| {
+        let (Some(focus), Some(bar)) = (gtk4::prelude::GtkWindowExt::focus(w), bar_ref.upgrade())
+        else {
+            return;
+        };
+        if !focus.is_ancestor(&bar) {
+            seen.borrow().set(Some(&focus));
+        }
+    });
+    let keys = gtk4::EventControllerKey::new();
+    keys.connect_key_pressed(move |_, key, _, state| {
+        use gtk4::gdk::ModifierType as M;
+        let held = state & (M::SHIFT_MASK | M::CONTROL_MASK | M::ALT_MASK);
+        if key != gtk4::gdk::Key::Escape || !held.is_empty() {
+            return glib::Propagation::Proceed;
+        }
+        match before.borrow().upgrade() {
+            Some(w) if w.grab_focus() => glib::Propagation::Stop,
+            _ => glib::Propagation::Proceed,
+        }
+    });
+    bar.add_controller(keys);
 }

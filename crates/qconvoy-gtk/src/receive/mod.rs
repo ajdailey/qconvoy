@@ -179,7 +179,7 @@ pub fn build(gtk_app: &gtk4::Application, startup: Startup<ReceiveFields>) -> Rc
             i32::try_from(size.height).unwrap_or(640),
         );
     }
-    Actions::accelerators(Program::Receive, gtk_app);
+    Actions::accelerators(Program::Receive, gtk_app, &app.frame.window);
     let dispatcher = app.frame.dispatcher(label);
     let view = GtkReceiveView::new(Rc::downgrade(&app));
     let controller = ReceiveController::new(

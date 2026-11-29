@@ -62,7 +62,7 @@ creation inside `Workers`.
 |---|---|
 | Busy | add files and folders, queue text, key reads and writes, Test Connection, receiver start and stop, Generate and Export Key, Export and Import Profile, Export CLI Configuration, Check for Updates |
 | Progress | each session of a send batch (rows show progress) |
-| Upkeep | removing Text tab files, settings and profile writes, the check at startup, the watchdog thread, opening or stopping the debug log file |
+| Upkeep | removing Text tab files, settings and profile writes, the check at startup, the watchdog thread, opening or stopping the debug log file, creating the log folder for Open Log Folder |
 
 A running batch or receiver is not counted busy. Work stopped on its own runs
 on a `Run`, a child `Workers` owner: the batch, each row's delivery, the
@@ -236,7 +236,10 @@ calls `Logs::set_debug_file` on an upkeep worker: the first time it prunes
 `qconvoy-*.log` files older than 7 days, creates `<settings>/logs` and opens
 `<program>-<pid>.log` (owner-only on Unix), and QConvoy's crates then log at
 DEBUG there, others at INFO. Turning it off stops the writes and keeps the
-file open for the next toggle. Lines and the 10 MiB roll come from
+file open for the next toggle. Help > Open Log Folder creates
+`<settings>/logs` the same way on an upkeep worker before it opens it, so the
+folder opens before any log exists; a failure goes to the status line, as
+QLogg does. Lines and the 10 MiB roll come from
 `qconvoy_core::logfile`, shared with the CLI. The panic hook logs each panic
 with its thread and place.
 

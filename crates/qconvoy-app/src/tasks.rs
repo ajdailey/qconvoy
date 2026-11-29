@@ -79,11 +79,13 @@ pub enum Site {
     Watchdog,
     /// Help > Debug Log File: open the debug log file or stop writing it.
     LogFile,
+    /// Help > Open Log Folder: create the log folder before it opens.
+    LogFolder,
 }
 
 impl Site {
     /// Every site.
-    pub const ALL: [Site; 22] = [
+    pub const ALL: [Site; 23] = [
         Site::SendAddPaths,
         Site::SendQueueText,
         Site::SendReadKey,
@@ -106,6 +108,7 @@ impl Site {
         Site::UpdateCheckStartup,
         Site::Watchdog,
         Site::LogFile,
+        Site::LogFolder,
     ];
 
     /// What the operator sees while the site's work runs.
@@ -117,7 +120,8 @@ impl Site {
             | Site::SaveProfiles
             | Site::UpdateCheckStartup
             | Site::Watchdog
-            | Site::LogFile => Shows::Upkeep,
+            | Site::LogFile
+            | Site::LogFolder => Shows::Upkeep,
             Site::SendAddPaths
             | Site::SendQueueText
             | Site::SendReadKey
@@ -160,6 +164,7 @@ impl Site {
             Site::UpdateCheckStartup => "update-startup",
             Site::Watchdog => "watchdog",
             Site::LogFile => "log-file",
+            Site::LogFolder => "log-folder",
         }
     }
 }

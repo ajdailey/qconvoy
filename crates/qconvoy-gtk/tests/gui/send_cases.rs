@@ -116,15 +116,30 @@ pub fn menus_and_accelerators_cover_the_keymap() {
             assert!(gtk4::accelerator_parse(&text).is_some(), "{text}");
         }
     }
-    // Table keys and clipboard keys are not window accelerators.
+    // Table keys, clipboard keys and the keys `keys::bind` matches (function
+    // keys, Shift with a digit) are not window accelerators.
     for id in [
         "win.remove-selected",
         "win.delete-rows",
         "win.copy",
         "win.paste",
+        "win.theme::dark",
+        "win.user-guide",
+        "win.command-line-options",
+        "win.about",
     ] {
         assert!(f.gtk_app.accels_for_action(id).is_empty(), "{id}");
     }
+    // The main window carries the capture-phase key controller of `keys`.
+    let window: gtk4::Widget = f.app.frame.window.clone().upcast();
+    let captures = window
+        .observe_controllers()
+        .iter::<glib::Object>()
+        .filter_map(Result::ok)
+        .filter_map(|o| o.downcast::<gtk4::EventControllerKey>().ok())
+        .filter(|c| c.propagation_phase() == gtk4::PropagationPhase::Capture)
+        .count();
+    assert!(captures >= 1);
 }
 
 pub fn theme_switches_at_run_time_and_reinks_icons() {
@@ -268,6 +283,31 @@ pub fn context_keys_are_bound_and_open_the_menu() {
             );
         }
     }
+    // The field's own menu points at the caret: further right at the end of
+    // the text than at its start.
+    f.app.w.host.set_text("caret.example.test");
+    let text = f.app.w.host.delegate().unwrap().upcast::<gtk4::Widget>();
+    let mut xs = Vec::new();
+    for at in [0, -1] {
+        f.app.w.host.set_position(at);
+        pump(Duration::from_millis(20));
+        qconvoy_gtk::fieldmenu::popup_at_caret(&text);
+        let caret = qconvoy_gtk::fieldmenu::caret(&text).unwrap();
+        let menu = std::iter::successors(text.first_child(), |w| w.next_sibling())
+            .find_map(|w| w.downcast::<gtk4::PopoverMenu>().ok())
+            .unwrap();
+        assert!(menu.is_visible());
+        assert_eq!(menu.pointing_to(), (true, caret));
+        xs.push(caret.x());
+        menu.popdown();
+    }
+    assert!(xs[1] > xs[0] + 40, "{xs:?}");
+    // Each Tab stop of the empty table carries a name: the scrolled window
+    // takes a role GTK 4.14 names.
+    assert_eq!(
+        f.app.w.table_scroll.accessible_role(),
+        gtk4::AccessibleRole::Group
+    );
 }
 
 pub fn about_opens_with_the_program_icon() {
@@ -424,9 +464,10 @@ pub fn a_keyboard_move_announces_the_new_position() {
     pump(Duration::from_millis(20));
     assert_eq!(row_names(&f), ["b.txt", "a.txt", "c.txt"]);
     assert_eq!(f.app.frame.status.text(), "Moved to 2 of 3");
+    // GTK 4.14 exposes a Status-role label with an empty AT-SPI name.
     assert_eq!(
         f.app.frame.status.accessible_role(),
-        gtk4::AccessibleRole::Status
+        gtk4::AccessibleRole::Label
     );
 }
 

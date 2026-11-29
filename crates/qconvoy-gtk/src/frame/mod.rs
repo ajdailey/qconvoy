@@ -342,11 +342,7 @@ impl<C: FrameController> Frame<C> {
             }
             Request::ManageProfiles => manage::open(self),
             Request::ShowKeyText(key) => dialogs::show_key(&self.owner(), key),
-            Request::Announce(text) => {
-                self.status.set_text(&text);
-                self.status
-                    .update_property(&[gtk4::accessible::Property::Label(&text)]);
-            }
+            Request::Announce(text) => self.status.set_text(&text),
             Request::CloseWindow => {
                 // The close runs the ordered quit, which takes the controller;
                 // it must not run inside this controller call.

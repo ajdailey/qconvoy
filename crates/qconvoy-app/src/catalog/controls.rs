@@ -81,6 +81,10 @@ pub fn receive_control(c: ReceiveControl) -> (&'static str, &'static str) {
 pub fn part(p: Part) -> (&'static str, &'static str) {
     match p {
         Part::SendTable => ("Files to send", "Files in send order"),
+        Part::SendTabs => (
+            "What to send",
+            "The Files and Text tabs; Left and Right switch",
+        ),
         Part::TextField => ("Text to send", "Text sent as one file, up to 1 MiB"),
         Part::Details => ("Details", "The selected row"),
         Part::ReceivedLog => ("Received files", "Files landed since the receiver started"),

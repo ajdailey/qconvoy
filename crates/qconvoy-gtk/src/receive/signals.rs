@@ -9,7 +9,7 @@ use qconvoy_app::keymap::{CommandId, Program};
 use qconvoy_app::receive::ReceiveControl;
 
 use super::App;
-use crate::menus;
+use crate::fieldmenu;
 
 fn on(app: &Rc<App>, f: impl Fn(&Rc<App>) + 'static) -> impl Fn() + 'static {
     let weak: Weak<App> = Rc::downgrade(app);
@@ -120,6 +120,6 @@ pub fn connect(app: &Rc<App>) {
         Rc::clone(&f.run),
     );
     for field in [&w.bind, &w.port, &w.landing, &w.staging, &w.key] {
-        menus::text_context_keys(field);
+        fieldmenu::bind(field);
     }
 }

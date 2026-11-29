@@ -62,17 +62,27 @@ fn row_factory(keys_chars: i32) -> gtk4::SignalListItemFactory {
             keys.set_text(e.keys.as_deref().unwrap_or(""));
             keys.set_tooltip_text(e.keys.as_deref());
         }
-        line.update_property(&[gtk4::accessible::Property::Label(&e.name)]);
-        match e.enabled {
-            Ok(()) => {
-                line.remove_css_class("dim-label");
-                line.set_tooltip_text(None);
+        // A screen reader reads the list item's widget: it takes the name,
+        // the disabled reason as description and the disabled state. The
+        // state goes on from the next main-loop turn: set during the bind,
+        // GTK 4.14 fails assertions and the process ends (measured). A later
+        // bind's turn runs after an earlier one's, so the last bind wins.
+        item.set_accessible_label(&e.name);
+        let reason = e.enabled.err().map(catalog::reason);
+        item.set_accessible_description(reason.unwrap_or(""));
+        let disabled = reason.is_some();
+        let bound = line.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(row) = bound.upgrade().and_then(|l| l.parent()) {
+                row.update_state(&[gtk4::accessible::State::Disabled(disabled)]);
             }
-            Err(reason) => {
-                line.add_css_class("dim-label");
-                line.set_tooltip_text(Some(catalog::reason(reason)));
-            }
+        });
+        if disabled {
+            line.add_css_class("dim-label");
+        } else {
+            line.remove_css_class("dim-label");
         }
+        line.set_tooltip_text(reason);
     });
     factory
 }

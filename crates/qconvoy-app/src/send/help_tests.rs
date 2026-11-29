@@ -187,6 +187,45 @@ fn help_commands_issue_their_requests() {
 }
 
 #[test]
+fn open_log_folder_creates_the_folder_before_it_opens() {
+    let mut r = Rig::new(|_| {});
+    let logs = r.dir.path().join("logs");
+    assert!(!logs.exists());
+    r.c().command(CommandId::OpenLogFolder);
+    let d = Arc::clone(&r.d);
+    pump(&d, r.c(), SendController::handle, |c| {
+        c.view()
+            .rec
+            .requests
+            .iter()
+            .any(|q| matches!(q, Request::OpenFolder(p) if *p == logs))
+    });
+    assert!(logs.is_dir());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&logs).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+    // A file in the folder's place: the status line names the failure.
+    let mut r = Rig::new(|_| {});
+    std::fs::write(r.dir.path().join("logs"), b"in the way").unwrap();
+    r.c().command(CommandId::OpenLogFolder);
+    let d = Arc::clone(&r.d);
+    pump(&d, r.c(), SendController::handle, |c| {
+        c.view().rec.status.starts_with("Could not open")
+    });
+    assert!(
+        !r.c()
+            .view()
+            .rec
+            .requests
+            .iter()
+            .any(|q| matches!(q, Request::OpenFolder(_)))
+    );
+}
+
+#[test]
 fn the_palette_lists_controller_state_and_runs_only_enabled_entries() {
     let mut r = Rig::new(|_| {});
     let entries = r.c().palette(KeyForm::Windows);

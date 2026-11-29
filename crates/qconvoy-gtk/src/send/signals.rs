@@ -9,7 +9,7 @@ use gtk4::{gdk, gio};
 use qconvoy_app::keymap::{CommandId, Program};
 
 use super::{App, run_command};
-use crate::menus;
+use crate::fieldmenu;
 
 fn on(app: &Rc<App>, f: impl Fn(&Rc<App>) + 'static) -> impl Fn() + 'static {
     let weak: Weak<App> = Rc::downgrade(app);
@@ -117,7 +117,7 @@ pub fn connect(app: &Rc<App>) {
         w.key.upcast_ref(),
         w.text.upcast_ref(),
     ] {
-        menus::text_context_keys(field);
+        fieldmenu::bind(field);
     }
 }
 

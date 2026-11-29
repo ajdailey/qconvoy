@@ -11,9 +11,11 @@
 
 pub mod about;
 pub mod dialogs;
+pub mod fieldmenu;
 pub mod frame;
 pub mod help;
 pub mod icons;
+pub mod keys;
 pub mod lifecycle;
 pub mod manage;
 pub mod menus;

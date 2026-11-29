@@ -25,7 +25,9 @@ crate and its binaries are empty.
 | `manage` | File > Manage Profiles |
 | `shell` | `Shell`: the controller slot and the watchdog `Runner` every handler goes through |
 | `wake` | `Waker` and `GlibDispatcher`, the path from a worker to the main loop |
-| `menus` | Menu bar, context menus, window actions, accelerators, table and text-field keys |
+| `menus` | Menu bar, context menus, window actions, accelerators, table keys |
+| `keys` | Window keys GTK's accelerators match wrongly: function keys, Shift with a digit |
+| `fieldmenu` | A text field's menu on Shift+F10 and the Menu key, at the caret |
 | `dialogs` | The dialog window helper, the `Ask` dialogs, Show Key, text windows |
 | `about` | About and the update dialog |
 | `help`, `palette` | Show Log, Keyboard Shortcuts; the command palette |
@@ -80,20 +82,41 @@ command, so a new one does not build without a handler. A check item (Debug
 Log File, Receive at Startup) is a stateful action whose state only the
 controller's render sets; the Receive at Startup check box shows that action.
 
-A window-scope key is an application accelerator. Cut, Copy, Paste and Select
-All act on the focused field through its own `clipboard.*` and
-`selection.select-all` actions and are not bound, so a text field keeps its
-keys; table-scope keys (Delete, Shift+Delete, the Alt moves) sit in the
-table's own shortcut controller. The menu shows those keys through the item's
-`accel` attribute.
+A window-scope key is an application accelerator, except the keys `keys`
+matches. Cut, Copy, Paste and Select All act on the focused field through its
+own `clipboard.*` and `selection.select-all` actions and are not bound, so a
+text field keeps its keys; table-scope keys (Delete, Shift+Delete, the Alt
+moves) sit in the table's own shortcut controller. The menu shows those keys
+through the item's `accel` attribute.
+
+GTK 4 matches an accelerator against the event's keysym with the modifiers
+the keymap consumed removed (measured on GTK 4.14, X11 and Wayland):
+
+| Keys | Event | GTK accelerator match |
+|---|---|---|
+| Ctrl+Shift+1 to 3 (theme) | keysym `exclam`, `at`, `numbersign`, Shift consumed | `<Control>at`; never `<Shift><Control>2` |
+| Ctrl+F1 on Wayland (key type `CTRL+ALT`) | keysym `F1`, Ctrl consumed | `F1` and `<Control>F1` both; the first registered runs |
+
+`keys::bind` therefore matches function keys and Shift with a key that is not
+a letter itself, in a capture-phase key controller on the main window: the
+held Shift, Ctrl and Alt must equal the command's exactly, and the keysym or
+the key's unshifted keysym must be the command's key. A disabled action lets
+the key pass. GDK's X11 backend does not report Ctrl consumed on F1 with the
+same key type (measured under Xvfb), so the second row is Wayland only.
 
 Shift+F10 and the Menu key are bound explicitly; GTK 4 delivers no
 context-menu key event. On the Send table and the Received log they open the
 row menu below the focused row at the left edge of its first text, or at the
-table's top left without a focused row; on each text field they run GTK's
-`menu.popup`, which on GTK 4.14 opens below the field at its left edge, not at
-the caret (measured by `scripts/gui-check`). A right click opens the menu at the
-pointer after selecting the row under it.
+table's top left without a focused row. On each text field `fieldmenu` binds
+them in the capture phase, since the text widget binds both to its own popup,
+runs the widget's `menu.popup`, and points the opened menu at the caret
+rectangle (`Text::compute_cursor_extents`, or the `TextView` insert mark), so
+it opens below the caret. A right click opens the menu at the pointer after
+selecting the row under it.
+
+Escape on the menu bar with no menu open returns the focus to the control
+focused before F10 or a mnemonic moved it to the bar; GTK leaves it on the
+bar.
 
 Plan row "Icons and menus" takes this form on GTK: menu items carry no icon,
 since GTK 4's popover menus show none beside a labeled item, and the UI icons
@@ -113,7 +136,10 @@ controller's `manage_profile`; each button's state comes from
 while it renders. Help > Command Line Options shows `catalog::command_line_help`.
 Help > User Guide opens `guide.html` beside the binary; no build ships it yet,
 and the status line then reads "The user guide is not installed: <path>"
-(measured under Xvfb).
+(measured under Xvfb). The command palette names each list item and gives a
+disabled entry its reason as description and the disabled state; the state
+is set from the next main-loop turn, since setting it during the bind fails
+GTK 4.14 assertions and ends the process (measured).
 
 ## Send table row drag
 
@@ -166,13 +192,10 @@ and runs a non-unique `GtkApplication`:
 
 ## Portable mode
 
-In portable and `--settings` mode `launch::confine_caches` sets
-`MESA_SHADER_CACHE_DIR` to `<settings>/cache/mesa` and
-`__GL_SHADER_DISK_CACHE_PATH` to `<settings>/cache/nvidia` before GTK starts,
-unless the environment sets them. The write goes through
-`qconvoy_sys::env`, which refuses once a second thread runs. Measured under
-Xvfb with an empty home directory, both programs and both modes: without it
-Mesa writes `~/.cache/mesa_shader_cache`; with it nothing under the home
+`frame::run` calls `launch::confine_caches` before GTK starts
+([qconvoy-app, Settings and profiles](../qconvoy-app/README.md#settings-and-profiles)).
+Measured under Xvfb with an empty home directory, both programs and both
+modes: without it Mesa writes `~/.cache/mesa_shader_cache`; with it nothing under the home
 directory except an empty `~/.config/ibus/bus` directory, which the IBus
 input method module creates and which stays, since turning the module off
 removes input methods. The dconf client touches `$XDG_RUNTIME_DIR/dconf/user`
@@ -192,13 +215,22 @@ panicked or GTK failed.
 ## Accessibility
 
 Each control has the accessible name and description of `labels::label` and
-the tooltip of `labels::tooltip` in GTK's key form. A field is labeled by its
-visible label. `gtk_accessible_announce` needs GTK 4.14, above the floor, so
-an announcement ("Moved to 3 of 12", "Received report.pdf") sets the status
-line, whose accessible role is Status, and its accessible label. GTK 4.14
-exposes no AT-SPI name for the Status role: the name-change event carries an
-empty name and the label emits no text event (measured by
-`scripts/gui-check`), so a screen reader receives no announcement text.
+the tooltip of `labels::tooltip` in GTK's key form; a disabled control's
+description is its reason, as its tooltip. A field is labeled by its visible
+label. The scrolled windows of the Send table and the Received log hold the
+Tab stop while the table has no row; they take the Group role and the
+table's name, since GTK 4.14 exposes no name for a scrolled window's default
+role. The Send notebook carries the name "What to send".
+
+`gtk_accessible_announce` needs GTK 4.14, above the floor, so an announcement
+("Moved to 3 of 12", "Received report.pdf") sets the status line. The status
+line has the Label role and no accessible label of its own: its name is its
+text, and each change reaches AT-SPI once as an `accessible-name` event with
+the text. Measured on GTK 4.14 with AT-SPI events: the Label, Log, Alert and
+Text Box roles carry the text, the Status role an empty name, and no label
+role emits a text event. Orca 46 speaks a name change only for the focused
+object (`default.onNameChanged`), so it does not speak the status line
+(measured against `qconvoy-send`, speech logged).
 
 ## Long lists
 
@@ -229,14 +261,14 @@ with the X11 backend, and without a display it prints the reason and passes.
 |---|---|
 | `the_watchdog_starts_after_the_first_frame` | Runs first, since only the process's first window pays the one-time cost: a normal start logs no probe stall WARN; a 300 ms block of the main loop after start logs one. Fails when the watchdog starts with the window (measured) |
 | `enablement_renders_from_the_controller` | Send's sensitivity and disabled-reason tooltip follow the controller as fields change; an enabled tooltip carries GTK keys |
-| `menus_and_accelerators_cover_the_keymap` | Every keymap command has its action; every window-scope key is its accelerator; table and clipboard keys are not |
+| `menus_and_accelerators_cover_the_keymap` | Every keymap command has its action; every window-scope key is its accelerator; table, clipboard and `keys` keys are not, and the window has the capture-phase key controller |
 | `theme_switches_at_run_time_and_reinks_icons` | `win.theme` dark and light set GTK's dark preference, the icon ink and the radio state |
 | `busy_cursor_follows_the_busy_count_and_rows_render` | A key read blocked on a FIFO shows the busy cursor with Cancel enabled; an add renders a row, the status line and the Details panel |
 | `escape_in_a_search_field_closes_its_window` | Stop-search (Escape in the field) closes the Command Palette and Keyboard Shortcuts |
-| `context_keys_are_bound_and_open_the_menu` | The table binds Shift+F10, Menu and the table keys, and the Menu shortcut opens the row menu; the text fields bind Shift+F10 and Menu |
+| `context_keys_are_bound_and_open_the_menu` | The table binds Shift+F10, Menu and the table keys, and the Menu shortcut opens the row menu; the text fields bind Shift+F10 and Menu, and the field's menu points at the caret at the start and the end of the text; the table's scrolled window has the Group role |
 | `about_opens_with_the_program_icon` | The window's icon name is `qconvoy`; About opens modal with the same icon and the program image from the GResource |
 | `row_drag_moves_rows_through_the_controller` | A `RowDrag` drop moves the row and announces its position; the drop position follows the row halves, row padding included; dropped files queue at the drop position; another value is refused |
-| `a_keyboard_move_announces_the_new_position` | Move Down moves the row and sets "Moved to 2 of 3" on the Status-role line |
+| `a_keyboard_move_announces_the_new_position` | Move Down moves the row and sets "Moved to 2 of 3" on the Label-role status line |
 | `the_table_menu_opens_below_the_focused_row` | Shift+F10 points the menu at the focused row's text edge and bottom |
 | `two_hundred_profiles_open_without_a_stall` | Prints the long-list times above and fails past 250 ms |
 | `receive_fields_and_enablement_render_from_the_controller` | Receive's fields, staging placeholder and reset (keys in the capture phase), disabled reasons, the key read enabling Receive, the Receive at Startup check box and action |

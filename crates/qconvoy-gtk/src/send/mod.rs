@@ -183,7 +183,7 @@ pub fn build(gtk_app: &gtk4::Application, startup: Startup<SendFields>) -> Rc<Ap
             i32::try_from(size.height).unwrap_or(640),
         );
     }
-    Actions::accelerators(Program::Send, gtk_app);
+    Actions::accelerators(Program::Send, gtk_app, &app.frame.window);
     let dispatcher = app.frame.dispatcher(label);
     let view = GtkSendView::new(Rc::downgrade(&app));
     let controller = SendController::new(view, startup, dispatcher, Arc::new(CoreSend));

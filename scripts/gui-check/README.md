@@ -100,8 +100,13 @@ Manage Profiles rename, export, delete and import.
 - The GTK file chooser's location field completes inline; `gc_choose`
   presses Delete before Enter so a folder path is not extended.
 - Contrast takes the commonest color in a label's box as its background
-  and the pixel farthest from it in luminance as its text color; labels of
-  disabled controls are skipped.
+  and the pixel farthest from it in luminance as its text color. The 4.5:1
+  target applies to normal-weight text: labels of disabled controls, text
+  of another weight (column headers) and the labels styled `dim-label`
+  (listed by text in `cc_contrast`, since AT-SPI does not expose a style
+  class) keep GTK's styling and are skipped.
+- The status line is found as the label described "What the program is
+  doing"; its name is its text.
 - The busy cursor is read by name on X11 (XFixes) and compared by pixels
   with the idle cursor on Wayland.
 - Not checked: look and feel, Check for Updates (it connects to GitHub),

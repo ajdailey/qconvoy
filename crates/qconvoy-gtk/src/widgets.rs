@@ -2,6 +2,7 @@
 //! field labels, rows of widgets.
 
 use gtk4::prelude::*;
+use qconvoy_app::catalog;
 use qconvoy_app::enablement::Enabled;
 use qconvoy_app::keymap::{KeyForm, Program};
 use qconvoy_app::labels::{self, Control};
@@ -49,13 +50,18 @@ pub fn set_text(entry: &gtk4::Entry, text: &str) {
     }
 }
 
-/// Renders `control`'s enabled state on `widget`: its sensitivity, and the
+/// Renders `control`'s enabled state on `widget`: its sensitivity, the
 /// tooltip of `labels::tooltip` (the disabled reason, or the hint with GTK
-/// keys).
+/// keys), and the accessible description (the reason, or the hint).
 pub fn render(widget: &gtk4::Widget, program: Program, control: Control, enabled: Enabled) {
     widget.set_sensitive(enabled.is_ok());
     let tip = labels::tooltip(program, control, KeyForm::Gtk, enabled);
     if widget.tooltip_text().as_deref() != Some(tip.as_str()) {
         widget.set_tooltip_text(Some(&tip));
+        let description = match enabled {
+            Ok(()) => labels::label(control).hint,
+            Err(reason) => catalog::reason(reason),
+        };
+        widget.update_property(&[gtk4::accessible::Property::Description(description)]);
     }
 }

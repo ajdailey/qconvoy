@@ -9,7 +9,7 @@ PX=$GC_DIR/pixels.py
 cc_window_luma() {
     local shot x y w h
     shot=$(gc_shot "$1")
-    read -r x y w h < <(probe rect --app "$GC_APP" --title "$GC_TITLE" --role "status bar")
+    read -r x y w h < <(probe rect --app "$GC_APP" --title "$GC_TITLE" "${GC_STATUS[@]}")
     "$PX" luma "$shot" "$x" "$y" "$((w / 2))" "$h"
 }
 
@@ -199,10 +199,13 @@ cc_accelerators() {
     cc_accel ctrl+j launched "$GC_SETTINGS/logs"
     cc_accel ctrl+shift+j launched "$GC_SETTINGS"
     cc_accel ctrl+shift+b launched "https://"
-    cc_accel ctrl+shift+2 theme dark
+    # Each theme key from the other state; System follows the private
+    # dconf color scheme, which is light here.
     cc_theme_menu l
     cc_accel ctrl+shift+2 theme dark
     cc_accel ctrl+shift+1 theme light
+    cc_accel ctrl+shift+2 theme dark
+    cc_accel ctrl+shift+3 theme light
     cc_theme_menu l
     cc_accel ctrl+equal zoom in
     cc_accel ctrl+minus zoom out
@@ -411,8 +414,11 @@ for r, n, d, flags, rect, top in fwd:
     if not n:
         problems.append(f"unnamed stop {r} at {rect}")
 # Reading order: a stop more than half a row above the one before it starts
-# a new pass only at the wrap to the first control.
+# a new pass only at the wrap to the top left control.
+top_left = min((rect for *_, rect, _ in fwd), key=lambda q: (q[1], q[0]))
 for (r0, n0, _, _, a, _), (r1, n1, _, _, b, _) in zip(fwd, fwd[1:-1]):
+    if b == top_left:
+        continue
     above = b[1] + b[3] / 2 < a[1] - 4
     same_row_left = abs(b[1] - a[1]) <= 4 and b[0] < a[0]
     if above or same_row_left:
@@ -452,8 +458,9 @@ cc_names_roles() {
 # The palette lists entries for cfu; a disabled entry (Cancel or Stop
 # while idle) carries its reason where a screen reader reads it.
 cc_palette() {
-    local f=$GC_OUT/$GC_SERVER/$GC_PROG-palette.txt word=cancel reason="Nothing is running" hits
-    [[ $GC_PROG == receive ]] && word=stop reason="The receiver is not running"
+    local f=$GC_OUT/$GC_SERVER/$GC_PROG-palette.txt word=cancel name=Cancel
+    local reason="Nothing is running" row
+    [[ $GC_PROG == receive ]] && word=stop name=Stop reason="The receiver is not running"
     inp key ctrl+shift+p
     gc_wait_top "Command Palette" 5 || {
         gc_result "palette filter cfu" FAIL "" "no palette"
@@ -472,13 +479,14 @@ cc_palette() {
     inp type "$word"
     sleep 1
     gc_shot "$GC_PROG-palette-disabled" >/dev/null
-    hits=$(GC_SCAN=$reason probe scan --app "$GC_APP" | grep "^Command Palette")
-    if [[ -n $hits ]]; then
-        gc_result "a disabled palette entry exposes its reason" PASS "" "$hits"
+    # The entry's list item: its name, the reason as description, and no
+    # sensitive state.
+    row=$(probe find --app "$GC_APP" --title "Command Palette" --role "list item" --name "$name")
+    if [[ $(cut -f3 <<<"$row") == "$reason" && $(cut -f4 <<<"$row") != *sensitive* ]]; then
+        gc_result "a disabled palette entry exposes its reason" PASS "" "$(cut -f1-4 <<<"$row")"
     else
         gc_result "a disabled palette entry exposes its reason" FAIL \
-            "$GC_OUT/$GC_SERVER/$GC_PROG-palette-disabled.png" \
-            "drawn dim with tooltip \"$reason\"; AT-SPI shows the entry sensitive with no name, description or reason"
+            "$GC_OUT/$GC_SERVER/$GC_PROG-palette-disabled.png" "list item: ${row:-none}"
     fi
     inp key Escape
     if gc_wait_top_gone "Command Palette" 2; then
@@ -603,11 +611,22 @@ import sys
 sys.path.insert(0, __import__("os").environ["GC_DIR"])
 import probe
 
+from gi.repository import Atspi
+
+# The labels styled dim-label (catalog DROP_HINT, NO_OPEN_HINT and
+# received_cap); AT-SPI does not expose a style class. Dim text keeps GTK's
+# styling and is exempt, as is text of another weight (column headers).
+DIM = ("Drop files and folders here", "Received files are not opened from here")
+
 app, title = sys.argv[1], sys.argv[2]
 ox, oy = probe.origin(title)
 for a in probe.find_all(app, None, "label", title):
     r, n, _ = probe.info(a)
     if not n or not (probe.text_of(a) or "").strip() or not probe.has(a, probe.S.SENSITIVE):
+        continue
+    if n in DIM or n.endswith(" max"):
+        continue
+    if Atspi.Text.get_default_attributes(a).get("weight", "400") != "400":
         continue
     # Inside a disabled control, a label is inactive text, exempt from the
     # contrast minimum.

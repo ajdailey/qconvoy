@@ -92,9 +92,10 @@ pub fn accel(keys: Keys) -> String {
     out
 }
 
-/// True when the command's keys are bound as an application accelerator.
+/// True when the command's keys are bound as an application accelerator;
+/// [`crate::keys`] matches the keys GTK's accelerators miss.
 pub fn is_accelerator(c: &Command) -> bool {
-    c.keys.is_some()
+    c.keys.is_some_and(|k| !crate::keys::needs_own_match(k))
         && c.scope == Scope::Window
         && !matches!(
             c.id,
@@ -227,8 +228,14 @@ impl Actions {
         }
     }
 
-    /// Registers the window-scope accelerators of `program` on `app`.
-    pub fn accelerators(program: Program, app: &gtk4::Application) {
+    /// Registers the window-scope accelerators of `program` on `app` and
+    /// binds the keys [`crate::keys`] matches on `window`.
+    pub fn accelerators(
+        program: Program,
+        app: &gtk4::Application,
+        window: &gtk4::ApplicationWindow,
+    ) {
+        crate::keys::bind(program, window);
         for c in keymap::commands(program) {
             if let (true, Some(keys)) = (is_accelerator(&c), c.keys) {
                 let name = format!("win.{}", action_name(c.id));
@@ -291,32 +298,6 @@ pub fn table_shortcuts(program: Program, run: Rc<dyn Fn(CommandId)>) -> gtk4::Sh
 
 /// The keyboard triggers of a context menu.
 pub const CONTEXT_KEYS: [&str; 2] = ["<Shift>F10", "Menu"];
-
-/// Binds Shift+F10 and the Menu key on `field` to open its own context
-/// menu at the caret (GTK's `menu.popup` on the text widget). GTK 4 sends
-/// no context-menu key event of its own to rely on.
-pub fn text_context_keys(field: &impl IsA<gtk4::Widget>) {
-    let target: gtk4::Widget = match field.dynamic_cast_ref::<gtk4::Editable>() {
-        Some(e) => e
-            .delegate()
-            .map_or_else(|| field.clone().upcast(), |d| d.upcast()),
-        None => field.clone().upcast(),
-    };
-    let controller = gtk4::ShortcutController::new();
-    for trigger in CONTEXT_KEYS {
-        let on = target.downgrade();
-        controller.add_shortcut(gtk4::Shortcut::new(
-            gtk4::ShortcutTrigger::parse_string(trigger),
-            Some(gtk4::CallbackAction::new(move |_, _| {
-                if let Some(t) = on.upgrade() {
-                    let _ = t.activate_action("menu.popup", None);
-                }
-                glib::Propagation::Stop
-            })),
-        ));
-    }
-    field.add_controller(controller);
-}
 
 #[cfg(test)]
 mod tests {

@@ -168,7 +168,13 @@ impl Widgets {
         }
         describe(&table, Control::Part(Part::ReceivedLog));
         let context = crate::table::context_menu(Program::Receive, &CONTEXT, &table);
-        let table_scroll = gtk4::ScrolledWindow::new();
+        // With no row the scrolled window takes the Tab stop in the log's
+        // place, so it carries the log's name; GTK 4.14 exposes no name
+        // for its default role.
+        let table_scroll = gtk4::ScrolledWindow::builder()
+            .accessible_role(gtk4::AccessibleRole::Group)
+            .build();
+        describe(&table_scroll, Control::Part(Part::ReceivedLog));
         table_scroll.set_child(Some(&table));
         table_scroll.set_vexpand(true);
         let heading = gtk4::Label::new(Some(catalog::RECEIVED_HEADING));

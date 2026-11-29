@@ -119,6 +119,8 @@ pub enum BaseEvent<F> {
     Exported(Result<PathBuf, String>),
     /// An export file was read.
     Imported(Result<(Profile<F>, Vec<String>), String>),
+    /// The log folder exists, or the reason it could not be created.
+    LogFolder(Result<PathBuf, String>),
 }
 
 /// A dialog in flight about profiles.

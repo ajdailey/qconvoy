@@ -173,7 +173,13 @@ impl Widgets {
         table.append_column(&progress_column());
         describe(&table, Control::Part(Part::SendTable));
         let context = crate::table::context_menu(Program::Send, &CONTEXT, &table);
-        let table_scroll = gtk4::ScrolledWindow::new();
+        // With no row the scrolled window takes the Tab stop in the table's
+        // place, so it carries the table's name; GTK 4.14 exposes no name
+        // for its default role.
+        let table_scroll = gtk4::ScrolledWindow::builder()
+            .accessible_role(gtk4::AccessibleRole::Group)
+            .build();
+        describe(&table_scroll, Control::Part(Part::SendTable));
         table_scroll.set_child(Some(&table));
         table_scroll.set_vexpand(true);
         let drop_line = drag::drop_line();
@@ -227,6 +233,7 @@ impl Widgets {
         tabs.append_page(&files, Some(&gtk4::Label::new(Some(catalog::TAB_FILES))));
         tabs.append_page(&text_page, Some(&gtk4::Label::new(Some(catalog::TAB_TEXT))));
         tabs.set_vexpand(true);
+        describe(&tabs, Control::Part(Part::SendTabs));
 
         let details = gtk4::Label::new(None);
         details.set_xalign(0.0);

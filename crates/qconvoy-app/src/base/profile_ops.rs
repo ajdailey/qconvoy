@@ -12,7 +12,7 @@ use crate::fields::Fields;
 use crate::keymap::CommandId;
 use crate::profiles::{self, ProfileError, ProfileId};
 use crate::tasks::Site;
-use crate::view::{Answer, Ask, FileKind, WindowView};
+use crate::view::{Answer, Ask, FileKind, Request, WindowView};
 
 impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
     /// Applies a shared worker result.
@@ -29,7 +29,10 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
                 let text = catalog::exported(&escape::path(&path));
                 self.set_status(view, text);
             }
-            BaseEvent::Exported(Err(e)) | BaseEvent::Imported(Err(e)) => self.fail(view, e),
+            BaseEvent::Exported(Err(e))
+            | BaseEvent::Imported(Err(e))
+            | BaseEvent::LogFolder(Err(e)) => self.fail(view, e),
+            BaseEvent::LogFolder(Ok(dir)) => view.request(Request::OpenFolder(dir)),
             BaseEvent::Imported(Ok((profile, warnings))) => {
                 warnings.iter().for_each(|w| warn!("{w}"));
                 let name = profile.name.clone();

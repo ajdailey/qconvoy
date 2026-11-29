@@ -189,7 +189,11 @@ pub fn refresh<C: FrameController>(frame: &Rc<Frame<C>>) {
     let manage = frame.manage.borrow();
     let Some(m) = manage.as_ref() else { return };
     for ((_, b), state) in m.buttons.iter().zip(states) {
-        b.set_sensitive(state.is_ok());
-        b.set_tooltip_text(state.err().map(catalog::reason));
+        let reason = state.err().map(catalog::reason);
+        b.set_sensitive(reason.is_none());
+        b.set_tooltip_text(reason);
+        b.update_property(&[gtk4::accessible::Property::Description(
+            reason.unwrap_or(""),
+        )]);
     }
 }

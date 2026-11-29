@@ -4,9 +4,11 @@
 use std::sync::Arc;
 
 use log::{info, warn};
+use qconvoy_core::{escape, logfile};
 
 use super::{Base, Purpose};
 use crate::about::{About, ISSUES_URL};
+use crate::catalog;
 use crate::enablement::{Enabled, Reason};
 use crate::fields::Fields;
 use crate::keymap::CommandId;
@@ -29,7 +31,7 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             CommandId::OpenSettingsFolder => {
                 view.request(Request::OpenFolder(self.settings.dir.clone()))
             }
-            CommandId::OpenLogFolder => view.request(Request::OpenFolder(self.settings.log_dir())),
+            CommandId::OpenLogFolder => self.open_log_folder(view),
             CommandId::ReportIssue => view.request(Request::OpenUrl(ISSUES_URL.to_string())),
             CommandId::CheckForUpdates => self.check_updates(view, true),
             CommandId::About => {
@@ -40,6 +42,21 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             other => return self.view_command(view, other),
         }
         true
+    }
+
+    /// Creates the log folder on a worker (owner-only on Unix), then opens
+    /// it; a failure goes to the status line. No log exists before the
+    /// debug log file is first turned on.
+    fn open_log_folder(&mut self, view: &mut dyn WindowView) {
+        let dir = self.settings.log_dir();
+        let wrap = self.wrap;
+        let started = self.tasks.start(Site::LogFolder, None, move |_| {
+            let made = logfile::create_dir(&dir)
+                .map(|()| dir.clone())
+                .map_err(|e| catalog::open_failed(&escape::path(&dir), &e.to_string()));
+            Some(wrap(super::BaseEvent::LogFolder(made)))
+        });
+        self.started(view, started);
     }
 
     /// Opens or stops the debug log file on a worker, per the setting.
