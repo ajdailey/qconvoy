@@ -3,7 +3,7 @@
 
 use super::{SenderAction, SenderMachine, SenderState, SessionEnd, UsageError};
 use crate::deadline::{Deadline, DeadlineKind};
-use crate::frame::{Disposition, Frame, Offer};
+use crate::frame::{Disposition, Frame, FrameType, Offer};
 use crate::key::Psk;
 use crate::noise::{Handshake, Role, Transport};
 use crate::preamble::{
@@ -32,6 +32,8 @@ enum Phase {
 pub struct SenderSession {
     versions: VersionRange,
     phase: Phase,
+    /// The plaintext of the `DATA` frame being sealed, reused across chunks.
+    plain: Vec<u8>,
 }
 
 impl SenderSession {
@@ -41,6 +43,7 @@ impl SenderSession {
         let session = SenderSession {
             versions,
             phase: Phase::Preamble(psk, preamble),
+            plain: Vec::new(),
         };
         (session, preamble)
     }
@@ -148,9 +151,18 @@ impl SenderSession {
         self.send(|m| m.offer(offer))
     }
 
-    /// Seals the next `DATA`; see [`SenderMachine::data`].
-    pub fn data(&mut self, chunk: &[u8]) -> Result<Vec<u8>, UsageError> {
-        self.send(|m| m.data(chunk))
+    /// Seals the next `DATA` into `wire`, replacing its content; see
+    /// [`SenderMachine::data`]. Reusing `wire` and the session's plaintext
+    /// buffer keeps the chunk loop free of per-chunk allocations.
+    pub fn data(&mut self, chunk: &[u8], wire: &mut Vec<u8>) -> Result<(), UsageError> {
+        let Phase::Sealed(t, machine) = &mut self.phase else {
+            return Err(UsageError("session not established"));
+        };
+        machine.next_data(chunk.len())?;
+        self.plain.clear();
+        self.plain.push(FrameType::Data.byte());
+        self.plain.extend_from_slice(chunk);
+        t.seal_into(&self.plain, wire).map_err(|e| UsageError(e.0))
     }
 
     /// Seals `DIGEST`; see [`SenderMachine::digest`].

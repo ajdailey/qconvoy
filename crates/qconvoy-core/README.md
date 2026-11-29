@@ -19,7 +19,7 @@ Windows for key-file ACLs and file identity.
 | `receiver` | `Receiver::bind` and `start`: directories, recovery, pruning, the accept loop, connection and session limits |
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
-| `staging` | `Staging`: chunk writes, the sync every 512 chunks, the resume record, the incremental hash; `prefix_intact` |
+| `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 512 chunks and the resume record update on the file's sync thread |
 | `landing` | The landing thread: create-only placement, the landed record, crash recovery; `probe` chooses the placement mode |
 | `records` | Landed, resume and landing records, one checked text file per id, and pruning |
 | `sender` | `send`: items over N sessions, retry with backoff, outcomes and events |
@@ -50,7 +50,8 @@ and a panic is recorded by name (`take_panicked`).
 | Thread | Count | Waits on |
 |---|---|---|
 | `accept` | 1 | the socket, polled each 50 ms tick, and the cancel token |
-| `session-N` | one per connection | its socket (one tick per read), the registry slot of its id, the reply of the landing thread |
+| `session-N` | one per connection | its socket (one tick per read), the registry slot of its id, the previous staging sync when the next is due, the reply of the landing thread |
+| `staging-sync` | one per open staging file | its sync requests; it ends when the staging file closes, and the close waits for it |
 | `landing` | 1 | the job queue; it ends when every job sender is dropped |
 | `send-N` | `SenderSettings::sessions` | its socket and the backoff wait |
 | `prefix-hash` | one per resumed transfer | the source file |
@@ -63,9 +64,17 @@ The receiver session thread hashes chunks as they arrive. For a resumed
 transfer it hashes the staged prefix back from the file in 8 MiB slices between
 reads (`Staging::catch_up`), and new chunks are hashed from the file until the
 catch-up reaches them. After `DIGEST` the session thread finishes any remaining
-catch-up, compares the hash and syncs the staging file; the landing thread then
-places the file and records the id. Hashing and the final sync run in
-parallel across sessions; only placement is serialized.
+catch-up, compares the hash, waits for the sync in flight and syncs the staging
+file; the landing thread then places the file and records the id. Hashing and
+the final sync run in parallel across sessions; only placement is serialized.
+
+Every 512 chunks the session thread hands the written chunk count to the
+staging file's `staging-sync` thread and keeps reading its socket. That thread
+runs `sync_data`, then writes the resume record with the count. At most one
+sync is in flight: the next request waits for the previous one. A failed sync
+fails the next chunk write or the next tick with `STAGING_FAILED`. Closing a
+staging file waits for its sync in flight, so a displaced session's record write
+cannot follow the new session's `Staging::begin`.
 
 ## Displacement
 

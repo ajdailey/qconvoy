@@ -1,5 +1,9 @@
 //! The staging file of one transfer: chunk writes, periodic sync, the resume
 //! record and the incremental BLAKE3 hash.
+//!
+//! The periodic sync and its resume record run on the file's sync thread
+//! ([`sync`]), so the session thread keeps reading its socket while the disk
+//! flushes.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -10,6 +14,12 @@ use qconvoy_proto::receiver::Transfer;
 
 use crate::clock::now_ms;
 use crate::records::{Records, ResumeEntry};
+use crate::workers::Workers;
+
+mod sync;
+
+#[cfg(test)]
+mod tests;
 
 /// Bytes of resumed prefix [`Staging::catch_up`] hashes per call.
 pub const CATCH_UP_SLICE: u64 = 8 * 1024 * 1024;
@@ -22,18 +32,18 @@ pub struct Staging {
     records: Records,
     id: MessageId,
     size: u64,
-    offered_name: Vec<u8>,
     file: File,
     written: u64,
-    confirmed: u64,
     hasher: blake3::Hasher,
     hashed: u64,
+    syncer: sync::Syncer,
 }
 
 impl Staging {
     /// Opens the staging file of `t` at its first chunk, truncating anything
-    /// past it, and records the confirmed count as `t.first_chunk`.
-    pub fn begin(records: &Records, t: &Transfer) -> io::Result<Staging> {
+    /// past it, records the confirmed count as `t.first_chunk`, and starts
+    /// the file's sync thread on `workers`.
+    pub fn begin(records: &Records, t: &Transfer, workers: &Workers) -> io::Result<Staging> {
         let path = records.staging_file(t.id);
         let mut file = crate::durable::open_or_create(&path)?;
         // A resume past the last chunk starts at the file size, not the
@@ -41,56 +51,53 @@ impl Staging {
         let start = t.first_chunk.saturating_mul(CHUNK_SIZE).min(t.size);
         file.set_len(start)?;
         file.seek(SeekFrom::Start(start))?;
-        let staging = Staging {
-            records: records.clone(),
+        let entry = ResumeEntry {
             id: t.id,
             size: t.size,
             offered_name: t.offered_name.clone(),
+            confirmed: t.first_chunk,
+            touched_ms: now_ms(),
+        };
+        records.put_resume(&entry)?;
+        let syncer = sync::Syncer::start(workers, records, file.try_clone()?, entry)?;
+        Ok(Staging {
+            records: records.clone(),
+            id: t.id,
+            size: t.size,
             file,
             written: t.first_chunk,
-            confirmed: t.first_chunk,
             hasher: blake3::Hasher::new(),
             hashed: 0,
-        };
-        staging.put_record()?;
-        Ok(staging)
-    }
-
-    fn put_record(&self) -> io::Result<()> {
-        self.records.put_resume(&ResumeEntry {
-            id: self.id,
-            size: self.size,
-            offered_name: self.offered_name.clone(),
-            confirmed: self.confirmed,
-            touched_ms: now_ms(),
+            syncer,
         })
     }
 
-    /// Writes chunk `index`, which must be the next one, and syncs every
-    /// [`SYNC_INTERVAL_CHUNKS`] chunks and after the last.
+    /// Writes chunk `index`, which must be the next one, and requests a sync
+    /// every [`SYNC_INTERVAL_CHUNKS`] chunks and after the last. A request
+    /// waits for the previous sync, so at most one is in flight. A failed sync
+    /// fails the next call.
     pub fn stage(&mut self, index: u64, data: &[u8]) -> io::Result<()> {
         if index != self.written {
             return Err(io::Error::other("chunk out of order"));
         }
+        self.syncer.check()?;
         self.file.write_all(data)?;
         if self.hashed == index.saturating_mul(CHUNK_SIZE) {
             self.hasher.update(data);
             self.hashed = self.hashed.saturating_add(len_u64(data.len()));
         }
         self.written = self.written.saturating_add(1);
-        if self.written.saturating_sub(self.confirmed) >= SYNC_INTERVAL_CHUNKS
+        if self.written.saturating_sub(self.syncer.requested()) >= SYNC_INTERVAL_CHUNKS
             || self.written == chunk_count(self.size)
         {
-            self.sync()?;
+            self.syncer.request(self.written)?;
         }
         Ok(())
     }
 
-    /// Syncs the written chunks and records them as confirmed.
-    pub fn sync(&mut self) -> io::Result<()> {
-        self.file.sync_data()?;
-        self.confirmed = self.written;
-        self.put_record()
+    /// The error of a finished sync, without waiting.
+    pub fn check_sync(&mut self) -> io::Result<()> {
+        self.syncer.check()
     }
 
     fn written_bytes(&self) -> u64 {
@@ -126,8 +133,10 @@ impl Staging {
             .then(|| *self.hasher.finalize().as_bytes())
     }
 
-    /// Syncs the file and its metadata before placement.
-    pub fn sync_all(&self) -> io::Result<()> {
+    /// Waits for the sync in flight, then syncs the file and its metadata
+    /// before placement.
+    pub fn sync_all(&mut self) -> io::Result<()> {
+        self.syncer.wait()?;
         self.file.sync_all()
     }
 

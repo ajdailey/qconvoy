@@ -24,6 +24,7 @@ use crate::clock::now_ms;
 use crate::landing::LandJob;
 use crate::staging::{CATCH_UP_SLICE, Staging, prefix_intact};
 use crate::wire::{Conn, Input};
+use crate::workers::Workers;
 
 type Outcome = Result<String, LandingFailure>;
 
@@ -36,6 +37,7 @@ struct Active {
 
 struct Driver<'a> {
     ctx: &'a Ctx,
+    workers: &'a Workers,
     no: SessionNo,
     peer: SocketAddr,
     session: ReceiverSession,
@@ -52,11 +54,20 @@ struct Driver<'a> {
     closed: bool,
 }
 
-/// Serves one accepted connection until its session ends.
-pub(super) fn run(conn: Conn, peer: SocketAddr, ctx: &Ctx, no: SessionNo, token: &CancelToken) {
+/// Serves one accepted connection until its session ends. Staging sync
+/// threads start on `workers`.
+pub(super) fn run(
+    conn: Conn,
+    peer: SocketAddr,
+    ctx: &Ctx,
+    workers: &Workers,
+    no: SessionNo,
+    token: &CancelToken,
+) {
     let now = Instant::now();
     let mut d = Driver {
         ctx,
+        workers,
         no,
         peer,
         session: ReceiverSession::new(ctx.psk.clone(), SUPPORTED, ctx.config),
@@ -109,7 +120,7 @@ impl Driver<'_> {
                 Ok(None) => continue,
                 Ok(Some(Ok(preamble))) => self.session.on_preamble(&preamble),
                 Ok(Some(Err(Input::Refusal(r)))) => self.session.on_refusal(r),
-                Ok(Some(Err(Input::Message(m)))) => self.session.on_message(&m),
+                Ok(Some(Err(Input::Message(m)))) => self.session.on_message(m),
                 Err(e) => {
                     debug!("{}: connection lost: {e}", self.peer);
                     self.session.connection_lost()
@@ -257,7 +268,7 @@ impl Driver<'_> {
             if state.landing {
                 Err(std::io::Error::other("id is landing"))
             } else {
-                Staging::begin(&self.ctx.records, t).map(|s| state.staging = Some(s))
+                Staging::begin(&self.ctx.records, t, self.workers).map(|s| state.staging = Some(s))
             }
         };
         self.active = Some(Active {
@@ -406,7 +417,7 @@ impl Driver<'_> {
             let mut state = lock(&active.slot);
             let owned = state.owner == self.no;
             match state.staging.as_mut() {
-                Some(s) if owned => s.catch_up(CATCH_UP_SLICE),
+                Some(s) if owned => s.check_sync().and_then(|()| s.catch_up(CATCH_UP_SLICE)),
                 _ => Ok(true),
             }
         };

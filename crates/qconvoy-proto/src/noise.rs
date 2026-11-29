@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 
 use crate::framing::frame;
 use crate::key::Psk;
-use crate::limits::{MAX_NOISE_MESSAGE, MAX_PLAINTEXT};
+use crate::limits::{MAX_NOISE_MESSAGE, MAX_PLAINTEXT, TAG_LEN};
 use crate::reason::Reason;
 use crate::resolver::Resolver;
 
@@ -171,27 +171,61 @@ pub struct Transport {
 impl Transport {
     /// Encrypts a plaintext of at most 65519 bytes and returns its wire bytes.
     pub fn seal(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, NoiseError> {
+        let mut wire = Vec::new();
+        self.seal_into(plaintext, &mut wire)?;
+        Ok(wire)
+    }
+
+    /// [`Self::seal`] into `wire`, replacing its content, so a caller that
+    /// reuses one buffer allocates once per connection rather than per frame.
+    pub fn seal_into(&mut self, plaintext: &[u8], wire: &mut Vec<u8>) -> Result<(), NoiseError> {
         if plaintext.len() > MAX_PLAINTEXT {
             return Err(NoiseError("plaintext over 65519 bytes"));
         }
-        let mut buf = vec![0u8; MAX_NOISE_MESSAGE];
-        let len = self
-            .state
-            .write_message(plaintext, &mut buf)
-            .map_err(|_| NoiseError("encrypt transport message"))?;
-        frame(buf.get(..len).unwrap_or_default())
-            .map_err(|_| NoiseError("transport message length"))
+        let body_len = plaintext.len().saturating_add(TAG_LEN);
+        wire.clear();
+        wire.resize(body_len.saturating_add(2), 0);
+        let len = match wire.get_mut(2..) {
+            Some(body) => self
+                .state
+                .write_message(plaintext, body)
+                .map_err(|_| NoiseError("encrypt transport message"))?,
+            None => return Err(NoiseError("transport message length")),
+        };
+        let header = u16::try_from(len).map_err(|_| NoiseError("transport message length"))?;
+        wire.truncate(len.saturating_add(2));
+        if let Some(head) = wire.get_mut(..2) {
+            head.copy_from_slice(&header.to_be_bytes());
+        }
+        Ok(())
     }
 
     /// Decrypts the next transport message received.
     pub fn open(&mut self, message: &[u8]) -> Result<Vec<u8>, DecryptFailed> {
-        let mut buf = vec![0u8; MAX_NOISE_MESSAGE];
-        let len = self
-            .state
-            .read_message(message, &mut buf)
-            .map_err(|_| DecryptFailed)?;
-        buf.truncate(len);
-        Ok(buf)
+        let mut plaintext = Vec::new();
+        self.open_into(message, &mut plaintext)?;
+        Ok(plaintext)
+    }
+
+    /// [`Self::open`] into `plaintext`, replacing its content. On failure
+    /// `plaintext` is left empty.
+    pub fn open_into(
+        &mut self,
+        message: &[u8],
+        plaintext: &mut Vec<u8>,
+    ) -> Result<(), DecryptFailed> {
+        plaintext.clear();
+        plaintext.resize(message.len().min(MAX_NOISE_MESSAGE), 0);
+        match self.state.read_message(message, plaintext) {
+            Ok(len) => {
+                plaintext.truncate(len);
+                Ok(())
+            }
+            Err(_) => {
+                plaintext.clear();
+                Err(DecryptFailed)
+            }
+        }
     }
 
     /// Nonce of the next message sealed.
@@ -273,6 +307,41 @@ mod tests {
         let mut m1 = s.write_message().unwrap();
         m1[40] ^= 1;
         assert_eq!(l.read_message(body(&m1)), Err(Reason::MalformedFrame));
+    }
+
+    #[test]
+    fn reused_buffers_seal_and_open_frames_of_any_length_in_order() {
+        let psk = Psk::from_bytes([3; 32]);
+        let (mut s, mut l) = pair(&psk, &psk);
+        let m1 = s.write_message().unwrap();
+        l.read_message(body(&m1)).unwrap();
+        let m2 = l.write_message().unwrap();
+        s.read_message(body(&m2)).unwrap();
+        let m3 = s.write_message().unwrap();
+        l.read_message(body(&m3)).unwrap();
+        let mut st = s.into_transport().unwrap();
+        let mut lt = l.into_transport().unwrap();
+        let (mut wire, mut plain) = (Vec::new(), Vec::new());
+        for len in [MAX_PLAINTEXT, 1, 32_769, 0, 7] {
+            let sent: Vec<u8> = (0..len).map(|i| (i % 253) as u8).collect();
+            st.seal_into(&sent, &mut wire).unwrap();
+            assert_eq!(wire.len(), 2 + len + TAG_LEN);
+            assert_eq!(
+                usize::from(u16::from_be_bytes([wire[0], wire[1]])),
+                len + TAG_LEN
+            );
+            lt.open_into(body(&wire), &mut plain).unwrap();
+            assert_eq!(plain, sent);
+        }
+        assert!(
+            st.seal_into(&vec![0; MAX_PLAINTEXT + 1], &mut wire)
+                .is_err()
+        );
+        st.seal_into(&[0x17], &mut wire).unwrap();
+        let last = wire.len() - 1;
+        wire[last] ^= 1;
+        assert_eq!(lt.open_into(body(&wire), &mut plain), Err(DecryptFailed));
+        assert!(plain.is_empty());
     }
 
     #[test]

@@ -333,9 +333,10 @@ fn accept_loop(
         let guard = ConnGuard(Arc::clone(&connections));
         let ctx = Arc::clone(ctx);
         let no = ctx.next_session.fetch_add(1, Ordering::SeqCst);
+        let w = workers.clone();
         let spawned = workers.spawn(&format!("session-{no}"), move |token| {
             let _guard = guard;
-            serve(stream, peer, &ctx, no, &token);
+            serve(stream, peer, &ctx, &w, no, &token);
         });
         if let Err(e) = spawned {
             error!("{peer}: {e}");
@@ -344,9 +345,16 @@ fn accept_loop(
     info!("receiver stopped accepting");
 }
 
-fn serve(stream: TcpStream, peer: SocketAddr, ctx: &Ctx, no: u64, token: &CancelToken) {
+fn serve(
+    stream: TcpStream,
+    peer: SocketAddr,
+    ctx: &Ctx,
+    workers: &Workers,
+    no: u64,
+    token: &CancelToken,
+) {
     match crate::wire::Conn::new(stream) {
-        Ok(conn) => session::run(conn, peer, ctx, no, token),
+        Ok(conn) => session::run(conn, peer, ctx, workers, no, token),
         Err(e) => warn!("{peer}: socket setup failed: {e}"),
     }
 }

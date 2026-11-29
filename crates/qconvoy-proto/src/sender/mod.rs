@@ -227,13 +227,19 @@ impl SenderMachine {
 
     /// Builds `DATA` for the next chunk, which must have that chunk's length.
     pub fn data(&mut self, chunk: &[u8]) -> Result<Frame, UsageError> {
+        self.next_data(chunk.len())?;
+        Ok(Frame::Data(chunk.to_vec()))
+    }
+
+    /// Checks that `len` is the length of the next chunk and moves past it.
+    pub(crate) fn next_data(&mut self, len: usize) -> Result<(), UsageError> {
         let St::Sending(msg) = &mut self.st else {
             return Err(UsageError("data outside SENDING"));
         };
         match chunk_len(msg.size, msg.next) {
-            Some(len) if len == chunk.len() => {
+            Some(expected) if expected == len => {
                 msg.next = msg.next.saturating_add(1);
-                Ok(Frame::Data(chunk.to_vec()))
+                Ok(())
             }
             Some(_) => Err(UsageError("chunk length differs from the expected length")),
             None => Err(UsageError("every chunk is sent")),

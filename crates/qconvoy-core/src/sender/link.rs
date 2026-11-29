@@ -2,7 +2,7 @@
 //! a time.
 
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::sync::mpsc;
@@ -197,11 +197,17 @@ impl Link {
         }
     }
 
-    fn feed(&mut self, polled: io::Result<Option<Input>>) {
+    /// Reads one input, without blocking when `now`, and hands it to the session.
+    fn feed(&mut self, now: bool) {
+        let polled = if now {
+            self.conn.poll_now()
+        } else {
+            self.conn.poll_input()
+        };
         let out = match polled {
             Ok(None) => return,
             Ok(Some(Input::Refusal(r))) => self.session.on_refusal(r),
-            Ok(Some(Input::Message(m))) => self.session.on_message(&m),
+            Ok(Some(Input::Message(m))) => self.session.on_message(m),
             Err(e) => {
                 debug!("{}: connection lost: {e}", self.peer);
                 self.session.connection_lost()
@@ -217,8 +223,7 @@ impl Link {
             self.apply(out);
             return;
         }
-        let polled = self.conn.poll_input();
-        self.feed(polled);
+        self.feed(false);
     }
 
     fn wait_reply(&mut self, token: &CancelToken, kind: DeadlineKind) -> bool {
@@ -326,12 +331,12 @@ impl Link {
                 Attempt::SourceChanged(format!("seek {}: {e}", crate::escape::path(path)))
             })?;
         let mut buf = vec![0u8; CHUNK_BYTES];
+        let mut wire = Vec::new();
         let mut index = first;
         let mut sent = 0u64;
         while let Some(len) = chunk_len(size, index) {
             if index.saturating_sub(first).is_multiple_of(POLL_EVERY) {
-                let polled = self.conn.poll_now();
-                self.feed(polled);
+                self.feed(true);
                 if self.ended.is_some() || self.outcome.is_some() {
                     return Ok(());
                 }
@@ -356,8 +361,8 @@ impl Link {
             if prefix.is_none() {
                 hasher.update(chunk);
             }
-            match self.session.data(chunk) {
-                Ok(wire) => self.write(&wire),
+            match self.session.data(chunk, &mut wire) {
+                Ok(()) => self.write(&wire),
                 Err(e) => return Err(Attempt::SourceChanged(e.to_string())),
             }
             if self.ended.is_some() {
@@ -381,8 +386,7 @@ impl Link {
                         return Err(Attempt::Canceled);
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        let polled = self.conn.poll_now();
-                        self.feed(polled);
+                        self.feed(true);
                         if self.ended.is_some() {
                             return Ok(());
                         }

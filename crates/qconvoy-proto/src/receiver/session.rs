@@ -34,6 +34,8 @@ pub struct ReceiverSession {
     versions: VersionRange,
     config: ReceiverConfig,
     phase: Phase,
+    /// The plaintext of the frame being opened, reused across frames.
+    plain: Vec<u8>,
 }
 
 impl ReceiverSession {
@@ -43,6 +45,7 @@ impl ReceiverSession {
             versions,
             config,
             phase: Phase::Preamble(psk),
+            plain: Vec::new(),
         }
     }
 
@@ -118,8 +121,8 @@ impl ReceiverSession {
                 }
             }
             Phase::Sealed(mut t, mut machine) => {
-                let actions = match t.open(message) {
-                    Ok(plaintext) => machine.on_plaintext(&plaintext),
+                let actions = match t.open_into(message, &mut self.plain) {
+                    Ok(()) => machine.on_plaintext(&self.plain),
                     Err(_) => machine.connection_lost(),
                 };
                 self.sealed(t, machine, actions)

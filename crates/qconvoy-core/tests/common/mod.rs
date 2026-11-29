@@ -378,7 +378,7 @@ impl Raw {
     pub fn poll(&mut self) {
         let out = match self.conn.poll_input() {
             Ok(None) => return,
-            Ok(Some(Input::Message(m))) => self.s.on_message(&m),
+            Ok(Some(Input::Message(m))) => self.s.on_message(m),
             Ok(Some(Input::Refusal(r))) => self.s.on_refusal(r),
             Err(_) => self.s.connection_lost(),
         };
@@ -409,10 +409,11 @@ impl Raw {
     pub fn send_chunks(&mut self, file: &Path, from: u64, to: u64) {
         let bytes = std::fs::read(file).unwrap();
         let size = bytes.len() as u64;
+        let mut wire = Vec::new();
         for i in from..to {
             let len = qconvoy_proto::limits::chunk_len(size, i).unwrap();
             let start = (i * qconvoy_proto::limits::CHUNK_SIZE) as usize;
-            let wire = self.s.data(&bytes[start..start + len]).unwrap();
+            self.s.data(&bytes[start..start + len], &mut wire).unwrap();
             if self.conn.write(&wire).is_err() {
                 return;
             }
