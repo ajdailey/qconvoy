@@ -15,7 +15,7 @@ blake2 = { version = "=0.11.0", default-features = false, features = ["zeroize"]
 blake3 = "=1.8.8"
 chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
 clatter = { version = "=2.3.0", default-features = false, features = ["getrandom", "use-25519", "use-blake2", "use-chacha20poly1305"] }
-curve25519-dalek = { version = "=5.0.0", default-features = false, features = ["zeroize"] }
+curve25519-dalek = { version = "=5.1.0", default-features = false, features = ["zeroize"] }
 fs4 = "=1.1.0"
 getrandom = "=0.4.3"
 glib-unix = "=0.22.8"

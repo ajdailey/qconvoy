@@ -14,6 +14,13 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # curve25519-dalek 4.1.3, reached only through the clatter cross-check
+    # (dev-dependency of qconvoy-proto). The defect is in the AVX-512 backend,
+    # which 4.1.3 can select only on nightly; the tests build on the pinned
+    # stable toolchain, and the nightly fuzz build does not reach clatter.
+    { id = "RUSTSEC-2026-0620", reason = "dev-only curve25519-dalek 4.1.3 through clatter, built on stable only" },
+]
 
 [licenses]
 version = 2
