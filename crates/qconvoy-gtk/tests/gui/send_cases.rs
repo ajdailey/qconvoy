@@ -10,6 +10,7 @@ use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::{self, KeyForm, Program};
 use qconvoy_app::labels::{self, Control};
 use qconvoy_app::send::SendControl;
+use qconvoy_app::watchdog;
 use qconvoy_gtk::lifecycle::{self, Stop};
 use qconvoy_gtk::menus;
 use qconvoy_gtk::send::{self, App};
@@ -184,7 +185,9 @@ pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
         f.app.w.cancel.is_sensitive(),
         "Cancel stays enabled while busy"
     );
-    std::fs::write(&fifo, b"not a key\n").unwrap();
+    // Opening the write end releases the reader's open; a write could race
+    // the reader closing a FIFO it refuses and fail with EPIPE.
+    drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
     assert!(pump_until(Duration::from_secs(5), || cursor(&f.app).is_none()));
     f.app
         .frame
@@ -273,8 +276,11 @@ pub fn the_watchdog_starts_after_the_first_frame() {
         .contains(&"watchdog".to_string())));
     pump(Duration::from_millis(600));
     assert_eq!(probe_warnings(), before, "a normal start logged a stall");
-    // A block of the main loop after start still warns.
-    glib::idle_add_local_once(|| std::thread::sleep(Duration::from_millis(300)));
+    // A block of the main loop after start still warns. A probe posts up to
+    // PROBE_EVERY plus one 50 ms poll after the last one ran, so a shorter
+    // block can end before any probe is BUDGET late.
+    let block = watchdog::PROBE_EVERY + watchdog::BUDGET + Duration::from_millis(250);
+    glib::idle_add_local_once(move || std::thread::sleep(block));
     assert!(pump_until(Duration::from_secs(3), || probe_warnings() > before));
     drop(f);
 }

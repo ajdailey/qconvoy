@@ -174,7 +174,9 @@ pub fn a_key_read_shows_busy_with_receive_disabled() {
         tooltip(&f.app.w.generate_key),
         reason_tip(ReceiveControl::GenerateKey, Reason::Busy)
     );
-    std::fs::write(&fifo, b"not a key\n").unwrap();
+    // Opening the write end releases the reader's open; a write could race
+    // the reader closing a FIFO it refuses and fail with EPIPE.
+    drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
     assert!(pump_until(Duration::from_secs(5), || cursor().is_none()));
     assert!(f.app.w.generate_key.is_sensitive());
 }
