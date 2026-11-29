@@ -97,9 +97,8 @@ impl Settings {
         if self.mode == Mode::PerUser {
             return path.to_string_lossy().into_owned();
         }
-        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        let base = real(self.base());
-        let target = real(&self.resolve_path(path));
+        let base = real_path(self.base());
+        let target = real_path(&self.resolve_path(path));
         match target.strip_prefix(&base) {
             Ok(rel) if rel.as_os_str().is_empty() => ".".to_string(),
             Ok(rel) => rel
@@ -111,6 +110,32 @@ impl Settings {
                 .collect::<Vec<_>>()
                 .join("/"),
             Err(_) => path.to_string_lossy().into_owned(),
+        }
+    }
+}
+
+/// The real path of `path`: the deepest existing ancestor canonicalized, with
+/// the components below it appended, so a file not created yet compares
+/// against a canonical base (macOS `/var` is a link to `/private/var`;
+/// Windows canonical paths carry `\\?\` and long names). A missing tail with
+/// `..` or `.` is returned as given, since appending it lexically could move
+/// the path.
+fn real_path(path: &Path) -> PathBuf {
+    let mut existing = path;
+    let mut tail = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            if tail.iter().any(|c| !matches!(c, Component::Normal(_))) {
+                return path.to_path_buf();
+            }
+            return tail.iter().rev().fold(real, |p, c| p.join(c));
+        }
+        match (existing.parent(), existing.components().next_back()) {
+            (Some(parent), Some(last)) => {
+                tail.push(last);
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
         }
     }
 }
@@ -182,6 +207,39 @@ mod tests {
         std::fs::rename(&first, &moved).unwrap();
         let s = resolve(Some(&moved), &install).unwrap();
         assert_eq!(s.resolve_path(Path::new(&stored)), moved.join("keys"));
+    }
+
+    // Regression: a file not yet created under a base reached through a
+    // link (macOS temp folders) was stored absolute, since only the base
+    // canonicalized.
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_file_under_a_linked_base_is_stored_relative() {
+        let dir = TempDir::new("set");
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let s = resolve(Some(&link), &dir.path().join("app")).unwrap();
+        assert_eq!(
+            s.store_path(&link.join("keys").join("peer.key")),
+            "keys/peer.key"
+        );
+        assert_eq!(s.store_path(&real.join("new.key")), "new.key");
+        let up = link.join("keys").join("..").join("..").join("x.key");
+        assert_eq!(s.store_path(&up), up.to_string_lossy());
+    }
+
+    #[test]
+    fn a_missing_file_under_the_base_is_stored_relative() {
+        let dir = TempDir::new("set");
+        let conf = dir.path().join("conf");
+        std::fs::create_dir_all(&conf).unwrap();
+        let s = resolve(Some(&conf), &dir.path().join("app")).unwrap();
+        assert_eq!(
+            s.store_path(&conf.join("keys").join("peer.key")),
+            "keys/peer.key"
+        );
     }
 
     #[test]

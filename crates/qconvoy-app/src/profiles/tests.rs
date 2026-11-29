@@ -121,8 +121,10 @@ fn export_then_import_adds_new_ids_only() {
     let file = dir.path().join("office.qconvoy-profile");
     exported(&p.list()[0], &s).save(&file).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
+    // TOML writes a Windows path as a literal string, unescaped.
+    let shown = key.to_string_lossy();
     assert!(
-        text.contains(&key.to_string_lossy().replace('\\', "\\\\")),
+        text.contains(&*shown) || text.contains(&shown.replace('\\', "\\\\")),
         "absolute: {text}"
     );
     let (back, warnings): (Profile<SendFields>, _) = read_export(&file, &s).unwrap();
