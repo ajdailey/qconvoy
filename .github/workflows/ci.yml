@@ -64,6 +64,6 @@ jobs:
         shell: bash
         run: scripts/slow-tests.sh
       - name: Container script arguments
-        if: matrix.os == 'windows-latest'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: .github/scripts/check-container-args.ps1

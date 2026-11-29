@@ -135,7 +135,8 @@ To build in a container, with Docker as the only host requirement:
 | `scripts/container.sh clean` | Empties `dist/` |
 
 On Windows with Docker Desktop, `scripts\container.bat` takes the same commands
-from cmd or PowerShell.
+from cmd or PowerShell. A double-clicked `container.bat` waits for a key before
+its window closes; a run from cmd or PowerShell never waits.
 
 ## Layout
 

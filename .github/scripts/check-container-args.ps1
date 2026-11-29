@@ -1,7 +1,8 @@
 # Runs scripts/container.bat (Windows, through cmd.exe) or scripts/container.sh (Linux) with
 # QCONVOY_CONTAINER_DRYRUN=1, and fails unless each subcommand prints the expected output
 # directory and docker compose run line, QCONVOY_OUT with a space resolves, and an unknown
-# argument exits non-zero.
+# argument exits non-zero. On Windows it then checks that container.bat pauses before exit only
+# when double-clicked, not when run from PowerShell with output redirected or from cmd /c.
 $ErrorActionPreference = 'Stop'
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -64,6 +65,63 @@ foreach ($case in $cases) {
     $failures++
   } else {
     Write-Output "PASS: $name"
+  }
+}
+
+if ($windows) {
+  # Pause cases run without the dry run, with PATH a folder holding only where.exe, so each fails
+  # before docker; windows-2025 finds docker with PATH System32 alone. stdin is closed: a pause
+  # prints its prompt and returns instead of waiting.
+  Write-Output "docker on this runner: $((Get-Command docker -ErrorAction SilentlyContinue).Source)"
+  $noDocker = Join-Path $work 'path-without-docker'
+  New-Item -ItemType Directory -Force -Path $noDocker | Out-Null
+  Copy-Item -Force (Join-Path $env:SystemRoot 'System32\where.exe') $noDocker
+  $pwsh = (Get-Process -Id $PID).Path
+  $log = Join-Path $work 'container-pause.log'
+  $batQ = $script -replace "'", "''"
+  $logQ = $log -replace "'", "''"
+  # Each case: name, program, arguments, expected message, expected exit code, whether it must
+  # pause. PowerShell runs a .bat as cmd /c "<path> args", so cmdcmdline names the script; the
+  # last case is Explorer's double-click line.
+  $pauseCases = @(
+    @('PowerShell, redirected: container.bat bogus', $pwsh,
+      "-NoProfile -NonInteractive -Command `"& '$batQ' bogus > '$logQ' 2>&1; exit `$LASTEXITCODE`"",
+      'unknown or extra argument', 2, $false),
+    @('PowerShell, redirected: container.bat gate', $pwsh,
+      "-NoProfile -NonInteractive -Command `"& '$batQ' gate > '$logQ' 2>&1; exit `$LASTEXITCODE`"",
+      'Docker is required', 1, $false),
+    @('PowerShell, redirected: container.bat', $pwsh,
+      "-NoProfile -NonInteractive -Command `"& '$batQ' > '$logQ' 2>&1; exit `$LASTEXITCODE`"",
+      'Docker is required', 1, $false),
+    @('cmd /c: container.bat', $env:ComSpec, "/d /c `"`"$script`"`"", 'Docker is required', 1, $false),
+    @('double-click: container.bat', $env:ComSpec, "/d /c `"`"$script`" `"", 'Docker is required', 1, $true)
+  )
+  foreach ($case in $pauseCases) {
+    Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+    $info = New-Object System.Diagnostics.ProcessStartInfo $case[1]
+    $info.Arguments = $case[2]
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.Environment['PATH'] = $noDocker
+    $info.Environment.Remove('QCONVOY_CONTAINER_DRYRUN') | Out-Null
+    $info.Environment.Remove('QCONVOY_OUT') | Out-Null
+    $process = [System.Diagnostics.Process]::Start($info)
+    $process.StandardInput.Close()
+    $read = $process.StandardOutput.ReadToEndAsync()
+    if (-not $process.WaitForExit(60000)) {
+      $process.Kill($true)
+      Write-Output "FAIL: $($case[0]) did not exit within 60 s"; $failures++; continue
+    }
+    $got = $read.Result
+    if (Test-Path -LiteralPath $log) { $got += Get-Content -Raw -LiteralPath $log }
+    $paused = $got.Contains('Press any key')
+    if ($process.ExitCode -ne $case[4] -or -not $got.Contains($case[3]) -or $paused -ne $case[5]) {
+      Write-Output "FAIL: $($case[0]) exited $($process.ExitCode), paused $paused, printed`n$got"
+      $failures++
+    } else {
+      Write-Output "PASS: $($case[0])"
+    }
   }
 }
 

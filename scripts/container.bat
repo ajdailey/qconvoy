@@ -23,14 +23,18 @@ set "IMAGE=qconvoy-build:local"
 set "REBUILD="
 set "SUB="
 
-rem A double-clicked window closes on exit and takes the output with it.
-rem Explorer passes no arguments; PowerShell and cmd /c also put the script
-rem name in cmdcmdline, so a run with arguments never pauses.
+rem A double-clicked window closes on exit and takes the output with it, so it
+rem pauses. Explorer runs cmd /c ""<path>" ", with no arguments and a final
+rem quote-space-quote; PowerShell and cmd /c also name the script, without it.
 set "PAUSE_ON_EXIT="
 if not "%~1"=="" goto pausechecked
 setlocal EnableDelayedExpansion
 set "LINE=!cmdcmdline!"
-if /i not "!LINE:%~nx0=!"=="!LINE!" (endlocal & set "PAUSE_ON_EXIT=1") else endlocal
+set "END=!LINE:~-3!"
+set "END=!END:"=Q!"
+set "P="
+if "!END!"=="Q Q" if /i not "!LINE:%~nx0=!"=="!LINE!" set "P=1"
+endlocal & set "PAUSE_ON_EXIT=%P%"
 :pausechecked
 
 :parse
