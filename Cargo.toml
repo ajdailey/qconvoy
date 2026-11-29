@@ -11,16 +11,16 @@ repository = "https://github.com/ajdailey/qconvoy"
 publish = false
 
 [workspace.dependencies]
-blake2 = { version = "=0.10.6", default-features = false }
+blake2 = { version = "=0.11.0", default-features = false }
 blake3 = "=1.8.8"
-chacha20poly1305 = { version = "=0.10.1", default-features = false }
+chacha20poly1305 = { version = "=0.11.0", default-features = false }
 clatter = { version = "=2.3.0", default-features = false, features = ["getrandom", "use-25519", "use-blake2", "use-chacha20poly1305"] }
-curve25519-dalek = { version = "=4.1.3", default-features = false, features = ["zeroize"] }
+curve25519-dalek = { version = "=5.0.0", default-features = false, features = ["zeroize"] }
 fs4 = "=1.1.0"
-getrandom = "=0.3.4"
+getrandom = "=0.4.3"
 log = "=0.4.35"
 # Only for its zeroize feature: the MAC state inside chacha20poly1305.
-poly1305 = { version = "=0.8.0", features = ["zeroize"] }
+poly1305 = { version = "=0.9.1", features = ["zeroize"] }
 qconvoy-core = { path = "crates/qconvoy-core", version = "=0.1.0" }
 qconvoy-proto = { path = "crates/qconvoy-proto", version = "=0.1.0" }
 qconvoy-sys = { path = "crates/qconvoy-sys", version = "=0.1.0" }
