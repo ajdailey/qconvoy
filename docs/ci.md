@@ -1,0 +1,127 @@
+# Continuous integration
+
+`.github/workflows/ci.yml` runs on every push to `main`, every pull request and
+every pushed `v*` tag, with the toolchain `rust-toolchain.toml` pins. A newer
+run on the same ref cancels the running one. Actions are pinned by commit SHA,
+and every checkout sets `persist-credentials: false`. Every pinned tool is
+downloaded with `curl --retry 5 --retry-all-errors --retry-delay 10` and
+checked against a pinned SHA-256, from `scripts/tools.env` unless the workflow
+pins it.
+
+```text
+gate ------+
+fuzz ------+
+test x5 ---+--------------------------> release          v* tag
+package x6 +--------------------------> continuous       push to main
+coverage x3 --------------------------> coverage-badge   push to main
+```
+
+| Job | Runners | Does |
+|---|---|---|
+| `gate` | `ubuntu-latest` | Installs the pinned tools with `install-tools.sh`, runs `scripts/check.sh` and `scripts/slow-tests.sh`, then `check-container-args.ps1`: under `QCONVOY_CONTAINER_DRYRUN=1`, `container.sh` must print the expected `docker compose run` line for each command |
+| `fuzz` | `ubuntu-latest` | `scripts/fuzz.sh 60` on the pinned nightly; a crash uploads `fuzz/regressions` as `fuzz-regressions` |
+| `test` | `windows-latest`, `windows-11-arm`, `macos-latest`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `cargo test --workspace` and `slow-tests.sh` natively; Windows runners also run `check-container-args.ps1`, where `container.bat` must print the same lines, and PowerShell and `cmd /c` runs must exit without pausing while a double-click run pauses |
+| `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
+| `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` runs `scripts/coverage-badge.py` over the three reports and commits `coverage.svg` as the only file on the `badges` branch, creating it as an orphan when missing; it skips a commit older than the one the branch measured unless it is the `main` head |
+| `package` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`, `macos-15-intel`, `macos-15` | `scripts/package.sh <target>` on the target's own runner; `linux-x86_64` adds `scripts/sbom.sh`. Uploads `qconvoy-<os>-<arch>`, kept 90 days for a tag and 14 otherwise |
+| `release` | `ubuntu-24.04` | `v*` tags only, after `gate`, `fuzz`, every `test` and every `package` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`, writes `SHA256SUMS` over the six archives, and creates a draft GitHub Release, marked pre-release when the tag has a suffix (`v0.1.0-rc1`) |
+| `continuous` | `ubuntu-24.04` | Pushes to `main` only, after the same jobs pass: writes `SHA256SUMS` and runs `publish-continuous.sh`, which replaces the `continuous` pre-release with the archives, the SBOM and `SHA256SUMS` and moves the `continuous` tag to the commit |
+
+Only `coverage-badge`, `release` and `continuous` have `contents: write`, and
+they run only on a push to `main` or a `v*` tag.
+
+## Coverage
+
+The badge is the line coverage of the shipped crates (`qconvoy-proto`,
+`qconvoy-core`, `qconvoy-sys`, `qconvoy-cli`) merged over the Linux, Windows
+and macOS reports, rounded down to one decimal. `coverage-badge.py` counts a
+source line once when any report instruments it, and as covered when any
+report ran it, so a platform module counts on the host that compiles it.
+`coverage.sh` leaves out test files and `tests/` directories, the test-only
+modules (`testutil.rs`, `testdir.rs`, `fuzzing.rs`, `loopback.rs`) and the
+vector generator (`qconvoy-proto/src/vectors/`); inline `#[cfg(test)]`
+modules stay in. The `fuzz/` crate is outside the workspace and is not
+measured. CI enforces no coverage floor.
+
+The badge counts the lcov `DA` records. cargo-llvm-cov's own line summary
+counts more lines per file, so for a single report it reads lower than the
+badge.
+
+## Archives
+
+`scripts/package.sh <target>` builds `qconvoy` in release mode and writes
+one archive to `dist/`:
+
+| Target | Runner | Archive |
+|---|---|---|
+| `x86_64-unknown-linux-musl` | `ubuntu-24.04` | `qconvoy-<version>-linux-x86_64-portable.tar.gz` |
+| `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | `qconvoy-<version>-linux-aarch64-portable.tar.gz` |
+| `x86_64-pc-windows-msvc` | `windows-2025` | `qconvoy-<version>-windows-x86_64-portable.zip` |
+| `aarch64-pc-windows-msvc` | `windows-11-arm` | `qconvoy-<version>-windows-aarch64-portable.zip` |
+| `x86_64-apple-darwin` | `macos-15-intel` | `qconvoy-<version>-macos-x86_64-portable.zip` |
+| `aarch64-apple-darwin` | `macos-15` | `qconvoy-<version>-macos-aarch64-portable.zip` |
+
+Each holds `qconvoy/` with the binary, `portable.txt` (CRLF on Windows),
+`LICENSE` and `NOTICE`; `portable.txt` puts the binary in portable mode. The
+Linux binaries are static musl, linked with `musl-gcc` from `musl-tools`. The
+Windows binaries link the C runtime statically (`+crt-static`), so they need
+no Visual C++ Redistributable. `scripts/archive.py` writes entries in sorted
+order with the commit time, owner 0 and fixed modes, so a rebuild of the same
+binaries gives the same archive bytes.
+
+`<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which the
+`package` job sets to the tag without its `v` on a `v*` tag, else the
+workspace version plus `+<short commit>` (`0.1.0+efcb5f4`). `qconvoy
+--version` prints the workspace version only.
+
+## Signing
+
+Every archive, the `continuous` pre-release and a tag's draft release carry
+unsigned Windows binaries. Authenticode signing of the Windows binaries on
+`main` and `v*` tags is wired before the first tag.
+`.github/workflows/sign-check.yml`, run by hand, builds `qconvoy.exe`, signs it
+through Azure Artifact Signing and checks the signature on a Windows runner; it
+publishes nothing.
+
+## Releases
+
+The draft Release carries the six archives, `SHA256SUMS` and
+`qconvoy-<version>-sbom.cdx.json`, with GitHub's generated release notes. A
+tag with a suffix (`v0.1.0-rc1`) drafts a pre-release, which never becomes the
+repository's latest release.
+
+The [`continuous`](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
+pre-release holds the build of the newest `main` commit whose CI run passed,
+never marked Latest; its body names the commit, the run and the date.
+Publishes run one at a time, and `publish-continuous.sh` skips a commit older
+than the one `continuous` holds unless it is the `main` head (a force push), so
+a re-run of an older run never replaces a newer build.
+
+To release:
+
+1. Set `version` in the root `Cargo.toml` `[workspace.package]` and commit.
+2. Push an annotated tag on that commit. A release candidate adds `-rc<N>`
+   (`v0.1.0-rc1`).
+
+   ```sh
+   git tag -a v<version> -m "QConvoy <version>" && git push origin v<version>
+   ```
+
+3. Review the draft on the repository's Releases page, then publish it there
+   or with `gh release edit v<version> --draft=false`.
+
+To fix a bad draft, delete the draft and the tag
+(`gh release delete v<version> --cleanup-tag`) and tag again.
+
+## Dependencies
+
+- `scripts/sbom.sh` writes the CycloneDX 1.6 SBOM with cargo-cyclonedx: the
+  workspace crates and every normal dependency for any target
+  (`--target all`), build dependencies left out. One SBOM covers the six
+  archives, so it also lists the dependencies of targets QConvoy does not
+  ship, such as `wasip2`.
+- `cargo deny check`, run by the gate, enforces `deny.toml` over the targets
+  it lists: advisories, yanked crates, the permissive license list, and no
+  registry or git source other than crates.io.
+- `Cargo.lock` is committed; `package`, `coverage` and the slow tests build
+  with `--locked`.

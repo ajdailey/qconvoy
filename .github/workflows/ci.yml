@@ -3,10 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -17,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The versions and SHA-256 values in scripts/tools.env, as docker/Dockerfile installs them.
       - name: Install gate tools
         run: |
@@ -34,6 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install gate tools
         run: |
           scripts/install-tools.sh "$RUNNER_TEMP/bin"
@@ -58,6 +67,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace
       - name: Slow tests
@@ -67,3 +78,186 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: .github/scripts/check-container-args.ps1
+
+  # cargo test under cargo-llvm-cov on one host per OS; coverage-badge merges
+  # the three lcov reports.
+  coverage:
+    name: Coverage (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: linux-x86_64, os: ubuntu-24.04}
+          - {target: windows-x86_64, os: windows-2025}
+          - {target: macos-aarch64, os: macos-15}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-llvm-cov
+        shell: bash
+        run: |
+          scripts/install-llvm-cov.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - shell: bash
+        run: scripts/coverage.sh "lcov-${{ matrix.target }}.info"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.target }}
+          path: lcov-${{ matrix.target }}.info
+          if-no-files-found: error
+
+  # A push to main: write coverage.svg from the merged reports and commit it
+  # to the badges branch (publish-badge.sh), which the README badge reads.
+  coverage-badge:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: coverage-badge
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: coverage
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/publish-badge.sh coverage/lcov-*.info
+
+  # The CLI's portable archive for each target, built on the target's own
+  # runner, unsigned; linux-x86_64 also writes the SBOM. A v* tag builds the
+  # tag's version, anything else the workspace version plus +<short commit>.
+  package:
+    name: Package (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-x86_64, os: ubuntu-24.04, triple: x86_64-unknown-linux-musl}
+          - {name: linux-aarch64, os: ubuntu-24.04-arm, triple: aarch64-unknown-linux-musl}
+          - {name: windows-x86_64, os: windows-2025, triple: x86_64-pc-windows-msvc}
+          - {name: windows-aarch64, os: windows-11-arm, triple: aarch64-pc-windows-msvc}
+          - {name: macos-x86_64, os: macos-15-intel, triple: x86_64-apple-darwin}
+          - {name: macos-aarch64, os: macos-15, triple: aarch64-apple-darwin}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: echo "QCONVOY_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: musl-gcc
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends musl-tools
+      - shell: bash
+        run: scripts/package.sh "${{ matrix.triple }}"
+      - name: SBOM
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          scripts/install-tools.sh "$RUNNER_TEMP/bin"
+          PATH="$RUNNER_TEMP/bin:$PATH" scripts/sbom.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qconvoy-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
+
+  # A v* tag: a draft GitHub Release with the six archives, SHA256SUMS and the
+  # SBOM. The binaries are unsigned until Windows signing is wired in.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [gate, fuzz, test, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tag names the workspace version plus an optional -rc<N>
+      # (v0.1.0-rc1 on 0.1.0).
+      - name: Tag matches the workspace version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::No workspace version in Cargo.toml"
+            exit 1
+          fi
+          tag=$(printf '%s' "$GITHUB_REF_NAME" | sed -E 's/-rc[0-9]+$//')
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the workspace version $version"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: qconvoy-*
+          path: release
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: |
+          cd release
+          sha256sum -- *.zip *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 6
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A tag with a suffix (v0.1.0-rc1) drafts a pre-release, so it never
+        # becomes the latest release.
+        run: |
+          prerelease=()
+          case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "$GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"
+
+  # A push to main: replace the continuous pre-release with this run's
+  # archives, SHA256SUMS and SBOM (publish-continuous.sh). One publish runs at
+  # a time; the script skips a commit older than the one published.
+  continuous:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [gate, fuzz, test, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: continuous
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: qconvoy-*
+          path: release
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: |
+          cd release
+          sha256sum -- *.zip *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 6
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/publish-continuous.sh

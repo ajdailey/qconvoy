@@ -5,6 +5,12 @@
 
 # QConvoy
 
+[![CI](https://github.com/ajdailey/qconvoy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ajdailey/qconvoy/actions/workflows/ci.yml)
+[![Coverage](https://raw.githubusercontent.com/ajdailey/qconvoy/badges/coverage.svg)](https://github.com/ajdailey/qconvoy/actions/workflows/ci.yml?query=branch%3Amain)
+[![Release](https://img.shields.io/github/v/release/ajdailey/qconvoy)](https://github.com/ajdailey/qconvoy/releases/latest)
+[![License](https://img.shields.io/github/license/ajdailey/qconvoy)](LICENSE)
+[![Continuous build](https://img.shields.io/github/release-date-pre/ajdailey/qconvoy?label=continuous)](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
+
 QConvoy moves files between two hosts over an authenticated, encrypted TCP
 link. It ships a command-line binary, `qconvoy`, and two native desktop
 programs, `qconvoy-send` and `qconvoy-receive`, for Windows (Win32), Linux
@@ -109,16 +115,18 @@ cargo build --release
 scripts/check.sh       # format, lints, Semgrep rules, dependency policy, tests
 scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
+scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
+scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
 ```
 
 `scripts/check.sh` also checks the formatting of TOML, shell scripts and YAML,
 and runs the Semgrep project rules in `.semgrep/` with their test cases. It
 needs `cargo-deny`, `taplo`, `shfmt`, `yamlfmt` and `semgrep` on `PATH` and
 fails when one is missing. `scripts/tools.env` pins their versions and those of
-`cargo-fuzz` and the fuzz nightly. On Linux x86_64, `scripts/install-tools.sh
-DIR` installs the tools into `DIR`, and Semgrep into a Python virtual
-environment in `DIR/../lib/qconvoy-semgrep`; `scripts/install-nightly.sh`
-installs the nightly. Semgrep runs with metrics and the version check off;
+`cargo-fuzz`, the fuzz nightly, `cargo-llvm-cov` and `cargo-cyclonedx`. On
+Linux x86_64, `scripts/install-tools.sh DIR` installs the tools into `DIR`,
+and Semgrep into a Python virtual environment in `DIR/../lib/qconvoy-semgrep`;
+`scripts/install-nightly.sh` installs the nightly. Semgrep runs with metrics and the version check off;
 traced under `strace`, its scan and test runs made no network connection. A
 fuzz input that crashed a target is kept in `fuzz/regressions/<target>/` and
 replayed by `cargo test`.
@@ -130,13 +138,23 @@ To build in a container, with Docker as the only host requirement:
 | `scripts/container.sh gate` | `scripts/check.sh` |
 | `scripts/container.sh slow` | `scripts/slow-tests.sh` |
 | `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
-| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64 and the static musl CLI |
+| `scripts/container.sh coverage` | `scripts/coverage.sh`, report in `dist/lcov.info` |
+| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64, the static musl CLI, its portable archive and the SBOM |
 | `scripts/container.sh shell` | A shell in the build image |
 | `scripts/container.sh clean` | Empties `dist/` |
 
 On Windows with Docker Desktop, `scripts\container.bat` takes the same commands
 from cmd or PowerShell. A double-clicked `container.bat` waits for a key before
 its window closes; a run from cmd or PowerShell never waits.
+
+### Continuous integration
+
+CI runs the gate, the fuzz targets and the tests on every push, pull request
+and `v*` tag, the tests natively on all six targets, and measures coverage on
+Linux, Windows and macOS. It builds the six portable archives and the SBOM; a
+push to `main` replaces the `continuous` pre-release with them and updates the
+coverage badge, and a `v*` tag drafts a GitHub Release. Jobs, coverage scope,
+archives, releases and dependency checks are in [docs/ci.md](docs/ci.md).
 
 ## Layout
 
@@ -151,8 +169,18 @@ its window closes; a run from cmd or PowerShell never waits.
 | `.semgrep/` | Semgrep project rules, each with its test cases |
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
 | `packaging/` | The systemd unit |
-| `scripts/` | The build gate, the pinned tool versions and the container build |
+| `scripts/` | The build gate, the pinned tool versions, coverage, packaging and the container build |
+| `.github/` | The CI workflows and their scripts |
+| `docs/` | `ci.md` |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |
+
+## Documents
+
+| Document | Covers |
+|---|---|
+| `PROTOCOL.md` | The wire protocol, normative |
+| `crates/<crate>/README.md` | The crate's design and contracts |
+| `docs/ci.md` | CI jobs, coverage, archives, releases, dependency checks |
 
 ## License
 

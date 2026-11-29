@@ -25,6 +25,7 @@ $cases = @(
   @('gate', $null, 0, @("QCONVOY_OUT=$dist", "$run bash scripts/check.sh")),
   @('slow', $null, 0, @("QCONVOY_OUT=$dist", "$run bash scripts/slow-tests.sh")),
   @('fuzz', $null, 0, @("QCONVOY_OUT=$dist", "$run bash scripts/fuzz.sh")),
+  @('coverage', $null, 0, @("QCONVOY_OUT=$dist", "$run bash scripts/coverage.sh dist/lcov.info")),
   @('clean', $null, 0, @("QCONVOY_OUT=$dist", "$run find dist -mindepth 1 -delete")),
   @('--rebuild shell', $null, 0, @("QCONVOY_OUT=$dist", $shell)),
   @('build', $out, 0, @("QCONVOY_OUT=$out", $run)),

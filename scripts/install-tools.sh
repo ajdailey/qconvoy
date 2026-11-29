@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs taplo, shfmt, yamlfmt, cargo-deny and cargo-fuzz for Linux x86_64
-# into DIR, at the versions in scripts/tools.env, each checked against its
-# SHA-256, and Semgrep into a virtual environment at DIR/../lib/qconvoy-semgrep
+# Installs taplo, shfmt, yamlfmt, cargo-deny, cargo-fuzz, cargo-cyclonedx and
+# cargo-llvm-cov for Linux x86_64 into DIR, at the versions in
+# scripts/tools.env, each checked against its SHA-256, and Semgrep into a virtual environment at DIR/../lib/qconvoy-semgrep
 # with DIR/semgrep linked to it.
 set -euo pipefail
 [[ $# -eq 1 ]] || {
@@ -22,24 +22,29 @@ fetch() {
 }
 
 deny="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+cdx=cargo-cyclonedx-x86_64-unknown-linux-musl
 fetch taplo.gz "https://github.com/tamasfe/taplo/releases/download/${TAPLO_VERSION}/taplo-linux-x86_64.gz"
 fetch shfmt "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
 fetch yamlfmt.tar.gz "https://github.com/google/yamlfmt/releases/download/v${YAMLFMT_VERSION}/yamlfmt_${YAMLFMT_VERSION}_Linux_x86_64.tar.gz"
 fetch deny.tar.gz "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${deny}.tar.gz"
 fetch fuzz.tar.gz "https://github.com/rust-fuzz/cargo-fuzz/releases/download/${CARGO_FUZZ_VERSION}/cargo-fuzz-${CARGO_FUZZ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+fetch cdx.tar.xz "https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-${CARGO_CYCLONEDX_VERSION}/${cdx}.tar.xz"
 sha256sum -c - <<SUMS
 ${TAPLO_SHA256}  taplo.gz
 ${SHFMT_SHA256}  shfmt
 ${YAMLFMT_SHA256}  yamlfmt.tar.gz
 ${CARGO_DENY_SHA256}  deny.tar.gz
 ${CARGO_FUZZ_SHA256}  fuzz.tar.gz
+${CARGO_CYCLONEDX_SHA256}  cdx.tar.xz
 SUMS
 
 gunzip -c taplo.gz >taplo
 tar -xzf yamlfmt.tar.gz yamlfmt
 tar -xzf deny.tar.gz --strip-components=1 "${deny}/cargo-deny"
 tar -xzf fuzz.tar.gz cargo-fuzz
-install -m 755 taplo shfmt yamlfmt cargo-deny cargo-fuzz "$dir"
+tar -xJf cdx.tar.xz --strip-components=1 "${cdx}/cargo-cyclonedx"
+install -m 755 taplo shfmt yamlfmt cargo-deny cargo-fuzz cargo-cyclonedx "$dir"
+"$scripts/install-llvm-cov.sh" "$dir"
 
 grep -qx "semgrep==${SEMGREP_VERSION} \\\\" "$scripts/semgrep-requirements.txt" || {
     echo "install-tools: semgrep-requirements.txt does not pin semgrep ${SEMGREP_VERSION}" >&2

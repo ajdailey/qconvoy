@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Runs `cargo test --workspace` under cargo-llvm-cov, writes an lcov report to
+# FILE (default target/coverage/lcov.info) and prints the line summary. The
+# report covers the shipped crates' sources: test files and directories,
+# test-only modules and the vector generator are left out; inline
+# #[cfg(test)] modules stay in.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 022
+out=${1:-target/coverage/lcov.info}
+
+command -v cargo-llvm-cov >/dev/null || {
+    echo "coverage: cargo-llvm-cov not found; run scripts/install-tools.sh DIR" >&2
+    exit 1
+}
+# Either path separator: the Windows job reports backslash paths.
+ignore='[/\\]tests[/\\]|[/\\]tests\.rs$|_tests\.rs$|[/\\](testutil|testdir|fuzzing)\.rs$|qconvoy-proto[/\\]src[/\\](loopback\.rs$|vectors[/\\])'
+
+mkdir -p "$(dirname "$out")"
+cargo llvm-cov --workspace --locked --lcov --output-path "$out" --ignore-filename-regex "$ignore"
+cargo llvm-cov report --summary-only --ignore-filename-regex "$ignore"

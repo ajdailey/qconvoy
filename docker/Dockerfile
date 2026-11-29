@@ -7,10 +7,11 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 
 # gcc, libc6-dev: the linker and blake3's C and assembly. musl-tools: the same
 # for the static CLI. git: check.sh lists files with git ls-files. g++:
-# libFuzzer for the fuzz job. python3-venv: Semgrep.
+# libFuzzer for the fuzz job. python3-venv: Semgrep. xz-utils: the
+# cargo-cyclonedx archive.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl gcc g++ libc6-dev musl-tools git python3 python3-venv \
+      ca-certificates curl gcc g++ libc6-dev musl-tools git python3 python3-venv xz-utils \
  && rm -rf /var/lib/apt/lists/*
 
 # HOME and the directories compose.yaml backs with named volumes are
@@ -24,7 +25,8 @@ ENV HOME=/opt/qconvoy \
     PATH=/opt/qconvoy/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 COPY rust-toolchain.toml scripts/tools.env scripts/install-tools.sh \
-     scripts/install-nightly.sh scripts/semgrep-requirements.txt /tmp/setup/
+     scripts/install-llvm-cov.sh scripts/install-nightly.sh \
+     scripts/semgrep-requirements.txt /tmp/setup/
 
 # rustup toolchain install reads rust-toolchain.toml: channel and components.
 RUN cd /tmp/setup \

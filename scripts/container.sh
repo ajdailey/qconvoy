@@ -17,11 +17,12 @@ die() {
 
 usage() {
     cat <<'USAGE'
-usage: container.sh [--rebuild] [gate|slow|fuzz|build|shell|clean]
+usage: container.sh [--rebuild] [gate|slow|fuzz|coverage|build|shell|clean]
 
   gate        scripts/check.sh, as CI runs it
   slow        scripts/slow-tests.sh, as CI runs it
   fuzz        scripts/fuzz.sh, as CI runs it
+  coverage    scripts/coverage.sh, lcov report to dist/lcov.info
   build       release binaries into dist/ (the default)
   shell       an interactive shell in the build image
   clean       empty dist/
@@ -52,7 +53,7 @@ while [[ $# -gt 0 ]]; do
         usage
         exit 0
         ;;
-    gate | slow | fuzz | build | shell | clean)
+    gate | slow | fuzz | coverage | build | shell | clean)
         [[ -z "$SUB" ]] || die "one command only; see --help"
         SUB=$1
         ;;
@@ -70,6 +71,7 @@ build) ;;
 gate) CMD=(bash scripts/check.sh) ;;
 slow) CMD=(bash scripts/slow-tests.sh) ;;
 fuzz) CMD=(bash scripts/fuzz.sh) ;;
+coverage) CMD=(bash scripts/coverage.sh dist/lcov.info) ;;
 # dist/ is a mount source: empty it, never remove it.
 clean) CMD=(find dist -mindepth 1 -delete) ;;
 shell)
@@ -118,7 +120,7 @@ QCONVOY_GID=$(id -g)
 export QCONVOY_OUT QCONVOY_UID QCONVOY_GID
 
 inputs=(docker/Dockerfile rust-toolchain.toml scripts/tools.env scripts/install-tools.sh
-    scripts/install-nightly.sh scripts/semgrep-requirements.txt)
+    scripts/install-llvm-cov.sh scripts/install-nightly.sh scripts/semgrep-requirements.txt)
 if [[ "$REBUILD" -eq 1 ]] || ! "$ENGINE" image inspect "$IMAGE" >/dev/null 2>&1; then
     say "Building $IMAGE"
     "$ENGINE" compose build "$SERVICE"
