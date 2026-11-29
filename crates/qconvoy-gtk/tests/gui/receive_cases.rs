@@ -119,6 +119,22 @@ pub fn receive_fields_and_enablement_render_from_the_controller() {
         .shell
         .with("test-staging", |c| c.set_staging(Some(staging.clone())));
     assert_eq!(w.staging.text().as_str(), staging.to_string_lossy());
+    // The keys run in the capture phase: the field's text child takes
+    // Delete and Backspace for itself in the bubble phase.
+    let controllers = w.staging.observe_controllers();
+    let phase = (0..controllers.n_items())
+        .filter_map(|i| {
+            controllers
+                .item(i)
+                .and_downcast::<gtk4::ShortcutController>()
+        })
+        .find(|c| {
+            (0..c.n_items())
+                .filter_map(|j| c.item(j).and_downcast::<gtk4::Shortcut>())
+                .any(|s| trigger_text(&s) == "BackSpace")
+        })
+        .map(|c| c.propagation_phase());
+    assert_eq!(phase, Some(gtk4::PropagationPhase::Capture));
     press(&w.staging, "BackSpace");
     assert_eq!(w.staging.text(), "", "Backspace returns to the default");
     // A key file read on a worker fills the fingerprint and enables Receive.

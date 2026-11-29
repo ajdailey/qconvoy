@@ -91,7 +91,8 @@ Shift+F10 and the Menu key are bound explicitly; GTK 4 delivers no
 context-menu key event. On the Send table and the Received log they open the
 row menu below the focused row at the left edge of its first text, or at the
 table's top left without a focused row; on each text field they run GTK's
-`menu.popup`, which opens at the caret. A right click opens the menu at the
+`menu.popup`, which on GTK 4.14 opens below the field at its left edge, not at
+the caret (measured by `scripts/gui-check`). A right click opens the menu at the
 pointer after selecting the row under it.
 
 Plan row "Icons and menus" takes this form on GTK: menu items carry no icon,
@@ -101,7 +102,9 @@ are on the buttons.
 ## Dialogs
 
 Every dialog is built on `dialogs::window`: modal, transient for its owner,
-the program icon, Escape to close. `Frame::owner` is Manage Profiles while it
+the program icon, Escape to close. A search field (the palette, Keyboard
+Shortcuts) takes Escape for itself, so `dialogs::search_field` closes its
+window on the field's stop-search signal. `Frame::owner` is Manage Profiles while it
 is open, else the main window, so a name, confirmation or chooser opened from
 Manage Profiles stays above it. Manage Profiles lists the profiles and runs
 Rename, Delete, Export and Import on the selected row through the
@@ -119,7 +122,10 @@ carries the selection, from another row that row alone, which it selects
 first. The value is a `RowDrag`, a boxed type that never leaves the process.
 One `GtkDropTarget` on the table's scrolled window takes a `RowDrag` (move)
 or a file list (copy). While a drag is over the table a line shows the drop
-position, and within 24 px of the top or bottom edge the table scrolls. A
+position: the upper half of a row drops before it, the lower half after it,
+and each row spans its cells plus half the padding to its neighbors, so a
+pointer over the padding is on a row rather than past the last one. Within
+24 px of the top or bottom edge the table scrolls. A
 drop hands the position to the controller: `drag` for rows, `add_paths` for
 files and folders, which queue there. The order is the controller's.
 
@@ -130,7 +136,9 @@ a removal finds its rows by binary search; Select All on a full log (10,000
 rows) reaches the controller with no watchdog stall (measured). Landing times
 are formatted by `GlibTime` in local time. The staging field shows the
 default beside the landing folder as placeholder text; its clear icon,
-Delete or Backspace return a chosen folder to that default.
+Delete or Backspace return a chosen folder to that default. The two keys are
+shortcuts in the capture phase, since the field's text child takes them
+first.
 
 ## Theme
 
@@ -187,8 +195,10 @@ Each control has the accessible name and description of `labels::label` and
 the tooltip of `labels::tooltip` in GTK's key form. A field is labeled by its
 visible label. `gtk_accessible_announce` needs GTK 4.14, above the floor, so
 an announcement ("Moved to 3 of 12", "Received report.pdf") sets the status
-line, whose accessible role is Status, and its accessible label (unverified
-with Orca).
+line, whose accessible role is Status, and its accessible label. GTK 4.14
+exposes no AT-SPI name for the Status role: the name-change event carries an
+empty name and the label emits no text event (measured by
+`scripts/gui-check`), so a screen reader receives no announcement text.
 
 ## Long lists
 
@@ -222,13 +232,14 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `menus_and_accelerators_cover_the_keymap` | Every keymap command has its action; every window-scope key is its accelerator; table and clipboard keys are not |
 | `theme_switches_at_run_time_and_reinks_icons` | `win.theme` dark and light set GTK's dark preference, the icon ink and the radio state |
 | `busy_cursor_follows_the_busy_count_and_rows_render` | A key read blocked on a FIFO shows the busy cursor with Cancel enabled; an add renders a row, the status line and the Details panel |
+| `escape_in_a_search_field_closes_its_window` | Stop-search (Escape in the field) closes the Command Palette and Keyboard Shortcuts |
 | `context_keys_are_bound_and_open_the_menu` | The table binds Shift+F10, Menu and the table keys, and the Menu shortcut opens the row menu; the text fields bind Shift+F10 and Menu |
 | `about_opens_with_the_program_icon` | The window's icon name is `qconvoy`; About opens modal with the same icon and the program image from the GResource |
-| `row_drag_moves_rows_through_the_controller` | A `RowDrag` drop moves the row and announces its position; the drop position follows the row halves; dropped files queue at the drop position; another value is refused |
+| `row_drag_moves_rows_through_the_controller` | A `RowDrag` drop moves the row and announces its position; the drop position follows the row halves, row padding included; dropped files queue at the drop position; another value is refused |
 | `a_keyboard_move_announces_the_new_position` | Move Down moves the row and sets "Moved to 2 of 3" on the Status-role line |
 | `the_table_menu_opens_below_the_focused_row` | Shift+F10 points the menu at the focused row's text edge and bottom |
 | `two_hundred_profiles_open_without_a_stall` | Prints the long-list times above and fails past 250 ms |
-| `receive_fields_and_enablement_render_from_the_controller` | Receive's fields, staging placeholder and reset, disabled reasons, the key read enabling Receive, the Receive at Startup check box and action |
+| `receive_fields_and_enablement_render_from_the_controller` | Receive's fields, staging placeholder and reset (keys in the capture phase), disabled reasons, the key read enabling Receive, the Receive at Startup check box and action |
 | `a_key_read_shows_busy_with_receive_disabled` | A key read blocked on a FIFO shows the busy cursor and the Busy reason |
 | `the_received_log_keeps_its_cap_and_its_menu` | 10,001 landings keep 10,000 rows with local time and sender; one row enables Show in Folder and Copy Path; the Menu key opens the menu below the focused row; Select All logs no stall; Delete removes a row |
 | `the_receiver_runs_and_the_ordered_quit_leaves_no_thread` | Receive starts a receiver on loopback and disables the fields; the quit is clean and leaves no worker, accept or landing thread |
@@ -238,4 +249,5 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |
 
 The key cases call the bound shortcut's action and no case runs a real drag
-between processes, so key delivery and drag and drop are checked by hand.
+between processes; `scripts/gui-check/run.sh` checks key delivery, drag and
+drop and the AT-SPI tree with real input under X11 and Wayland.

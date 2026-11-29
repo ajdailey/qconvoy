@@ -24,6 +24,7 @@ desktop.ini
 !/crates/*/README.md
 !/crates/*/TESTING.md
 !/docs/ci.md
+!/scripts/gui-check/README.md
 
 # cargo-fuzz working files; crash inputs to keep go in fuzz/regressions/.
 /fuzz/target/

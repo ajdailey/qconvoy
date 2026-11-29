@@ -155,6 +155,8 @@ scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
 scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
 scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
+scripts/gui-check/run.sh [x11|wayland|all]     # drives the GTK programs by real input on
+                       # private X11 and Wayland servers; not in the gate (scripts/gui-check/README.md)
 ```
 
 `scripts/check.sh` runs the tests through `scripts/test.sh`, so on Linux the GTK
@@ -235,7 +237,7 @@ scope, archives, releases, code scanning and dependency checks are in
 | `.semgrep/` | Semgrep project rules, each with its test cases |
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
 | `packaging/` | The systemd unit |
-| `scripts/` | The build gate, the pinned tool versions, coverage, packaging and the container build |
+| `scripts/` | The build gate, the pinned tool versions, coverage, packaging, the container build and the GTK input harness (`gui-check/`) |
 | `.github/` | The CI and CodeQL workflows, their scripts and the CodeQL configuration |
 | `docs/` | `ci.md` |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |

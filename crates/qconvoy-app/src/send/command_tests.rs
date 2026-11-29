@@ -66,7 +66,7 @@ fn add_folder_and_add_files_report_the_count_and_the_first_error() {
     r.settle();
     let status = r.c.view().rec.status.clone();
     assert!(
-        status.starts_with("Added 1 files; 1 not added: "),
+        status.starts_with("Added 1 file; 1 not added: "),
         "{status}"
     );
     assert!(status.contains(&escape::path(&missing)), "{status}");

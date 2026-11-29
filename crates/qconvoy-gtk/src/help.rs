@@ -8,7 +8,7 @@ use gtk4::prelude::*;
 use qconvoy_app::catalog;
 use qconvoy_app::keymap::{self, KeyForm, Program};
 
-use crate::dialogs::{button, buttons, content};
+use crate::dialogs::{button, buttons, content, search_field};
 
 fn plain_window(owner: &gtk4::Window, title: &str, width: i32, height: i32) -> gtk4::Window {
     let w = crate::dialogs::window(owner, title);
@@ -117,7 +117,7 @@ fn cell(text: &str, group: &gtk4::SizeGroup) -> gtk4::Label {
 pub fn shortcuts(owner: &gtk4::Window, program: Program) {
     let w = plain_window(owner, catalog::SHORTCUTS_TITLE, 640, 560);
     let body = content();
-    let filter = gtk4::SearchEntry::new();
+    let filter = search_field(&w);
     filter.set_placeholder_text(Some(catalog::FILTER));
     filter.update_property(&[gtk4::accessible::Property::Label(catalog::FILTER)]);
     body.append(&filter);

@@ -107,31 +107,49 @@ pub fn drop_line() -> gtk4::Box {
 /// The drop position at `y` in the scrolled window's coordinates, as the
 /// index of the row the drop lands before; `n` drops at the end. Over a
 /// row's upper half it is that row, over its lower half the next; above
-/// every row the first visible row, below every row the end.
+/// every row the first visible row, below every row the end. A row spans
+/// its cells plus half the padding to each neighbor, so a pointer over the
+/// padding between two cells still falls on a row.
 pub fn drop_index(app: &App, y: f64) -> (usize, Option<f64>) {
     let n = usize::try_from(app.w.store.n_items()).unwrap_or(0);
     let scroll = &app.w.table_scroll;
-    let mut first: Option<(u32, f64)> = None;
+    // Each visible row's position, top and bottom, in row order.
+    let mut bands: Vec<(u32, f64, f64)> = Vec::new();
     for (cell, at) in app.drag.rows() {
         let Some(b) = cell.compute_bounds(scroll) else {
             continue;
         };
         let (top, bottom) = (f64::from(b.y()), f64::from(b.y() + b.height()));
-        if first.is_none_or(|(p, _)| at < p) {
-            first = Some((at, top));
+        match bands.iter_mut().find(|(p, _, _)| *p == at) {
+            Some(band) => {
+                band.1 = band.1.min(top);
+                band.2 = band.2.max(bottom);
+            }
+            None => bands.push((at, top, bottom)),
         }
+    }
+    bands.sort_by_key(|(at, _, _)| *at);
+    let pad = bands
+        .windows(2)
+        .find_map(|w| {
+            w.get(1)
+                .zip(w.first())
+                .map(|(next, cur)| (next.1 - cur.2).max(0.0) / 2.0)
+        })
+        .unwrap_or(0.0);
+    for (at, top, bottom) in &bands {
+        let (top, bottom) = (top - pad, bottom + pad);
         if y >= top && y < bottom {
-            let lower = y >= (top + bottom) / 2.0;
-            let index = usize::try_from(at).unwrap_or(n);
-            return if lower {
+            let index = usize::try_from(*at).unwrap_or(n);
+            return if y >= (top + bottom) / 2.0 {
                 (index.saturating_add(1).min(n), Some(bottom))
             } else {
                 (index, Some(top))
             };
         }
     }
-    match first {
-        Some((at, top)) if y < top => (usize::try_from(at).unwrap_or(0), Some(top)),
+    match bands.first() {
+        Some((at, top, _)) if y < top - pad => (usize::try_from(*at).unwrap_or(0), Some(top - pad)),
         _ => (n, None),
     }
 }

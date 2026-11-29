@@ -88,7 +88,7 @@ pub fn command_palette(
     w.set_default_size(560, 420);
     w.set_resizable(true);
     let body = content();
-    let field = gtk4::SearchEntry::new();
+    let field = crate::dialogs::search_field(&w);
     field.set_placeholder_text(Some(catalog::PALETTE_PROMPT));
     field.update_property(&[gtk4::accessible::Property::Label(catalog::PALETTE_TITLE)]);
     body.append(&field);

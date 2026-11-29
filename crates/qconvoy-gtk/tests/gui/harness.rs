@@ -140,6 +140,21 @@ pub fn find_label(w: &gtk4::Widget, text: &str) -> Option<gtk4::Label> {
     None
 }
 
+/// The first search entry under `w`.
+pub fn find_search_entry(w: &gtk4::Widget) -> Option<gtk4::SearchEntry> {
+    if let Some(e) = w.downcast_ref::<gtk4::SearchEntry>() {
+        return Some(e.clone());
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(e) = find_search_entry(&c) {
+            return Some(e);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
 /// The open top-level window whose title starts with `title`.
 pub fn toplevel(title: &str) -> Option<gtk4::Window> {
     gtk4::Window::list_toplevels()

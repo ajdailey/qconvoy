@@ -29,7 +29,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 19] = [
+    let cases: [(&str, fn()); 20] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -50,6 +50,10 @@ pub fn main() -> ExitCode {
         (
             "busy_cursor_follows_the_busy_count_and_rows_render",
             send_cases::busy_cursor_follows_the_busy_count_and_rows_render,
+        ),
+        (
+            "escape_in_a_search_field_closes_its_window",
+            send_cases::escape_in_a_search_field_closes_its_window,
         ),
         (
             "context_keys_are_bound_and_open_the_menu",

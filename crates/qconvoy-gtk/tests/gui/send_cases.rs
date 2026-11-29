@@ -200,7 +200,7 @@ pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
         .n_items()
         == 1));
     assert!(pump_until(Duration::from_secs(5), || cursor(&f.app).is_none()));
-    assert_eq!(f.app.frame.status.text(), "Added 1 files");
+    assert_eq!(f.app.frame.status.text(), "Added 1 file");
     // Selecting the row in the view reaches the controller: Details fills.
     f.app.w.selection.select_item(0, true);
     pump(Duration::from_millis(20));
@@ -210,6 +210,27 @@ pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
         f.app.w.details.text()
     );
     assert!(f.app.w.remove.is_sensitive());
+}
+
+pub fn escape_in_a_search_field_closes_its_window() {
+    let f = fixture("search-escape");
+    for (action, title) in [
+        ("win.command-palette", qconvoy_app::catalog::PALETTE_TITLE),
+        (
+            "win.keyboard-shortcuts",
+            qconvoy_app::catalog::SHORTCUTS_TITLE,
+        ),
+    ] {
+        WidgetExt::activate_action(&f.app.frame.window, action, None).unwrap();
+        assert!(pump_until(Duration::from_secs(2), || toplevel(title).is_some()));
+        let field = find_search_entry(toplevel(title).unwrap().upcast_ref()).unwrap();
+        // The search entry's Escape binding emits stop-search.
+        field.emit_by_name::<()>("stop-search", &[]);
+        assert!(
+            pump_until(Duration::from_secs(2), || toplevel(title).is_none()),
+            "{title} stays open"
+        );
+    }
 }
 
 pub fn context_keys_are_bound_and_open_the_menu() {
@@ -370,6 +391,13 @@ pub fn row_drag_moves_rows_through_the_controller() {
     let (top, bottom) = (f64::from(b.y()), f64::from(b.y() + b.height()));
     assert_eq!(send::drag::drop_index(&f.app, top + 1.0).0, 1);
     assert_eq!(send::drag::drop_index(&f.app, bottom - 1.0).0, 2);
+    // The row padding above and below the cell belongs to the row, not to
+    // the end of the table.
+    let a = find_label(f.app.w.table.upcast_ref(), "a.txt").unwrap();
+    let below = a.compute_bounds(scroll).unwrap();
+    assert!(f64::from(below.y()) > bottom + 2.0, "rows are padded");
+    assert_eq!(send::drag::drop_index(&f.app, top - 1.0).0, 1);
+    assert_eq!(send::drag::drop_index(&f.app, bottom + 1.0).0, 2);
     assert_eq!(send::drag::drop_index(&f.app, 10_000.0), (3, None));
     // Files dropped from outside queue at the drop position.
     let d = f._dir.path().join("d.txt");

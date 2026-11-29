@@ -21,6 +21,16 @@ use zeroize::Zeroizing;
 
 use crate::menus::mnemonic_label;
 
+/// A search field for window `w`. A search entry takes Escape for its own
+/// stop-search signal, so the window's Escape shortcut never sees it; the
+/// field closes `w` on that signal instead.
+pub fn search_field(w: &gtk4::Window) -> gtk4::SearchEntry {
+    let field = gtk4::SearchEntry::new();
+    let shown = w.clone();
+    field.connect_stop_search(move |_| shown.close());
+    field
+}
+
 /// Where a dialog's answer goes.
 pub type Respond = Rc<dyn Fn(AskId, Answer)>;
 

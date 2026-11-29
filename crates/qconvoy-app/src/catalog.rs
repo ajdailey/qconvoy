@@ -262,14 +262,26 @@ pub fn size_text(bytes: u64) -> String {
     format!("{value:.1} {}", UNITS.get(unit).unwrap_or(&"PB"))
 }
 
+/// `count` and `noun`, plural unless `count` is 1.
+fn count_of(count: usize, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
+}
+
 /// Files added to the table.
 pub fn added(count: usize) -> String {
-    format!("Added {count} files")
+    format!("Added {}", count_of(count, "file"))
 }
 
 /// Files added, with errors; `first` names the first error.
 pub fn added_with_errors(count: usize, errors: usize, first: &str) -> String {
-    format!("Added {count} files; {errors} not added: {first}")
+    format!(
+        "Added {}; {errors} not added: {first}",
+        count_of(count, "file")
+    )
 }
 
 /// A single selected row moved.
@@ -314,7 +326,11 @@ pub fn confirm_delete_profile(name: &str) -> String {
 
 /// The question before a switch stops a receiver with transfers running.
 pub fn confirm_switch(name: &str, transfers: usize) -> String {
-    format!("{transfers} transfers are in progress. Stop the receiver and switch to {name}?")
+    let verb = if transfers == 1 { "is" } else { "are" };
+    format!(
+        "{} {verb} in progress. Stop the receiver and switch to {name}?",
+        count_of(transfers, "transfer")
+    )
 }
 
 /// The receiver status line.
@@ -366,6 +382,15 @@ fn civil(days: u64) -> (u64, u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_of_one_are_singular() {
+        assert_eq!(added(1), "Added 1 file");
+        assert_eq!(added(2), "Added 2 files");
+        assert!(added_with_errors(1, 1, "x").starts_with("Added 1 file; 1 not added"));
+        assert!(confirm_switch("b", 1).starts_with("1 transfer is in progress."));
+        assert!(confirm_switch("b", 3).starts_with("3 transfers are in progress."));
+    }
 
     #[test]
     fn every_reason_has_text_and_sizes_read_well() {

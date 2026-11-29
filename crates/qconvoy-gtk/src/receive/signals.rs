@@ -87,7 +87,10 @@ pub fn connect(app: &Rc<App>) {
             reset_staging(&app);
         }
     });
+    // Capture phase: the entry's text child consumes Delete and Backspace
+    // in the bubble phase, read-only or not.
     let keys = gtk4::ShortcutController::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     for trigger in ["Delete", "BackSpace"] {
         let weak = Rc::downgrade(app);
         keys.add_shortcut(gtk4::Shortcut::new(
