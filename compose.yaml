@@ -36,6 +36,8 @@ services:
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: /work
+      # Read by scripts/slow-tests.sh; passed through from the caller.
+      QCONVOY_MULTI_GB_RUNS: ${QCONVOY_MULTI_GB_RUNS:-1}
     command: bash scripts/build-in-container.sh
 
 volumes:

@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
 # The tests too slow for the gate, in release mode: the multi-GB transfer
-# and 40 rounds of the lifecycle stress test.
+# QCONVOY_MULTI_GB_RUNS times (default 1), stopping at the first failure, and
+# 40 rounds of the lifecycle stress test.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
 
-cargo test --release --locked -p qconvoy-core --test slow -- --ignored --nocapture \
-    a_multi_gb_file
+runs=${QCONVOY_MULTI_GB_RUNS:-1}
+if [[ ! "$runs" =~ ^[1-9][0-9]{0,3}$ ]]; then
+    echo "slow-tests: QCONVOY_MULTI_GB_RUNS must be a whole number from 1 to 9999" >&2
+    exit 2
+fi
+
+for ((i = 1; i <= runs; i++)); do
+    if ! cargo test --release --locked -p qconvoy-core --test slow -- --ignored --nocapture \
+        a_multi_gb_file; then
+        echo "slow-tests: multi-GB run $i of $runs failed; $((i - 1)) passed" >&2
+        exit 1
+    fi
+done
+echo "slow-tests: multi-GB passed $runs of $runs"
 QCONVOY_STRESS_ITERATIONS=40 cargo test --release --locked -p qconvoy-core --test stress -- \
     --nocapture random_stops

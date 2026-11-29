@@ -125,7 +125,8 @@ Install Rust through `rustup`; `rust-toolchain.toml` selects the toolchain.
 ```sh
 cargo build --release
 scripts/check.sh       # format, lints, Semgrep rules, dependency policy, tests
-scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it
+scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it;
+                       # QCONVOY_MULTI_GB_RUNS=N repeats the multi-GB test up to N times
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
 scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
 scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
@@ -161,6 +162,8 @@ To build in a container, with Docker as the only host requirement:
 On Windows with Docker Desktop, `scripts\container.bat` takes the same commands
 from cmd or PowerShell. A double-clicked `container.bat` waits for a key before
 its window closes; a run from cmd or PowerShell never waits.
+`compose.yaml` passes `QCONVOY_MULTI_GB_RUNS` from the caller's environment
+into the container.
 
 ### Continuous integration
 
@@ -171,7 +174,8 @@ Windows ones on Linux, and the SBOM, and runs each cross-built binary on its own
 platform; a push to `main` replaces the `continuous` pre-release with them and updates the
 coverage badge, and a `v*` tag drafts a GitHub Release. CodeQL scans the Rust
 sources and the workflows on every push to `main`, every pull request and
-weekly, once the repository is public; it runs only in CI. Jobs, coverage
+weekly, once the repository is public; it runs only in CI. A manual run takes a
+repeat count for the multi-GB test. Jobs, coverage
 scope, archives, releases, code scanning and dependency checks are in
 [docs/ci.md](docs/ci.md).
 

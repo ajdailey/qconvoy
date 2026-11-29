@@ -312,4 +312,15 @@ cargo test --release -p qconvoy-core --test slow -- --ignored --nocapture --test
 ```
 
 The second command adds the measurements; `--test-threads=1` keeps them from
-sharing the disk.
+sharing the disk. `QCONVOY_MULTI_GB_RUNS=N` makes `slow-tests.sh` run the
+multi-GB test up to N times, stopping at the first failure.
+
+The multi-GB test installs `log_to_stderr` from `tests/common`, which writes
+every record at DEBUG with the seconds since start and the thread name: the
+sender's retries, each session's end on both sides, and from the proxy each
+accept and, per direction, the bytes moved and what ended it (the cut, end of
+stream, or a read or write error). `Rx::probe` logs the receiver's running
+tasks, the sessions receiving a file and each staged file with its size every
+2 s. The proxy keeps its first failure (a failed accept, a failed connect to
+the receiver, a panic, or its accept thread ending) and the assertion message
+names it.

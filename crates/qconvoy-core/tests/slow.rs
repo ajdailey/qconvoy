@@ -27,12 +27,14 @@ fn a_multi_gb_file_survives_a_cut_and_lands_intact() {
         "a_multi_gb_file_survives_a_cut_and_lands_intact",
         Duration::from_secs(3600),
     );
+    log_to_stderr();
     let dir = TempDir::new("multigb");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("big.bin");
     let size = 3 * GIB + 12_345;
     generate(&src, size, 11);
     let proxy = Proxy::new(rx.addr, 3 * GIB / 2);
+    let probe = rx.probe(Duration::from_secs(2));
     let events = Events::default();
     let ev = events.clone();
     let workers = Workers::new();
@@ -47,11 +49,17 @@ fn a_multi_gb_file_survives_a_cut_and_lands_intact() {
     .unwrap();
     let took = start.elapsed();
     workers.close(Duration::from_secs(10)).unwrap();
+    drop(probe);
     assert!(
         matches!(outcomes[0], ItemOutcome::Landed { .. }),
-        "{outcomes:?}"
+        "{outcomes:?}; proxy error: {:?}",
+        proxy.error()
     );
-    assert!(!events.resumed().is_empty(), "no resume after the cut");
+    assert!(
+        !events.resumed().is_empty(),
+        "no resume after the cut; proxy error: {:?}",
+        proxy.error()
+    );
     assert_eq!(hash_of(&src), hash_of(&rx.landing.join("big.bin")));
     println!(
         "multi-GB: {} bytes in {:.1} s, resumed at {:?}",

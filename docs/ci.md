@@ -2,7 +2,7 @@
 
 `.github/workflows/ci.yml` runs on every push to `main`, every pull request and
 every pushed `v*` tag, with the toolchain `rust-toolchain.toml` pins. A newer
-run on the same ref cancels the running one. Actions are pinned by commit SHA,
+run of the same event on the same ref cancels the running one. Actions are pinned by commit SHA,
 and every checkout sets `persist-credentials: false`. Every pinned tool is
 downloaded with `curl --retry 5 --retry-all-errors --retry-delay 10` and
 checked against a pinned SHA-256, from `scripts/tools.env` unless the workflow
@@ -25,12 +25,29 @@ coverage x3 --------------------------> coverage-badge   push to main
 | `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` runs `scripts/coverage-badge.py` over the three reports and commits `coverage.svg` as the only file on the `badges` branch, creating it as an orphan when missing; it skips a commit older than the one the branch measured unless it is the `main` head |
 | `package` | `ubuntu-24.04`, `macos-15-intel`, `macos-15` | `scripts/package.sh <target>`, the Linux and Windows targets on `ubuntu-24.04` (`linux-aarch64` and both Windows targets after `scripts/install-cross.sh`), macOS on its own runner; `linux-x86_64` adds `scripts/sbom.sh`. Uploads `qconvoy-<os>-<arch>`, kept 90 days for a tag and 14 otherwise |
 | `run-archive` | `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm` | After every `package` job passes: unpacks the `linux-aarch64`, `windows-x86_64` and `windows-aarch64` archives on their own platform and fails unless `qconvoy --version` prints a version |
-| `release` | `ubuntu-24.04` | `v*` tags only, after `gate`, `fuzz` and every `test`, `package` and `run-archive` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`, writes `SHA256SUMS` over the six archives, and creates a draft GitHub Release, marked pre-release when the tag has a suffix (`v0.1.0-rc1`) |
+| `release` | `ubuntu-24.04` | Pushed `v*` tags only, after `gate`, `fuzz` and every `test`, `package` and `run-archive` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`, writes `SHA256SUMS` over the six archives, and creates a draft GitHub Release, marked pre-release when the tag has a suffix (`v0.1.0-rc1`) |
 | `continuous` | `ubuntu-24.04` | Pushes to `main` only, after the same jobs pass: writes `SHA256SUMS` and runs `publish-continuous.sh`, which replaces the `continuous` pre-release with the archives, the SBOM and `SHA256SUMS` and moves the `continuous` tag to the commit |
 | `analyze` (`codeql.yml`) | `ubuntu-24.04`, one job per language | CodeQL code scanning of `rust` and `actions`; skipped while the repository is private ([Code scanning](#code-scanning)) |
 
 Only `coverage-badge`, `release` and `continuous` have `contents: write`, and
 they run only on a push to `main` or a `v*` tag.
+
+## Repeating the multi-GB test
+
+A manual run (`workflow_dispatch`) takes `multi_gb_runs` (default 1), which
+the `Slow tests` step of `gate` and every `test` runner passes to
+`scripts/slow-tests.sh` as `QCONVOY_MULTI_GB_RUNS`. The script runs the
+multi-GB test up to that many times, stops at the first failure and prints the
+pass count; it rejects anything but a whole number from 1 to 9999. A manual
+run publishes nothing, and its concurrency group is separate from the push
+runs on the same ref:
+
+```sh
+gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f multi_gb_runs=20
+```
+
+What the test logs is in
+[crates/qconvoy-core/README.md](../crates/qconvoy-core/README.md#testing).
 
 ## Coverage
 

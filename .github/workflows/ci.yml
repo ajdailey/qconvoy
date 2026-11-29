@@ -5,12 +5,19 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      multi_gb_runs:
+        description: Runs of the multi-GB slow test on every gate and test runner
+        type: number
+        default: 1
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A dispatched run neither cancels nor is canceled by a push run.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -30,7 +37,10 @@ jobs:
           scripts/install-tools.sh "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: scripts/check.sh
+      # Empty outside workflow_dispatch; slow-tests.sh validates the value.
       - name: Slow tests
+        env:
+          QCONVOY_MULTI_GB_RUNS: ${{ inputs.multi_gb_runs }}
         run: scripts/slow-tests.sh
       - name: Container script arguments
         shell: pwsh
@@ -73,6 +83,8 @@ jobs:
       - run: cargo test --workspace
       - name: Slow tests
         shell: bash
+        env:
+          QCONVOY_MULTI_GB_RUNS: ${{ inputs.multi_gb_runs }}
         run: scripts/slow-tests.sh
       - name: Container script arguments
         if: runner.os == 'Windows'
@@ -223,7 +235,7 @@ jobs:
   # A v* tag: a draft GitHub Release with the six archives, SHA256SUMS and the
   # SBOM. The binaries are unsigned until Windows signing is wired in.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [gate, fuzz, test, package, run-archive]
     runs-on: ubuntu-24.04
     timeout-minutes: 15

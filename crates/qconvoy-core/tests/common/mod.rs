@@ -5,15 +5,20 @@
 // fails the test.
 #![allow(dead_code, clippy::unwrap_used, clippy::disallowed_methods)]
 
-use std::io::{Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+mod proxy;
+
+#[allow(unused_imports, reason = "not every test binary uses the proxy")]
+pub use proxy::Proxy;
+
+use std::io::Write;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use qconvoy_core::receiver::{Received, Receiver, ReceiverSettings};
+use qconvoy_core::receiver::{Received, Receiver, ReceiverSettings, Transfers};
 use qconvoy_core::sender::{Item, ItemOutcome, SendEvent, SenderSettings};
 use qconvoy_core::wire::{Conn, Input};
 use qconvoy_core::workers::Workers;
@@ -26,6 +31,42 @@ use qconvoy_proto::sender::{SenderAction, SenderOutput, SenderSession, SessionEn
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub const MIB: u64 = 1024 * 1024;
+
+/// Writes log records at DEBUG and above to stderr, each prefixed with the
+/// seconds since the first [`log_to_stderr`] call and the thread name.
+struct StderrLog(OnceLock<Instant>);
+
+static LOG: StderrLog = StderrLog(OnceLock::new());
+
+/// Installs the stderr logger at DEBUG. Later calls keep the first logger.
+pub fn log_to_stderr() {
+    LOG.0.get_or_init(Instant::now);
+    if log::set_logger(&LOG).is_ok() {
+        log::set_max_level(log::LevelFilter::Debug);
+    }
+}
+
+impl log::Log for StderrLog {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Debug
+    }
+
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            let t = self.0.get_or_init(Instant::now).elapsed().as_secs_f64();
+            let thread = std::thread::current();
+            eprintln!(
+                "{t:9.3} {:<5} [{}] {}: {}",
+                r.level(),
+                thread.name().unwrap_or("-"),
+                r.target(),
+                r.args()
+            );
+        }
+    }
+
+    fn flush(&self) {}
+}
 
 /// How long an integration test may run before [`Watchdog`] aborts the process.
 pub const HANG_LIMIT: Duration = Duration::from_secs(120);
@@ -122,6 +163,7 @@ pub fn hash_of(path: &Path) -> blake3::Hash {
 /// A running receiver and the files it reported.
 pub struct Rx {
     pub workers: Workers,
+    pub transfers: Transfers,
     pub addr: SocketAddr,
     pub received: Arc<Mutex<Vec<Received>>>,
     pub landing: PathBuf,
@@ -145,10 +187,12 @@ pub fn start_with(settings: ReceiverSettings, key: Psk) -> Rx {
     )
     .unwrap();
     let addr = receiver.local_addr().unwrap();
+    let transfers = receiver.transfers();
     let workers = Workers::new();
     receiver.start(&workers).unwrap();
     Rx {
         workers,
+        transfers,
         addr,
         received,
         landing: settings.landing_dir,
@@ -162,6 +206,70 @@ impl Rx {
         self.workers.close(Duration::from_secs(10)).unwrap();
         assert!(self.workers.running().is_empty());
         assert!(self.workers.take_panicked().is_empty());
+    }
+
+    /// Logs the running tasks, the sessions receiving a file and each file
+    /// under the staging directory with its size, every `every` until the
+    /// returned [`Probe`] drops.
+    pub fn probe(&self, every: Duration) -> Probe {
+        let (workers, transfers) = (self.workers.clone(), self.transfers.clone());
+        let staging = self.staging.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let s = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || {
+            let mut next = Instant::now();
+            while !s.load(Ordering::SeqCst) {
+                if Instant::now() >= next {
+                    let mut tasks = workers.running();
+                    tasks.sort();
+                    let mut files = Vec::new();
+                    list_files(&staging, &staging, &mut files);
+                    log::debug!(
+                        "receiver: tasks {tasks:?}, receiving {}, staging {files:?}",
+                        transfers.count()
+                    );
+                    next += every;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        Probe {
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+/// Stops and joins the [`Rx::probe`] thread on drop.
+pub struct Probe {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Probe {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Appends `(path under root, size)` for each file below `dir`.
+fn list_files(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let path = e.path();
+        match e.metadata() {
+            Ok(m) if m.is_dir() => list_files(root, &path, out),
+            Ok(m) => {
+                let rel = path.strip_prefix(root).unwrap_or(&path);
+                out.push((rel.display().to_string(), m.len()));
+            }
+            Err(_) => {}
+        }
     }
 }
 
@@ -209,83 +317,6 @@ pub fn wait_until(limit: Duration, mut cond: impl FnMut() -> bool) -> bool {
         std::thread::sleep(Duration::from_millis(10));
     }
     cond()
-}
-
-/// A TCP proxy to `target` that closes the first connection after
-/// forwarding `cut_after` bytes from client to server.
-pub struct Proxy {
-    pub addr: SocketAddr,
-    stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Proxy {
-    pub fn new(target: SocketAddr, cut_after: u64) -> Proxy {
-        let socket = TcpListener::bind("127.0.0.1:0").unwrap();
-        socket.set_nonblocking(true).unwrap();
-        let addr = socket.local_addr().unwrap();
-        let stop = Arc::new(AtomicBool::new(false));
-        let s = Arc::clone(&stop);
-        let thread = std::thread::spawn(move || {
-            let mut first = true;
-            let mut pumps = Vec::new();
-            while !s.load(Ordering::SeqCst) {
-                match socket.accept() {
-                    Ok((client, _)) => {
-                        client.set_nonblocking(false).unwrap();
-                        let server = TcpStream::connect(target).unwrap();
-                        let limit = if first { cut_after } else { u64::MAX };
-                        first = false;
-                        let (c2, s2) = (client.try_clone().unwrap(), server.try_clone().unwrap());
-                        pumps.push(std::thread::spawn(move || pump(client, server, limit)));
-                        pumps.push(std::thread::spawn(move || pump(s2, c2, u64::MAX)));
-                    }
-                    Err(_) => std::thread::sleep(Duration::from_millis(10)),
-                }
-            }
-            for p in pumps {
-                let _ = p.join();
-            }
-        });
-        Proxy {
-            addr,
-            stop,
-            thread: Some(thread),
-        }
-    }
-}
-
-fn pump(mut from: TcpStream, mut to: TcpStream, limit: u64) {
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut moved = 0u64;
-    loop {
-        let want = buf
-            .len()
-            .min((limit - moved).min(buf.len() as u64) as usize);
-        if want == 0 {
-            break;
-        }
-        match from.read(&mut buf[..want]) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if to.write_all(&buf[..n]).is_err() {
-                    break;
-                }
-                moved += n as u64;
-            }
-        }
-    }
-    let _ = from.shutdown(Shutdown::Both);
-    let _ = to.shutdown(Shutdown::Both);
-}
-
-impl Drop for Proxy {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
-    }
 }
 
 /// A sender driven frame by frame, for displacement and staging tests.
