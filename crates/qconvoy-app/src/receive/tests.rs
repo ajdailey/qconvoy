@@ -99,7 +99,12 @@ fn receive_is_enabled_by_address_landing_and_key() {
 fn receive_and_stop_toggle_and_fields_lock_while_running() {
     let mut r = rig();
     r.c.command(CommandId::Receive);
-    assert_eq!(r.state(ReceiveControl::LandingField), Err(Reason::Busy));
+    // The start worker may end before its result is handled, lowering the
+    // busy count first; the field stays disabled either way.
+    assert!(matches!(
+        r.state(ReceiveControl::LandingField),
+        Err(Reason::Busy | Reason::Starting)
+    ));
     r.settle();
     assert!(r.c.receiving());
     assert_eq!(
@@ -115,7 +120,10 @@ fn receive_and_stop_toggle_and_fields_lock_while_running() {
             .starts_with("Receiving on 0.0.0.0:7655")
     );
     r.c.command(CommandId::Stop);
-    assert_eq!(r.state(ReceiveControl::Receive), Err(Reason::Busy));
+    assert!(matches!(
+        r.state(ReceiveControl::Receive),
+        Err(Reason::Busy | Reason::Stopping)
+    ));
     r.settle();
     assert_eq!(r.c.view().rec.status, "Stopped");
     assert_eq!(r.state(ReceiveControl::Receive), Ok(()));
