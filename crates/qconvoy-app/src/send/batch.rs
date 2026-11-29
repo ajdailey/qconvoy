@@ -3,11 +3,13 @@
 //! The controller keeps [`Shared::queue`] equal to the Queued rows in table
 //! order, so a move or an added row changes what a free session takes next.
 //! A session claims a row under the lock, delivers it on the row's own
-//! [`Run`], and posts the claim, progress and outcome. Cancel of one row
-//! removes it from the queue or cancels its run; the lock is never held
-//! across a delivery.
+//! [`Run`], and posts the claim, progress and outcome. A claimed row never
+//! returns to the queue: the controller's Queued rows lag a claim until its
+//! message arrives, so [`Batch::set_queue`] drops every row this batch has
+//! claimed. Cancel of one row removes it from the queue or cancels its run;
+//! the lock is never held across a delivery.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -29,6 +31,8 @@ const PROGRESS_GAP: Duration = Duration::from_millis(100);
 struct Shared {
     queue: VecDeque<(RowId, Item)>,
     active: BTreeMap<RowId, Run>,
+    /// Every row a session of this batch has taken from the queue.
+    claimed: BTreeSet<RowId>,
 }
 
 /// What every session of a batch delivers with.
@@ -49,6 +53,22 @@ pub(crate) struct Batch {
     run: Run,
 }
 
+impl Shared {
+    fn set_queue(&mut self, queue: Vec<(RowId, Item)>) {
+        let claimed = &self.claimed;
+        self.queue = queue
+            .into_iter()
+            .filter(|(id, _)| !claimed.contains(id))
+            .collect();
+    }
+
+    fn claim(&mut self) -> Option<(RowId, Item)> {
+        let next = self.queue.pop_front()?;
+        self.claimed.insert(next.0);
+        Some(next)
+    }
+}
+
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -66,7 +86,7 @@ impl Batch {
         let run = tasks.run()?;
         let shared = Arc::new(Mutex::new(Shared {
             queue: queue.into(),
-            active: BTreeMap::new(),
+            ..Shared::default()
         }));
         let config = Arc::new(Config {
             seq,
@@ -104,9 +124,10 @@ impl Batch {
         Ok(batch)
     }
 
-    /// Replaces the queue with the Queued rows, in table order.
+    /// Replaces the queue with the Queued rows, in table order, leaving out
+    /// every row already claimed.
     pub fn set_queue(&self, queue: Vec<(RowId, Item)>) {
-        lock(&self.shared).queue = queue.into();
+        lock(&self.shared).set_queue(queue);
     }
 
     /// Cancels the row `id` whether it is queued or in transfer.
@@ -137,7 +158,7 @@ fn deliver_next(
 ) -> bool {
     let claimed = {
         let mut s = lock(shared);
-        let Some((id, item)) = s.queue.pop_front() else {
+        let Some((id, item)) = s.claim() else {
             return false;
         };
         match runs.run() {
@@ -199,4 +220,22 @@ fn deliver_next(
     lock(shared).active.remove(&id);
     post.post(SendMsg::Finished { seq, id, outcome });
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testkit::item;
+
+    #[test]
+    fn a_claimed_row_never_returns_to_the_queue() {
+        let mut s = Shared::default();
+        s.set_queue(vec![(RowId(1), item("a")), (RowId(2), item("b"))]);
+        assert_eq!(s.claim().map(|(id, _)| id), Some(RowId(1)));
+        // The controller still lists row 1 as Queued until Claimed arrives.
+        s.set_queue(vec![(RowId(1), item("a")), (RowId(2), item("b"))]);
+        assert_eq!(s.claim().map(|(id, _)| id), Some(RowId(2)));
+        s.set_queue(vec![(RowId(2), item("b"))]);
+        assert!(s.claim().is_none());
+    }
 }
