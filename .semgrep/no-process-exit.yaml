@@ -1,0 +1,11 @@
+rules:
+  - id: no-process-exit
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      std::process::exit skips every Drop and the ordered shutdown; return an
+      exit code from main instead.
+    pattern-either:
+      - pattern: std::process::exit(...)
+      - pattern: process::exit(...)
+      - pattern: exit(...)

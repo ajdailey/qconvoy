@@ -1,11 +1,27 @@
 //! The `qconvoy` command-line program.
 
 #![forbid(unsafe_code)]
+// Restriction lints for code that handles peer and file input; tests are
+// exempt.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::dbg_macro,
+        clippy::indexing_slicing,
+        clippy::mem_forget,
+        clippy::print_stderr,
+        clippy::print_stdout,
+        clippy::string_slice
+    )
+)]
 
 mod args;
 mod keys;
 mod logger;
 mod options;
+mod output;
 mod platform;
 mod receive;
 mod run;
@@ -14,7 +30,6 @@ mod send;
 mod testdir;
 mod usage;
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -32,30 +47,29 @@ fn main() -> ExitCode {
     let cli = match args::parse(std::env::args_os().skip(1), &cwd) {
         Ok(cli) => cli,
         Err(e) => {
-            eprintln!("qconvoy: {}\nRun qconvoy --help for usage.", e.0);
+            output::err_line(&format!("qconvoy: {}\nRun qconvoy --help for usage.", e.0));
             return Exit::Usage.into();
         }
     };
     match &cli.command {
         Command::Help => {
-            let _ = std::io::stdout().write_all(HELP.as_bytes());
+            output::out(HELP.as_bytes());
             Exit::Ok.into()
         }
         Command::Version => {
-            let _ = writeln!(std::io::stdout(), "qconvoy {}", env!("CARGO_PKG_VERSION"));
+            output::out_line(&format!("qconvoy {}", env!("CARGO_PKG_VERSION")));
             Exit::Ok.into()
         }
         Command::Keygen(path) => match keys::keygen(path) {
             Ok(fingerprint) => {
-                let _ = writeln!(
-                    std::io::stdout(),
+                output::out_line(&format!(
                     "wrote {}, fingerprint {fingerprint}",
                     path.display()
-                );
+                ));
                 Exit::Ok.into()
             }
             Err(e) => {
-                eprintln!("qconvoy: {e}");
+                output::err_line(&format!("qconvoy: {e}"));
                 Exit::Failed.into()
             }
         },
@@ -70,7 +84,7 @@ fn run_command(cli: &Cli) -> Exit {
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     let Some(settings) = settings::resolve(cli.common.settings.as_deref(), &install_dir) else {
-        eprintln!("qconvoy: no settings directory: set HOME or give --settings <dir>");
+        output::err_line("qconvoy: no settings directory: set HOME or give --settings <dir>");
         return Exit::Usage;
     };
     let config_path = cli
@@ -80,7 +94,7 @@ fn run_command(cli: &Cli) -> Exit {
         .unwrap_or_else(|| settings.config_file());
     let loaded = config::load(&config_path);
     if let Err(e) = start_logging(&cli.common, &loaded.config, &settings) {
-        eprintln!("qconvoy: log: {e}");
+        output::err_line(&format!("qconvoy: log: {e}"));
         return Exit::Usage;
     }
     install_panic_hook();
@@ -237,7 +251,7 @@ fn receive_command(args: &args::ReceiveArgs, ctx: &Ctx<'_>, run: &mut Run) -> Ex
 fn fingerprint_command(ctx: &Ctx<'_>, run: &mut Run) -> Exit {
     match keys::load(ctx.common.key_file.as_deref(), run) {
         Ok(psk) => {
-            let _ = writeln!(std::io::stdout(), "{}", psk.fingerprint());
+            output::out_line(&psk.fingerprint().to_string());
             Exit::Ok
         }
         Err(_) if run.stopped().is_some() => Exit::Incomplete,

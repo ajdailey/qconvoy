@@ -16,11 +16,10 @@ log.workspace = true
 qconvoy-proto.workspace = true
 serde.workspace = true
 socket2.workspace = true
+qconvoy-sys.workspace = true
 toml.workspace = true
 unicode-general-category.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-qconvoy-sys.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

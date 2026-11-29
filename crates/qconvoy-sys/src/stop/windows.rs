@@ -53,9 +53,9 @@ extern "system" fn handler(ctrl: u32) -> BOOL {
         event,
         StopEvent::Close | StopEvent::Logoff | StopEvent::Shutdown
     ) {
-        let end = Instant::now() + HANDLER_WAIT;
+        let start = Instant::now();
         while !s.finished {
-            let left = end.saturating_duration_since(Instant::now());
+            let left = HANDLER_WAIT.saturating_sub(start.elapsed());
             if left.is_zero() {
                 break;
             }
@@ -103,7 +103,7 @@ impl Listener {
     }
 
     pub(super) fn wait(&self, timeout: Duration) -> io::Result<Wake> {
-        let end = Instant::now() + timeout;
+        let start = Instant::now();
         let mut s = state();
         loop {
             if let Some(event) = s.events.pop_front() {
@@ -112,7 +112,7 @@ impl Listener {
             if std::mem::take(&mut s.woken) {
                 return Ok(Wake::Woken);
             }
-            let left = end.saturating_duration_since(Instant::now());
+            let left = timeout.saturating_sub(start.elapsed());
             if left.is_zero() {
                 return Ok(Wake::Timeout);
             }

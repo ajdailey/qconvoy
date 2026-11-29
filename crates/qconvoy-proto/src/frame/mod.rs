@@ -261,7 +261,10 @@ impl Frame {
                 out.extend_from_slice(&offer.id.0);
                 out.extend_from_slice(&offer.size.to_be_bytes());
                 put_u16_bytes(&mut out, &offer.name, "name")?;
-                out.push(offer.extras.len() as u8);
+                out.push(
+                    u8::try_from(offer.extras.len())
+                        .map_err(|_| EncodeError("more than 32 extra fields"))?,
+                );
                 for field in &offer.extras {
                     let key_len = u8::try_from(field.key.len())
                         .map_err(|_| EncodeError("extra key length"))?;
@@ -319,7 +322,7 @@ impl Frame {
         if plaintext.len() > MAX_PLAINTEXT {
             return Err(DecodeError::Malformed("plaintext over 65519 bytes"));
         }
-        let mut r = Reader(&plaintext[1..]);
+        let mut r = Reader(plaintext.get(1..).unwrap_or_default());
         let frame = match frame_type {
             FrameType::Welcome => Frame::Welcome {
                 max_file_size: r.u64()?,

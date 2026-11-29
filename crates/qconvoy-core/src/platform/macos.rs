@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::Platform;
 use super::unix::Unix;
+use crate::source::FileId;
 
 pub(crate) struct MacOs;
 
@@ -15,8 +16,16 @@ impl Platform for MacOs {
         Unix.sync_dir(dir)
     }
 
-    fn readable_by_others(&self, path: &Path, meta: &Metadata) -> io::Result<bool> {
-        Unix.readable_by_others(path, meta)
+    fn readable_by_others(&self, file: &File) -> io::Result<bool> {
+        Unix.readable_by_others(file)
+    }
+
+    fn open_no_follow(&self, path: &Path) -> io::Result<File> {
+        Unix.open_no_follow(path)
+    }
+
+    fn file_id(&self, file: &File) -> io::Result<FileId> {
+        Unix.file_id(file)
     }
 
     fn create_private(&self, path: &Path) -> io::Result<File> {

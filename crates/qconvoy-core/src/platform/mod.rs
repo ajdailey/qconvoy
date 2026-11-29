@@ -4,6 +4,8 @@ use std::fs::{File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::source::FileId;
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(unix)]
@@ -16,10 +18,17 @@ pub(crate) trait Platform: Sync {
     /// Makes the directory entries of `dir` durable.
     fn sync_dir(&self, dir: &Path) -> io::Result<()>;
 
-    /// True when the key file at `path`, with metadata `meta`, is readable by
-    /// anyone but its owner (on Windows: its owner, SYSTEM and the
-    /// Administrators group).
-    fn readable_by_others(&self, path: &Path, meta: &Metadata) -> io::Result<bool>;
+    /// True when the open key file is readable by anyone but its owner (on
+    /// Windows: its owner, SYSTEM and the Administrators group).
+    fn readable_by_others(&self, file: &File) -> io::Result<bool>;
+
+    /// Opens `path` for reading without following a symbolic link or another
+    /// reparse point; such a path is `InvalidInput`.
+    fn open_no_follow(&self, path: &Path) -> io::Result<File>;
+
+    /// The identity of an open file: device and inode on Unix, volume serial
+    /// number and file id on Windows.
+    fn file_id(&self, file: &File) -> io::Result<FileId>;
 
     /// Creates `path`, failing if it exists, readable and writable by its
     /// owner only.

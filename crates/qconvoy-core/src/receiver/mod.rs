@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -28,6 +28,9 @@ mod session;
 
 use registry::Registry;
 
+/// Landed records kept before a new id is refused `INSUFFICIENT_SPACE`.
+pub const MAX_LANDED_RECORDS: usize = 1_000_000;
+
 /// How often the accept loop prunes expired records.
 const PRUNE_INTERVAL: Duration = Duration::from_secs(3600);
 
@@ -46,6 +49,9 @@ pub struct ReceiverSettings {
     pub sessions: usize,
     /// Resume retention advertised in `WELCOME`, in seconds.
     pub resume_retention_secs: u32,
+    /// Landed records kept; past it an id not landed is refused
+    /// `INSUFFICIENT_SPACE` until pruning removes records.
+    pub max_landed_records: usize,
 }
 
 impl ReceiverSettings {
@@ -59,6 +65,7 @@ impl ReceiverSettings {
             max_file_size: 0,
             sessions: DEFAULT_SESSIONS,
             resume_retention_secs: DEFAULT_RESUME_RETENTION_SECS,
+            max_landed_records: MAX_LANDED_RECORDS,
         }
     }
 }
@@ -86,6 +93,10 @@ pub(crate) struct Ctx {
     pub records: Records,
     pub registry: Arc<Registry>,
     pub max_sessions: usize,
+    pub max_landed: usize,
+    /// Set by the first refusal at the landed-record cap, cleared by the next
+    /// offer under it, so one WARN covers a burst of refusals.
+    pub landed_full_warned: AtomicBool,
     pub sessions: AtomicUsize,
     pub next_session: AtomicU64,
     pub jobs: Mutex<Option<Sender<LandJob>>>,
@@ -179,6 +190,8 @@ impl Receiver {
             records,
             registry,
             max_sessions: settings.sessions.max(1),
+            max_landed: settings.max_landed_records,
+            landed_full_warned: AtomicBool::new(false),
             sessions: AtomicUsize::new(0),
             next_session: AtomicU64::new(1),
             jobs: Mutex::new(None),
@@ -245,14 +258,7 @@ impl Receiver {
 /// to start.
 fn lock_staging(staging: &std::path::Path) -> Result<fs::File, SetupError> {
     let path = staging.join("records").join("lock");
-    let file = setup(
-        "staging lock",
-        fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path),
-    )?;
+    let file = setup("staging lock", crate::durable::open_or_create(&path))?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(fs::TryLockError::WouldBlock) => Err(SetupError(format!(
@@ -271,7 +277,7 @@ fn accept_loop(
     resume_retention_ms: u64,
 ) {
     let connections = Arc::new(AtomicUsize::new(0));
-    let max_connections = ctx.max_sessions + EXTRA_CONNECTIONS;
+    let max_connections = ctx.max_sessions.saturating_add(EXTRA_CONNECTIONS);
     let mut pruned = Instant::now();
     while !token.is_canceled() {
         if pruned.elapsed() >= PRUNE_INTERVAL {

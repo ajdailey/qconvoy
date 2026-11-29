@@ -150,7 +150,7 @@ impl Driver<'_> {
                         .ctx
                         .sessions
                         .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                            (n < max).then_some(n + 1)
+                            (n < max).then(|| n.saturating_add(1))
                         })
                         .is_ok();
                     self.session.admit(self.admitted)
@@ -222,13 +222,31 @@ impl Driver<'_> {
                 size: r.size,
                 confirmed_chunks: r.confirmed,
             });
+        let landed_full = landed.is_none() && self.landed_full();
         OfferRecords {
             now_unix_ms: now_ms(),
             landed,
             staged,
             elsewhere: self.ctx.registry.elsewhere(id, self.no),
             free_bytes: free_bytes(records.staging_dir()),
+            landed_full,
         }
+    }
+
+    /// True at the landed-record cap; logs one WARN per run of refusals.
+    fn landed_full(&self) -> bool {
+        let ctx = self.ctx;
+        let full = ctx.records.landed_count() >= ctx.max_landed;
+        if !full {
+            ctx.landed_full_warned.store(false, Ordering::SeqCst);
+        } else if !ctx.landed_full_warned.swap(true, Ordering::SeqCst) {
+            warn!(
+                "{} landed records kept, the most this receiver keeps: new ids are refused \
+                 INSUFFICIENT_SPACE until pruning removes expired records",
+                ctx.max_landed
+            );
+        }
+        full
     }
 
     fn begin(&mut self, t: &Transfer) -> Vec<ReceiverOutput> {

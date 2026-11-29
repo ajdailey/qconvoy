@@ -4,6 +4,8 @@ use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::source::FileId;
+
 pub(crate) struct Windows;
 
 impl super::Platform for Windows {
@@ -13,8 +15,17 @@ impl super::Platform for Windows {
         Ok(())
     }
 
-    fn readable_by_others(&self, path: &Path, _meta: &Metadata) -> io::Result<bool> {
-        qconvoy_sys::windows_acl::readable_by_others(path)
+    fn readable_by_others(&self, file: &File) -> io::Result<bool> {
+        qconvoy_sys::windows_acl::readable_by_others(file)
+    }
+
+    fn open_no_follow(&self, path: &Path) -> io::Result<File> {
+        qconvoy_sys::file::open_no_follow(path)
+    }
+
+    fn file_id(&self, file: &File) -> io::Result<FileId> {
+        let (volume, index) = qconvoy_sys::file::identity(file)?;
+        Ok(FileId::new(volume, index))
     }
 
     // The empty file gets its owner-only DACL before the caller writes to it.
@@ -53,12 +64,12 @@ const HELD_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
 /// `ERROR_ACCESS_DENIED` (5), `ERROR_SHARING_VIOLATION` (32) or
 /// `ERROR_LOCK_VIOLATION` (33), the errors of a file another process holds.
 fn retry_held(mut op: impl FnMut() -> io::Result<()>) -> io::Result<()> {
-    let end = std::time::Instant::now() + HELD_RETRY;
+    let start = std::time::Instant::now();
     loop {
         match op() {
             Err(e)
                 if matches!(e.raw_os_error(), Some(5 | 32 | 33))
-                    && std::time::Instant::now() < end =>
+                    && start.elapsed() < HELD_RETRY =>
             {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }

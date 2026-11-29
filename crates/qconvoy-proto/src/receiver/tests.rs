@@ -20,6 +20,7 @@ fn records() -> OfferRecords {
         staged: None,
         elsewhere: Elsewhere::None,
         free_bytes: u64::MAX,
+        landed_full: false,
     }
 }
 
@@ -193,6 +194,14 @@ fn refused_offers_are_naked_and_stay_idle() {
                 ..records()
             },
             10,
+            Reason::InsufficientSpace,
+        ),
+        (
+            OfferRecords {
+                landed_full: true,
+                ..records()
+            },
+            0,
             Reason::InsufficientSpace,
         ),
         (

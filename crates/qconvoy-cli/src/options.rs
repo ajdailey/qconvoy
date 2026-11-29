@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use qconvoy_core::config::{self, Config};
-use qconvoy_core::receiver::{ReceiverSettings, default_staging_dir};
+use qconvoy_core::receiver::{MAX_LANDED_RECORDS, ReceiverSettings, default_staging_dir};
 use qconvoy_core::sender::SenderSettings;
 use qconvoy_core::settings::Settings;
 use qconvoy_proto::limits::DEFAULT_RESUME_RETENTION_SECS;
@@ -105,7 +105,10 @@ pub fn send_plan(
 /// so an id pending at one receiver is not finished by a landing at another.
 fn default_outbox(settings: &Settings, peer: &str) -> PathBuf {
     let hash = blake3::hash(peer.as_bytes()).to_hex();
-    settings.dir.join("outbox").join(&hash[..16])
+    settings
+        .dir
+        .join("outbox")
+        .join(hash.get(..16).unwrap_or_default())
 }
 
 /// Merges `receive` options. `key_file` is the command-line `--key-file`.
@@ -148,6 +151,7 @@ pub fn receive_plan(
             max_file_size: args.max_file_size.or(r.max_file_size).unwrap_or(0),
             sessions,
             resume_retention_secs: DEFAULT_RESUME_RETENTION_SECS,
+            max_landed_records: MAX_LANDED_RECORDS,
         },
         key_file: key_file
             .map(Path::to_path_buf)

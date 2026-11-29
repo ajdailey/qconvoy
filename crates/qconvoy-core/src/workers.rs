@@ -118,7 +118,7 @@ impl Workers {
         let key = {
             let mut live = self.inner.lock();
             let key = live.next;
-            live.next += 1;
+            live.next = live.next.wrapping_add(1);
             live.names.insert(key, name.to_string());
             if live.closed {
                 live.names.remove(&key);
@@ -131,6 +131,10 @@ impl Workers {
             key,
         };
         let token = self.cancel.clone();
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "Workers is the one place threads start"
+        )]
         let spawned = std::thread::Builder::new()
             .name(name.to_string())
             .spawn(move || {
@@ -171,10 +175,10 @@ impl Workers {
 
     /// Waits up to `bound` for every task to end without canceling them.
     pub fn wait_idle(&self, bound: Duration) -> Result<(), StillRunning> {
-        let end = Instant::now() + bound;
+        let start = Instant::now();
         let mut live = self.inner.lock();
         while !live.names.is_empty() {
-            let left = end.saturating_duration_since(Instant::now());
+            let left = bound.saturating_sub(start.elapsed());
             if left.is_zero() {
                 return Err(StillRunning(live.names.values().cloned().collect()));
             }

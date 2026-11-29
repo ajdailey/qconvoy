@@ -100,7 +100,7 @@ fn run_handshake(i: &Inputs) -> ([Vec<u8>; 3], Vec<u8>, Transport, Transport) {
 }
 
 fn keys(i: &Inputs) -> Value {
-    let text = i.psk.to_key_text();
+    let text = i.psk.to_key_text().as_str().to_owned();
     let digits = &text["qconvoy-key-v1:".len()..];
     let parses = [
         text.clone(),
@@ -120,7 +120,7 @@ fn keys(i: &Inputs) -> Value {
     json!({
         "psk": hex(i.psk.as_bytes()),
         "key_text": text,
-        "written_key_text": i.psk.to_key_line(),
+        "written_key_text": i.psk.to_key_line().as_str(),
         "fingerprint": i.psk.fingerprint().to_string(),
         "parses": parses.iter().map(|t| json!({"text": t, "psk": hex(Psk::parse(t).unwrap().as_bytes())})).collect::<Vec<_>>(),
         "rejected": rejected.iter().inspect(|t| assert!(Psk::parse(t).is_err())).collect::<Vec<_>>(),

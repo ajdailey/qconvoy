@@ -18,6 +18,7 @@
 | `receive` | Binds and starts the receiver |
 | `keys` | The key for a command, `keygen` |
 | `logger` | The `log` backend: stderr, the log file and its roll |
+| `output` | Every write to stdout and stderr; clippy `disallowed_methods` keeps `std::io::stdout` and `std::io::stderr` out of other modules |
 | `platform` | Owner-only log directory and file creation, per platform |
 | `usage` | Help text, exit codes, the default port |
 
@@ -54,11 +55,16 @@ prompt polls for a stop request every 50 ms on Unix. On Windows the console
 read cannot be interrupted, so a stop request during the prompt takes effect
 after Enter.
 
-`send --watch` scans its directory every 2 s and sends files whose size and
-modification time are unchanged since the previous scan, skipping names that
-start with `.`. A landed file is removed with `durable::remove`. A file that
-fails or cannot be removed is skipped until it changes; one with an unknown
-outcome is offered again under its outbox id.
+`send --watch` scans its directory every 2 s and sends regular files whose
+size and modification time are unchanged since the previous scan, skipping
+links and names that start with `.`. Each file's identity is taken when it is
+chosen; a path replaced since then, by a link or another file, is neither sent
+nor removed. A landed file is removed with `source::remove`. A file that fails
+or cannot be removed is skipped until it changes; one with an unknown outcome
+is offered again under its outbox id.
+
+A file named on the command line that is a link is followed once, when the
+list is collected; the item then holds its target.
 
 ## Logging
 

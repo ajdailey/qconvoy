@@ -1,8 +1,14 @@
 //! Shared helpers for the `qconvoy` process tests: temp directories, a hang
 //! watchdog, and a child process whose stdout is read line by line.
 
-// Test helpers outside #[test] functions; a failure here fails the test.
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+// Test helpers outside #[test] functions, and test threads; a failure here
+// fails the test.
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods
+)]
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};

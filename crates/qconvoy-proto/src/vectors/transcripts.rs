@@ -105,6 +105,7 @@ fn records() -> OfferRecords {
         staged: None,
         elsewhere: Elsewhere::None,
         free_bytes: 1 << 40,
+        landed_full: false,
     }
 }
 

@@ -1,0 +1,45 @@
+rules:
+  - id: no-key-in-format
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Key bytes or key text reach a format string or a log macro; log the
+      fingerprint (`Psk::fingerprint`) instead.
+    paths:
+      exclude:
+        - "crates/*/tests/**"
+        - "*tests.rs"
+        - "testutil.rs"
+        - "testdir.rs"
+        - "crates/qconvoy-proto/src/vectors/**"
+        - "crates/qconvoy-proto/src/loopback.rs"
+        - "fuzzing.rs"
+    # Macro arguments are token trees to Semgrep, so the key expression is
+    # matched as text inside the macro call.
+    patterns:
+      - pattern-not-inside: mod tests { ... }
+      - pattern-not-inside: |
+          #[test]
+          fn $T(...) { ... }
+      - pattern-either:
+          - pattern-inside: format!(...)
+          - pattern-inside: format_args!(...)
+          - pattern-inside: write!(...)
+          - pattern-inside: writeln!(...)
+          - pattern-inside: print!(...)
+          - pattern-inside: println!(...)
+          - pattern-inside: eprint!(...)
+          - pattern-inside: eprintln!(...)
+          - pattern-inside: panic!(...)
+          - pattern-inside: assert!(...)
+          - pattern-inside: assert_eq!(...)
+          - pattern-inside: assert_ne!(...)
+          - pattern-inside: unreachable!(...)
+          - pattern-inside: todo!(...)
+          - pattern-inside: trace!(...)
+          - pattern-inside: debug!(...)
+          - pattern-inside: info!(...)
+          - pattern-inside: warn!(...)
+          - pattern-inside: error!(...)
+          - pattern-inside: log!(...)
+      - pattern-regex: (?i)\b\w*(psk|key)\w*\s*\.\s*(as_bytes\s*\(|to_key_text\s*\(|to_key_line\s*\(|0\b)|\b\w*key_(text|line)\w*\b

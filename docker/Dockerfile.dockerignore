@@ -3,3 +3,5 @@
 !rust-toolchain.toml
 !scripts/tools.env
 !scripts/install-tools.sh
+!scripts/install-nightly.sh
+!scripts/semgrep-requirements.txt

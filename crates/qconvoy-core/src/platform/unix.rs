@@ -5,6 +5,8 @@ use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use crate::source::FileId;
+
 pub(crate) struct Unix;
 
 impl super::Platform for Unix {
@@ -12,8 +14,17 @@ impl super::Platform for Unix {
         File::open(dir)?.sync_all()
     }
 
-    fn readable_by_others(&self, _path: &Path, meta: &Metadata) -> io::Result<bool> {
-        Ok(meta.permissions().mode() & 0o077 != 0)
+    fn readable_by_others(&self, file: &File) -> io::Result<bool> {
+        Ok(file.metadata()?.permissions().mode() & 0o077 != 0)
+    }
+
+    fn open_no_follow(&self, path: &Path) -> io::Result<File> {
+        qconvoy_sys::file::open_no_follow(path)
+    }
+
+    fn file_id(&self, file: &File) -> io::Result<FileId> {
+        let meta = file.metadata()?;
+        Ok(FileId::new(meta.dev(), u128::from(meta.ino())))
     }
 
     fn create_private(&self, path: &Path) -> io::Result<File> {

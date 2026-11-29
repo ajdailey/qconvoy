@@ -54,7 +54,7 @@ fn a_stop_mid_transfer_ends_with_shutting_down_and_a_restart_resumes() {
     let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
     let first = std::cell::Cell::new(0);
     let progress = |_: u64, f: u64| first.set(f);
-    let got = link.deliver(id, &src, "s.bin", &workers, &token, &progress);
+    let got = link.deliver(id, &item(&src, "s.bin"), &workers, &token, &progress);
     assert!(
         matches!(got, Attempt::Done(Outcome::Landed { .. })),
         "{got:?}"
@@ -91,7 +91,7 @@ fn a_stop_after_the_last_chunk_resumes_without_padding() {
     let workers = Workers::new();
     let token = CancelToken::new();
     let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
-    let got = link.deliver(id, &src, "s.bin", &workers, &token, &|_, _| {});
+    let got = link.deliver(id, &item(&src, "s.bin"), &workers, &token, &|_, _| {});
     assert!(
         matches!(got, Attempt::Done(Outcome::Landed { .. })),
         "{got:?}"
@@ -152,10 +152,7 @@ fn a_canceled_send_keeps_its_id_and_the_next_run_resumes() {
     generate(&src, 64 * MIB, 4);
     let mut cfg = sender_settings(rx.addr);
     cfg.outbox_dir = Some(dir.path().join("outbox"));
-    let items = vec![Item {
-        path: src.clone(),
-        name: "c.bin".into(),
-    }];
+    let items = vec![Item::new(src.clone(), "c.bin".into()).unwrap()];
     let workers = Workers::new();
     let w = workers.clone();
     let stopper = Arc::new(Mutex::new(false));

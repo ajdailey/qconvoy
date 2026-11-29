@@ -1,8 +1,9 @@
 //! Shared helpers for the end-to-end tests: temp directories, generated
 //! files, a receiver on an ephemeral port, a cutting proxy and a raw sender.
 
-// Test helpers outside #[test] functions; a failure here fails the test.
-#![allow(dead_code, clippy::unwrap_used)]
+// Test helpers outside #[test] functions, and test threads; a failure here
+// fails the test.
+#![allow(dead_code, clippy::unwrap_used, clippy::disallowed_methods)]
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -13,7 +14,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use qconvoy_core::receiver::{Received, Receiver, ReceiverSettings};
-use qconvoy_core::sender::{ItemOutcome, SendEvent, SenderSettings};
+use qconvoy_core::sender::{Item, ItemOutcome, SendEvent, SenderSettings};
 use qconvoy_core::wire::{Conn, Input};
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::frame::Offer;
@@ -81,6 +82,11 @@ impl Drop for TempDir {
             removed.unwrap();
         }
     }
+}
+
+/// An item for the regular file at `path`, offered as `name`.
+pub fn item(path: &Path, name: &str) -> Item {
+    Item::new(path.to_path_buf(), name.to_string()).unwrap()
 }
 
 pub fn psk() -> Psk {

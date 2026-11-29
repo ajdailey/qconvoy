@@ -1,0 +1,82 @@
+//! Fuzz target bodies, shared by the cargo-fuzz harnesses in `fuzz/` and the
+//! test that replays `fuzz/regressions/`. Each body panics when an invariant
+//! of its parser fails.
+
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a fuzz target reports a failed invariant by panicking"
+)]
+
+use crate::config::Config;
+use crate::records::{decode, encode};
+
+/// The record parser, on `data` and on `data` with the check line a writer
+/// appends, so the field parser past the check is reached. A parsed record
+/// encodes and parses back to its fields.
+pub fn record(data: &[u8]) {
+    let _ = decode(data);
+    let mut signed = data.to_vec();
+    signed.extend_from_slice(format!("check={}\n", blake3::hash(data).to_hex()).as_bytes());
+    if let Some(fields) = decode(&signed) {
+        let pairs: Vec<(&str, String)> = fields
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.clone()))
+            .collect();
+        let kind = std::str::from_utf8(data)
+            .ok()
+            .and_then(|t| t.lines().next())
+            .and_then(|l| l.split_once(' '))
+            .map_or("", |(_, kind)| kind);
+        let again = decode(&encode(kind, &pairs));
+        assert_eq!(again.as_ref(), Some(&fields));
+    }
+}
+
+/// The settings file parser; a parsed file saves as text that parses back to
+/// the same settings.
+pub fn settings(data: &[u8]) {
+    if let Ok(text) = std::str::from_utf8(data)
+        && let Ok(config) = toml::from_str::<Config>(text)
+    {
+        let saved = toml::to_string(&config).expect("parsed settings serialize");
+        assert_eq!(toml::from_str::<Config>(&saved).ok(), Some(config));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The inputs under `fuzz/regressions/<target>/`.
+    fn regressions(target: &str) -> Vec<Vec<u8>> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fuzz/regressions")
+            .join(target);
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        entries
+            .map(|e| std::fs::read(e.unwrap().path()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn the_fuzz_regressions_replay() {
+        for (target, body) in [("record", record as fn(&[u8])), ("settings", settings)] {
+            for input in regressions(target) {
+                body(&input);
+            }
+        }
+    }
+
+    #[test]
+    fn the_bodies_accept_valid_input() {
+        record(&encode(
+            "landed",
+            &[("id", "x".into()), ("size", "1".into())],
+        ));
+        settings(b"[receive]\nsessions = 4\n");
+    }
+}

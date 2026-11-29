@@ -17,7 +17,7 @@ pub fn check(offer: &Offer, now_unix_ms: u64, max_file_size: u64) -> Result<Stri
     }
     for (i, field) in offer.extras.iter().enumerate() {
         if !valid_key(&field.key)
-            || offer.extras[..i].iter().any(|f| f.key == field.key)
+            || offer.extras.iter().take(i).any(|f| f.key == field.key)
             || !valid_value(field)
         {
             return Err(Reason::MetadataInvalid);
@@ -29,7 +29,7 @@ pub fn check(offer: &Offer, now_unix_ms: u64, max_file_size: u64) -> Result<Stri
 fn valid_key(key: &[u8]) -> bool {
     let allowed = |b: &u8| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-');
     (1..=MAX_EXTRA_KEY).contains(&key.len())
-        && key[0].is_ascii_alphanumeric()
+        && key.first().is_some_and(u8::is_ascii_alphanumeric)
         && key.iter().all(allowed)
 }
 

@@ -17,9 +17,14 @@ use qconvoy_proto::limits::{CHUNK_SIZE, chunk_len};
 use qconvoy_proto::preamble::SUPPORTED;
 use qconvoy_proto::sender::{Outcome, SenderAction, SenderOutput, SenderSession, SessionEnd};
 
+use super::Item;
 use crate::cancel::CancelToken;
+use crate::source;
 use crate::wire::{Conn, Input};
 use crate::workers::Workers;
+
+/// One chunk: `CHUNK_SIZE` as a buffer length.
+const CHUNK_BYTES: usize = 32_768;
 
 /// Chunks sent between checks for a receiver frame and for cancellation.
 const POLL_EVERY: u64 = 32;
@@ -44,6 +49,9 @@ pub enum Attempt {
     CanceledUnknown,
     /// The file changed size or could not be read during the attempt.
     SourceChanged(String),
+    /// The path names a link, a non-regular file or a file other than the
+    /// one chosen; nothing was offered and the item is not retried.
+    Replaced(String),
 }
 
 /// Progress of the message in flight: bytes sent in this attempt, and the
@@ -226,20 +234,24 @@ impl Link {
     }
 
     /// Delivers one file under `id`: `OFFER`, chunks from the `ACCEPT`
-    /// position, `DIGEST`, then the outcome.
+    /// position, `DIGEST`, then the outcome. Every open of the source goes
+    /// through [`crate::source::open`] against `item.file`.
     pub fn deliver(
         &mut self,
         id: MessageId,
-        path: &Path,
-        name: &str,
+        item: &Item,
         workers: &Workers,
         token: &CancelToken,
         progress: Progress<'_>,
     ) -> Attempt {
         self.accepted = None;
         self.outcome = None;
-        let mut file = match File::open(path) {
+        let path = item.path.as_path();
+        let mut file = match source::open(path, item.file) {
             Ok(f) => f,
+            Err(e) if source::is_replaced(&e) => {
+                return Attempt::Replaced(format!("{}: {e}", crate::escape::path(path)));
+            }
             Err(e) => {
                 return Attempt::SourceChanged(format!("open {}: {e}", crate::escape::path(path)));
             }
@@ -253,7 +265,7 @@ impl Link {
         let offer = Offer {
             id,
             size,
-            name: name.as_bytes().to_vec(),
+            name: item.name.as_bytes().to_vec(),
             extras: Vec::new(),
         };
         match self.session.offer(offer) {
@@ -266,7 +278,7 @@ impl Link {
         let Some(first) = self.accepted.take() else {
             return self.finished();
         };
-        if let Err(changed) = self.stream(&mut file, path, size, first, workers, token, progress) {
+        if let Err(changed) = self.stream(&mut file, item, size, first, workers, token, progress) {
             return changed;
         }
         if self.ended.is_some() || self.outcome.is_some() {
@@ -293,28 +305,29 @@ impl Link {
     fn stream(
         &mut self,
         file: &mut File,
-        path: &Path,
+        item: &Item,
         size: u64,
         first: u64,
         workers: &Workers,
         token: &CancelToken,
         progress: Progress<'_>,
     ) -> Result<(), Attempt> {
+        let path = item.path.as_path();
         let prefix = if first > 0 {
-            Some(hash_on_second_read(path, workers)?)
+            Some(hash_on_second_read(item, workers)?)
         } else {
             None
         };
         let mut hasher = blake3::Hasher::new();
-        file.seek(SeekFrom::Start(first * CHUNK_SIZE))
+        file.seek(SeekFrom::Start(first.saturating_mul(CHUNK_SIZE)))
             .map_err(|e| {
                 Attempt::SourceChanged(format!("seek {}: {e}", crate::escape::path(path)))
             })?;
-        let mut buf = vec![0u8; CHUNK_SIZE as usize];
+        let mut buf = vec![0u8; CHUNK_BYTES];
         let mut index = first;
         let mut sent = 0u64;
         while let Some(len) = chunk_len(size, index) {
-            if (index - first).is_multiple_of(POLL_EVERY) {
+            if index.saturating_sub(first).is_multiple_of(POLL_EVERY) {
                 let polled = self.conn.poll_now();
                 self.feed(polled);
                 if self.ended.is_some() || self.outcome.is_some() {
@@ -326,7 +339,12 @@ impl Link {
                 }
                 progress(sent, first);
             }
-            if let Err(e) = file.read_exact(&mut buf[..len]) {
+            let Some(chunk) = buf.get_mut(..len) else {
+                return Err(Attempt::SourceChanged(
+                    "chunk longer than the buffer".into(),
+                ));
+            };
+            if let Err(e) = file.read_exact(chunk) {
                 self.abort(Disposition::Discard);
                 return Err(Attempt::SourceChanged(format!(
                     "read {}: {e}",
@@ -334,17 +352,17 @@ impl Link {
                 )));
             }
             if prefix.is_none() {
-                hasher.update(&buf[..len]);
+                hasher.update(chunk);
             }
-            match self.session.data(&buf[..len]) {
+            match self.session.data(chunk) {
                 Ok(wire) => self.write(&wire),
                 Err(e) => return Err(Attempt::SourceChanged(e.to_string())),
             }
             if self.ended.is_some() {
                 return Ok(());
             }
-            sent += len as u64;
-            index += 1;
+            sent = sent.saturating_add(u64::try_from(len).unwrap_or(u64::MAX));
+            index = index.saturating_add(1);
         }
         progress(sent, first);
         let hash = match prefix {
@@ -400,17 +418,21 @@ impl Link {
 
 type HashResult = Result<[u8; 32], String>;
 
-/// Hashes the whole file on a worker, through a second read, while the
-/// caller sends the chunks after the resumed prefix.
+/// Hashes the whole file on a worker, through a second open checked against
+/// the item's identity, while the caller sends the chunks after the resumed
+/// prefix.
 fn hash_on_second_read(
-    path: &Path,
+    item: &Item,
     workers: &Workers,
 ) -> Result<mpsc::Receiver<HashResult>, Attempt> {
     let (tx, rx) = mpsc::channel();
-    let path = path.to_path_buf();
+    let path = item.path.clone();
+    let expect = item.file;
     workers
         .spawn("prefix-hash", move |token| {
-            let _ = tx.send(hash_file(&path, &token));
+            let opened = source::open(&path, expect)
+                .map_err(|e| format!("open {}: {e}", crate::escape::path(&path)));
+            let _ = tx.send(opened.and_then(|f| hash_open(f, &path, &token)));
         })
         .map_err(|e| Attempt::SourceChanged(e.to_string()))?;
     Ok(rx)
@@ -418,8 +440,11 @@ fn hash_on_second_read(
 
 /// The BLAKE3 hash of a whole file, stopping when `token` is canceled.
 pub fn hash_file(path: &Path, token: &CancelToken) -> HashResult {
-    let mut file =
-        File::open(path).map_err(|e| format!("open {}: {e}", crate::escape::path(path)))?;
+    let file = File::open(path).map_err(|e| format!("open {}: {e}", crate::escape::path(path)))?;
+    hash_open(file, path, token)
+}
+
+fn hash_open(mut file: File, path: &Path, token: &CancelToken) -> HashResult {
     let mut hasher = blake3::Hasher::new();
     let mut buf = vec![0u8; 1024 * 1024];
     loop {
@@ -432,7 +457,7 @@ pub fn hash_file(path: &Path, token: &CancelToken) -> HashResult {
         if n == 0 {
             return Ok(*hasher.finalize().as_bytes());
         }
-        hasher.update(&buf[..n]);
+        hasher.update(buf.get(..n).unwrap_or_default());
     }
 }
 

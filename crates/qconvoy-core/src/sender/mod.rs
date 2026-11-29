@@ -13,6 +13,7 @@ use qconvoy_proto::sender::{Failure, Outcome};
 
 use crate::cancel::CancelToken;
 use crate::escape::escape;
+use crate::source::FileId;
 use crate::workers::Workers;
 
 mod link;
@@ -46,6 +47,18 @@ pub struct Item {
     pub path: PathBuf,
     /// Offered name: one path component.
     pub name: String,
+    /// The identity of the file chosen; a delivery opens the path only while
+    /// it still names this file.
+    pub file: FileId,
+}
+
+impl Item {
+    /// The regular file at `path`, offered as `name`. A link at `path` is not
+    /// followed and is an error.
+    pub fn new(path: PathBuf, name: String) -> std::io::Result<Item> {
+        let file = crate::source::identify(&path)?;
+        Ok(Item { path, name, file })
+    }
 }
 
 /// The final state of one item.
@@ -144,7 +157,9 @@ pub fn send(
     drop(shared);
     let mut outcomes = vec![ItemOutcome::Canceled; count];
     for (index, outcome) in rx {
-        outcomes[index] = outcome;
+        if let Some(slot) = outcomes.get_mut(index) {
+            *slot = outcome;
+        }
     }
     Ok(outcomes)
 }
@@ -181,12 +196,14 @@ fn deliver(
     workers: &Workers,
     token: &CancelToken,
 ) -> ItemOutcome {
-    let item = &shared.items[index];
+    let Some(item) = shared.items.get(index) else {
+        return ItemOutcome::Failed("no such item".into());
+    };
     let id = match shared.outbox.id_for(&item.path) {
         Ok(id) => id,
         Err(e) => return ItemOutcome::Failed(format!("outbox: {e}")),
     };
-    let give_up = Instant::now() + shared.settings.retry_for;
+    let started = Instant::now();
     let mut wait = FIRST_BACKOFF;
     let mut unknown = false;
     loop {
@@ -215,7 +232,7 @@ fn deliver(
                 reason
             }
         };
-        if Instant::now() + wait > give_up {
+        if started.elapsed().saturating_add(wait) > shared.settings.retry_for {
             let text = format!("gave up after {:?}: {reason}", shared.settings.retry_for);
             warn!("{}: {text}", crate::escape::path(&item.path));
             return if unknown {
@@ -240,7 +257,7 @@ fn deliver(
                 ItemOutcome::Canceled
             };
         }
-        wait = (wait * 2).min(MAX_BACKOFF);
+        wait = wait.saturating_mul(2).min(MAX_BACKOFF);
     }
 }
 
@@ -257,7 +274,9 @@ fn attempt(
     workers: &Workers,
     token: &CancelToken,
 ) -> Step {
-    let item = &shared.items[index];
+    let Some(item) = shared.items.get(index) else {
+        return Step::Final(ItemOutcome::Failed("no such item".into()));
+    };
     if link.as_ref().is_none_or(|l| !l.alive()) {
         *link = None;
         match Link::connect(&shared.settings.peer, &shared.psk, token) {
@@ -283,11 +302,11 @@ fn attempt(
         on_event(SendEvent::Progress {
             index,
             sent,
-            resumed: first * qconvoy_proto::limits::CHUNK_SIZE,
+            resumed: first.saturating_mul(qconvoy_proto::limits::CHUNK_SIZE),
         });
     };
     let peer = l.peer();
-    let result = l.deliver(id, &item.path, &item.name, workers, token, &progress);
+    let result = l.deliver(id, item, workers, token, &progress);
     let end = l.end().map(|e| describe_end(&e));
     let why = |what: String| match &end {
         Some(e) => format!("{peer}: {what}: {e}"),
@@ -324,6 +343,7 @@ fn attempt(
             reason: text,
             after_digest: false,
         },
+        Attempt::Replaced(text) => Step::Final(ItemOutcome::Failed(text)),
     }
 }
 

@@ -8,7 +8,7 @@ use qconvoy_proto::id::MessageId;
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// A UUIDv7 for now, from the operating system's random source.

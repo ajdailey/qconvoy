@@ -1,0 +1,26 @@
+rules:
+  - id: spawn-through-workers
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Threads start only through `qconvoy_core::workers::Workers`, which
+      cancels and joins them at shutdown.
+    paths:
+      exclude:
+        - "crates/qconvoy-core/src/workers.rs"
+        - "crates/*/tests/**"
+        - "*tests.rs"
+        - "testutil.rs"
+        - "testdir.rs"
+    patterns:
+      - pattern-not-inside: mod tests { ... }
+      - pattern-not-inside: |
+          #[test]
+          fn $T(...) { ... }
+      - pattern-either:
+          - pattern: std::thread::spawn(...)
+          - pattern: thread::spawn(...)
+          - pattern: std::thread::Builder::new()
+          - pattern: thread::Builder::new()
+          - pattern: std::thread::scope(...)
+          - pattern: thread::scope(...)

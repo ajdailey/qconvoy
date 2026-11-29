@@ -329,6 +329,7 @@ dependencies = [
  "qconvoy-core",
  "qconvoy-proto",
  "qconvoy-sys",
+ "zeroize",
 ]
 
 [[package]]
@@ -345,6 +346,7 @@ dependencies = [
  "socket2",
  "toml",
  "unicode-general-category",
+ "zeroize",
 ]
 
 [[package]]
@@ -355,6 +357,7 @@ dependencies = [
  "serde_json",
  "snow",
  "unicode-general-category",
+ "zeroize",
 ]
 
 [[package]]
@@ -364,6 +367,7 @@ dependencies = [
  "rustix",
  "signal-hook",
  "windows-sys",
+ "zeroize",
 ]
 
 [[package]]

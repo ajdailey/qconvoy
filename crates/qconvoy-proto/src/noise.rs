@@ -84,8 +84,9 @@ impl Handshake {
             .state
             .write_message(payload, &mut buf)
             .map_err(|_| NoiseError("write handshake message"))?;
-        self.next += 1;
-        frame(&buf[..len]).map_err(|_| NoiseError("handshake message length"))
+        self.next = self.next.saturating_add(1);
+        frame(buf.get(..len).unwrap_or_default())
+            .map_err(|_| NoiseError("handshake message length"))
     }
 
     /// Reads the next handshake message.
@@ -94,7 +95,7 @@ impl Handshake {
     /// other failure, or a non-empty payload is `MALFORMED_FRAME`.
     pub fn read_message(&mut self, message: &[u8]) -> Result<(), Reason> {
         let index = self.next;
-        self.next += 1;
+        self.next = self.next.saturating_add(1);
         let min = MESSAGE_LENS.get(index).ok_or(Reason::MalformedFrame)?;
         if message.len() < *min {
             return Err(Reason::MalformedFrame);
@@ -173,7 +174,8 @@ impl Transport {
             .state
             .write_message(plaintext, &mut buf)
             .map_err(|_| NoiseError("encrypt transport message"))?;
-        frame(&buf[..len]).map_err(|_| NoiseError("transport message length"))
+        frame(buf.get(..len).unwrap_or_default())
+            .map_err(|_| NoiseError("transport message length"))
     }
 
     /// Decrypts the next transport message received.

@@ -4,14 +4,16 @@
 #![allow(unsafe_code, reason = "Win32 security calls")]
 
 use std::ffi::c_void;
+use std::fs::File;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{ERROR_SUCCESS, GENERIC_ALL, GENERIC_READ, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
     SE_FILE_OBJECT, SetNamedSecurityInfoW,
 };
 use windows_sys::Win32::Security::{
@@ -45,19 +47,20 @@ impl Drop for Local {
     }
 }
 
-/// True when the DACL of `path` lets anyone but its owner, SYSTEM and the
-/// Administrators group read it. Only access-allowed ACEs that apply to the
-/// file itself count; a missing DACL grants everyone access.
-pub fn readable_by_others(path: &Path) -> io::Result<bool> {
-    let name = wide(path.as_os_str());
+/// True when the DACL of the open `file` lets anyone but its owner, SYSTEM
+/// and the Administrators group read it. Only access-allowed ACEs that apply
+/// to the file itself count; a missing DACL grants everyone access. The
+/// handle needs `READ_CONTROL`, which a handle opened for reading has.
+pub fn readable_by_others(file: &File) -> io::Result<bool> {
     let mut owner: PSID = ptr::null_mut();
     let mut dacl: *mut ACL = ptr::null_mut();
     let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: `name` is NUL-terminated; the out pointers are valid. `owner`
-    // and `dacl` point into `sd`, which `Local` frees after their last use.
+    // SAFETY: the handle belongs to `file`, open for the call; the out
+    // pointers are valid. `owner` and `dacl` point into `sd`, which `Local`
+    // frees after their last use.
     let status = unsafe {
-        GetNamedSecurityInfoW(
-            name.as_ptr(),
+        GetSecurityInfo(
+            file.as_raw_handle(),
             SE_FILE_OBJECT,
             OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
             &mut owner,

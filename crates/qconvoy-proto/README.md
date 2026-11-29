@@ -19,12 +19,13 @@ starts no thread; `qconvoy-core` supplies all of that.
 | `preamble` | Preamble build and parse, version selection, the 16-byte prologue |
 | `framing` | The 2-byte length header and the 3-byte cleartext refusal |
 | `noise` | `Handshake` and `Transport` over `snow`: fresh static keys, empty payloads, reason mapping for handshake failures |
-| `key` | `Psk`, key text parse and format, `Fingerprint` |
+| `key` | `Psk`, key text parse and format, `Fingerprint`; `Psk` and key text are zeroized on drop |
 | `names` | Landed-name mapping and the `name (n).ext` collision candidates, each at most 255 bytes |
 | `id` | `MessageId`: UUIDv7 minting from caller-supplied time and randomness, version and window checks |
 | `receiver` | `ReceiverMachine` (sealed phase) and `ReceiverSession` (preamble, handshake, encryption) |
 | `sender` | `SenderMachine` and `SenderSession`, the same split |
 | `deadline`, `limits`, `reason` | Fixed values: deadlines, limits, the closed reason list with its retry rules |
+| `fuzzing` | Fuzz target bodies for frames, preambles, key text and names; test and fuzz builds only |
 
 ## Driving a session
 
@@ -98,3 +99,5 @@ cargo test -p qconvoy-proto -- --ignored regenerate_vectors
 A vector that moves is a protocol change: edit `PROTOCOL.md` first. Transcript
 steps name a `DATA` frame by source file and chunk index; the files are defined
 in the `files` group, so the transcripts carry no chunk bytes.
+
+`fuzzing` replays every input under `fuzz/regressions/` for its targets.

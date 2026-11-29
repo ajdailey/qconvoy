@@ -90,6 +90,9 @@ pub struct OfferRecords {
     pub elsewhere: Elsewhere,
     /// Bytes free for the remaining data on the staging and landing file systems.
     pub free_bytes: u64,
+    /// True when the receiver holds as many landed records as it keeps; an id
+    /// not landed is then refused `INSUFFICIENT_SPACE`.
+    pub landed_full: bool,
 }
 
 /// A transfer the caller stages after `ACCEPT`.
@@ -302,7 +305,7 @@ impl ReceiverMachine {
             index: a.next,
             data,
         };
-        a.next += 1;
+        a.next = a.next.saturating_add(1);
         self.enter_transfer(a);
         vec![stage]
     }
@@ -367,7 +370,7 @@ impl ReceiverMachine {
         let remaining = offer
             .size
             .saturating_sub(first_chunk.saturating_mul(CHUNK_SIZE));
-        if remaining > records.free_bytes {
+        if records.landed_full || remaining > records.free_bytes {
             return nak(Reason::InsufficientSpace);
         }
         let mut actions = Vec::new();

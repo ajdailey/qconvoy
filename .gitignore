@@ -20,3 +20,9 @@ desktop.ini
 !/PROTOCOL.md
 !/crates/*/README.md
 !/crates/*/TESTING.md
+
+# cargo-fuzz working files; crash inputs to keep go in fuzz/regressions/.
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/

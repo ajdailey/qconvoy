@@ -1,6 +1,7 @@
-//! Durable file writes and bounded reads.
+//! File creation, durable writes, renames and removals, and bounded reads.
+//! Every file the crate creates is created here.
 
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -8,16 +9,39 @@ use crate::platform::platform;
 
 /// Replaces `path` with `bytes` so that a crash leaves the old content or the
 /// new, never a mix: write a `.tmp` sibling, sync it, rename it over `path`,
-/// sync the directory.
+/// sync the directory. The `.tmp` is created with `create_new` after a stale
+/// one is removed, so a link planted under its name is removed, not followed.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = tmp_path(path);
+    remove(&tmp)?;
     {
-        let mut f = File::create(&tmp)?;
+        let mut f = create_new(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
     }
     rename(&tmp, path)?;
     sync_parent(path)
+}
+
+/// Opens `path` for reading and writing, creating it when absent and keeping
+/// its content.
+pub(crate) fn open_or_create(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+}
+
+/// Creates the empty file `path`, failing when it exists.
+pub(crate) fn create_new(path: &Path) -> io::Result<File> {
+    OpenOptions::new().write(true).create_new(true).open(path)
+}
+
+/// Links `to` to the file `from`, failing when `to` exists.
+pub(crate) fn hard_link(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::hard_link(from, to)
 }
 
 /// Renames `from` to `to`, replacing `to`. On Windows a move refused because
@@ -53,22 +77,29 @@ pub(crate) fn tmp_path(path: &Path) -> PathBuf {
 
 /// Reads at most `cap` bytes of a regular file; a longer file is `InvalidData`.
 pub fn read_capped(path: &Path, cap: u64) -> io::Result<Vec<u8>> {
-    let f = File::open(path)?;
-    if !f.metadata()?.is_file() {
+    let mut bytes = Vec::new();
+    read_open_capped(&File::open(path)?, cap, &mut bytes)?;
+    Ok(bytes)
+}
+
+/// Appends at most `cap` bytes of the open regular file `file` to `bytes`;
+/// a longer file is `InvalidData`. Reserve `cap + 1` bytes first to read
+/// without reallocating.
+pub(crate) fn read_open_capped(file: &File, cap: u64, bytes: &mut Vec<u8>) -> io::Result<()> {
+    if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "not a regular file",
         ));
     }
-    let mut bytes = Vec::new();
-    f.take(cap.saturating_add(1)).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > cap {
+    let read = file.take(cap.saturating_add(1)).read_to_end(bytes)?;
+    if u64::try_from(read).map_or(true, |n| n > cap) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("larger than {cap} bytes"),
         ));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -83,14 +114,34 @@ mod tests {
         write_atomic(&path, b"one").unwrap();
         write_atomic(&path, b"two").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        std::fs::write(tmp_path(&path), b"stale").unwrap();
+        write_atomic(&path, b"three").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"three");
+        assert!(!tmp_path(&path).exists());
         remove(&path).unwrap();
         remove(&path).unwrap();
         assert!(!path.exists());
     }
 
+    // A link planted under the `.tmp` name is replaced, and its target is
+    // left alone.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_tmp_name_is_not_followed() {
+        let dir = TempDir::new("dur");
+        let path = dir.path().join("f");
+        let target = dir.path().join("target");
+        std::fs::write(&target, b"untouched").unwrap();
+        std::os::unix::fs::symlink(&target, tmp_path(&path)).unwrap();
+        write_atomic(&path, b"record").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"untouched");
+        assert_eq!(std::fs::read(&path).unwrap(), b"record");
+    }
+
     // A file opened with no sharing refuses rename and delete until closed.
     #[cfg(windows)]
     #[test]
+    #[allow(clippy::disallowed_methods, reason = "a test thread")]
     fn a_held_file_is_replaced_and_removed_once_released() {
         use std::os::windows::fs::OpenOptionsExt;
         let dir = TempDir::new("dur");

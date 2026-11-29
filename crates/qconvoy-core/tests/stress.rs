@@ -4,8 +4,8 @@
 //! to replay it and `QCONVOY_STRESS_ITERATIONS` to change the count (3 in the
 //! gate, 40 in `scripts/slow-tests.sh`).
 
-// Helper functions and closures outside #[test] bodies.
-#![allow(clippy::unwrap_used)]
+// Helper functions and closures outside #[test] bodies, and test threads.
+#![allow(clippy::unwrap_used, clippy::disallowed_methods)]
 
 mod common;
 
@@ -97,9 +97,12 @@ fn round(rng: &mut Rng) {
         .collect();
     let items: Vec<Item> = files
         .iter()
-        .map(|p| Item {
-            path: p.clone(),
-            name: p.file_name().unwrap().to_string_lossy().into_owned(),
+        .map(|p| {
+            Item::new(
+                p.clone(),
+                p.file_name().unwrap().to_string_lossy().into_owned(),
+            )
+            .unwrap()
         })
         .collect();
     let outbox = dir.path().join("outbox");
@@ -194,10 +197,7 @@ fn a_stop_right_after_starting_leaves_nothing_running() {
     let tx = Workers::new();
     let run = {
         let (settings, tx) = (sender(&rx, &dir.path().join("outbox")), tx.clone());
-        let items = vec![Item {
-            path: src.clone(),
-            name: "a.bin".into(),
-        }];
+        let items = vec![Item::new(src.clone(), "a.bin".into()).unwrap()];
         std::thread::spawn(move || send(settings, psk(), items, &tx, Arc::new(|_| {})))
     };
     closed(&tx, "sender at start");

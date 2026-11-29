@@ -5,10 +5,26 @@
 //! normative definition.
 
 #![forbid(unsafe_code)]
+// Restriction lints for code that handles peer and file input; tests are
+// exempt.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::dbg_macro,
+        clippy::indexing_slicing,
+        clippy::mem_forget,
+        clippy::print_stdout,
+        clippy::string_slice
+    )
+)]
 
 pub mod deadline;
 pub mod frame;
 pub mod framing;
+#[cfg(any(test, fuzzing))]
+pub mod fuzzing;
 pub mod id;
 pub mod key;
 pub mod limits;

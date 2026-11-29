@@ -232,7 +232,7 @@ impl SenderMachine {
         };
         match chunk_len(msg.size, msg.next) {
             Some(len) if len == chunk.len() => {
-                msg.next += 1;
+                msg.next = msg.next.saturating_add(1);
                 Ok(Frame::Data(chunk.to_vec()))
             }
             Some(_) => Err(UsageError("chunk length differs from the expected length")),

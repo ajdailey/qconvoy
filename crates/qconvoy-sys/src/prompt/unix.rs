@@ -6,7 +6,9 @@ use std::io::{self, Read, Write};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::termios::{LocalModes, OptionalActions, Termios, tcgetattr, tcsetattr};
 
-use super::{MAX_LINE, finish, too_long};
+use zeroize::Zeroizing;
+
+use super::{CHUNK, MAX_LINE, finish, line_buffer, too_long};
 
 const STEP: Timespec = Timespec {
     tv_sec: 0,
@@ -29,7 +31,7 @@ impl Drop for EchoOff<'_> {
 pub(super) fn read_hidden(
     prompt: &str,
     canceled: &mut dyn FnMut() -> bool,
-) -> io::Result<Option<String>> {
+) -> io::Result<Option<Zeroizing<String>>> {
     let Ok(tty) = OpenOptions::new().read(true).write(true).open("/dev/tty") else {
         return Ok(None);
     };
@@ -39,8 +41,8 @@ pub(super) fn read_hidden(
     (&tty).write_all(prompt.as_bytes())?;
     tcsetattr(&tty, OptionalActions::Now, &quiet)?;
     let _restore = EchoOff { tty: &tty, saved };
-    let mut line = Vec::new();
-    let mut chunk = [0u8; 256];
+    let mut line = line_buffer();
+    let mut chunk = Zeroizing::new([0u8; CHUNK]);
     loop {
         if canceled() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -52,12 +54,12 @@ pub(super) fn read_hidden(
             Err(rustix::io::Errno::INTR) => continue,
             Err(e) => return Err(e.into()),
         }
-        let n = match (&tty).read(&mut chunk) {
+        let n = match (&tty).read(&mut chunk[..]) {
             Ok(n) => n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
         };
-        line.extend_from_slice(&chunk[..n]);
+        line.extend_from_slice(chunk.get(..n).unwrap_or_default());
         if line.len() > MAX_LINE {
             return Err(too_long());
         }
@@ -68,7 +70,7 @@ pub(super) fn read_hidden(
     let end = line
         .iter()
         .position(|&b| b == b'\n')
-        .map_or(line.len(), |i| i + 1);
+        .map_or(line.len(), |i| i.saturating_add(1));
     line.truncate(end);
     finish(line).map(Some)
 }

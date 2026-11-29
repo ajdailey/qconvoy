@@ -106,14 +106,22 @@ Install Rust through `rustup`; `rust-toolchain.toml` selects the toolchain.
 
 ```sh
 cargo build --release
-scripts/check.sh       # format, lints, dependency policy, tests
+scripts/check.sh       # format, lints, Semgrep rules, dependency policy, tests
 scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it
+scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
 ```
 
-`scripts/check.sh` also checks the formatting of TOML, shell scripts and YAML.
-It needs `cargo-deny`, `taplo`, `shfmt` and `yamlfmt` on `PATH` and fails when
-one is missing. `scripts/tools.env` pins their versions; on Linux x86_64,
-`scripts/install-tools.sh DIR` installs them into `DIR`.
+`scripts/check.sh` also checks the formatting of TOML, shell scripts and YAML,
+and runs the Semgrep project rules in `.semgrep/` with their test cases. It
+needs `cargo-deny`, `taplo`, `shfmt`, `yamlfmt` and `semgrep` on `PATH` and
+fails when one is missing. `scripts/tools.env` pins their versions and those of
+`cargo-fuzz` and the fuzz nightly. On Linux x86_64, `scripts/install-tools.sh
+DIR` installs the tools into `DIR`, and Semgrep into a Python virtual
+environment in `DIR/../lib/qconvoy-semgrep`; `scripts/install-nightly.sh`
+installs the nightly. Semgrep runs with metrics and the version check off;
+traced under `strace`, its scan and test runs made no network connection. A
+fuzz input that crashed a target is kept in `fuzz/regressions/<target>/` and
+replayed by `cargo test`.
 
 To build in a container, with Docker as the only host requirement:
 
@@ -121,6 +129,7 @@ To build in a container, with Docker as the only host requirement:
 |---|---|
 | `scripts/container.sh gate` | `scripts/check.sh` |
 | `scripts/container.sh slow` | `scripts/slow-tests.sh` |
+| `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
 | `scripts/container.sh build` | Release build into `dist/`: Linux x86_64 and the static musl CLI |
 | `scripts/container.sh shell` | A shell in the build image |
 | `scripts/container.sh clean` | Empties `dist/` |
@@ -137,6 +146,8 @@ from cmd or PowerShell.
 | `crates/qconvoy-sys` | Operating-system calls and every `unsafe` block outside the GUI crates |
 | `crates/qconvoy-cli` | The `qconvoy` binary |
 | `vectors/` | Golden vectors for `PROTOCOL.md`, byte-exact |
+| `fuzz/` | cargo-fuzz harnesses and kept crash inputs (`regressions/`) |
+| `.semgrep/` | Semgrep project rules, each with its test cases |
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
 | `packaging/` | The systemd unit |
 | `scripts/` | The build gate, the pinned tool versions and the container build |

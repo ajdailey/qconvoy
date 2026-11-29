@@ -29,8 +29,9 @@ pub fn frame(message: &[u8]) -> Result<Vec<u8>, TooLong> {
     if message.is_empty() || message.len() > MAX_NOISE_MESSAGE {
         return Err(TooLong);
     }
-    let mut out = Vec::with_capacity(message.len() + 2);
-    out.extend_from_slice(&(message.len() as u16).to_be_bytes());
+    let len = u16::try_from(message.len()).map_err(|_| TooLong)?;
+    let mut out = Vec::with_capacity(message.len().saturating_add(2));
+    out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(message);
     Ok(out)
 }

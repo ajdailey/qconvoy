@@ -4,6 +4,16 @@
 //! the slot lock. [`Registry::displace`] makes the new session the owner under
 //! that lock, so the displaced session has stopped writing before the new one
 //! sends `ACCEPT`.
+//!
+//! The slot lock is held across staging I/O: `Staging::begin`, each chunk
+//! write with its sync every 512 chunks, and one catch-up hashing slice
+//! (8 MiB). This is a recorded exception to "no lock across I/O": the lock
+//! orders the writing session against a session displacing it on the same
+//! id, which displacement requires. Only sessions of one id contend for a
+//! slot, and a displacing session waits for at most one such operation.
+//!
+//! Lock order: the registry map, then a slot. The map lock is never held
+//! across I/O, and no code takes it while holding a slot lock.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

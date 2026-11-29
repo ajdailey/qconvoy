@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
+use crate::output;
 use crate::platform::platform;
 
 /// Debug log files older than this are removed at startup.
@@ -53,7 +54,11 @@ impl LogTarget {
 
     fn write(&self, line: &[u8]) {
         let _ = (&*self.handle()).write_all(line);
-        let size = self.size.fetch_add(line.len() as u64, Ordering::SeqCst) + line.len() as u64;
+        let len = u64::try_from(line.len()).unwrap_or(u64::MAX);
+        let size = self
+            .size
+            .fetch_add(len, Ordering::SeqCst)
+            .saturating_add(len);
         if size >= self.next_roll.load(Ordering::SeqCst)
             && !self.rolling.swap(true, Ordering::SeqCst)
         {
@@ -76,7 +81,8 @@ impl LogTarget {
                 self.next_roll.store(self.roll_size, Ordering::SeqCst);
             }
             Err(e) => {
-                self.next_roll.store(size + ROLL_RETRY, Ordering::SeqCst);
+                self.next_roll
+                    .store(size.saturating_add(ROLL_RETRY), Ordering::SeqCst);
                 let line = format!(
                     "{} WARN  [-] qconvoy::logger: cannot roll {}: {e}; appending\n",
                     utc(SystemTime::now()),
@@ -113,7 +119,7 @@ impl Log for Logger {
         }
         let line = format_line(SystemTime::now(), record);
         if record.level() <= Level::Warn {
-            let _ = io::stderr().write_all(line.as_bytes());
+            output::err(line.as_bytes());
         }
         if let Some(file) = &self.file
             && self.to_file(record.metadata())
@@ -123,7 +129,7 @@ impl Log for Logger {
     }
 
     fn flush(&self) {
-        let _ = io::stderr().flush();
+        output::flush_err();
         if let Some(file) = &self.file {
             let _ = file.handle().sync_data();
         }
@@ -231,6 +237,12 @@ fn utc(t: SystemTime) -> String {
 
 /// Days since 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's
 /// `civil_from_days`).
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    reason = "`z` is at most u64::MAX / 86400 days, far from i64 overflow; \
+              `d` is 1 to 31 and `m` 1 to 12"
+)]
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);

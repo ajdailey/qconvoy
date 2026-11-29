@@ -7,7 +7,8 @@ files and the worker threads. `qconvoy-proto` supplies the frames and the
 session state machines; `PROTOCOL.md` is the specification.
 
 The crate has no GUI dependency and no `unsafe` (`#![forbid(unsafe_code)]`).
-On Windows it calls `qconvoy-sys` for key-file ACLs.
+It calls `qconvoy-sys` to open source files without following a link, and on
+Windows for key-file ACLs and file identity.
 
 ---
 
@@ -30,8 +31,10 @@ On Windows it calls `qconvoy-sys` for key-file ACLs.
 | `settings` | The settings directory (explicit, portable, per user) and stored-path resolution |
 | `keyfile` | Key file, environment variable, prompt; key file writing |
 | `escape` | Escaping of peer-supplied text for logs and screens |
-| `durable` | Atomic replace, rename and remove with the held-file retry, directory sync, capped reads |
-| `platform` | Directory sync, rename and remove, key-file permission check, private file creation, file identity, the per-user settings directory, per platform |
+| `source` | `FileId`; opening and removing a source file only while it is the file chosen |
+| `durable` | File creation (every file the crate creates), atomic replace, rename and remove with the held-file retry, directory sync, capped reads |
+| `platform` | Directory sync, rename and remove, key-file permission check, private file creation, opening without following a link, file identity, the per-user settings directory, per platform |
+| `fuzzing` | Fuzz target bodies for records and the settings file; test and fuzz builds only |
 
 ## Threads
 
@@ -70,7 +73,9 @@ the slot, under the slot lock. `Action::Displace` makes the new session the
 owner and closes the old staging file under that lock, so the displaced session
 has stopped writing before the new session sends `ACCEPT`. The displaced
 session sees the ownership change on its next tick or write and ends with
-`ERROR` `DISPLACED`.
+`ERROR` `DISPLACED`. The slot lock is held across staging writes, a recorded
+exception to no lock across I/O; `receiver::registry` states it and the lock
+order.
 
 ## Placement
 
@@ -113,9 +118,11 @@ landed records, so duplicate detection does not span them.
 
 ### Crash behavior
 
-`durable::write_atomic` writes `<record>.tmp`, syncs it, renames it over the
-record and syncs the directory. A crash leaves the previous record or the new
-one. A torn `.tmp` file is ignored and removed by pruning.
+`durable::write_atomic` removes a stale `<record>.tmp`, creates it with
+`create_new`, so a link planted under that name is not followed, writes and
+syncs it, renames it over the record and syncs the directory. A crash leaves
+the previous record or the new one. A torn `.tmp` file is ignored and removed
+by pruning.
 
 | Record fails its check or parse | Effect |
 |---|---|
@@ -174,6 +181,12 @@ already synced.
 - Keep the staging directory on the landing directory's file system;
   `Receiver::bind` refuses otherwise. The default is `<landing>.staging` beside
   the landing directory.
+- Build each `Item` with `Item::new`, which records the file's identity
+  (`source::FileId`) without following a link. Every open of the source
+  (`Link::deliver` and the second read of a resume) checks that identity; a
+  path that names a link, a non-regular file or another file fails the item
+  with `ItemOutcome::Failed`, nothing offered. Remove a landed source with
+  `source::remove`, which checks the identity again.
 - Give each source file one outbox entry: `send` reuses a pending id for a path
   until the file lands or fails, even when the content changed. Use the same
   `outbox_dir` across sender runs; without one, ids live in memory only and a
@@ -186,7 +199,9 @@ already synced.
 - Remove or rename a file another program may hold with `durable::remove` or
   `durable::rename`.
 - `keyfile::load_key` takes the key file, then `QCONVOY_KEY`, then the prompt
-  callback. The configuration file never holds a key.
+  callback. The configuration file never holds a key. The permission warning
+  reads the handle the key was read through. The bytes read, key text and
+  `Psk` are zeroized on drop.
 - `config::load` renames a malformed or over-1 MiB file to `<name>.invalid`
   and returns the defaults with one warning for the caller to log.
 
@@ -239,7 +254,7 @@ no-op: `std` cannot open a directory handle for `FlushFileBuffers`.
 | Catch-up hashing | 8 MiB per call into one 256 KiB buffer |
 | Sender reads | one chunk per frame; prefix hash through a 1 MiB buffer |
 | Records, configuration, key files | read with a cap: 4 KiB, 1 MiB, 4 KiB |
-| Landed records | one per id landed in the last 7 days; not capped |
+| Landed records | one per id landed in the last 7 days, at most `max_landed_records` (default 1,000,000); past it an id not landed is refused `NAK` `INSUFFICIENT_SPACE`, with one WARN per run of refusals, until pruning removes records. A record is 202 bytes with a 21-byte name and 436 bytes with a 255-byte name (measured); each takes a 4 KiB block on ext4, about 4 GiB at the cap |
 
 Pruning (at start and hourly) and the prefix hash check their cancel token per
 record or per read.
@@ -253,7 +268,7 @@ test's name after 120 s (1 h for the slow suite), so CI reports the hung test:
 
 | Suite | Covers |
 |---|---|
-| `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and 20 MiB (past the sync interval); `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
+| `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and 20 MiB (past the sync interval); `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; the landed-record cap; a source replaced after it was chosen; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
 | `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
 | `tests/stress.rs` | receiver and sender stopped in a random order after a random delay, then restarted until each file lands exactly once; a stop right after `Receiver::start` and right after `send` starts. Each close must leave no thread, no busy count and no panic; on Linux the descriptor count must return to its start value |
 | `tests/slow.rs` | ignored: a 3 GiB transfer with a cut halfway, and the two deadline measurements |
@@ -271,8 +286,11 @@ and `QCONVOY_STRESS_ITERATIONS` sets the rounds: 3 in the gate, 40 in
 found by it.
 
 `durable` has a Windows-only test that holds a file open without sharing and
-replaces and removes it once released. The key-file test runs on every
-platform; on Windows it exercises the owner-only DACL and the ACL check.
+replaces and removes it once released, and a Unix test that a link at the
+`.tmp` name is not followed. `source` tests a file replaced by another file
+and by a link (skipped where the account cannot create links) and, on Unix, a
+FIFO. The key-file test runs on every platform; on Windows it exercises the
+owner-only DACL and the ACL check.
 
 Run the slow tests in release mode, as CI and `scripts/container.sh slow` do:
 

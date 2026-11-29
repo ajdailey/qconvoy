@@ -7,7 +7,6 @@
 //! it renames after checking that the name is free, so a file another process
 //! creates under that name in between is replaced.
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,7 +18,7 @@ use qconvoy_proto::names::candidate;
 use qconvoy_proto::receiver::LandingFailure;
 
 use crate::clock::now_ms;
-use crate::durable::{remove, sync_parent};
+use crate::durable::{self, remove, sync_parent};
 use crate::platform::platform;
 use crate::receiver::registry::Registry;
 use crate::records::{IntentEntry, LandedEntry, Records};
@@ -83,7 +82,7 @@ impl Lander {
             let name = candidate(base, n);
             let target = self.landing_dir.join(&name);
             if target.symlink_metadata().is_ok() {
-                n += 1;
+                n = n.saturating_add(1);
                 if n > MAX_CANDIDATES {
                     error!("landing {id}: no free name for {base:?}");
                     return Err(LandingFailure::LandingFailed);
@@ -102,7 +101,7 @@ impl Lander {
             match self.place(&staging, &target) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    n += 1;
+                    n = n.saturating_add(1);
                     continue;
                 }
                 Err(e) => {
@@ -120,7 +119,7 @@ impl Lander {
     /// landing is completed and never repeated under another name.
     fn place(&self, staging: &Path, target: &Path) -> io::Result<()> {
         match self.placement {
-            Placement::Link => fs::hard_link(staging, target)?,
+            Placement::Link => crate::durable::hard_link(staging, target)?,
             Placement::Rename => {
                 if target.symlink_metadata().is_ok() {
                     return Err(io::ErrorKind::AlreadyExists.into());
@@ -221,13 +220,13 @@ pub fn probe(staging: &Path, landing: &Path) -> io::Result<Placement> {
     let token = crate::hex::encode(&crate::clock::random_key()?[..8]);
     let src = staging.join(format!(".probe-{token}"));
     let dst = landing.join(format!(".qconvoy-probe-{token}"));
-    fs::write(&src, b"")?;
-    let mode = match fs::hard_link(&src, &dst) {
+    drop(durable::create_new(&src)?);
+    let mode = match durable::hard_link(&src, &dst) {
         Ok(()) => Ok(Placement::Link),
-        Err(_) => fs::rename(&src, &dst).map(|()| Placement::Rename),
+        Err(_) => durable::rename(&src, &dst).map(|()| Placement::Rename),
     };
-    let _ = fs::remove_file(&src);
-    let _ = fs::remove_file(&dst);
+    let _ = durable::remove(&src);
+    let _ = durable::remove(&dst);
     mode.map_err(|e| {
         io::Error::new(
             e.kind(),

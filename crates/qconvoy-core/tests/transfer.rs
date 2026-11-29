@@ -11,19 +11,13 @@ use std::time::Duration;
 use common::*;
 use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::clock::new_id;
+use qconvoy_core::receiver::ReceiverSettings;
 use qconvoy_core::sender::{Attempt, Item, ItemOutcome, Link, SendEvent, send};
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::limits::{CHUNK_SIZE, SYNC_INTERVAL_CHUNKS};
 use qconvoy_proto::reason::Reason;
 use qconvoy_proto::sender::{Failure, Outcome, SessionEnd};
-
-fn item(path: &std::path::Path, name: &str) -> Item {
-    Item {
-        path: path.to_path_buf(),
-        name: name.to_string(),
-    }
-}
 
 fn run_send(
     settings: qconvoy_core::sender::SenderSettings,
@@ -98,7 +92,7 @@ fn a_repeated_id_is_answered_from_the_landed_record() {
     let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
     let id = new_id().unwrap();
     let progress = |_: u64, _: u64| {};
-    let first = link.deliver(id, &a, "a.txt", &workers, &token, &progress);
+    let first = link.deliver(id, &item(&a, "a.txt"), &workers, &token, &progress);
     assert_eq!(
         first,
         Attempt::Done(Outcome::Landed {
@@ -106,7 +100,7 @@ fn a_repeated_id_is_answered_from_the_landed_record() {
             earlier: false
         })
     );
-    let again = link.deliver(id, &a, "a.txt", &workers, &token, &progress);
+    let again = link.deliver(id, &item(&a, "a.txt"), &workers, &token, &progress);
     assert_eq!(
         again,
         Attempt::Done(Outcome::Landed {
@@ -114,11 +108,48 @@ fn a_repeated_id_is_answered_from_the_landed_record() {
             earlier: true
         })
     );
-    let conflict = link.deliver(id, &b, "a.txt", &workers, &token, &progress);
+    let conflict = link.deliver(id, &item(&b, "a.txt"), &workers, &token, &progress);
     assert_eq!(
         conflict,
         Attempt::Done(Outcome::Failed(Failure::Refused(Reason::IdConflict.into())))
     );
+    link.close();
+    workers.close(Duration::from_secs(5)).unwrap();
+    assert_eq!(std::fs::read_dir(&rx.landing).unwrap().count(), 1);
+    rx.stop();
+}
+
+#[test]
+fn past_the_landed_record_cap_a_new_id_is_refused_insufficient_space() {
+    let _watchdog = watchdog("past_the_landed_record_cap_a_new_id_is_refused_insufficient_space");
+    let dir = TempDir::new("cap");
+    let mut settings = ReceiverSettings::new("127.0.0.1:0".parse().unwrap(), dir.path().join("in"));
+    settings.staging_dir = dir.path().join("in.staging");
+    settings.max_landed_records = 1;
+    let rx = start_with(settings, psk());
+    let a = dir.path().join("a.txt");
+    std::fs::write(&a, b"hello").unwrap();
+    let workers = Workers::new();
+    let token = CancelToken::new();
+    let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
+    let id = new_id().unwrap();
+    let progress = |_: u64, _: u64| {};
+    let landed = |earlier| {
+        Attempt::Done(Outcome::Landed {
+            name: b"a.txt".to_vec(),
+            earlier,
+        })
+    };
+    let first = link.deliver(id, &item(&a, "a.txt"), &workers, &token, &progress);
+    assert_eq!(first, landed(false));
+    let refused = Attempt::Done(Outcome::Retry(Some(Reason::InsufficientSpace.into())));
+    for _ in 0..2 {
+        let other = new_id().unwrap();
+        let got = link.deliver(other, &item(&a, "a.txt"), &workers, &token, &progress);
+        assert_eq!(got, refused);
+    }
+    let again = link.deliver(id, &item(&a, "a.txt"), &workers, &token, &progress);
+    assert_eq!(again, landed(true));
     link.close();
     workers.close(Duration::from_secs(5)).unwrap();
     assert_eq!(std::fs::read_dir(&rx.landing).unwrap().count(), 1);
@@ -142,6 +173,30 @@ fn a_wrong_key_fails_without_retrying() {
         ItemOutcome::Failed(text) => assert!(text.contains("AUTH_FAILED"), "{text}"),
         other => panic!("{other:?}"),
     }
+    rx.stop();
+}
+
+#[test]
+fn a_file_replaced_after_it_was_chosen_fails_and_sends_nothing() {
+    let _watchdog = watchdog("a_file_replaced_after_it_was_chosen_fails_and_sends_nothing");
+    let dir = TempDir::new("swap");
+    let rx = start_receiver(dir.path(), psk());
+    let a = dir.path().join("a.txt");
+    std::fs::write(&a, b"chosen").unwrap();
+    let chosen = item(&a, "a.txt");
+    std::fs::rename(&a, dir.path().join("kept")).unwrap();
+    std::fs::write(&a, b"swapped in").unwrap();
+    let outcomes = run_send(
+        sender_settings(rx.addr),
+        psk(),
+        vec![chosen],
+        &Events::default(),
+    );
+    match &outcomes[0] {
+        ItemOutcome::Failed(text) => assert!(text.contains("replaced"), "{text}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(std::fs::read_dir(&rx.landing).unwrap().count(), 0);
     rx.stop();
 }
 
@@ -244,7 +299,7 @@ fn a_second_session_on_the_same_id_displaces_the_first() {
     let token = CancelToken::new();
     let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
     let progress = |_: u64, _: u64| {};
-    let got = link.deliver(id, &src, "d.bin", &workers, &token, &progress);
+    let got = link.deliver(id, &item(&src, "d.bin"), &workers, &token, &progress);
     assert!(
         matches!(got, Attempt::Done(Outcome::Landed { .. })),
         "{got:?}"
@@ -300,7 +355,7 @@ fn a_staging_failure_keeps_the_intact_prefix_for_the_resume() {
     let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
     let resumed_from = std::cell::Cell::new(0);
     let progress = |_: u64, first: u64| resumed_from.set(first);
-    let got = link.deliver(id, &src, "s.bin", &workers, &token, &progress);
+    let got = link.deliver(id, &item(&src, "s.bin"), &workers, &token, &progress);
     assert_eq!(resumed_from.get(), SYNC_INTERVAL_CHUNKS);
     assert!(
         matches!(got, Attempt::Done(Outcome::Landed { .. })),

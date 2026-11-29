@@ -1,0 +1,27 @@
+rules:
+  - id: gui-no-io
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      A view crate makes no file, network or key call: the UI thread would
+      block. Send the work to a controller, which runs it on a worker.
+    paths:
+      include:
+        - "crates/qconvoy-gtk/**"
+        - "crates/qconvoy-win32/**"
+        - "crates/qconvoy-macos/**"
+        # The rule's own test file.
+        - "gui-no-io.rs"
+    pattern-either:
+      - pattern: std::fs::$F(...)
+      - pattern: std::fs::$T::$F(...)
+      - pattern: fs::$F(...)
+      - pattern: File::$F(...)
+      - pattern: OpenOptions::new()
+      - pattern: std::net::$T::$F(...)
+      - pattern: TcpStream::$F(...)
+      - pattern: TcpListener::$F(...)
+      - pattern: UdpSocket::$F(...)
+      - pattern: qconvoy_core::$M::$F(...)
+      - pattern: qconvoy_core::$M::$T::$F(...)
+      - pattern-regex: \buse\s+(std::(fs|net)|qconvoy_core)\b

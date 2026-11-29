@@ -46,7 +46,7 @@ impl Deadline {
             DeadlineKind::Welcome => 15,
             DeadlineKind::Idle => 300,
             DeadlineKind::FirstData | DeadlineKind::DataGap | DeadlineKind::OfferReply => 60,
-            DeadlineKind::Digest => 60 + confirmed_chunks / 128,
+            DeadlineKind::Digest => (confirmed_chunks / 128).saturating_add(60),
             DeadlineKind::Outcome => 120,
         };
         Deadline {

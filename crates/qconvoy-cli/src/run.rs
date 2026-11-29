@@ -133,13 +133,13 @@ impl Run {
         self.poll_stop();
         let first = self.stopped;
         let _ = self.workers.close(Duration::ZERO);
-        let end = Instant::now() + SHUTDOWN_BOUND;
+        let start = Instant::now();
         let outcome = loop {
             let StillRunning(names) = match self.workers.wait_idle(TICK) {
                 Ok(()) => break Shutdown::Clean,
                 Err(still) => still,
             };
-            if Instant::now() >= end {
+            if start.elapsed() >= SHUTDOWN_BOUND {
                 error!(
                     "shutdown did not finish within {SHUTDOWN_BOUND:?}; still running: {}",
                     names.join(", ")

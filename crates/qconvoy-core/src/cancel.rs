@@ -30,10 +30,10 @@ impl CancelToken {
     /// Sleeps for `timeout` or until canceled; returns true when canceled.
     pub fn wait(&self, timeout: Duration) -> bool {
         let (flag, cv) = &*self.inner;
-        let end = Instant::now() + timeout;
+        let start = Instant::now();
         let mut canceled = flag.lock().unwrap_or_else(PoisonError::into_inner);
         while !*canceled {
-            let left = end.saturating_duration_since(Instant::now());
+            let left = timeout.saturating_sub(start.elapsed());
             if left.is_zero() {
                 break;
             }

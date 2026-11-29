@@ -1,7 +1,7 @@
 //! The staging file of one transfer: chunk writes, periodic sync, the resume
 //! record and the incremental BLAKE3 hash.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use qconvoy_proto::id::MessageId;
@@ -13,6 +13,9 @@ use crate::records::{Records, ResumeEntry};
 
 /// Bytes of resumed prefix [`Staging::catch_up`] hashes per call.
 pub const CATCH_UP_SLICE: u64 = 8 * 1024 * 1024;
+
+/// The read buffer of [`Staging::catch_up`]: eight chunks, 256 KiB.
+const CATCH_UP_BUFFER: usize = 8 * 32_768;
 
 /// An open staging file.
 pub struct Staging {
@@ -32,12 +35,7 @@ impl Staging {
     /// past it, and records the confirmed count as `t.first_chunk`.
     pub fn begin(records: &Records, t: &Transfer) -> io::Result<Staging> {
         let path = records.staging_file(t.id);
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)?;
+        let mut file = crate::durable::open_or_create(&path)?;
         // A resume past the last chunk starts at the file size, not the
         // chunk boundary, so `set_len` never pads the file.
         let start = t.first_chunk.saturating_mul(CHUNK_SIZE).min(t.size);
@@ -75,12 +73,12 @@ impl Staging {
             return Err(io::Error::other("chunk out of order"));
         }
         self.file.write_all(data)?;
-        if self.hashed == index * CHUNK_SIZE {
+        if self.hashed == index.saturating_mul(CHUNK_SIZE) {
             self.hasher.update(data);
-            self.hashed += data.len() as u64;
+            self.hashed = self.hashed.saturating_add(len_u64(data.len()));
         }
-        self.written += 1;
-        if self.written - self.confirmed >= SYNC_INTERVAL_CHUNKS
+        self.written = self.written.saturating_add(1);
+        if self.written.saturating_sub(self.confirmed) >= SYNC_INTERVAL_CHUNKS
             || self.written == chunk_count(self.size)
         {
             self.sync()?;
@@ -96,7 +94,7 @@ impl Staging {
     }
 
     fn written_bytes(&self) -> u64 {
-        (self.written * CHUNK_SIZE).min(self.size)
+        self.written.saturating_mul(CHUNK_SIZE).min(self.size)
     }
 
     /// Hashes up to `budget` bytes written but not yet hashed, reading them
@@ -108,15 +106,15 @@ impl Staging {
         }
         let mut reader = File::open(self.records.staging_file(self.id))?;
         reader.seek(SeekFrom::Start(self.hashed))?;
-        let want = (end - self.hashed).min(budget);
-        let mut buf = vec![0u8; CHUNK_SIZE as usize * 8];
-        let mut left = want;
+        let mut left = end.saturating_sub(self.hashed).min(budget);
+        let mut buf = vec![0u8; CATCH_UP_BUFFER];
         while left > 0 {
-            let n = (left as usize).min(buf.len());
-            reader.read_exact(&mut buf[..n])?;
-            self.hasher.update(&buf[..n]);
-            self.hashed += n as u64;
-            left -= n as u64;
+            let n = usize::try_from(left).map_or(buf.len(), |l| l.min(buf.len()));
+            let slice = buf.get_mut(..n).unwrap_or_default();
+            reader.read_exact(slice)?;
+            self.hasher.update(slice);
+            self.hashed = self.hashed.saturating_add(len_u64(n));
+            left = left.saturating_sub(len_u64(n));
         }
         Ok(self.hashed >= end)
     }
@@ -151,8 +149,13 @@ pub fn prefix_intact(records: &Records, id: MessageId) -> bool {
     let Some(entry) = records.resume(id) else {
         return false;
     };
-    let need = (entry.confirmed * CHUNK_SIZE).min(entry.size);
+    let need = entry.confirmed.saturating_mul(CHUNK_SIZE).min(entry.size);
     File::open(records.staging_file(id))
         .and_then(|f| f.metadata())
         .is_ok_and(|m| m.is_file() && m.len() >= need)
+}
+
+/// A buffer length as `u64`; `usize` is at most 64 bits on every target.
+fn len_u64(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
 }

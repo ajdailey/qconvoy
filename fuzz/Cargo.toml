@@ -1,0 +1,62 @@
+[package]
+name = "qconvoy-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own: the harnesses build only with cargo-fuzz on nightly.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+qconvoy-core = { path = "../crates/qconvoy-core" }
+qconvoy-proto = { path = "../crates/qconvoy-proto" }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "frame"
+path = "fuzz_targets/frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "preamble"
+path = "fuzz_targets/preamble.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "key_text"
+path = "fuzz_targets/key_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "names"
+path = "fuzz_targets/names.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "record"
+path = "fuzz_targets/record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings"
+path = "fuzz_targets/settings.rs"
+test = false
+doc = false
+bench = false

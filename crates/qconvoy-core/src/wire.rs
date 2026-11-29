@@ -81,7 +81,8 @@ impl Conn {
                 Ok(false)
             }
             Ok(n) => {
-                self.buf.extend_from_slice(&scratch[..n]);
+                self.buf
+                    .extend_from_slice(scratch.get(..n).unwrap_or_default());
                 Ok(true)
             }
             Err(e) if is_timeout(&e) => Ok(true),
@@ -95,11 +96,9 @@ impl Conn {
         if self.buf.len() < 8 && !self.fill()? {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        if self.buf.len() < 8 {
+        let Some(pre) = self.buf.first_chunk::<8>().copied() else {
             return Ok(None);
-        }
-        let mut pre = [0u8; 8];
-        pre.copy_from_slice(&self.buf[..8]);
+        };
         self.buf.drain(..8);
         Ok(Some(pre))
     }
@@ -130,21 +129,19 @@ impl Conn {
     }
 
     fn take_input(&mut self) -> Option<Input> {
-        if self.buf.len() < 2 {
-            return None;
-        }
-        match header([self.buf[0], self.buf[1]]) {
-            Header::Refusal if self.buf.len() >= 3 => {
-                let reason = self.buf[2];
+        let head = *self.buf.first_chunk::<2>()?;
+        match header(head) {
+            Header::Refusal => {
+                let reason = *self.buf.get(2)?;
                 self.buf.drain(..3);
                 Some(Input::Refusal(reason))
             }
-            Header::Message(len) if self.buf.len() >= 2 + len => {
-                let msg = self.buf[2..2 + len].to_vec();
-                self.buf.drain(..2 + len);
+            Header::Message(len) => {
+                let end = len.checked_add(2)?;
+                let msg = self.buf.get(2..end)?.to_vec();
+                self.buf.drain(..end);
                 Some(Input::Message(msg))
             }
-            _ => None,
         }
     }
 
@@ -157,8 +154,8 @@ impl Conn {
     /// final `ERROR`, refusal or `CLOSE` is not lost to a reset.
     pub fn finish(mut self) {
         let _ = self.stream.shutdown(Shutdown::Write);
-        let end = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < end {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(1) {
             self.buf.clear();
             match self.fill() {
                 Ok(true) => {}

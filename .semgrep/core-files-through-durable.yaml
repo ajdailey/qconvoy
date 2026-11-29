@@ -1,0 +1,35 @@
+rules:
+  - id: core-files-through-durable
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      qconvoy-core creates files only in `durable` and the platform modules
+      behind it; call a `durable` function.
+    paths:
+      include:
+        - "crates/qconvoy-core/src/**"
+        # The rule's own test file.
+        - "core-files-through-durable.rs"
+      exclude:
+        - "crates/qconvoy-core/src/durable.rs"
+        - "crates/qconvoy-core/src/platform/**"
+        - "*tests.rs"
+        - "testutil.rs"
+        - "fuzzing.rs"
+    patterns:
+      - pattern-not-inside: mod tests { ... }
+      - pattern-not-inside: |
+          #[test]
+          fn $T(...) { ... }
+      - pattern-either:
+          - pattern: File::create(...)
+          - pattern: std::fs::File::create(...)
+          - pattern: File::create_new(...)
+          - pattern: fs::write(...)
+          - pattern: std::fs::write(...)
+          - pattern: fs::copy(...)
+          - pattern: std::fs::copy(...)
+          - pattern: fs::hard_link(...)
+          - pattern: std::fs::hard_link(...)
+          - pattern: $O.create(true)
+          - pattern: $O.create_new(true)

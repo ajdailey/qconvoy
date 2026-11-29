@@ -75,13 +75,19 @@ pub fn candidate(landed: &str, n: u64) -> String {
 fn fit(name: &str, suffix: &str) -> String {
     let split = name.rfind('.').filter(|i| *i > 0).unwrap_or(name.len());
     let (stem, ext) = name.split_at(split);
-    let room = MAX_NAME.saturating_sub(ext.len() + suffix.len());
+    let room = MAX_NAME
+        .saturating_sub(ext.len())
+        .saturating_sub(suffix.len());
     let first = stem.chars().next().map_or(0, char::len_utf8);
+    // `floor_char_boundary` returns a boundary, so `get` always succeeds.
     if room >= first {
-        let stem = &stem[..stem.floor_char_boundary(room)];
+        let stem = stem
+            .get(..stem.floor_char_boundary(room))
+            .unwrap_or_default();
         format!("{stem}{suffix}{ext}")
     } else {
-        let whole = &name[..name.floor_char_boundary(MAX_NAME.saturating_sub(suffix.len()))];
+        let end = name.floor_char_boundary(MAX_NAME.saturating_sub(suffix.len()));
+        let whole = name.get(..end).unwrap_or_default();
         format!("{whole}{suffix}")
     }
 }

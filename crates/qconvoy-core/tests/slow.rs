@@ -2,8 +2,8 @@
 //! run in release mode with
 //! `cargo test --release -p qconvoy-core --test slow -- --ignored --nocapture`.
 
-// Helper functions and closures outside #[test] bodies.
-#![allow(clippy::unwrap_used)]
+// Helper functions and closures outside #[test] bodies, and test threads.
+#![allow(clippy::unwrap_used, clippy::disallowed_methods)]
 
 mod common;
 
@@ -40,10 +40,7 @@ fn a_multi_gb_file_survives_a_cut_and_lands_intact() {
     let outcomes = send(
         sender_settings(proxy.addr),
         psk(),
-        vec![Item {
-            path: src.clone(),
-            name: "big.bin".into(),
-        }],
+        vec![Item::new(src.clone(), "big.bin".into()).unwrap()],
         &workers,
         Arc::new(move |e| ev.0.lock().unwrap().push(e)),
     )

@@ -2,12 +2,14 @@
 //! Never from the configuration file or the command line.
 
 use std::fmt;
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use qconvoy_proto::key::Psk;
+use zeroize::Zeroizing;
 
-use crate::durable::read_capped;
+use crate::durable::read_open_capped;
 use crate::platform::platform;
 
 /// The environment variable holding key text.
@@ -15,6 +17,9 @@ pub const KEY_ENV: &str = "QCONVOY_KEY";
 
 /// The largest key file read; key text is 79 bytes plus a line ending.
 pub const MAX_KEY_FILE: u64 = 4096;
+
+/// [`MAX_KEY_FILE`] plus the byte that detects a longer file.
+const KEY_READ_CAPACITY: usize = 4097;
 
 /// Where the key came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,15 +66,17 @@ impl fmt::Display for KeyError {
 impl std::error::Error for KeyError {}
 
 /// Reads key text from `path`, at most [`MAX_KEY_FILE`] bytes, and warns
-/// when the file is readable by anyone but its owner.
+/// when the file is readable by anyone but its owner. The permission check
+/// reads the handle the key was read through. The bytes read are zeroized.
 pub fn read_key_file(path: &Path) -> Result<(Psk, Vec<String>), KeyError> {
     let fail = |what: String| KeyError(format!("key file {}: {what}", path.display()));
-    let bytes = read_capped(path, MAX_KEY_FILE).map_err(|e| fail(e.to_string()))?;
+    let file = File::open(path).map_err(|e| fail(e.to_string()))?;
+    let mut bytes = Zeroizing::new(Vec::with_capacity(KEY_READ_CAPACITY));
+    read_open_capped(&file, MAX_KEY_FILE, &mut bytes).map_err(|e| fail(e.to_string()))?;
     let text = std::str::from_utf8(&bytes).map_err(|_| fail("not UTF-8 key text".into()))?;
     let psk = Psk::parse(text).map_err(|e| fail(e.to_string()))?;
     let mut warnings = Vec::new();
-    let meta = std::fs::metadata(path).map_err(|e| fail(e.to_string()))?;
-    match platform().readable_by_others(path, &meta) {
+    match platform().readable_by_others(&file) {
         Ok(true) => warnings.push(format!(
             "key file {} is readable by other users",
             path.display()
@@ -89,7 +96,7 @@ pub fn read_key_file(path: &Path) -> Result<(Psk, Vec<String>), KeyError> {
 pub fn load_key(
     file: Option<&Path>,
     env: Option<&str>,
-    prompt: &mut dyn FnMut() -> io::Result<Option<String>>,
+    prompt: &mut dyn FnMut() -> io::Result<Option<Zeroizing<String>>>,
 ) -> Result<LoadedKey, KeyError> {
     if let Some(path) = file {
         let (psk, warnings) = read_key_file(path)?;

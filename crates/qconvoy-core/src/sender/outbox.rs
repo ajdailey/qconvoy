@@ -35,7 +35,7 @@ impl Outbox {
         let dir = self.dir.as_ref()?;
         let key = std::path::absolute(source).unwrap_or_else(|_| source.to_path_buf());
         let hash = blake3::hash(key.as_os_str().as_encoded_bytes());
-        Some(dir.join(&hash.to_hex()[..32]))
+        Some(dir.join(hash.to_hex().get(..32).unwrap_or_default()))
     }
 
     /// The pending id of `source`, or a new id recorded for it.

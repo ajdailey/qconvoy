@@ -2,12 +2,23 @@
 
 use std::fmt;
 
+use zeroize::{Zeroize, Zeroizing};
+
 const PREFIX: &str = "qconvoy-key-v1:";
+/// Key text without a line ending: the prefix and 64 digits.
+const KEY_TEXT_LEN: usize = 79;
 const FINGERPRINT_CONTEXT: &str = "qconvoy v1 key fingerprint";
 
 /// The 32-byte pre-shared key. `Debug` prints the fingerprint, never the key.
+/// Every copy is zeroized on drop.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Psk([u8; 32]);
+
+impl Drop for Psk {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
 
 /// Key text that does not parse. Carries no part of the input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,28 +53,42 @@ impl Psk {
             .strip_prefix(PREFIX)
             .filter(|h| h.len() == 64)
             .ok_or(KeyTextError)?;
-        let mut key = [0u8; 32];
-        for (out, pair) in key.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
-            *out = (hex_digit(pair[0])? << 4) | hex_digit(pair[1])?;
+        // Filled in place, so no copy of the key outlives the parse.
+        let mut psk = Psk([0u8; 32]);
+        for (out, pair) in psk.0.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
+            let [high, low] = pair else {
+                return Err(KeyTextError);
+            };
+            *out = (hex_digit(*high)? << 4) | hex_digit(*low)?;
         }
-        Ok(Psk(key))
+        Ok(psk)
     }
 
-    /// Key text with lowercase digits and no line ending, for display.
-    pub fn to_key_text(&self) -> String {
-        let mut text = String::with_capacity(PREFIX.len() + 64);
-        text.push_str(PREFIX);
-        for byte in self.0 {
-            text.push_str(&format!("{byte:02x}"));
-        }
-        text
+    /// Key text with lowercase digits and no line ending, for display;
+    /// zeroized on drop.
+    pub fn to_key_text(&self) -> Zeroizing<String> {
+        self.key_text("")
     }
 
     /// Key text as a writer emits it to a file or a clipboard: [`Self::to_key_text`]
     /// followed by exactly one LF.
-    pub fn to_key_line(&self) -> String {
-        let mut text = self.to_key_text();
-        text.push('\n');
+    pub fn to_key_line(&self) -> Zeroizing<String> {
+        self.key_text("\n")
+    }
+
+    // Sized up front: a reallocation would leave a copy of the text behind.
+    fn key_text(&self, end: &str) -> Zeroizing<String> {
+        const DIGITS: &str = "0123456789abcdef";
+        let mut text = Zeroizing::new(String::with_capacity(
+            KEY_TEXT_LEN.saturating_add(end.len()),
+        ));
+        text.push_str(PREFIX);
+        for byte in self.0 {
+            for nibble in [byte >> 4, byte & 0x0f] {
+                text.extend(DIGITS.chars().nth(usize::from(nibble)));
+            }
+        }
+        text.push_str(end);
         text
     }
 
@@ -84,9 +109,10 @@ impl fmt::Debug for Psk {
 
 fn hex_digit(c: u8) -> Result<u8, KeyTextError> {
     match c {
-        b'0'..=b'9' => Ok(c - b'0'),
-        b'a'..=b'f' => Ok(c - b'a' + 10),
-        b'A'..=b'F' => Ok(c - b'A' + 10),
+        b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F' => char::from(c)
+            .to_digit(16)
+            .and_then(|d| u8::try_from(d).ok())
+            .ok_or(KeyTextError),
         _ => Err(KeyTextError),
     }
 }
@@ -101,7 +127,9 @@ impl fmt::Display for Fingerprint {
             if i > 0 {
                 f.write_str("-")?;
             }
-            write!(f, "{:02X}{:02X}", pair[0], pair[1])?;
+            for byte in pair {
+                write!(f, "{byte:02X}")?;
+            }
         }
         Ok(())
     }
@@ -121,11 +149,11 @@ mod tests {
     fn key_text_round_trips_with_whitespace_and_either_case() {
         let text = key().to_key_text();
         assert_eq!(
-            text,
+            text.as_str(),
             "qconvoy-key-v1:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
         );
         assert_eq!(Psk::parse(&text), Ok(key()));
-        assert_eq!(key().to_key_line(), format!("{text}\n"));
+        assert_eq!(key().to_key_line().as_str(), format!("{}\n", text.as_str()));
         assert_eq!(Psk::parse(&key().to_key_line()), Ok(key()));
         assert_eq!(
             Psk::parse(&format!(
@@ -139,6 +167,7 @@ mod tests {
     #[test]
     fn malformed_key_text_is_rejected_without_the_input() {
         let good = key().to_key_text();
+        let good = good.as_str();
         for bad in [
             String::new(),
             good[..good.len() - 1].to_string(),

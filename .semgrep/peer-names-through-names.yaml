@@ -1,0 +1,40 @@
+rules:
+  - id: peer-names-through-names
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      A peer-supplied name reaches a path or a file-system call without the
+      `names` mapping; map it with `names::landed_name` and place it with
+      `names::candidate`.
+    paths:
+      exclude:
+        - "crates/*/tests/**"
+        - "*tests.rs"
+        - "testutil.rs"
+        - "testdir.rs"
+        - "crates/qconvoy-proto/src/vectors/**"
+        - "crates/qconvoy-proto/src/loopback.rs"
+        - "fuzzing.rs"
+    mode: taint
+    pattern-sources:
+      - pattern: $X.offered_name
+      - pattern: $OFFER.name
+    pattern-sanitizers:
+      - pattern: landed_name(...)
+      - pattern: names::landed_name(...)
+      - pattern: candidate(...)
+      - pattern: names::candidate(...)
+      - pattern: offer::check(...)
+      - pattern: hex::encode(...)
+      - pattern: escape(...)
+      - pattern: escape::escape(...)
+    pattern-sinks:
+      - pattern: $P.join(...)
+      - pattern: $P.with_file_name(...)
+      - pattern: Path::new(...)
+      - pattern: PathBuf::from(...)
+      - pattern: std::fs::$F(...)
+      - pattern: fs::$F(...)
+      - pattern: File::open(...)
+      - pattern: File::create(...)
+      - pattern: durable::$F(...)

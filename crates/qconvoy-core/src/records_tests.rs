@@ -81,3 +81,24 @@ fn ids_parse_only_in_their_display_form() {
     assert_eq!(parse_id(&i.to_string().to_uppercase()), None);
     assert_eq!(parse_id("not-an-id"), None);
 }
+
+#[test]
+fn the_landed_count_follows_writes_prunes_and_reopens() {
+    let dir = TempDir::new("rec");
+    let records = Records::open(dir.path()).unwrap();
+    for ms in [1_000, 2_000] {
+        let e = LandedEntry {
+            id: id(ms),
+            size: 1,
+            landed_name: "a".into(),
+            landed_ms: ms,
+        };
+        records.put_landed(&e).unwrap();
+        records.put_landed(&e).unwrap();
+    }
+    assert_eq!(records.landed_count(), 2);
+    assert_eq!(Records::open(dir.path()).unwrap().landed_count(), 2);
+    let removed = records.prune(10_000, 5_000, u64::MAX, &|_| false, &|| false);
+    assert_eq!(removed, 2);
+    assert_eq!(records.landed_count(), 0);
+}

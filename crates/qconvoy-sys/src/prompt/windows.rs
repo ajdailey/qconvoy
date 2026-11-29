@@ -3,14 +3,16 @@
 #![allow(unsafe_code, reason = "Win32 console calls")]
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::os::windows::io::AsRawHandle;
 
 use windows_sys::Win32::System::Console::{
     CONSOLE_MODE, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, GetConsoleMode, SetConsoleMode,
 };
 
-use super::{MAX_LINE, finish, too_long};
+use zeroize::Zeroizing;
+
+use super::{CHUNK, MAX_LINE, finish, line_buffer, too_long};
 
 /// Restores the saved console mode when dropped.
 struct EchoOff<'a> {
@@ -31,7 +33,7 @@ impl Drop for EchoOff<'_> {
 pub(super) fn read_hidden(
     prompt: &str,
     canceled: &mut dyn FnMut() -> bool,
-) -> io::Result<Option<String>> {
+) -> io::Result<Option<Zeroizing<String>>> {
     let Ok(input) = OpenOptions::new().read(true).write(true).open("CONIN$") else {
         return Ok(None);
     };
@@ -55,10 +57,17 @@ pub(super) fn read_hidden(
         input: &input,
         saved,
     };
-    let mut line = Vec::new();
-    BufReader::new(&input)
-        .take(MAX_LINE as u64 + 1)
-        .read_until(b'\n', &mut line)?;
+    // Read directly, not through a BufReader, whose buffer is not zeroized.
+    // In line-input mode each read returns at most one line.
+    let mut line = line_buffer();
+    let mut chunk = Zeroizing::new([0u8; CHUNK]);
+    loop {
+        let n = (&input).read(&mut chunk[..])?;
+        line.extend_from_slice(chunk.get(..n).unwrap_or_default());
+        if n == 0 || line.len() > MAX_LINE || line.contains(&b'\n') {
+            break;
+        }
+    }
     drop(restore);
     if canceled() {
         return Err(io::ErrorKind::Interrupted.into());

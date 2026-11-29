@@ -2,4 +2,9 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 disallowed-methods = [
     { path = "snow::Builder::fixed_ephemeral_key_for_testing_only", reason = "test vectors only" },
+    { path = "std::thread::spawn", reason = "start threads through qconvoy_core::workers::Workers" },
+    { path = "std::thread::Builder::spawn", reason = "start threads through qconvoy_core::workers::Workers" },
+    { path = "std::thread::scope", reason = "start threads through qconvoy_core::workers::Workers" },
+    { path = "std::io::stdout", reason = "write through the CLI output module" },
+    { path = "std::io::stderr", reason = "write through the CLI output module" },
 ]

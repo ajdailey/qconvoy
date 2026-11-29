@@ -79,7 +79,7 @@ impl Listener {
     }
 
     pub(super) fn wait(&self, timeout: Duration) -> io::Result<Wake> {
-        let end = Instant::now() + timeout;
+        let start = Instant::now();
         let mut scratch = [0u8; 64];
         loop {
             if let Some((_, event)) = self
@@ -92,7 +92,7 @@ impl Listener {
             if self.waker.woken.swap(false, Ordering::SeqCst) {
                 return Ok(Wake::Woken);
             }
-            let left = end.saturating_duration_since(Instant::now());
+            let left = timeout.saturating_sub(start.elapsed());
             if left.is_zero() {
                 return Ok(Wake::Timeout);
             }

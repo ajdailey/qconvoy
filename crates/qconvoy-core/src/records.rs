@@ -9,6 +9,8 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use log::warn;
 use qconvoy_proto::id::MessageId;
@@ -63,10 +65,12 @@ pub struct IntentEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Corrupt(pub PathBuf);
 
-/// The record directories under a staging directory.
+/// The record directories under a staging directory. Clones share one count
+/// of landed records.
 #[derive(Debug, Clone)]
 pub struct Records {
     staging: PathBuf,
+    landed_count: Arc<AtomicUsize>,
 }
 
 #[derive(Clone, Copy)]
@@ -88,14 +92,24 @@ impl Kind {
 
 impl Records {
     /// Opens or creates the record directories under `staging`.
+    /// Counts the landed records.
     pub fn open(staging: &Path) -> io::Result<Records> {
         let records = Records {
             staging: staging.to_path_buf(),
+            landed_count: Arc::new(AtomicUsize::new(0)),
         };
         for kind in [Kind::Landed, Kind::Resume, Kind::Landing] {
             fs::create_dir_all(records.dir(kind))?;
         }
+        let count = records.ids(Kind::Landed).len();
+        records.landed_count.store(count, Ordering::SeqCst);
         Ok(records)
+    }
+
+    /// The number of landed records: those found by [`Self::open`], plus
+    /// those written since, less those pruned.
+    pub fn landed_count(&self) -> usize {
+        self.landed_count.load(Ordering::SeqCst)
     }
 
     /// The staging directory.
@@ -144,7 +158,13 @@ impl Records {
             ("name", e.landed_name.clone()),
             ("landed_ms", e.landed_ms.to_string()),
         ];
-        write_atomic(&self.path(Kind::Landed, e.id), &encode("landed", &fields))
+        let path = self.path(Kind::Landed, e.id);
+        let new = path.symlink_metadata().is_err();
+        write_atomic(&path, &encode("landed", &fields))?;
+        if new {
+            self.landed_count.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(())
     }
 
     /// The resume record of `id`. A corrupt record is removed with its staging
@@ -273,7 +293,13 @@ impl Records {
                 && old(id.unix_ms())
                 && remove(&self.path(Kind::Landed, id)).is_ok()
             {
-                removed += 1;
+                removed = removed.saturating_add(1);
+                // Saturating: a record written by hand outside the count.
+                let _ = self
+                    .landed_count
+                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                        Some(n.saturating_sub(1))
+                    });
             }
         }
         for id in self.ids(Kind::Resume) {
@@ -287,7 +313,7 @@ impl Records {
                 && now_ms.saturating_sub(e.touched_ms) > resume_ms_kept
             {
                 self.discard(id);
-                removed += 1;
+                removed = removed.saturating_add(1);
             }
         }
         self.remove_strays(active, canceled);
@@ -353,15 +379,17 @@ pub(crate) fn read_fields(path: &Path) -> Result<Option<Vec<(String, String)>>, 
         .ok_or_else(|| Corrupt(path.to_path_buf()))
 }
 
-fn decode(bytes: &[u8]) -> Option<Vec<(String, String)>> {
+pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<(String, String)>> {
     let text = std::str::from_utf8(bytes).ok()?;
-    let body_end = text.trim_end_matches('\n').rfind('\n')? + 1;
+    let body_end = text.trim_end_matches('\n').rfind('\n')?.checked_add(1)?;
     let (body, last) = text.split_at(body_end);
     let check = last.strip_prefix("check=")?.trim_end_matches('\n');
     if blake3::hash(body.as_bytes()).to_hex().as_str() != check {
         return None;
     }
-    let mut lines = body.lines();
+    // Split on LF alone, as `encode` writes: `lines` would also drop a CR
+    // before each LF.
+    let mut lines = body.strip_suffix('\n')?.split('\n');
     lines.next()?.strip_prefix(HEADER)?;
     lines
         .map(|l| {

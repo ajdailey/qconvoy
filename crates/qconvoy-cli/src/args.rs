@@ -141,10 +141,10 @@ where
             [one] => *file = one.clone(),
             _ => return Err(UsageError("keygen takes one key file path".into())),
         },
-        _ if !positional.is_empty() => {
+        _ if let Some(first) = positional.first() => {
             return Err(UsageError(format!(
                 "unexpected argument: {}",
-                positional[0].display()
+                first.display()
             )));
         }
         _ => {}

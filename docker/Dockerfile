@@ -6,10 +6,11 @@
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # gcc, libc6-dev: the linker and blake3's C and assembly. musl-tools: the same
-# for the static CLI. git: check.sh lists files with git ls-files.
+# for the static CLI. git: check.sh lists files with git ls-files. g++:
+# libFuzzer for the fuzz job. python3-venv: Semgrep.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl gcc libc6-dev musl-tools git \
+      ca-certificates curl gcc g++ libc6-dev musl-tools git python3 python3-venv \
  && rm -rf /var/lib/apt/lists/*
 
 # HOME and the directories compose.yaml backs with named volumes are
@@ -22,12 +23,13 @@ ENV HOME=/opt/qconvoy \
     CARGO_TARGET_DIR=/opt/qconvoy/target \
     PATH=/opt/qconvoy/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-COPY rust-toolchain.toml scripts/tools.env scripts/install-tools.sh /tmp/setup/
+COPY rust-toolchain.toml scripts/tools.env scripts/install-tools.sh \
+     scripts/install-nightly.sh scripts/semgrep-requirements.txt /tmp/setup/
 
 # rustup toolchain install reads rust-toolchain.toml: channel and components.
 RUN cd /tmp/setup \
  && . ./tools.env \
- && curl -sSfLo rustup-init \
+ && curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o rustup-init \
       "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init" \
  && echo "${RUSTUP_SHA256}  rustup-init" | sha256sum -c - \
  && chmod 755 rustup-init \
@@ -35,6 +37,7 @@ RUN cd /tmp/setup \
  && rustup toolchain install \
  && rustup default "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" \
  && rustup target add x86_64-unknown-linux-musl \
+ && ./install-nightly.sh \
  && ./install-tools.sh /usr/local/bin \
  && mkdir -p "$CARGO_HOME/registry" "$CARGO_HOME/git" "$CARGO_TARGET_DIR" \
  && chmod a+rwx "$HOME" "$CARGO_HOME" "$CARGO_HOME/registry" "$CARGO_HOME/git" "$CARGO_TARGET_DIR" \

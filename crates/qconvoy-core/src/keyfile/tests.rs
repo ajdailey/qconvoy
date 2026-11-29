@@ -49,15 +49,15 @@ fn the_file_wins_then_the_environment_then_the_prompt() {
     let path = dir.path().join("k.key");
     write_key_file(&path, &key()).unwrap();
     let other = Psk::from_bytes([9; 32]).to_key_text();
-    let mut never = || -> io::Result<Option<String>> { panic!("prompted") };
+    let mut never = || -> io::Result<Option<Zeroizing<String>>> { panic!("prompted") };
     let loaded = load_key(Some(&path), Some(&other), &mut never).unwrap();
     assert_eq!(loaded.psk, key());
     let loaded = load_key(None, Some(&other), &mut never).unwrap();
     assert_eq!(loaded.source, KeySource::Environment);
     let text = key().to_key_text();
-    let mut prompt = move || -> io::Result<Option<String>> { Ok(Some(text.clone())) };
+    let mut prompt = move || -> io::Result<Option<Zeroizing<String>>> { Ok(Some(text.clone())) };
     let loaded = load_key(None, Some(""), &mut prompt).unwrap();
     assert_eq!(loaded.source, KeySource::Prompt);
-    let mut no_tty = || -> io::Result<Option<String>> { Ok(None) };
+    let mut no_tty = || -> io::Result<Option<Zeroizing<String>>> { Ok(None) };
     assert!(load_key(None, None, &mut no_tty).is_err());
 }
