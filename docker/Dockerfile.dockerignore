@@ -5,4 +5,5 @@
 !scripts/install-tools.sh
 !scripts/install-llvm-cov.sh
 !scripts/install-nightly.sh
+!scripts/install-cross.sh
 !scripts/semgrep-requirements.txt

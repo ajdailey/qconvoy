@@ -4,6 +4,9 @@
 # Packaging output
 /dist/
 
+# Local tool state
+/.claude/
+
 # Editors
 .idea/
 .vscode/

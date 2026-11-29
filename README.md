@@ -123,11 +123,14 @@ scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive in
 and runs the Semgrep project rules in `.semgrep/` with their test cases. It
 needs `cargo-deny`, `taplo`, `shfmt`, `yamlfmt` and `semgrep` on `PATH` and
 fails when one is missing. `scripts/tools.env` pins their versions and those of
-`cargo-fuzz`, the fuzz nightly, `cargo-llvm-cov` and `cargo-cyclonedx`. On
-Linux x86_64, `scripts/install-tools.sh DIR` installs the tools into `DIR`,
-and Semgrep into a Python virtual environment in `DIR/../lib/qconvoy-semgrep`;
-`scripts/install-nightly.sh` installs the nightly. Semgrep runs with metrics and the version check off;
-traced under `strace`, its scan and test runs made no network connection. A
+`cargo-fuzz`, the fuzz nightly, `cargo-llvm-cov`, `cargo-cyclonedx` and the
+cross toolchain. On Linux x86_64, `scripts/install-tools.sh DIR` installs the
+tools into `DIR`, and Semgrep into a Python virtual environment in
+`DIR/../lib/qconvoy-semgrep`; `scripts/install-nightly.sh` installs the
+nightly. `package.sh` builds the aarch64 musl and Windows targets with the
+cross toolchain that `scripts/install-cross.sh DIR` installs, read from
+`QCONVOY_CROSS=DIR` ([docs/ci.md](docs/ci.md#cross-toolchain)). Semgrep runs
+with metrics and the version check off; traced under `strace`, its scan and test runs made no network connection. A
 fuzz input that crashed a target is kept in `fuzz/regressions/<target>/` and
 replayed by `cargo test`.
 
@@ -139,7 +142,7 @@ To build in a container, with Docker as the only host requirement:
 | `scripts/container.sh slow` | `scripts/slow-tests.sh` |
 | `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
 | `scripts/container.sh coverage` | `scripts/coverage.sh`, report in `dist/lcov.info` |
-| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64, the static musl CLI, its portable archive and the SBOM |
+| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64, the static musl CLI, the portable archives for Linux and Windows on x86_64 and arm64, and the SBOM |
 | `scripts/container.sh shell` | A shell in the build image |
 | `scripts/container.sh clean` | Empties `dist/` |
 
@@ -151,8 +154,9 @@ its window closes; a run from cmd or PowerShell never waits.
 
 CI runs the gate, the fuzz targets and the tests on every push, pull request
 and `v*` tag, the tests natively on all six targets, and measures coverage on
-Linux, Windows and macOS. It builds the six portable archives and the SBOM; a
-push to `main` replaces the `continuous` pre-release with them and updates the
+Linux, Windows and macOS. It builds the six portable archives, the Linux and
+Windows ones on Linux, and the SBOM, and runs each cross-built binary on its own
+platform; a push to `main` replaces the `continuous` pre-release with them and updates the
 coverage badge, and a `v*` tag drafts a GitHub Release. Jobs, coverage scope,
 archives, releases and dependency checks are in [docs/ci.md](docs/ci.md).
 

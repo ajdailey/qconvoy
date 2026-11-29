@@ -120,7 +120,8 @@ QCONVOY_GID=$(id -g)
 export QCONVOY_OUT QCONVOY_UID QCONVOY_GID
 
 inputs=(docker/Dockerfile rust-toolchain.toml scripts/tools.env scripts/install-tools.sh
-    scripts/install-llvm-cov.sh scripts/install-nightly.sh scripts/semgrep-requirements.txt)
+    scripts/install-llvm-cov.sh scripts/install-nightly.sh scripts/install-cross.sh
+    scripts/semgrep-requirements.txt)
 if [[ "$REBUILD" -eq 1 ]] || ! "$ENGINE" image inspect "$IMAGE" >/dev/null 2>&1; then
     say "Building $IMAGE"
     "$ENGINE" compose build "$SERVICE"

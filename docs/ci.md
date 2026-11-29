@@ -9,10 +9,10 @@ checked against a pinned SHA-256, from `scripts/tools.env` unless the workflow
 pins it.
 
 ```text
-gate ------+
-fuzz ------+
-test x5 ---+--------------------------> release          v* tag
-package x6 +--------------------------> continuous       push to main
+gate --------------------------+
+fuzz --------------------------+
+test x5 -----------------------+------> release          v* tag
+package x6 --> run-archive x3 -+------> continuous       push to main
 coverage x3 --------------------------> coverage-badge   push to main
 ```
 
@@ -23,8 +23,9 @@ coverage x3 --------------------------> coverage-badge   push to main
 | `test` | `windows-latest`, `windows-11-arm`, `macos-latest`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `cargo test --workspace` and `slow-tests.sh` natively; Windows runners also run `check-container-args.ps1`, where `container.bat` must print the same lines, and PowerShell and `cmd /c` runs must exit without pausing while a double-click run pauses |
 | `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
 | `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` runs `scripts/coverage-badge.py` over the three reports and commits `coverage.svg` as the only file on the `badges` branch, creating it as an orphan when missing; it skips a commit older than the one the branch measured unless it is the `main` head |
-| `package` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`, `macos-15-intel`, `macos-15` | `scripts/package.sh <target>` on the target's own runner; `linux-x86_64` adds `scripts/sbom.sh`. Uploads `qconvoy-<os>-<arch>`, kept 90 days for a tag and 14 otherwise |
-| `release` | `ubuntu-24.04` | `v*` tags only, after `gate`, `fuzz`, every `test` and every `package` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`, writes `SHA256SUMS` over the six archives, and creates a draft GitHub Release, marked pre-release when the tag has a suffix (`v0.1.0-rc1`) |
+| `package` | `ubuntu-24.04`, `macos-15-intel`, `macos-15` | `scripts/package.sh <target>`, the Linux and Windows targets on `ubuntu-24.04` (`linux-aarch64` and both Windows targets after `scripts/install-cross.sh`), macOS on its own runner; `linux-x86_64` adds `scripts/sbom.sh`. Uploads `qconvoy-<os>-<arch>`, kept 90 days for a tag and 14 otherwise |
+| `run-archive` | `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm` | After every `package` job passes: unpacks the `linux-aarch64`, `windows-x86_64` and `windows-aarch64` archives on their own platform and fails unless `qconvoy --version` prints a version |
+| `release` | `ubuntu-24.04` | `v*` tags only, after `gate`, `fuzz` and every `test`, `package` and `run-archive` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`, writes `SHA256SUMS` over the six archives, and creates a draft GitHub Release, marked pre-release when the tag has a suffix (`v0.1.0-rc1`) |
 | `continuous` | `ubuntu-24.04` | Pushes to `main` only, after the same jobs pass: writes `SHA256SUMS` and runs `publish-continuous.sh`, which replaces the `continuous` pre-release with the archives, the SBOM and `SHA256SUMS` and moves the `continuous` tag to the commit |
 
 Only `coverage-badge`, `release` and `continuous` have `contents: write`, and
@@ -55,19 +56,41 @@ one archive to `dist/`:
 | Target | Runner | Archive |
 |---|---|---|
 | `x86_64-unknown-linux-musl` | `ubuntu-24.04` | `qconvoy-<version>-linux-x86_64-portable.tar.gz` |
-| `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | `qconvoy-<version>-linux-aarch64-portable.tar.gz` |
-| `x86_64-pc-windows-msvc` | `windows-2025` | `qconvoy-<version>-windows-x86_64-portable.zip` |
-| `aarch64-pc-windows-msvc` | `windows-11-arm` | `qconvoy-<version>-windows-aarch64-portable.zip` |
+| `aarch64-unknown-linux-musl` | `ubuntu-24.04` | `qconvoy-<version>-linux-aarch64-portable.tar.gz` |
+| `x86_64-pc-windows-msvc` | `ubuntu-24.04` | `qconvoy-<version>-windows-x86_64-portable.zip` |
+| `aarch64-pc-windows-msvc` | `ubuntu-24.04` | `qconvoy-<version>-windows-aarch64-portable.zip` |
 | `x86_64-apple-darwin` | `macos-15-intel` | `qconvoy-<version>-macos-x86_64-portable.zip` |
 | `aarch64-apple-darwin` | `macos-15` | `qconvoy-<version>-macos-aarch64-portable.zip` |
 
 Each holds `qconvoy/` with the binary, `portable.txt` (CRLF on Windows),
-`LICENSE` and `NOTICE`; `portable.txt` puts the binary in portable mode. The
-Linux binaries are static musl, linked with `musl-gcc` from `musl-tools`. The
-Windows binaries link the C runtime statically (`+crt-static`), so they need
-no Visual C++ Redistributable. `scripts/archive.py` writes entries in sorted
-order with the commit time, owner 0 and fixed modes, so a rebuild of the same
-binaries gives the same archive bytes.
+`LICENSE` and `NOTICE`; `portable.txt` puts the binary in portable mode.
+`scripts/container.sh build` writes the four Linux and Windows archives.
+
+| Target | C code (blake3) | Link |
+|---|---|---|
+| `x86_64-unknown-linux-musl` | `musl-gcc` from `musl-tools` | `cc` against the Rust toolchain's musl, static-pie |
+| `aarch64-unknown-linux-musl` | `zig cc` with zig's musl headers | `rust-lld` against the Rust toolchain's musl, static, not PIE (the Rust target has no static-pie) |
+| `*-pc-windows-msvc` | zig's clang as clang-cl, CRT and SDK headers from xwin | `rust-lld` against the CRT and SDK from xwin, `+crt-static` |
+
+`+crt-static` links the C runtime into the Windows binaries, so they need no
+Visual C++ Redistributable. The Windows link writes no PDB and passes
+`/Brepro`, which puts a content hash in place of the PE timestamp.
+`scripts/archive.py` writes entries in sorted order with the commit time, owner
+0 and fixed modes. Two builds in the build container give byte-identical
+archives.
+
+### Cross toolchain
+
+`scripts/install-cross.sh DIR` installs zig in `DIR/zig` and the MSVC CRT and
+Windows SDK for x86_64 and aarch64 in `DIR/xwin`, 1.5 GB in all;
+`package.sh` reads it from `QCONVOY_CROSS=DIR` (`/opt/cross` in the build
+image) through the wrappers in `scripts/cross/`. `scripts/tools.env` pins zig,
+xwin, the Visual Studio channel manifest and the package manifest it names by
+SHA-256, and xwin checks every CRT and SDK package against the SHA-256 in that
+package manifest. Fetching the CRT and SDK accepts the Microsoft license at
+<https://go.microsoft.com/fwlink/?LinkId=2086102> (`xwin --accept-license`).
+`package.sh` on a Windows host uses the native MSVC tools, and on an aarch64
+Linux host `musl-gcc`; neither needs the cross toolchain.
 
 `<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which the
 `package` job sets to the tag without its `v` on a `v*` tag, else the
