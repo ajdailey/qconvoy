@@ -104,9 +104,31 @@ if [[ "$INTERACTIVE" -eq 0 ]] && { [[ ! -t 0 ]] || [[ ! -t 1 ]]; }; then
     run+=(-T)
 fi
 
+# compose.yaml stamps the image with this label: the SHA-256 of docker/Dockerfile
+# followed by each file its .dockerignore admits, in that file's order.
+LABEL=io.github.ajdailey.qconvoy.dockerfile-sha256
+mapfile -t admitted < <(sed -n 's/^!//p' docker/Dockerfile.dockerignore)
+inputs=(docker/Dockerfile "${admitted[@]}")
+for input in "${inputs[@]}"; do
+    [[ -f "$input" && "$input" != *[][*?]* ]] \
+        || die "container.sh: image input $input is not a file"
+done
+QCONVOY_DOCKERFILE_SHA256=$(cat "${inputs[@]}" | sha256sum | cut -d' ' -f1)
+export QCONVOY_DOCKERFILE_SHA256
+
+# A volume written by a root run, or first mounted from an image without its
+# directory, keeps a root-owned 755 tree. The paths are compose.yaml's volumes.
+open_caches=("$ENGINE" compose run --rm -T --no-deps --user 0:0 --entrypoint chmod "$SERVICE"
+    -R a+rwX /opt/qconvoy/.cargo/registry /opt/qconvoy/.cargo/git /opt/qconvoy/target)
+
 OUT_DIR=${QCONVOY_OUT:-dist}
 if [[ "$DRYRUN" == 1 ]]; then
     printf 'QCONVOY_OUT=%s\n' "$(realpath -m "$OUT_DIR")"
+    printf 'QCONVOY_DOCKERFILE_SHA256=%s\n' "$QCONVOY_DOCKERFILE_SHA256"
+    if [[ "$(id -u)" != 0 ]]; then
+        printf '%q ' "${open_caches[@]}"
+        printf '\n'
+    fi
     printf '%q ' "${run[@]}" "$SERVICE" ${CMD[@]+"${CMD[@]}"}
     printf '\n'
     exit 0
@@ -119,20 +141,17 @@ QCONVOY_UID=$(id -u)
 QCONVOY_GID=$(id -g)
 export QCONVOY_OUT QCONVOY_UID QCONVOY_GID
 
-inputs=(docker/Dockerfile rust-toolchain.toml scripts/tools.env scripts/install-tools.sh
-    scripts/install-llvm-cov.sh scripts/install-nightly.sh scripts/install-cross.sh
-    scripts/semgrep-requirements.txt)
 if [[ "$REBUILD" -eq 1 ]] || ! "$ENGINE" image inspect "$IMAGE" >/dev/null 2>&1; then
     say "Building $IMAGE"
     "$ENGINE" compose build "$SERVICE"
 else
-    created=$(date -d "$("$ENGINE" image inspect -f '{{.Created}}' "$IMAGE")" +%s)
-    for input in "${inputs[@]}"; do
-        if [[ "$(stat -c %Y "$input")" -gt "$created" ]]; then
-            say "Note: $IMAGE is older than $input; --rebuild refreshes it"
-        fi
-    done
+    built=$("$ENGINE" image inspect -f "{{index .Config.Labels \"$LABEL\"}}" "$IMAGE") || built=
+    if [[ "${built,,}" != "$QCONVOY_DOCKERFILE_SHA256" ]]; then
+        say "Note: $IMAGE was not built from these image inputs; --rebuild refreshes it"
+    fi
 fi
+
+[[ "$QCONVOY_UID" == 0 ]] || "${open_caches[@]}"
 
 [[ "$SUB" != build ]] || say "Binaries: $QCONVOY_OUT"
 exec "${run[@]}" "$SERVICE" ${CMD[@]+"${CMD[@]}"}

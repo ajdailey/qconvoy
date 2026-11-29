@@ -12,6 +12,10 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
+      # The image inputs' SHA-256, set by the container scripts, which print a
+      # note when the image's value differs.
+      labels:
+        io.github.ajdailey.qconvoy.dockerfile-sha256: "${QCONVOY_DOCKERFILE_SHA256:-}"
     image: qconvoy-build:local
     # This host has no arm64 emulation; an arm64 host runs the image under its
     # engine's emulation.

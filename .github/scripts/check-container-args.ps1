@@ -1,7 +1,7 @@
 # Runs scripts/container.bat (Windows, through cmd.exe) or scripts/container.sh (Linux) with
 # QCONVOY_CONTAINER_DRYRUN=1, and fails unless each subcommand prints the expected output
-# directory and docker compose run line, QCONVOY_OUT with a space resolves, and an unknown
-# argument exits non-zero. On Windows it then checks that container.bat pauses before exit only
+# directory, image-input hash, cache chmod line (container.sh as a non-root user) and docker
+# compose run line, QCONVOY_OUT with a space resolves, and an unknown argument exits non-zero. On Windows it then checks that container.bat pauses before exit only
 # when double-clicked, not when run from PowerShell with output redirected or from cmd /c.
 $ErrorActionPreference = 'Stop'
 
@@ -18,17 +18,32 @@ $script = if ($windows) { Join-Path $repo 'scripts\container.bat' } else { Join-
 $run = 'docker compose run --rm -T build'
 $shell = 'docker compose run --rm build bash'
 
+# The SHA-256 of docker/Dockerfile followed by each file its .dockerignore admits, in order.
+$inputs = @('docker/Dockerfile') + @(Get-Content -LiteralPath (Join-Path $repo 'docker/Dockerfile.dockerignore') |
+    Where-Object { $_.StartsWith('!') } | ForEach-Object { $_.Substring(1) })
+$joined = New-Object System.IO.MemoryStream
+foreach ($file in $inputs) {
+  $bytes = [IO.File]::ReadAllBytes((Join-Path $repo $file))
+  $joined.Write($bytes, 0, $bytes.Length)
+}
+$hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($joined.ToArray())).ToLowerInvariant()
+$head = @("QCONVOY_DOCKERFILE_SHA256=$hash")
+if (-not $windows -and (& id -u) -ne '0') {
+  $head += 'docker compose run --rm -T --no-deps --user 0:0 --entrypoint chmod build -R a+rwX ' +
+    '/opt/qconvoy/.cargo/registry /opt/qconvoy/.cargo/git /opt/qconvoy/target'
+}
+
 # Each case: the arguments, QCONVOY_OUT (or $null), the expected exit code and lines.
 $cases = @(
-  @('', $null, 0, @("QCONVOY_OUT=$dist", $run)),
-  @('build', $null, 0, @("QCONVOY_OUT=$dist", $run)),
-  @('gate', $null, 0, @("QCONVOY_OUT=$dist", "$run bash scripts/check.sh")),
-  @('slow', $null, 0, @("QCONVOY_OUT=$dist", "$run bash scripts/slow-tests.sh")),
-  @('fuzz', $null, 0, @("QCONVOY_OUT=$dist", "$run bash scripts/fuzz.sh")),
-  @('coverage', $null, 0, @("QCONVOY_OUT=$dist", "$run bash scripts/coverage.sh dist/lcov.info")),
-  @('clean', $null, 0, @("QCONVOY_OUT=$dist", "$run find dist -mindepth 1 -delete")),
-  @('--rebuild shell', $null, 0, @("QCONVOY_OUT=$dist", $shell)),
-  @('build', $out, 0, @("QCONVOY_OUT=$out", $run)),
+  @('', $null, 0, @("QCONVOY_OUT=$dist"; $head; $run)),
+  @('build', $null, 0, @("QCONVOY_OUT=$dist"; $head; $run)),
+  @('gate', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/check.sh")),
+  @('slow', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/slow-tests.sh")),
+  @('fuzz', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/fuzz.sh")),
+  @('coverage', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/coverage.sh dist/lcov.info")),
+  @('clean', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run find dist -mindepth 1 -delete")),
+  @('--rebuild shell', $null, 0, @("QCONVOY_OUT=$dist"; $head; $shell)),
+  @('build', $out, 0, @("QCONVOY_OUT=$out"; $head; $run)),
   @('bogus', $null, -1, @()),
   @('gate build', $null, -1, @())
 )

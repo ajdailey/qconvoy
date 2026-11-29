@@ -19,9 +19,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* /tmp/gtk
 
 # HOME and the directories compose.yaml backs with named volumes are
-# world-writable so the container can run as the caller's uid; a new named
-# volume takes the directory's mode. The toolchain in RUSTUP_HOME stays
-# read-only.
+# world-writable so the container can run as the caller's uid; a named volume
+# takes the directory's mode on any mount while empty. The toolchain in
+# RUSTUP_HOME stays read-only.
 ENV HOME=/opt/qconvoy \
     RUSTUP_HOME=/opt/rustup \
     CARGO_HOME=/opt/qconvoy/.cargo \

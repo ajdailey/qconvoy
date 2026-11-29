@@ -77,6 +77,30 @@ if "%RUN:~-1%"==" " set "RUN=%RUN:~0,-1%"
 if not defined QCONVOY_OUT set "QCONVOY_OUT=dist"
 for %%P in ("%QCONVOY_OUT%") do set "QCONVOY_OUT=%%~fP"
 
+rem compose.yaml stamps the image with this label: the SHA-256 of
+rem docker\Dockerfile followed by each file its .dockerignore admits, in that
+rem file's order. certutil hashes one file, so the inputs are joined in a new
+rem directory under TEMP. certutil is named by path so PATH cannot replace it;
+rem it prints a heading, the hash (spaced on older Windows) and a status line.
+set "LABEL=io.github.ajdailey.qconvoy.dockerfile-sha256"
+set "QCONVOY_DOCKERFILE_SHA256="
+set "HASHDIR=%TEMP%\qconvoy-inputs-%RANDOM%%RANDOM%"
+md "%HASHDIR%" 2>nul || goto hashfail
+copy /b /y "docker\Dockerfile" "%HASHDIR%\inputs" >nul || goto hashfail
+for /f "usebackq delims=" %%L in ("docker\Dockerfile.dockerignore") do (
+  call :addinput "%%L" || goto hashfail
+)
+for /f "skip=1 delims=" %%H in ('%SystemRoot%\System32\certutil.exe -hashfile "%HASHDIR%\inputs" SHA256') do (
+  if not defined QCONVOY_DOCKERFILE_SHA256 set "QCONVOY_DOCKERFILE_SHA256=%%H"
+)
+rd /s /q "%HASHDIR%"
+if not defined QCONVOY_DOCKERFILE_SHA256 goto hashfail
+rem Replacement ignores case, so A=a lowers both.
+set "QCONVOY_DOCKERFILE_SHA256=%QCONVOY_DOCKERFILE_SHA256: =%"
+for %%C in (a b c d e f) do call set "QCONVOY_DOCKERFILE_SHA256=%%QCONVOY_DOCKERFILE_SHA256:%%C=%%C%%"
+if not "%QCONVOY_DOCKERFILE_SHA256:~64%"=="" goto hashfail
+if "%QCONVOY_DOCKERFILE_SHA256:~63%"=="" goto hashfail
+
 if "%QCONVOY_CONTAINER_DRYRUN%"=="1" goto dryrun
 
 where docker >nul 2>&1
@@ -93,7 +117,10 @@ if not exist "%QCONVOY_OUT%" md "%QCONVOY_OUT%"
 
 if defined REBUILD goto build
 docker image inspect %IMAGE% >nul 2>&1
-if not errorlevel 1 goto run
+if errorlevel 1 goto build
+docker image inspect -f "{{range $k, $v := .Config.Labels}}{{println $k $v}}{{end}}" %IMAGE% | findstr /i /b /c:"%LABEL% %QCONVOY_DOCKERFILE_SHA256%" >nul
+if errorlevel 1 echo ==^> Note: %IMAGE% was not built from these image inputs; --rebuild refreshes it
+goto run
 
 :build
 echo ==^> Building %IMAGE%
@@ -114,6 +141,7 @@ endlocal & exit /b %RC%
 :dryrun
 setlocal EnableDelayedExpansion
 echo(QCONVOY_OUT=!QCONVOY_OUT!
+echo(QCONVOY_DOCKERFILE_SHA256=!QCONVOY_DOCKERFILE_SHA256!
 echo(!RUN!
 endlocal & endlocal
 exit /b 0
@@ -128,6 +156,28 @@ echo container.bat: unknown or extra argument; see --help 1>&2
 if defined PAUSE_ON_EXIT pause
 endlocal
 exit /b 2
+
+:hashfail
+if exist "%HASHDIR%" rd /s /q "%HASHDIR%"
+echo container.bat: cannot hash the image inputs 1>&2
+if defined PAUSE_ON_EXIT pause
+endlocal
+exit /b 1
+
+rem Appends one .dockerignore line's file to the joined inputs when the line
+rem admits it with a leading !.
+:addinput
+set "INPUT=%~1"
+if not "%INPUT:~0,1%"=="!" exit /b 0
+set "INPUT=%INPUT:~1%"
+set "INPUT=%INPUT:/=\%"
+if not exist "%INPUT%" goto badinput
+if exist "%INPUT%\" goto badinput
+copy /b /y "%HASHDIR%\inputs"+"%INPUT%" "%HASHDIR%\inputs" >nul
+exit /b
+:badinput
+echo container.bat: image input %INPUT% is not a file 1>&2
+exit /b 1
 
 :fail
 set "RC=%ERRORLEVEL%"

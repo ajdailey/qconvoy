@@ -192,6 +192,20 @@ its window closes; a run from cmd or PowerShell never waits.
 `compose.yaml` passes `QCONVOY_MULTI_GB_RUNS` from the caller's environment
 into the container.
 
+Both scripts stamp the image's `io.github.ajdailey.qconvoy.dockerfile-sha256`
+label, when they build it, with the SHA-256 of `docker/Dockerfile` followed by
+each file `docker/Dockerfile.dockerignore` admits, and print a note when the
+label differs or is missing, as on an image a plain `docker compose build`
+made. `--rebuild` refreshes the image; nothing rebuilds on its own.
+`QCONVOY_CONTAINER_DRYRUN=1` prints the output directory, that hash and the
+`docker compose` lines, and runs nothing.
+
+On Linux the container runs as the calling user, so files in `dist/` belong to
+that user. `container.sh` first runs `chmod -R a+rwX` as root on the three
+cache volumes, so a volume that a root run or an older image left root-owned
+stays writable. `container.bat` runs the container as root, which writes any
+volume, and Docker Desktop maps the ownership of files in the bind mounts.
+
 ### Continuous integration
 
 CI runs the gate, the fuzz targets and the tests on every push, pull request
