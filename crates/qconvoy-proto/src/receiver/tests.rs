@@ -202,7 +202,16 @@ fn refused_offers_are_naked_and_stay_idle() {
                 ..records()
             },
             0,
-            Reason::InsufficientSpace,
+            Reason::LandedRecordsFull,
+        ),
+        (
+            OfferRecords {
+                landed_full: true,
+                free_bytes: 0,
+                ..records()
+            },
+            10,
+            Reason::LandedRecordsFull,
         ),
         (
             OfferRecords {

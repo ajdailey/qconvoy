@@ -41,6 +41,8 @@ pub enum Reason {
     StagingFailed,
     /// Placing the file in the landing directory failed.
     LandingFailed,
+    /// The id is not landed and the receiver holds as many landed records as it keeps.
+    LandedRecordsFull,
 }
 
 /// Whether a sender retries a message after a reason.
@@ -56,7 +58,7 @@ pub enum Retry {
 
 impl Reason {
     /// Every reason, in code order.
-    pub const ALL: [Reason; 18] = [
+    pub const ALL: [Reason; 19] = [
         Reason::VersionUnsupported,
         Reason::AuthFailed,
         Reason::MalformedFrame,
@@ -75,6 +77,7 @@ impl Reason {
         Reason::HashMismatch,
         Reason::StagingFailed,
         Reason::LandingFailed,
+        Reason::LandedRecordsFull,
     ];
 
     /// The wire code.
@@ -98,6 +101,7 @@ impl Reason {
             Reason::HashMismatch => 0x27,
             Reason::StagingFailed => 0x28,
             Reason::LandingFailed => 0x29,
+            Reason::LandedRecordsFull => 0x2a,
         }
     }
 
@@ -127,6 +131,7 @@ impl Reason {
             Reason::HashMismatch => "HASH_MISMATCH",
             Reason::StagingFailed => "STAGING_FAILED",
             Reason::LandingFailed => "LANDING_FAILED",
+            Reason::LandedRecordsFull => "LANDED_RECORDS_FULL",
         }
     }
 
@@ -139,7 +144,8 @@ impl Reason {
             | Reason::InsufficientSpace
             | Reason::InProgress
             | Reason::StagingFailed
-            | Reason::LandingFailed => Retry::Yes,
+            | Reason::LandingFailed
+            | Reason::LandedRecordsFull => Retry::Yes,
             Reason::HashMismatch => Retry::AfterResume,
             _ => Retry::No,
         }
@@ -220,7 +226,8 @@ mod tests {
                 "INSUFFICIENT_SPACE",
                 "IN_PROGRESS",
                 "STAGING_FAILED",
-                "LANDING_FAILED"
+                "LANDING_FAILED",
+                "LANDED_RECORDS_FULL"
             ]
         );
         assert_eq!(Reason::HashMismatch.retry(), Retry::AfterResume);

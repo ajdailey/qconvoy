@@ -65,6 +65,7 @@ impl Session {
             "staged": r.staged.map(|s| json!({"size": s.size, "confirmed_chunks": s.confirmed_chunks})),
             "elsewhere": format!("{:?}", r.elsewhere).to_lowercase(),
             "free_bytes": r.free_bytes,
+            "landed_full": r.landed_full,
         }});
         self.push(input, &actions);
     }
@@ -254,6 +255,14 @@ pub fn transcripts() -> Value {
         "order": "writing chunk 1 failed with chunk 0 confirmed; session 2 resumes from chunk 1",
         "sessions": [first.done(), s.done()],
     }));
+
+    let mut s = Session::new();
+    s.receive(&offer(9, FILE_SIZE, "report.bin"));
+    s.records(&OfferRecords {
+        landed_full: true,
+        ..records()
+    });
+    out.push(json!({"name": "landed-record cap", "sessions": [s.done()]}));
 
     Value::Array(out)
 }

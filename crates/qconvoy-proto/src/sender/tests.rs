@@ -135,6 +135,7 @@ fn naks_are_retried_or_failed_by_reason() {
     for (reason, retry) in [
         (Reason::InProgress, true),
         (Reason::InsufficientSpace, true),
+        (Reason::LandedRecordsFull, true),
         (Reason::NameInvalid, false),
         (Reason::IdConflict, false),
     ] {

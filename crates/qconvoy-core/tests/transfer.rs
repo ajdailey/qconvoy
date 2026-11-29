@@ -120,8 +120,8 @@ fn a_repeated_id_is_answered_from_the_landed_record() {
 }
 
 #[test]
-fn past_the_landed_record_cap_a_new_id_is_refused_insufficient_space() {
-    let _watchdog = watchdog("past_the_landed_record_cap_a_new_id_is_refused_insufficient_space");
+fn past_the_landed_record_cap_a_new_id_is_refused_landed_records_full() {
+    let _watchdog = watchdog("past_the_landed_record_cap_a_new_id_is_refused_landed_records_full");
     let dir = TempDir::new("cap");
     let mut settings = ReceiverSettings::new("127.0.0.1:0".parse().unwrap(), dir.path().join("in"));
     settings.staging_dir = dir.path().join("in.staging");
@@ -142,7 +142,7 @@ fn past_the_landed_record_cap_a_new_id_is_refused_insufficient_space() {
     };
     let first = link.deliver(id, &item(&a, "a.txt"), &workers, &token, &progress);
     assert_eq!(first, landed(false));
-    let refused = Attempt::Done(Outcome::Retry(Some(Reason::InsufficientSpace.into())));
+    let refused = Attempt::Done(Outcome::Retry(Some(Reason::LandedRecordsFull.into())));
     for _ in 0..2 {
         let other = new_id().unwrap();
         let got = link.deliver(other, &item(&a, "a.txt"), &workers, &token, &progress);

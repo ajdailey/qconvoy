@@ -377,6 +377,7 @@ it as non-retryable; in `ERROR` it ends the session.
 | `0x27` | `HASH_MISMATCH` | `NAK` | no | after a resume, from chunk 0 | discarded |
 | `0x28` | `STAGING_FAILED` | `ERROR`, `NAK` | `ERROR`: yes; `NAK`: no | yes | confirmed prefix retained if intact |
 | `0x29` | `LANDING_FAILED` | `NAK` | no | yes | retained |
+| `0x2a` | `LANDED_RECORDS_FULL` | `NAK` | no | yes | retained |
 
 `DISPLACED` is not retried because a newer session for the same id exists.
 `MALFORMED_FRAME` and `UNEXPECTED_FRAME` mean the peers disagree about the
@@ -394,6 +395,7 @@ fault and the sender reports failed.
 | `HASH_MISMATCH` | the staged bytes do not hash to the hash in `DIGEST` |
 | `STAGING_FAILED` | in `ERROR`: writing or syncing the staging file failed in `RECEIVING` or `AWAITING_DIGEST`; in `NAK`: a staging failure detected after `DIGEST`, including the sync in landing step 2 |
 | `LANDING_FAILED` | placing the file in the landing directory failed |
+| `LANDED_RECORDS_FULL` | the id is not landed and the receiver holds as many landed records as it keeps ([Duplicate rule](#duplicate-rule)) |
 
 ## Landing and acknowledgement
 
@@ -511,6 +513,11 @@ no id lands twice. A
 transfer still unfinished when its id leaves the window is refused at its next
 offer, and its staged data expires with the resume record.
 
+A receiver MAY cap the number of landed records it keeps. At the cap it answers
+an offer of an id that is not landed with `NAK` `LANDED_RECORDS_FULL`, and it
+MUST NOT drop a record before its retention ends to make room. Pruning of
+expired records frees space under the cap, so the sender retries.
+
 ## Limits
 
 | Limit | Value | Past the limit |
@@ -522,6 +529,7 @@ offer, and its staged data expires with the resume record.
 | Extra fields | 32 fields; key 64 bytes; value 1024 bytes | count: `MALFORMED_FRAME`; key or value: `METADATA_INVALID` |
 | Text in `NAK` or `ERROR` | 512 bytes | `MALFORMED_FRAME` |
 | File size | receiver setting, advertised in `WELCOME` | `TOO_LARGE` |
+| Landed records | receiver setting, optional | `NAK` `LANDED_RECORDS_FULL` for an id not landed |
 | Sessions | receiver setting, SHOULD default to 16 | `ERROR` `TOO_MANY_SESSIONS` after the handshake |
 | Connections | sessions plus 8 | closed at accept with no reply |
 
@@ -596,7 +604,7 @@ later PSK compromise and a broken X25519 together expose past sessions.
 | Transport frames | for each frame type: the plaintext fields, the nonce and the framed ciphertext in each direction; `DATA` for a full and a short last chunk of a generated file, and the `DIGEST` carrying its BLAKE3 hash |
 | Negative cases | message 3 under a wrong PSK, a tampered tag, a truncated frame, a cleartext refusal, a wrong magic, a non-empty handshake payload |
 | Names | offered names with their landed names or `NAME_INVALID`; collision candidates, including names shortened to 255 bytes |
-| Transcripts | frame sequences with the expected receiver replies: a whole transfer, a zero-byte file, a duplicate offer, an abort, a resume across two sessions, a resume of a changed file ending in `HASH_MISMATCH`, a size change restarting from chunk 0, a displacement, and a staging failure mid-transfer resumed on a new session |
+| Transcripts | frame sequences with the expected receiver replies: a whole transfer, a zero-byte file, a duplicate offer, an abort, a resume across two sessions, a resume of a changed file ending in `HASH_MISMATCH`, a size change restarting from chunk 0, a displacement, a staging failure mid-transfer resumed on a new session, and an offer refused `LANDED_RECORDS_FULL` at the landed-record cap |
 
 The generator fixes ephemeral keys through `snow`'s
 `Builder::fixed_ephemeral_key_for_testing_only`, which a shipped build MUST NOT

@@ -28,7 +28,7 @@ mod session;
 
 use registry::Registry;
 
-/// Landed records kept before a new id is refused `INSUFFICIENT_SPACE`.
+/// Landed records kept before a new id is refused `LANDED_RECORDS_FULL`.
 pub const MAX_LANDED_RECORDS: usize = 1_000_000;
 
 /// How often the accept loop prunes expired records.
@@ -50,7 +50,7 @@ pub struct ReceiverSettings {
     /// Resume retention advertised in `WELCOME`, in seconds.
     pub resume_retention_secs: u32,
     /// Landed records kept; past it an id not landed is refused
-    /// `INSUFFICIENT_SPACE` until pruning removes records.
+    /// `LANDED_RECORDS_FULL` until pruning removes records.
     pub max_landed_records: usize,
 }
 

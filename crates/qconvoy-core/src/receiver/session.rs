@@ -242,7 +242,7 @@ impl Driver<'_> {
         } else if !ctx.landed_full_warned.swap(true, Ordering::SeqCst) {
             warn!(
                 "{} landed records kept, the most this receiver keeps: new ids are refused \
-                 INSUFFICIENT_SPACE until pruning removes expired records",
+                 LANDED_RECORDS_FULL until pruning removes expired records",
                 ctx.max_landed
             );
         }
