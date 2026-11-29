@@ -1,6 +1,7 @@
 //! The sender: delivers a list of files over one or more sessions, retrying
 //! each under its message id until it lands, fails or the retry time runs out.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -15,10 +16,12 @@ use crate::cancel::CancelToken;
 use crate::escape::escape;
 use crate::source::FileId;
 use crate::workers::Workers;
+use window::{RetryWindow, Seen, Verdict};
 
 mod collect;
 mod link;
 mod outbox;
+mod window;
 
 pub use collect::{collect, default_outbox, named_item};
 pub use link::{Attempt, Link, LinkError, describe_code, describe_end, hash_file};
@@ -36,7 +39,7 @@ pub struct SenderSettings {
     pub peer: String,
     /// Parallel sessions.
     pub sessions: usize,
-    /// How long one file is retried before it is reported.
+    /// How long one file is retried without progress before it is reported.
     pub retry_for: Duration,
     /// Directory keeping pending message ids across sender restarts.
     pub outbox_dir: Option<PathBuf>,
@@ -205,11 +208,12 @@ fn deliver(
         Ok(id) => id,
         Err(e) => return ItemOutcome::Failed(format!("outbox: {e}")),
     };
-    let started = Instant::now();
+    let mut window = RetryWindow::new(Instant::now());
     let mut wait = FIRST_BACKOFF;
     let mut unknown = false;
     loop {
-        let reason = match attempt(shared, index, link, id, workers, token) {
+        let seen = Cell::new(Seen::default());
+        let reason = match attempt(shared, index, link, id, workers, token, &seen) {
             Step::Final(outcome) => {
                 if !matches!(outcome, ItemOutcome::Canceled | ItemOutcome::Unknown(_)) {
                     shared.outbox.finish(&item.path);
@@ -234,8 +238,15 @@ fn deliver(
                 reason
             }
         };
-        if started.elapsed().saturating_add(wait) > shared.settings.retry_for {
-            let text = format!("gave up after {:?}: {reason}", shared.settings.retry_for);
+        let verdict = window.failed(Instant::now(), seen.get(), wait, shared.settings.retry_for);
+        if let Verdict::Retry { restarted: true } = verdict {
+            wait = FIRST_BACKOFF;
+        }
+        if verdict == Verdict::GiveUp {
+            let text = format!(
+                "gave up after {:?} without progress: {reason}",
+                shared.settings.retry_for
+            );
             warn!("{}: {text}", crate::escape::path(&item.path));
             return if unknown {
                 ItemOutcome::Unknown(text)
@@ -275,6 +286,7 @@ fn attempt(
     id: qconvoy_proto::id::MessageId,
     workers: &Workers,
     token: &CancelToken,
+    seen: &Cell<Seen>,
 ) -> Step {
     let Some(item) = shared.items.get(index) else {
         return Step::Final(ItemOutcome::Failed("no such item".into()));
@@ -301,6 +313,10 @@ fn attempt(
     };
     let on_event = &shared.on_event;
     let progress = |sent: u64, first: u64| {
+        seen.set(Seen {
+            first: Some(first),
+            sent,
+        });
         on_event(SendEvent::Progress {
             index,
             sent,

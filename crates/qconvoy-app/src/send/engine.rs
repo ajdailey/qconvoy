@@ -10,7 +10,8 @@ use qconvoy_core::sender::{self, Item, ItemOutcome, Link, SendEvent, SenderSetti
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::key::Psk;
 
-/// How long one file is retried before it is reported, as the CLI does.
+/// How long one file is retried without progress before it is reported, as
+/// the CLI does.
 pub const RETRY_FOR: Duration = Duration::from_secs(3600);
 
 /// One file to deliver.

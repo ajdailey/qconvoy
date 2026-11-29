@@ -232,6 +232,30 @@ fn a_cut_connection_resumes_from_the_confirmed_chunk() {
 }
 
 #[test]
+fn a_cut_after_the_retry_window_still_resumes() {
+    let _watchdog = watchdog("a_cut_after_the_retry_window_still_resumes");
+    let dir = TempDir::new("window");
+    let rx = start_receiver(dir.path(), psk());
+    let src = dir.path().join("big.bin");
+    generate(&src, 64 * MIB + 3, 8);
+    // The first attempt outlasts the window: it stalls 3 s at the cut.
+    let proxy = Proxy::stalling(rx.addr, 40 * MIB, Duration::from_secs(3));
+    let mut settings = sender_settings(proxy.addr);
+    settings.retry_for = Duration::from_secs(2);
+    let events = Events::default();
+    let outcomes = run_send(settings, psk(), vec![item(&src, "big.bin")], &events);
+    assert!(
+        matches!(outcomes[0], ItemOutcome::Landed { .. }),
+        "{outcomes:?}; proxy error: {:?}",
+        proxy.error()
+    );
+    assert_eq!(hash_of(&src), hash_of(&rx.landing.join("big.bin")));
+    let resumed = events.resumed();
+    assert!(resumed.first().is_some_and(|r| *r > 0), "{resumed:?}");
+    rx.stop();
+}
+
+#[test]
 fn content_changed_before_a_resume_is_hash_mismatch_then_restarts() {
     let _watchdog = watchdog("content_changed_before_a_resume_is_hash_mismatch_then_restarts");
     let dir = TempDir::new("mismatch");

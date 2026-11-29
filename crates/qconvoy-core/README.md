@@ -265,6 +265,7 @@ no-op: `std` cannot open a directory handle for `FlushFileBuffers`.
 | Staged bytes | the free space at each `OFFER`, and `max_file_size` per file when set |
 | Catch-up hashing | 8 MiB per call into one 256 KiB buffer |
 | Sender reads | one chunk per frame; prefix hash through a 1 MiB buffer |
+| Sender retries | `retry_for` without progress, with backoff from 1 s doubling to 60 s; the window restarts when an attempt resumes from a later chunk than every earlier one, and an attempt that sent data gets one more attempt past the window, because only the next offer's reply shows whether the receiver kept it |
 | Records, configuration, key files | read with a cap: 4 KiB, 1 MiB, 4 KiB |
 | Landed records | one per id landed in the last 7 days, at most `max_landed_records` (default 1,000,000); past it an id not landed is refused `NAK` `LANDED_RECORDS_FULL`, with one WARN per run of refusals, until pruning removes records. A record is 202 bytes with a 21-byte name and 436 bytes with a 255-byte name (measured); each takes a 4 KiB block on ext4, about 4 GiB at the cap |
 

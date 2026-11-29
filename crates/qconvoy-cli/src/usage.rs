@@ -46,7 +46,7 @@ Usage:
 send:
   --peer <host[:port]>    receiver address
   --sessions <n>          parallel connections, 1 to 16 (default 2)
-  --retry-for <seconds>   how long one file is retried (default 3600)
+  --retry-for <seconds>   how long one file is retried without progress (default 3600)
   --outbox <dir>          pending message ids (default <settings>/outbox)
   --watch <dir>           send each file that appears in <dir> and stays
                           unchanged for 2 s, then remove it once it lands

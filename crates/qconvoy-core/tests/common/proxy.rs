@@ -19,6 +19,12 @@ pub struct Proxy {
 
 impl Proxy {
     pub fn new(target: SocketAddr, cut_after: u64) -> Proxy {
+        Proxy::stalling(target, cut_after, Duration::ZERO)
+    }
+
+    /// As [`Proxy::new`], but the first connection stays open for `stall`
+    /// after the cut before both sockets are shut down.
+    pub fn stalling(target: SocketAddr, cut_after: u64, stall: Duration) -> Proxy {
         let socket = TcpListener::bind("127.0.0.1:0").unwrap();
         socket.set_nonblocking(true).unwrap();
         let addr = socket.local_addr().unwrap();
@@ -28,7 +34,7 @@ impl Proxy {
         let thread = std::thread::spawn(move || {
             let mut pumps = Vec::new();
             guarded(&e, "proxy accept thread", || {
-                accept_loop(&socket, target, cut_after, &s, &e, &mut pumps)
+                accept_loop(&socket, target, cut_after, stall, &s, &e, &mut pumps)
             });
             for p in pumps {
                 let _ = p.join();
@@ -76,6 +82,7 @@ fn accept_loop(
     socket: &TcpListener,
     target: SocketAddr,
     cut_after: u64,
+    stall: Duration,
     stop: &AtomicBool,
     error: &Arc<Mutex<Option<String>>>,
     pumps: &mut Vec<JoinHandle<()>>,
@@ -122,13 +129,13 @@ fn accept_loop(
             let e = Arc::clone(error);
             let what = format!("proxy #{n} {dir}");
             pumps.push(std::thread::spawn(move || {
-                guarded(&e, &what, || pump(from, to, limit, &what))
+                guarded(&e, &what, || pump(from, to, limit, stall, &what))
             }));
         }
     }
 }
 
-fn pump(mut from: TcpStream, mut to: TcpStream, limit: u64, what: &str) {
+fn pump(mut from: TcpStream, mut to: TcpStream, limit: u64, stall: Duration, what: &str) {
     let mut buf = vec![0u8; 64 * 1024];
     let mut moved = 0u64;
     let end = loop {
@@ -150,6 +157,9 @@ fn pump(mut from: TcpStream, mut to: TcpStream, limit: u64, what: &str) {
         }
     };
     log::debug!("{what}: {moved} bytes, ended by {end}");
+    if limit != u64::MAX && !stall.is_zero() {
+        std::thread::sleep(stall);
+    }
     let _ = from.shutdown(Shutdown::Both);
     let _ = to.shutdown(Shutdown::Both);
 }

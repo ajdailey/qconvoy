@@ -109,7 +109,10 @@ fn a_retryable_refusal_gives_up_at_the_retry_bound() {
     let (out, events) = run(settings, vec![item(&a, "a.txt"), item(&b, "b.txt")]);
     assert_eq!(landed_name(&out[0]), "a.txt");
     let text = failed(&out[1]);
-    assert!(text.starts_with("gave up after 1.5s: "), "{text}");
+    assert!(
+        text.starts_with("gave up after 1.5s without progress: "),
+        "{text}"
+    );
     assert!(text.contains("LANDED_RECORDS_FULL"), "{text}");
     assert_eq!(retries(&events), 1);
     rx.stop();
@@ -128,7 +131,9 @@ fn an_unreachable_receiver_is_reported_with_its_address() {
     let (out, _) = run(settings, vec![item(&a, "a.txt")]);
     let text = failed(&out[0]);
     assert!(
-        text.starts_with(&format!("gave up after 0ns: connect {addr}: ")),
+        text.starts_with(&format!(
+            "gave up after 0ns without progress: connect {addr}: "
+        )),
         "{text}"
     );
 }
@@ -303,7 +308,7 @@ fn a_source_removed_after_it_was_chosen_names_the_open_error() {
     let text = failed(&out[0]);
     let open = format!("open {}: ", qconvoy_core::escape::path(&a));
     assert!(
-        text.starts_with("gave up after 0ns: ") && text.contains(&open),
+        text.starts_with("gave up after 0ns without progress: ") && text.contains(&open),
         "{text}"
     );
     rx.stop();
