@@ -1,5 +1,5 @@
-//! Source-file opening without following a symbolic link, and Windows file
-//! identity.
+//! Source-file opening without following a symbolic link, key and
+//! settings files opened only when regular, and Windows file identity.
 
 use std::fs::File;
 use std::io;
@@ -24,6 +24,20 @@ pub use windows::identity;
 /// rejects a handle whose attributes carry `FILE_ATTRIBUTE_REPARSE_POINT`.
 pub fn open_no_follow(path: &Path) -> io::Result<File> {
     imp::open_no_follow(path)
+}
+
+/// Opens `path` for reading, following links, when it is a regular file;
+/// anything else is `InvalidInput` "not a regular file", returned without
+/// waiting for a peer. Unix opens with `O_NONBLOCK`, so a FIFO without a
+/// writer does not block, checks the handle, then clears `O_NONBLOCK`.
+/// Windows refuses a handle whose `GetFileType` is not `FILE_TYPE_DISK` (a
+/// pipe, a console or another device) and a directory.
+pub fn open_regular(path: &Path) -> io::Result<File> {
+    imp::open_regular(path)
+}
+
+fn not_regular() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "not a regular file")
 }
 
 fn link_error() -> io::Error {

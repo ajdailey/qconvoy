@@ -213,9 +213,11 @@ already synced.
 - Remove or rename a file another program may hold with `durable::remove` or
   `durable::rename`.
 - `keyfile::load_key` takes the key file, then `QCONVOY_KEY`, then the prompt
-  callback. The configuration file never holds a key. The permission warning
-  reads the handle the key was read through. The bytes read, key text and
-  `Psk` are zeroized on drop.
+  callback. The configuration file never holds a key. A key file, like every
+  capped read, opens through `qconvoy_sys::file::open_regular`, so a FIFO,
+  device or socket fails at once as "not a regular file". The permission
+  warning reads the handle the key was read through. The bytes read, key text
+  and `Psk` are zeroized on drop.
 - `config::load` and `config::load_file` rename a malformed or over-1 MiB
   file to `<name>.invalid` and return the defaults with one warning for the
   caller to log. `config::save_file` refuses a text over 1 MiB and leaves the
@@ -316,8 +318,8 @@ found by it.
 replaces and removes it once released, and a Unix test that a link at the
 `.tmp` name is not followed. `source` tests a file replaced by another file
 and by a link (skipped where the account cannot create links) and, on Unix, a
-FIFO. The key-file test runs on every platform; on Windows it exercises the
-owner-only DACL and the ACL check.
+FIFO. The key-file tests run on every platform (a FIFO key path on Unix); on
+Windows they exercise the owner-only DACL and the ACL check.
 
 Run the slow tests in release mode, as CI and `scripts/container.sh slow` do:
 

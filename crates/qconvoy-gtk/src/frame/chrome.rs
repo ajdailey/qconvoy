@@ -1,7 +1,7 @@
 //! The window chrome both programs share: menu bar, actions, profile
 //! switcher, fingerprint and status bar.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4::glib;
@@ -55,10 +55,10 @@ impl Chrome {
             .default_height(640)
             .build();
         window.add_css_class("qconvoy");
-        let actions = Actions::new(program, &window, run);
-        let icons = Rc::new(Icons::default());
         let bar = gtk4::PopoverMenuBar::from_model(Some(&menus::menubar(program)));
-        escape_leaves_the_bar(&window, &bar);
+        let focus = BarFocus::track(&window, &bar);
+        let actions = Actions::new(program, &window, focus.returning(run));
+        let icons = Rc::new(Icons::default());
         let profile_names = gtk4::StringList::new(&[]);
         let profiles = gtk4::DropDown::new(Some(profile_names.clone()), gtk4::Expression::NONE);
         let fingerprint = gtk4::Label::new(None);
@@ -114,33 +114,116 @@ impl Chrome {
     }
 }
 
-/// Escape on the menu bar, with no menu open, returns the focus to the
-/// control focused before F10 or a mnemonic moved it to the bar; GTK leaves
-/// it on the bar.
-fn escape_leaves_the_bar(window: &gtk4::ApplicationWindow, bar: &gtk4::PopoverMenuBar) {
-    let before: Rc<RefCell<glib::WeakRef<gtk4::Widget>>> = Rc::default();
-    let seen = Rc::clone(&before);
-    let bar_ref = bar.downgrade();
-    window.connect_focus_widget_notify(move |w| {
-        let (Some(focus), Some(bar)) = (gtk4::prelude::GtkWindowExt::focus(w), bar_ref.upgrade())
-        else {
-            return;
+/// The control focused before F10 or a mnemonic moved the focus to the
+/// menu bar, which GTK leaves on the bar after Escape and after an item
+/// runs.
+#[derive(Clone)]
+struct BarFocus {
+    before: Rc<RefCell<glib::WeakRef<gtk4::Widget>>>,
+    /// The bar menus shown, each counted until the main-loop turn after
+    /// it hides, which runs the chosen item's action.
+    menus: Rc<Cell<u32>>,
+    window: glib::WeakRef<gtk4::ApplicationWindow>,
+    bar: glib::WeakRef<gtk4::PopoverMenuBar>,
+}
+
+impl BarFocus {
+    /// Records each focus change outside `bar` and whether a bar menu is
+    /// shown, and binds Escape on the bar with no menu open to return the
+    /// focus.
+    fn track(window: &gtk4::ApplicationWindow, bar: &gtk4::PopoverMenuBar) -> BarFocus {
+        let focus = BarFocus {
+            before: Rc::default(),
+            menus: Rc::default(),
+            window: window.downgrade(),
+            bar: bar.downgrade(),
         };
-        if !focus.is_ancestor(&bar) {
-            seen.borrow().set(Some(&focus));
+        let seen = focus.clone();
+        window.connect_focus_widget_notify(move |w| {
+            if let Some(f) = gtk4::prelude::GtkWindowExt::focus(w)
+                && !seen.in_bar(&f)
+            {
+                seen.before.borrow().set(Some(&f));
+            }
+        });
+        for popover in popovers(bar.upcast_ref()) {
+            let shown = Rc::clone(&focus.menus);
+            popover.connect_show(move |_| shown.set(shown.get().saturating_add(1)));
+            let shown = Rc::clone(&focus.menus);
+            popover.connect_hide(move |_| {
+                let shown = Rc::clone(&shown);
+                glib::idle_add_local_once(move || shown.set(shown.get().saturating_sub(1)));
+            });
         }
-    });
-    let keys = gtk4::EventControllerKey::new();
-    keys.connect_key_pressed(move |_, key, _, state| {
-        use gtk4::gdk::ModifierType as M;
-        let held = state & (M::SHIFT_MASK | M::CONTROL_MASK | M::ALT_MASK);
-        if key != gtk4::gdk::Key::Escape || !held.is_empty() {
-            return glib::Propagation::Proceed;
+        let keys = gtk4::EventControllerKey::new();
+        let back = focus.clone();
+        keys.connect_key_pressed(move |_, key, _, state| {
+            use gtk4::gdk::ModifierType as M;
+            let held = state & (M::SHIFT_MASK | M::CONTROL_MASK | M::ALT_MASK);
+            if key == gtk4::gdk::Key::Escape && held.is_empty() && back.restore() {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        bar.add_controller(keys);
+        focus
+    }
+
+    fn in_bar(&self, w: &gtk4::Widget) -> bool {
+        self.bar.upgrade().is_some_and(|bar| w.is_ancestor(&bar))
+    }
+
+    /// True when the window's focus is on the menu bar or in its menus.
+    fn on_bar(&self) -> bool {
+        self.window
+            .upgrade()
+            .and_then(|w| gtk4::prelude::GtkWindowExt::focus(&w))
+            .is_some_and(|f| self.in_bar(&f))
+    }
+
+    /// Focuses the control recorded before the bar; false when it is gone
+    /// or refuses the focus.
+    fn restore(&self) -> bool {
+        self.before
+            .borrow()
+            .upgrade()
+            .is_some_and(|w| w.grab_focus())
+    }
+
+    /// `run`, with the focus returned when a bar menu item runs: first, so
+    /// Edit commands reach that control, and again once the closing menu
+    /// has moved it back to the bar. An accelerator runs `run` alone, even
+    /// while a bar item holds the focus.
+    fn returning(&self, run: Rc<dyn Fn(CommandId)>) -> Rc<dyn Fn(CommandId)> {
+        let focus = self.clone();
+        Rc::new(move |id| {
+            if focus.menus.get() == 0 {
+                run(id);
+                return;
+            }
+            focus.restore();
+            run(id);
+            let after = focus.clone();
+            glib::idle_add_local_once(move || {
+                if after.on_bar() {
+                    after.restore();
+                }
+            });
+        })
+    }
+}
+
+/// The popovers under `w`: the bar's menus.
+fn popovers(w: &gtk4::Widget) -> Vec<gtk4::Popover> {
+    let mut out = Vec::new();
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        match c.downcast_ref::<gtk4::Popover>() {
+            Some(p) => out.push(p.clone()),
+            None => out.extend(popovers(&c)),
         }
-        match before.borrow().upgrade() {
-            Some(w) if w.grab_focus() => glib::Propagation::Stop,
-            _ => glib::Propagation::Proceed,
-        }
-    });
-    bar.add_controller(keys);
+        child = c.next_sibling();
+    }
+    out
 }

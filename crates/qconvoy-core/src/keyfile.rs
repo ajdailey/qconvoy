@@ -2,7 +2,6 @@
 //! Never from the configuration file or the command line.
 
 use std::fmt;
-use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -66,11 +65,13 @@ impl fmt::Display for KeyError {
 impl std::error::Error for KeyError {}
 
 /// Reads key text from `path`, at most [`MAX_KEY_FILE`] bytes, and warns
-/// when the file is readable by anyone but its owner. The permission check
-/// reads the handle the key was read through. The bytes read are zeroized.
+/// when the file is readable by anyone but its owner. A path that is not a
+/// regular file (a FIFO, a device, a socket) fails at once. The permission
+/// check reads the handle the key was read through. The bytes read are
+/// zeroized.
 pub fn read_key_file(path: &Path) -> Result<(Psk, Vec<String>), KeyError> {
     let fail = |what: String| KeyError(format!("key file {}: {what}", path.display()));
-    let file = File::open(path).map_err(|e| fail(e.to_string()))?;
+    let file = qconvoy_sys::file::open_regular(path).map_err(|e| fail(e.to_string()))?;
     let mut bytes = Zeroizing::new(Vec::with_capacity(KEY_READ_CAPACITY));
     read_open_capped(&file, MAX_KEY_FILE, &mut bytes).map_err(|e| fail(e.to_string()))?;
     let text = std::str::from_utf8(&bytes).map_err(|_| fail("not UTF-8 key text".into()))?;

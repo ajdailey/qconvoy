@@ -114,9 +114,16 @@ rectangle (`Text::compute_cursor_extents`, or the `TextView` insert mark), so
 it opens below the caret. A right click opens the menu at the pointer after
 selecting the row under it.
 
-Escape on the menu bar with no menu open returns the focus to the control
-focused before F10 or a mnemonic moved it to the bar; GTK leaves it on the
-bar.
+GTK leaves the focus on the menu bar after Escape and after a menu item runs.
+`chrome::BarFocus` records the control focused before F10 or a mnemonic moved
+the focus to the bar, and returns it on Escape with no menu open and when an
+action runs from a bar menu: before the command, so an Edit command reaches
+that control, and again once the closing menu has moved the focus back to
+the bar. A menu counts as open until the main-loop turn after it hides, since
+the item's action runs in that turn. The window focus alone does not decide
+it: on X11 with no window manager GTK can leave the focus on a bar item while
+the operator types an accelerator, and returning the focus then lost the
+next accelerator typed after a file chooser closed (measured under Xvfb).
 
 Plan row "Icons and menus" takes this form on GTK: menu items carry no icon,
 since GTK 4's popover menus show none beside a labeled item, and the UI icons
@@ -263,7 +270,8 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `enablement_renders_from_the_controller` | Send's sensitivity and disabled-reason tooltip follow the controller as fields change; an enabled tooltip carries GTK keys |
 | `menus_and_accelerators_cover_the_keymap` | Every keymap command has its action; every window-scope key is its accelerator; table, clipboard and `keys` keys are not, and the window has the capture-phase key controller |
 | `theme_switches_at_run_time_and_reinks_icons` | `win.theme` dark and light set GTK's dark preference, the icon ink and the radio state |
-| `busy_cursor_follows_the_busy_count_and_rows_render` | A key read blocked on a FIFO shows the busy cursor with Cancel enabled; an add renders a row, the status line and the Details panel |
+| `busy_cursor_follows_the_busy_count_and_rows_render` | A manual update check held by the test's `HeldFetch` shows the busy cursor with Cancel enabled, and Cancel then ends it with no dialog; an add renders a row, the status line and the Details panel |
+| `a_menu_item_run_from_the_bar_returns_the_focus` | An action run while a bar menu is open returns the focus to the host field |
 | `escape_in_a_search_field_closes_its_window` | Stop-search (Escape in the field) closes the Command Palette and Keyboard Shortcuts |
 | `context_keys_are_bound_and_open_the_menu` | The table binds Shift+F10, Menu and the table keys, and the Menu shortcut opens the row menu; the text fields bind Shift+F10 and Menu, and the field's menu points at the caret at the start and the end of the text; the table's scrolled window has the Group role |
 | `about_opens_with_the_program_icon` | The window's icon name is `qconvoy`; About opens modal with the same icon and the program image from the GResource |
@@ -272,7 +280,8 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `the_table_menu_opens_below_the_focused_row` | Shift+F10 points the menu at the focused row's text edge and bottom |
 | `two_hundred_profiles_open_without_a_stall` | Prints the long-list times above and fails past 250 ms |
 | `receive_fields_and_enablement_render_from_the_controller` | Receive's fields, staging placeholder and reset (keys in the capture phase), disabled reasons, the key read enabling Receive, the Receive at Startup check box and action |
-| `a_key_read_shows_busy_with_receive_disabled` | A key read blocked on a FIFO shows the busy cursor and the Busy reason |
+| `a_busy_worker_shows_busy_with_receive_disabled` | A held update check shows the busy cursor and the Busy reason |
+| `a_receive_menu_item_returns_the_focus` | As the Send case, with the listen address field |
 | `the_received_log_keeps_its_cap_and_its_menu` | 10,001 landings keep 10,000 rows with local time and sender; one row enables Show in Folder and Copy Path; the Menu key opens the menu below the focused row; Select All logs no stall; Delete removes a row |
 | `the_receiver_runs_and_the_ordered_quit_leaves_no_thread` | Receive starts a receiver on loopback and disables the fields; the quit is clean and leaves no worker, accept or landing thread |
 | `manage_profiles_renders_its_buttons_from_the_controller` | Manage Profiles enables its buttons from `manage_state` and owns the Rename dialog |

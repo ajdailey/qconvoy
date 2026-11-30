@@ -14,7 +14,7 @@ The crate has no GUI dependency and is inside the `scripts/check-mvc.sh` check.
 | `stop` | Unix, Windows | `StopListener`: stop requests from signals and console events |
 | `prompt` | Unix, Windows | `read_hidden`: one line from the terminal with echo off |
 | `dump` | Linux, other Unix, Windows | `core_dumps().disable()`: no core or crash dump of this process |
-| `file` | Unix, Windows | `open_no_follow`: a source file opened without following a link; Windows `identity` (volume serial number and file id) |
+| `file` | Unix, Windows | `open_no_follow`: a source file opened without following a link; `open_regular`: a key or settings file opened only when regular; Windows `identity` (volume serial number and file id) |
 | `env` | Linux | `set_alone`: an environment variable set only while the process runs one thread (`/proc/self/task`); `Unsupported` elsewhere |
 | `windows_acl` | Windows | The key-file read check on an open handle and the owner-only DACL of a new key file |
 
@@ -47,6 +47,14 @@ and `O_NONBLOCK`, so a FIFO put in the file's place does not block the open.
 Windows opens with `FILE_FLAG_OPEN_REPARSE_POINT` and rejects a handle whose
 attributes include `FILE_ATTRIBUTE_REPARSE_POINT`. `file::identity` reads
 `FileIdInfo` from the handle.
+
+`file::open_regular` follows links and returns `InvalidInput` "not a regular
+file" at once for anything else. Unix opens with `O_NONBLOCK`, so a FIFO
+without a writer does not block the open, checks the handle, then clears
+`O_NONBLOCK`; a socket fails the open and is reported the same way. Windows
+refuses a directory and a handle whose `GetFileType` is not `FILE_TYPE_DISK`
+(a named pipe, `NUL`, a console), which std's `is_file` accepts.
+`qconvoy-core` reads key files, settings and records through it.
 
 ## Stop requests
 
@@ -105,5 +113,7 @@ while it waits and restored after, the typed key is not echoed, Ctrl+D ends the 
 is not UTF-8 or longer than 4096 bytes is `InvalidData`, a cancel is
 `Interrupted`, and a process with no terminal gets `Ok(None)`. Each `dump` module has a test that calls
 `disable` and reads the setting back: `getrlimit` and `PR_GET_DUMPABLE` on
-Linux, `getrlimit` elsewhere on Unix, `GetErrorMode` on Windows. The Windows
+Linux, `getrlimit` elsewhere on Unix, `GetErrorMode` on Windows. The `file`
+unit tests refuse a FIFO (Unix) or a named pipe (Windows) without a writer
+inside 2 s, and a directory, a device and, on Unix, a socket. The Windows
 modules compile only on Windows and are checked by the Windows CI jobs.

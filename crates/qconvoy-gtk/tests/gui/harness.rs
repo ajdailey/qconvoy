@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use gtk4::glib;
@@ -42,6 +43,37 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// A releases API that answers only after [`HeldFetch::release`], or 10 s:
+/// a manual update check holds a busy worker until then.
+#[derive(Default)]
+pub struct HeldFetch {
+    released: Mutex<bool>,
+    wake: Condvar,
+}
+
+impl HeldFetch {
+    pub fn release(&self) {
+        *self.released.lock().unwrap() = true;
+        self.wake.notify_all();
+    }
+}
+
+impl qconvoy_app::update::Fetch for HeldFetch {
+    fn get(&self, _url: &str, _limit: u64) -> Result<Vec<u8>, String> {
+        let released = self.released.lock().unwrap();
+        let _held = self
+            .wake
+            .wait_timeout_while(released, Duration::from_secs(10), |r| !*r)
+            .unwrap();
+        Err("held by the test".into())
+    }
+}
+
+/// A [`HeldFetch`] for a startup's `fetch`.
+pub fn held_fetch() -> Arc<HeldFetch> {
+    Arc::default()
 }
 
 /// Runs the main loop until `done` holds or `bound` passes; true when it
@@ -161,6 +193,53 @@ pub fn toplevel(title: &str) -> Option<gtk4::Window> {
         .into_iter()
         .filter_map(|w| w.downcast::<gtk4::Window>().ok())
         .find(|w| w.is_visible() && w.title().is_some_and(|t| t.starts_with(title)))
+}
+
+/// The first widget under `w`, `w` included, that `pick` accepts.
+fn descendant(w: &gtk4::Widget, pick: &dyn Fn(&gtk4::Widget) -> bool) -> Option<gtk4::Widget> {
+    if pick(w) {
+        return Some(w.clone());
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(found) = descendant(&c, pick) {
+            return Some(found);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
+/// Focuses `field`, moves the focus to the first menu bar item and opens
+/// its menu as F10 does, runs the window action `action` and closes the
+/// menu as a chosen item does, and reports whether the focus is back in
+/// `field` once the main loop has run.
+pub fn menu_item_returns_the_focus(
+    window: &gtk4::ApplicationWindow,
+    field: &impl IsA<gtk4::Widget>,
+    action: &str,
+) -> bool {
+    let field = field.upcast_ref::<gtk4::Widget>();
+    let in_field =
+        || GtkWindowExt::focus(window).is_some_and(|f| f == *field || f.is_ancestor(field));
+    assert!(field.grab_focus());
+    pump(Duration::from_millis(20));
+    assert!(in_field(), "the field takes the focus");
+    let bar = descendant(window.upcast_ref(), &|w| w.is::<gtk4::PopoverMenuBar>()).unwrap();
+    let item = descendant(&bar, &|w| {
+        w.is_focusable() && w.parent().is_some_and(|p| p != bar)
+    })
+    .unwrap_or(bar.first_child().unwrap());
+    assert!(item.grab_focus(), "a menu bar item takes the focus");
+    let menu = descendant(&bar, &|w| w.is::<gtk4::Popover>())
+        .and_downcast::<gtk4::Popover>()
+        .expect("the bar's menus exist when the bar is built");
+    menu.popup();
+    pump(Duration::from_millis(50));
+    assert!(!in_field());
+    WidgetExt::activate_action(window, action, None).unwrap();
+    menu.popdown();
+    pump_until(Duration::from_secs(2), in_field)
 }
 
 pub fn probe_warnings() -> usize {

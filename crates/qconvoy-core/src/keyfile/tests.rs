@@ -31,6 +31,19 @@ fn a_key_file_others_can_read_is_warned_about() {
     assert_eq!(warnings.len(), 1);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_fifo_key_path_fails_at_once_without_a_writer() {
+    let dir = TempDir::new("key");
+    let path = dir.path().join("k.fifo");
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.unwrap().success());
+    let start = std::time::Instant::now();
+    let err = read_key_file(&path).unwrap_err();
+    assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    assert!(err.0.ends_with("not a regular file"), "{err}");
+}
+
 #[test]
 fn an_oversized_or_bad_key_file_fails_without_echoing_it() {
     let dir = TempDir::new("key");

@@ -41,8 +41,14 @@ struct Fixture {
 }
 
 fn fixture(tag: &str) -> Fixture {
+    fixture_with(tag, |_| {})
+}
+
+/// A shown Receive window over settings `edit` changes first.
+fn fixture_with(tag: &str, edit: impl FnOnce(&mut qconvoy_app::Startup<ReceiveFields>)) -> Fixture {
     let dir = TempDir::new(tag);
-    let startup = qconvoy_app::load::<ReceiveFields>(Program::Receive, dir.settings());
+    let mut startup = qconvoy_app::load::<ReceiveFields>(Program::Receive, dir.settings());
+    edit(&mut startup);
     let app = receive::build(&APP.with(Clone::clone), startup);
     app.frame.window.present();
     pump(Duration::from_millis(100));
@@ -163,20 +169,10 @@ pub fn receive_fields_and_enablement_render_from_the_controller() {
     assert_eq!((w.at_startup.is_active(), state), (true, Some(true)));
 }
 
-pub fn a_key_read_shows_busy_with_receive_disabled() {
-    let f = fixture("recv-busy");
-    let fifo = f.dir.path().join("key.fifo");
-    assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap()
-            .success()
-    );
-    f.app
-        .frame
-        .shell
-        .with("test-key", |c| c.set_key_file(Some(fifo.clone())));
+pub fn a_busy_worker_shows_busy_with_receive_disabled() {
+    let held = held_fetch();
+    let fetch = held.clone();
+    let f = fixture_with("recv-busy", |s| s.fetch = fetch);
     let cursor = || {
         f.app
             .frame
@@ -185,16 +181,34 @@ pub fn a_key_read_shows_busy_with_receive_disabled() {
             .and_then(|c| c.name())
             .map(|n| n.to_string())
     };
+    // A manual update check holds a busy worker until the fetch is released.
+    WidgetExt::activate_action(&f.app.frame.window, "win.check-for-updates", None).unwrap();
+    pump(Duration::from_millis(20));
     assert_eq!(cursor().as_deref(), Some("progress"));
     assert_eq!(
         tooltip(&f.app.w.generate_key),
         reason_tip(ReceiveControl::GenerateKey, Reason::Busy)
     );
-    // Opening the write end releases the reader's open; a write could race
-    // the reader closing a FIFO it refuses and fail with EPIPE.
-    drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
+    held.release();
     assert!(pump_until(Duration::from_secs(5), || cursor().is_none()));
     assert!(f.app.w.generate_key.is_sensitive());
+    // The failed check opens the update dialog.
+    for w in gtk4::Window::list_toplevels() {
+        if let Ok(w) = w.downcast::<gtk4::Window>()
+            && w != *f.app.frame.window.upcast_ref::<gtk4::Window>()
+        {
+            w.destroy();
+        }
+    }
+}
+
+pub fn a_receive_menu_item_returns_the_focus() {
+    let f = fixture("recv-bar-focus");
+    assert!(menu_item_returns_the_focus(
+        &f.app.frame.window,
+        &f.app.w.bind,
+        "win.zoom-reset"
+    ));
 }
 
 pub fn the_received_log_keeps_its_cap_and_its_menu() {

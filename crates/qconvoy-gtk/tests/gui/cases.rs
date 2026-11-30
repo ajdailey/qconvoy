@@ -29,7 +29,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 20] = [
+    let cases: [(&str, fn()); 22] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -50,6 +50,10 @@ pub fn main() -> ExitCode {
         (
             "busy_cursor_follows_the_busy_count_and_rows_render",
             send_cases::busy_cursor_follows_the_busy_count_and_rows_render,
+        ),
+        (
+            "a_menu_item_run_from_the_bar_returns_the_focus",
+            send_cases::a_menu_item_run_from_the_bar_returns_the_focus,
         ),
         (
             "escape_in_a_search_field_closes_its_window",
@@ -84,8 +88,12 @@ pub fn main() -> ExitCode {
             receive_cases::receive_fields_and_enablement_render_from_the_controller,
         ),
         (
-            "a_key_read_shows_busy_with_receive_disabled",
-            receive_cases::a_key_read_shows_busy_with_receive_disabled,
+            "a_busy_worker_shows_busy_with_receive_disabled",
+            receive_cases::a_busy_worker_shows_busy_with_receive_disabled,
+        ),
+        (
+            "a_receive_menu_item_returns_the_focus",
+            receive_cases::a_receive_menu_item_returns_the_focus,
         ),
         (
             "the_received_log_keeps_its_cap_and_its_menu",

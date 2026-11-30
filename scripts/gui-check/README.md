@@ -18,8 +18,8 @@ scripts/gui-check/run.sh [x11|wayland|all] [OUT_DIR]
 AT-SPI event log `events.jsonl` and the program logs. `GC_CASES=REGEX` runs
 only the matching cases; the receive and send setup steps always run.
 `QCONVOY_BIN` names another binary directory. The exit code is 1 when any
-case fails. A full debug-build run took 625 s on X11 and 539 s on Wayland
-(measured 2026-11-29, 312 results).
+case fails. A full debug-build run took 482 s on X11 and 426 s on Wayland
+(measured 2026-11-29, 314 results).
 
 ## Packages
 
@@ -64,6 +64,7 @@ Wayland `swaymsg kill`.
 ## Cases
 
 Both programs, on each server: F10, the Alt mnemonics and an item mnemonic;
+the focus back in the field after a menu item run by Alt+V and by F10;
 every window-scope accelerator observed by its effect (a window title, the
 status line, a launched URI, the window luminance, the label width for the
 zoom, a check box, the debug log file); the clipboard keys in a field
@@ -72,8 +73,8 @@ the Menu key (the menu follows the caret); the table row menu below the
 focused row with the pointer parked away, and at the pointer by right
 click; Tab and Shift+Tab order with every stop named and enabled; every
 control's name and role; Keyboard Shortcuts and the palette filters, and
-Escape in their filter fields; Command Line Options; the busy cursor during
-a FIFO key read and the New warning marker the refused read leaves; Light,
+Escape in their filter fields; Command Line Options; a FIFO key file
+refused at once and the New warning marker the refusal leaves; Light,
 Dark and System, the System follow on a color-scheme change, label contrast
 from the pixels, and the About icon variant; window close, SIGINT and
 Ctrl+Q exit 0 with no process left.
@@ -85,7 +86,9 @@ URI), Copy Path, Remove from Log by key, button and menu, the question on a
 profile switch mid-transfer, Stop, and no key text in the accessibility
 tree.
 
-Send: Add Files and Add Folder through the chooser by keyboard, Move
+Send: the busy cursor, Cancel enabled and Ctrl+. during Test Connection to
+a listener that never answers; Add Files and Add Folder through the chooser
+by keyboard, Move
 Up/Down/Top/Bottom and their announcement, row drag of one row and of a
 selection with the drop line in a mid-drag screenshot, edge scroll, drags
 from Nautilus to a row position and to the key field, Enter Key and Show
@@ -109,5 +112,7 @@ Manage Profiles rename, export, delete and import.
   doing"; its name is its text.
 - The busy cursor is read by name on X11 (XFixes) and compared by pixels
   with the idle cursor on Wayland.
-- Not checked: look and feel, Check for Updates (it connects to GitHub),
+- Not checked: the Receive busy cursor (no Receive operation can be held
+  busy from outside the process), look and feel, Check for Updates (it
+  connects to GitHub),
   taskbar grouping, and anything a window manager decorates on X11.

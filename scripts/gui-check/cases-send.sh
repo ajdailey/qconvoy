@@ -15,22 +15,49 @@ cs_fingerprint() {
     probe text --app "$GC_APP" --title "$GC_TITLE" --name "Key fingerprint" --role label --index 1
 }
 
-# During the key read Cancel is enabled and Ctrl+. ends the busy state.
+# Test Connection to a listener that accepts and never answers holds the
+# program busy: the busy cursor shows, Cancel is enabled and Ctrl+. ends it.
 send_busy_controls() {
+    local port shot
+    coproc GC_SILENT { exec python3 -c '
+import socket, sys
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+s.listen()
+print(s.getsockname()[1], flush=True)
+sys.stdin.read()
+'; }
+    GC_PIDS+=("$GC_SILENT_PID")
+    read -r port <&"${GC_SILENT[0]}"
+    gc_set_field "Receiver host" 127.0.0.1
+    gc_set_field Port "$port"
+    gc_click --title "$GC_TITLE" --name "Browse for key file" --role "push button"
+    gc_choose "Choose Key File" "$GC_KEY"
+    gc_until 5 test -n "$(cs_fingerprint)"
+    gc_park
+    inp key ctrl+shift+t
+    sleep 0.8
+    shot=$(gc_shot "$GC_PROG-busy")
+    if cc_busy_cursor "$shot"; then
+        gc_result "busy cursor during Test Connection" PASS "$shot"
+    else
+        gc_result "busy cursor during Test Connection" FAIL "$shot" "status: $(gc_status)"
+    fi
     if probe find --app "$GC_APP" --title "$GC_TITLE" --name Cancel --role "push button" \
         | cut -f4 | grep -q sensitive; then
-        gc_result "Cancel is enabled during a key read" PASS
+        gc_result "Cancel is enabled while busy" PASS
     else
-        gc_result "Cancel is enabled during a key read" FAIL
+        gc_result "Cancel is enabled while busy" FAIL
     fi
-    gc_park
     inp key ctrl+period
-    sleep 0.6
+    sleep 0.8
     if cc_busy_cursor; then
-        gc_result "accelerator ctrl+period cancels the key read" FAIL "$(gc_shot send-busy-after-cancel)"
+        gc_result "accelerator ctrl+period cancels Test Connection" FAIL "$(gc_shot send-busy-after-cancel)" "status: $(gc_status)"
     else
-        gc_result "accelerator ctrl+period cancels the key read" PASS
+        gc_result "accelerator ctrl+period cancels Test Connection" PASS "" "$(gc_status)"
     fi
+    exec {GC_SILENT[1]}>&-
+    wait "$GC_SILENT_PID"
 }
 
 cs_add() {
@@ -63,10 +90,14 @@ cs_select() {
     sleep 0.3
 }
 
-# Scrolls the table to its first row: Home on a focused row.
+# Scrolls the table to its top: a click on a middle visible row, then
+# Home. The first visible rows of a scrolled table can sit under the column
+# header, where a click does not reach the table.
 cs_top() {
-    local x y w h
-    read -r x y w h < <(cs_row_rect 2) || return 0
+    local x y w h n
+    n=$(cs_rows | wc -l)
+    ((n > 0)) || return 0
+    read -r x y w h < <(cs_row_rect $(((n + 1) / 2))) || return 0
     inp click $((x + 40)) $((y + h / 2))
     inp key Home
     gc_park
@@ -529,6 +560,7 @@ send_cases() {
     gc_case profiles cs_profiles
 }
 
+cc_menu_focus_send() { cc_menu_focus "Receiver host"; }
 cc_clipboard_send() { cc_clipboard "Receiver host"; }
 cc_field_menu_send() { cc_field_menu "Receiver host"; }
 cc_table_menu_send() { cc_table_menu "Files to send" 2; }

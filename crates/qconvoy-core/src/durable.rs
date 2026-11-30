@@ -93,10 +93,11 @@ pub(crate) fn tmp_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Reads at most `cap` bytes of a regular file; a longer file is `InvalidData`.
+/// Reads at most `cap` bytes of a regular file; a longer file is
+/// `InvalidData`, and any other kind of file is `InvalidInput` at once.
 pub fn read_capped(path: &Path, cap: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    read_open_capped(&File::open(path)?, cap, &mut bytes)?;
+    read_open_capped(&qconvoy_sys::file::open_regular(path)?, cap, &mut bytes)?;
     Ok(bytes)
 }
 

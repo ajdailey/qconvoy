@@ -171,7 +171,9 @@ pub fn theme_switches_at_run_time_and_reinks_icons() {
 }
 
 pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
-    let f = fixture("busy");
+    let held = held_fetch();
+    let fetch = held.clone();
+    let f = fixture_with("busy", |s| s.fetch = fetch);
     let file = f._dir.path().join("a.txt");
     std::fs::write(&file, b"hello").unwrap();
     let cursor = |app: &App| {
@@ -181,28 +183,19 @@ pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
             .and_then(|c| c.name())
             .map(|n| n.to_string())
     };
-    // A key read from a FIFO blocks until a writer comes: busy meanwhile.
-    let fifo = f._dir.path().join("key.fifo");
-    assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap()
-            .success()
-    );
-    f.app
-        .frame
-        .shell
-        .with("test-key", |c| c.set_key_file(Some(fifo.clone())));
+    // A manual update check holds a busy worker until the fetch is released.
+    WidgetExt::activate_action(&f.app.frame.window, "win.check-for-updates", None).unwrap();
+    pump(Duration::from_millis(20));
     assert_eq!(cursor(&f.app).as_deref(), Some("progress"));
     assert!(!f.app.w.test.is_sensitive());
     assert!(
         f.app.w.cancel.is_sensitive(),
         "Cancel stays enabled while busy"
     );
-    // Opening the write end releases the reader's open; a write could race
-    // the reader closing a FIFO it refuses and fail with EPIPE.
-    drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
+    // Cancel drops the check's result, so no dialog opens; the busy count
+    // falls when the worker returns.
+    f.app.w.cancel.emit_clicked();
+    held.release();
     assert!(pump_until(Duration::from_secs(5), || cursor(&f.app).is_none()));
     f.app
         .frame
@@ -225,6 +218,15 @@ pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
         f.app.w.details.text()
     );
     assert!(f.app.w.remove.is_sensitive());
+}
+
+pub fn a_menu_item_run_from_the_bar_returns_the_focus() {
+    let f = fixture("bar-focus");
+    assert!(menu_item_returns_the_focus(
+        &f.app.frame.window,
+        &f.app.w.host,
+        "win.zoom-reset"
+    ));
 }
 
 pub fn escape_in_a_search_field_closes_its_window() {

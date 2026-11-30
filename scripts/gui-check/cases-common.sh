@@ -86,6 +86,27 @@ cc_mnemonics() {
     sleep 0.8
 }
 
+# View > Reset Zoom run by Alt+V, R and by F10, Right, Right, R returns the
+# focus to the field $1 focused before the menu bar took it.
+cc_menu_focus() {
+    local field=$1 path k got bad=""
+    for path in "alt+v r" "F10 Right Right r"; do
+        gc_field "$field"
+        for k in $path; do
+            inp key "$k"
+            sleep 0.4
+        done
+        sleep 0.6
+        got=$(gc_focus | cut -f1,2)
+        [[ $(cut -f2 <<<"$got") == "$field" ]] || bad+=" ${path// /,} -> ${got//$'\t'/ }"
+    done
+    if [[ -z $bad ]]; then
+        gc_result "a menu item run from the keyboard returns the focus" PASS
+    else
+        gc_result "a menu item run from the keyboard returns the focus" FAIL "$(gc_shot "$GC_PROG-menu-focus")" "$bad"
+    fi
+}
+
 # One window-scope accelerator: key, then the effect it must have.
 #   top TITLE      a window titled TITLE opens; Escape closes it
 #   status TEXT    the status line holds TEXT
@@ -528,11 +549,9 @@ cc_command_line() {
     fi
 }
 
-# A key read of a FIFO: the read blocks with the busy cursor shown until
-# the harness opens the FIFO's write end; the program then refuses the
-# FIFO and logs a warning, which shows the New warning marker. Show Log
-# first clears any earlier marker. $1 checks the program's controls while
-# the read blocks.
+# A FIFO key file is refused at once as not a regular file; the warning
+# the refusal logs shows the New warning marker. Show Log first clears any
+# earlier marker. $1 holds the program busy and checks the busy cursor.
 cc_busy_and_marker() {
     inp key ctrl+l
     gc_wait_top Log 4
@@ -544,35 +563,24 @@ cc_busy_and_marker() {
     fi
     gc_click --title "$GC_TITLE" --name "Browse for key file" --role "push button"
     gc_choose "Choose Key File" "$W/keys/fifo.key"
-    inp move $((GC_W - 140)) $((GC_H - 14))
-    sleep 0.8
-    local shot
-    shot=$(gc_shot "$GC_PROG-busy")
-    if cc_busy_cursor "$shot"; then
-        gc_result "busy cursor during a key read" PASS "$shot"
+    if gc_until 2 gc_status_has "not a regular file"; then
+        gc_result "a FIFO key file is refused at once" PASS "" "$(gc_status)"
     else
-        gc_result "busy cursor during a key read" FAIL "$shot"
-    fi
-    "$1"
-    : <>"$W/keys/fifo.key"
-    sleep 0.8
-    if cc_busy_cursor "$shot"; then
-        gc_result "the busy cursor ends with the read" FAIL "$(gc_shot "$GC_PROG-busy-after")"
-    else
-        gc_result "the busy cursor ends with the read" PASS
+        gc_result "a FIFO key file is refused at once" FAIL "$(gc_shot "$GC_PROG-fifo")" "status: $(gc_status)"
     fi
     if gc_until 5 probe find --app "$GC_APP" --title "$GC_TITLE" --name "New warning" --role "push button"; then
         gc_result "a logged warning shows the marker" PASS "$(gc_shot "$GC_PROG-marker")"
+        gc_click --title "$GC_TITLE" --name "New warning" --role "push button"
+        if gc_wait_top Log 4 && GC_SCAN="not a regular file" probe scan --app "$GC_APP" | grep -q "^Log"; then
+            gc_result "the marker opens the Log with the warning" PASS "$(gc_shot "$GC_PROG-log")"
+        else
+            gc_result "the marker opens the Log with the warning" FAIL "$(gc_shot "$GC_PROG-log")"
+        fi
+        gc_close_extra
     else
         gc_result "a logged warning shows the marker" FAIL "$(gc_shot "$GC_PROG-marker")"
-        return
     fi
-    gc_click --title "$GC_TITLE" --name "New warning" --role "push button"
-    if gc_wait_top Log 4 && GC_SCAN="not a regular file" probe scan --app "$GC_APP" | grep -q "^Log"; then
-        gc_result "the marker opens the Log with the warning" PASS "$(gc_shot "$GC_PROG-log")"
-    else
-        gc_result "the marker opens the Log with the warning" FAIL "$(gc_shot "$GC_PROG-log")"
-    fi
+    "$1"
 }
 
 # The About icon is the 48 px program icon in the theme's variant.
@@ -698,6 +706,7 @@ cc_busy_cursor() {
 common_cases() {
     gc_case menu-f10 cc_menu_f10
     gc_case mnemonics cc_mnemonics
+    gc_case menu-focus "cc_menu_focus_$GC_PROG"
     gc_case accelerators cc_accelerators
     gc_case shortcuts cc_shortcuts
     gc_case palette cc_palette
