@@ -1,6 +1,7 @@
-//! View > Command Palette over a `GtkListView`: only the visible rows have
-//! widgets, so the entry count (every command and every profile) does not
-//! grow the cost of opening the palette or filtering it per keystroke.
+//! View > Command Palette over a `GtkListView`. GTK 4.14 builds and binds
+//! a row for up to about 200 entries on each fill, visible or not
+//! (measured: 205 binds over 301 entries), so a bind does no work a hover
+//! can do later.
 
 use std::rc::Rc;
 
@@ -40,6 +41,42 @@ fn row_factory(keys_chars: i32) -> gtk4::SignalListItemFactory {
         line.append(&name);
         line.append(&group);
         line.append(&keys);
+        // Tooltips come from the bound entry on hover: setting them in each
+        // bind took two thirds of a fill under X11 (measured under Xvfb;
+        // no cost under Wayland). A keys tooltip that declines falls
+        // through to the row's.
+        let bound = item.downgrade();
+        keys.set_has_tooltip(true);
+        keys.connect_query_tooltip(move |label, _, _, _, tip| {
+            let full = bound
+                .upgrade()
+                .and_then(|i| i.item())
+                .as_ref()
+                .and_then(entry_of);
+            match full.and_then(|e| e.keys) {
+                Some(k) if label.layout().is_ellipsized() => {
+                    tip.set_text(Some(&k));
+                    true
+                }
+                _ => false,
+            }
+        });
+        let bound = item.downgrade();
+        line.set_has_tooltip(true);
+        line.connect_query_tooltip(move |_, _, _, _, tip| {
+            let entry = bound
+                .upgrade()
+                .and_then(|i| i.item())
+                .as_ref()
+                .and_then(entry_of);
+            match entry.and_then(|e| e.enabled.err()) {
+                Some(reason) => {
+                    tip.set_text(Some(catalog::reason(reason)));
+                    true
+                }
+                None => false,
+            }
+        });
         item.set_child(Some(&line));
     });
     factory.connect_bind(|_, item| {
@@ -60,7 +97,6 @@ fn row_factory(keys_chars: i32) -> gtk4::SignalListItemFactory {
             name.set_text(&e.name);
             group.set_text(&e.group);
             keys.set_text(e.keys.as_deref().unwrap_or(""));
-            keys.set_tooltip_text(e.keys.as_deref());
         }
         // A screen reader reads the list item's widget: it takes the name,
         // the disabled reason as description and the disabled state. The
@@ -82,7 +118,6 @@ fn row_factory(keys_chars: i32) -> gtk4::SignalListItemFactory {
         } else {
             line.remove_css_class("dim-label");
         }
-        line.set_tooltip_text(reason);
     });
     factory
 }

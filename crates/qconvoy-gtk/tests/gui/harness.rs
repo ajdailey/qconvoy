@@ -173,6 +173,16 @@ pub fn find_label(w: &gtk4::Widget, text: &str) -> Option<gtk4::Label> {
 }
 
 /// The first search entry under `w`.
+/// `w` and every widget under it, depth first.
+pub fn descendants(w: &gtk4::Widget, out: &mut Vec<gtk4::Widget>) {
+    out.push(w.clone());
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        descendants(&c, out);
+        child = c.next_sibling();
+    }
+}
+
 pub fn find_search_entry(w: &gtk4::Widget) -> Option<gtk4::SearchEntry> {
     if let Some(e) = w.downcast_ref::<gtk4::SearchEntry>() {
         return Some(e.clone());

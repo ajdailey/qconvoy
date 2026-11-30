@@ -16,6 +16,8 @@ cd "$(dirname "$0")"
 . ./cases-send.sh
 # shellcheck source=cases-receive.sh
 . ./cases-receive.sh
+# shellcheck source=cases-long.sh
+. ./cases-long.sh
 
 servers=${1:-all}
 [[ $servers == all ]] && servers="x11 wayland"
@@ -96,6 +98,7 @@ run_server() (
     receive_cases
     send_cases
     lifecycle_cases
+    long_cases
 )
 
 for s in $servers; do

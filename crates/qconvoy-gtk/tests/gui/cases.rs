@@ -80,8 +80,8 @@ pub fn main() -> ExitCode {
             send_cases::the_table_menu_opens_below_the_focused_row,
         ),
         (
-            "two_hundred_profiles_open_without_a_stall",
-            send_cases::two_hundred_profiles_open_without_a_stall,
+            "lists_at_the_profile_cap_open_within_the_task_bound",
+            send_cases::lists_at_the_profile_cap_open_within_the_task_bound,
         ),
         (
             "receive_fields_and_enablement_render_from_the_controller",

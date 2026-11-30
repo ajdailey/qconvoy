@@ -501,17 +501,18 @@ pub fn the_table_menu_opens_below_the_focused_row() {
     f.app.w.context.popdown();
 }
 
-/// Fails past 2.5 times the 100 ms UI task bound, so a loaded runner does
-/// not fail it; the measured times print.
-const LIST_GUARD: Duration = Duration::from_millis(250);
+/// The UI task bound, asserted in a release build only: a debug build
+/// opened the palette at the cap in 51 to 85 ms at load average 3 to 8
+/// (measured), too close to the bound to assert.
+const TASK_BOUND: Duration = Duration::from_millis(100);
 
-pub fn two_hundred_profiles_open_without_a_stall() {
-    for count in [0, 200] {
-        lists_open_within_the_guard(count);
+pub fn lists_at_the_profile_cap_open_within_the_task_bound() {
+    for count in [0, qconvoy_app::profiles::MAX_PROFILES] {
+        lists_open_within_the_bound(count);
     }
 }
 
-fn lists_open_within_the_guard(count: usize) {
+fn lists_open_within_the_bound(count: usize) {
     let f = fixture_with("profiles", |s| {
         for n in 0..count {
             let id = qconvoy_app::profiles::ProfileId::fresh().unwrap();
@@ -531,30 +532,44 @@ fn lists_open_within_the_guard(count: usize) {
     let t = std::time::Instant::now();
     WidgetExt::activate_action(&f.app.frame.window, "win.command-palette", None).unwrap();
     let palette = t.elapsed().max(slowest_turn(Duration::from_millis(300)));
-    let field = toplevel(qconvoy_app::catalog::PALETTE_TITLE)
-        .and_then(|w| {
-            std::iter::successors(Some(w.upcast::<gtk4::Widget>()), |w| {
-                w.first_child().or_else(|| w.next_sibling())
-            })
-            .find_map(|w| w.downcast::<gtk4::SearchEntry>().ok())
-        })
-        .unwrap();
+    let w = toplevel(qconvoy_app::catalog::PALETTE_TITLE).unwrap();
+    let field = find_search_entry(w.upcast_ref()).unwrap();
     let t = std::time::Instant::now();
-    field.set_text("prof");
-    field.emit_by_name::<()>("search-changed", &[]);
-    let filter = t.elapsed().max(slowest_turn(Duration::from_millis(300)));
+    field.set_text("cfu");
+    let filter = t.elapsed().max(slowest_turn(Duration::from_millis(400)));
     println!(
         "gui: {count} profiles, longest turn: switcher open {switcher:?}, palette open \
          {palette:?}, palette filter {filter:?}"
     );
-    for (what, took) in [
-        ("switcher", switcher),
-        ("palette", palette),
-        ("filter", filter),
-    ] {
-        assert!(took < LIST_GUARD, "{what} took {took:?}");
+    if !cfg!(debug_assertions) {
+        for (what, took) in [
+            ("switcher", switcher),
+            ("palette", palette),
+            ("filter", filter),
+        ] {
+            assert!(took < TASK_BOUND, "{what} took {took:?}");
+        }
     }
-    if let Some(w) = toplevel(qconvoy_app::catalog::PALETTE_TITLE) {
-        w.close();
+    // A bind sets no tooltip (two thirds of an X11 fill when it did): each
+    // row and its keys label query theirs on hover.
+    field.set_text("");
+    pump(Duration::from_millis(400));
+    let mut all = Vec::new();
+    descendants(w.upcast_ref(), &mut all);
+    let list = all
+        .iter()
+        .find_map(|w| w.downcast_ref::<gtk4::ListView>().cloned())
+        .unwrap();
+    let entries = list.model().unwrap().n_items();
+    let mut rows = Vec::new();
+    descendants(list.upcast_ref(), &mut rows);
+    let lines: Vec<&gtk4::Widget> = rows.iter().filter(|w| w.is::<gtk4::Box>()).collect();
+    assert!(!lines.is_empty());
+    assert!(u32::try_from(lines.len()).unwrap() <= entries);
+    for line in lines {
+        assert!(line.has_tooltip() && line.tooltip_text().is_none());
+        let keys = line.last_child().unwrap();
+        assert!(keys.has_tooltip() && keys.tooltip_text().is_none());
     }
+    w.close();
 }

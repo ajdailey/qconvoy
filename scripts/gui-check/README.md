@@ -77,7 +77,10 @@ Escape in their filter fields; Command Line Options; a FIFO key file
 refused at once and the New warning marker the refusal leaves; Light,
 Dark and System, the System follow on a color-scheme change, label contrast
 from the pixels, and the About icon variant; window close, SIGINT and
-Ctrl+Q exit 0 with no process left.
+Ctrl+Q exit 0 with no process left. Last, each program restarts over 256
+profiles written to its profile file: typing in the palette finds the last
+one, hovering a disabled entry shows its reason, and the program logs no
+stall WARN.
 
 Receive: Generate Key (owner-only file), landing Browse, the staging
 placeholder, clear icon and Backspace, Receive, a file from `qconvoy send`

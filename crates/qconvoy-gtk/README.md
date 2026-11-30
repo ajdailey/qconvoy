@@ -243,18 +243,26 @@ object (`default.onNameChanged`), so it does not speak the status line
 
 The profile switcher is a `GtkDropDown` over a list model. The command
 palette is a `GtkListView` over a list model and is filled through one
-splice per keystroke. Measured under Xvfb (software rendering, debug build),
-longest main-loop turn:
+splice per keystroke. GTK 4.14 builds and binds a row for up to about 200
+entries on each fill, visible or not (counted: 205 binds over 301 entries),
+so a palette bind sets text, the accessible properties and the dim style
+only; each row and its Keys label set their tooltip from the bound entry on
+hover (`query-tooltip`). Setting the tooltips in the bind took two thirds
+of each fill under X11 and nothing measurable under Wayland.
 
-| Profiles | Switcher open | Palette open | Palette filter |
-|---|---|---|---|
-| 0 | 35 to 48 ms | 45 to 55 ms | 7 to 13 ms |
-| 200 | 32 to 52 ms | 114 to 170 ms | 115 to 150 ms |
+Longest main-loop turn at the 256-profile cap, release build, median and
+maximum of 10 runs (filter: typing `cfu`):
 
-With 200 profiles the palette exceeds the 100 ms task bound: the list view
-binds every row on each fill (counted: 756 binds over 506 entries), not only
-the visible ones. The case `two_hundred_profiles_open_without_a_stall` fails
-past 250 ms.
+| Server | Tooltips | Switcher open | Palette open | Palette filter |
+|---|---|---|---|---|
+| Xvfb | set in the bind | 33 / 35 ms | 108 / 119 ms | 93 / 129 ms |
+| Xvfb | on hover | 34 / 42 ms | 49 / 54 ms | 28 / 33 ms |
+| headless sway | set in the bind | 32 / 37 ms | 33 / 37 ms | 25 / 38 ms |
+| headless sway | on hover | 32 / 35 ms | 32 / 35 ms | 27 / 34 ms |
+
+A debug build under Xvfb opened the palette at the cap in 51 to 85 ms at
+load average 3 to 8, so the display case asserts the 100 ms bound in a
+release build only.
 
 ## Testing
 
@@ -278,7 +286,7 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `row_drag_moves_rows_through_the_controller` | A `RowDrag` drop moves the row and announces its position; the drop position follows the row halves, row padding included; dropped files queue at the drop position; another value is refused |
 | `a_keyboard_move_announces_the_new_position` | Move Down moves the row and sets "Moved to 2 of 3" on the Label-role status line |
 | `the_table_menu_opens_below_the_focused_row` | Shift+F10 points the menu at the focused row's text edge and bottom |
-| `two_hundred_profiles_open_without_a_stall` | Prints the long-list times above and fails past 250 ms |
+| `lists_at_the_profile_cap_open_within_the_task_bound` | At 0 and 256 profiles prints the switcher open, palette open and filter times and, in a release build, fails past 100 ms; every palette row and Keys label has a hover tooltip and no tooltip text, and the list holds no more rows than entries |
 | `receive_fields_and_enablement_render_from_the_controller` | Receive's fields, staging placeholder and reset (keys in the capture phase), disabled reasons, the key read enabling Receive, the Receive at Startup check box and action |
 | `a_busy_worker_shows_busy_with_receive_disabled` | A held update check shows the busy cursor and the Busy reason |
 | `a_receive_menu_item_returns_the_focus` | As the Send case, with the listen address field |
