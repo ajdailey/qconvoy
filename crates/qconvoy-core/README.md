@@ -329,8 +329,8 @@ cargo test --release -p qconvoy-core --test slow -- --ignored --nocapture --test
 ```
 
 The second command adds the measurements; `--test-threads=1` keeps them from
-sharing the disk. Repeating the multi-GB test is in
-[docs/building.md](../../docs/building.md#repeating-the-multi-gb-test).
+sharing the disk. Repeating a test, the multi-GB one included, is in
+[docs/building.md](../../docs/building.md#repeating-a-test).
 
 The multi-GB test and the corrupt resume record test in `tests/refusals.rs`
 install `log_to_stderr` from `tests/common`, which writes every record at DEBUG

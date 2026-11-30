@@ -16,6 +16,7 @@ cargo build --release
 scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run -a
 scripts/check.sh       # the gate
 scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it
+scripts/repeat-test.sh # one test QCONVOY_REPEAT_RUNS times (Repeating a test)
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
 scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
 scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
@@ -34,20 +35,39 @@ no network connection.
 A fuzz input that crashed a target is kept in `fuzz/regressions/<target>/` and
 replayed by `cargo test`.
 
-### Repeating the multi-GB test
+### Repeating a test
+
+`scripts/repeat-test.sh` runs one test `QCONVOY_REPEAT_RUNS` times and stops at
+the first failure; the default 1 runs nothing. `QCONVOY_REPEAT_PACKAGE` names
+the package, `QCONVOY_REPEAT_TARGET` the target (`--lib` or a `--test` name)
+and `QCONVOY_REPEAT_TEST` the exact test name; an ignored test runs too. The
+script builds in debug mode, as `scripts/test.sh` does, prints the output of
+the failing run only, then the pass count. A count outside 1 to 9999, a
+malformed name or a name that matches no test exits 2.
+
+```sh
+QCONVOY_REPEAT_RUNS=200 QCONVOY_REPEAT_PACKAGE=qconvoy-core QCONVOY_REPEAT_TARGET=refusals \
+  QCONVOY_REPEAT_TEST=a_corrupt_resume_record_is_discarded_and_the_file_sent_from_the_start \
+  scripts/repeat-test.sh
+```
 
 `QCONVOY_MULTI_GB_RUNS=N` makes `scripts/slow-tests.sh` run the multi-GB test
-up to N times; it stops at the first failure, prints the pass count, and
-rejects anything but a whole number from 1 to 9999. `compose.yaml` passes the
-variable from the caller's environment into the container.
+up to N times, with the same stop, pass count and range. `compose.yaml` passes
+these variables from the caller's environment into the container, where
+`scripts/container.sh repeat` runs `repeat-test.sh`.
 
-A manual CI run (`workflow_dispatch`) takes `multi_gb_runs` (default 1), which
-the `Slow tests` step of `gate` and every `test` runner passes to the script.
-A manual run publishes nothing, and its concurrency group is separate from the
-push runs on the same ref:
+A manual CI run (`workflow_dispatch`) takes `repeat_runs` and `multi_gb_runs`
+(default 1 each), and `repeat_package`, `repeat_target` and `repeat_test`. The
+`Repeat test` and `Slow tests` steps of `gate` and every `test` runner pass
+them to the scripts; `Repeat test` runs before the test suite. A manual run
+publishes nothing, and its concurrency group is separate from the push runs on
+the same ref:
 
 ```sh
 gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f multi_gb_runs=20
+gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f repeat_runs=200 \
+  -f repeat_package=qconvoy-core -f repeat_target=refusals \
+  -f repeat_test=a_corrupt_resume_record_is_discarded_and_the_file_sent_from_the_start
 ```
 
 What the test logs is in
@@ -156,6 +176,7 @@ A host with Docker as the only requirement builds in the image
 |---|---|
 | `scripts/container.sh gate` | `scripts/check.sh` |
 | `scripts/container.sh slow` | `scripts/slow-tests.sh` |
+| `scripts/container.sh repeat` | `scripts/repeat-test.sh` |
 | `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
 | `scripts/container.sh coverage` | `scripts/coverage.sh`, report in `dist/lcov.info` |
 | `scripts/container.sh build` | Release build into `dist/`: Linux x86_64, the static musl CLI, the portable archives for Linux and Windows on x86_64 and arm64, and the SBOM |

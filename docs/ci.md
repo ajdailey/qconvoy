@@ -2,8 +2,8 @@
 
 `.github/workflows/ci.yml` runs on every push to `main`, every pull request and
 every pushed `v*` tag, with the toolchain `rust-toolchain.toml` pins. A manual
-run repeats the multi-GB test
-([building.md](building.md#repeating-the-multi-gb-test)). A newer run of the
+run repeats one named test or the multi-GB test
+([building.md](building.md#repeating-a-test)). A newer run of the
 same event on the same ref cancels the running one. Actions are pinned by commit SHA,
 and every checkout sets `persist-credentials: false`. Every pinned tool is
 downloaded with `curl --retry 5 --retry-all-errors --retry-delay 10` and
@@ -20,9 +20,9 @@ coverage x3 --------------------------> coverage-badge   push to main
 
 | Job | Runners | Does |
 |---|---|---|
-| `gate` | `ubuntu-latest` | Installs the pinned tools with `install-tools.sh` and the GTK 4 headers, `pkg-config` and Xvfb with `install-gtk-deps.sh`, runs `scripts/check.sh` and `scripts/slow-tests.sh`, then `check-container-args.ps1`: under `QCONVOY_CONTAINER_DRYRUN=1`, `container.sh` must print the expected image-input hash, cache `chmod` line and `docker compose run` line for each command |
+| `gate` | `ubuntu-latest` | Installs the pinned tools with `install-tools.sh` and the GTK 4 headers, `pkg-config` and Xvfb with `install-gtk-deps.sh`, runs `scripts/repeat-test.sh`, `scripts/check.sh` and `scripts/slow-tests.sh`, then `check-container-args.ps1`: under `QCONVOY_CONTAINER_DRYRUN=1`, `container.sh` must print the expected image-input hash, cache `chmod` line and `docker compose run` line for each command |
 | `fuzz` | `ubuntu-latest` | `scripts/fuzz.sh 60` on the pinned nightly; a crash uploads `fuzz/regressions` as `fuzz-regressions` |
-| `test` | `windows-latest`, `windows-11-arm`, `macos-latest`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `scripts/test.sh` and `slow-tests.sh` natively; `ubuntu-24.04-arm` first runs `install-gtk-deps.sh`, and `test.sh` runs the tests under `xvfb-run` there; Windows runners also run `check-container-args.ps1`, where `container.bat` must print the same hash and run lines, and PowerShell and `cmd /c` runs must exit without pausing while a double-click run pauses |
+| `test` | `windows-latest`, `windows-11-arm`, `macos-latest`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `repeat-test.sh`, `scripts/test.sh` and `slow-tests.sh` natively; `ubuntu-24.04-arm` first runs `install-gtk-deps.sh`, and `test.sh` runs the tests under `xvfb-run` there; Windows runners also run `check-container-args.ps1`, where `container.bat` must print the same hash and run lines, and PowerShell and `cmd /c` runs must exit without pausing while a double-click run pauses |
 | `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov, on Linux inside `xvfb-run` after `install-gtk-deps.sh`; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
 | `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` runs `scripts/coverage-badge.py` over the three reports and commits `coverage.svg` as the only file on the `badges` branch, creating it as an orphan when missing; it skips a commit older than the one the branch measured unless it is the `main` head |
 | `package` | `ubuntu-24.04`, `macos-15-intel`, `macos-15` | `scripts/package.sh <target>`, the Linux and Windows targets on `ubuntu-24.04` (`linux-aarch64` and both Windows targets after `scripts/install-cross.sh`), macOS on its own runner; `linux-x86_64` adds `scripts/sbom.sh`. Uploads `qconvoy-<os>-<arch>`, kept 90 days for a tag and 14 otherwise |

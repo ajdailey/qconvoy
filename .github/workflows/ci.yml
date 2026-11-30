@@ -11,6 +11,22 @@ on:
         description: Runs of the multi-GB slow test on every gate and test runner
         type: number
         default: 1
+      repeat_runs:
+        description: Runs of the repeat test on every gate and test runner (1 runs nothing)
+        type: number
+        default: 1
+      repeat_package:
+        description: Package of the repeat test (qconvoy-core)
+        type: string
+        default: ""
+      repeat_target:
+        description: Target of the repeat test, --lib or a --test name (refusals)
+        type: string
+        default: ""
+      repeat_test:
+        description: Exact name of the repeat test
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -38,6 +54,15 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       # GTK 4, pkg-config and Xvfb, as docker/Dockerfile installs them.
       - run: scripts/install-gtk-deps.sh
+      # Empty outside workflow_dispatch; repeat-test.sh validates the values.
+      - name: Repeat test
+        shell: bash
+        env:
+          QCONVOY_REPEAT_RUNS: ${{ inputs.repeat_runs }}
+          QCONVOY_REPEAT_PACKAGE: ${{ inputs.repeat_package }}
+          QCONVOY_REPEAT_TARGET: ${{ inputs.repeat_target }}
+          QCONVOY_REPEAT_TEST: ${{ inputs.repeat_test }}
+        run: scripts/repeat-test.sh
       - run: scripts/check.sh
       # Empty outside workflow_dispatch; slow-tests.sh validates the value.
       - name: Slow tests
@@ -84,6 +109,14 @@ jobs:
       - if: runner.os == 'Linux'
         run: scripts/install-gtk-deps.sh
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Repeat test
+        shell: bash
+        env:
+          QCONVOY_REPEAT_RUNS: ${{ inputs.repeat_runs }}
+          QCONVOY_REPEAT_PACKAGE: ${{ inputs.repeat_package }}
+          QCONVOY_REPEAT_TARGET: ${{ inputs.repeat_target }}
+          QCONVOY_REPEAT_TEST: ${{ inputs.repeat_test }}
+        run: scripts/repeat-test.sh
       # On Linux under xvfb-run, for the GTK display tests.
       - shell: bash
         run: scripts/test.sh

@@ -42,6 +42,11 @@ services:
       GIT_CONFIG_VALUE_0: /work
       # Read by scripts/slow-tests.sh; passed through from the caller.
       QCONVOY_MULTI_GB_RUNS: ${QCONVOY_MULTI_GB_RUNS:-1}
+      # Read by scripts/repeat-test.sh; passed through from the caller.
+      QCONVOY_REPEAT_RUNS: ${QCONVOY_REPEAT_RUNS:-1}
+      QCONVOY_REPEAT_PACKAGE: ${QCONVOY_REPEAT_PACKAGE:-}
+      QCONVOY_REPEAT_TARGET: ${QCONVOY_REPEAT_TARGET:-}
+      QCONVOY_REPEAT_TEST: ${QCONVOY_REPEAT_TEST:-}
     command: bash scripts/build-in-container.sh
 
 volumes:

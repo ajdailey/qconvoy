@@ -39,6 +39,7 @@ $cases = @(
   @('build', $null, 0, @("QCONVOY_OUT=$dist"; $head; $run)),
   @('gate', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/check.sh")),
   @('slow', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/slow-tests.sh")),
+  @('repeat', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/repeat-test.sh")),
   @('fuzz', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/fuzz.sh")),
   @('coverage', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/coverage.sh dist/lcov.info")),
   @('clean', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run find dist -mindepth 1 -delete")),
