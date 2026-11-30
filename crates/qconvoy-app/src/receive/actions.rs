@@ -71,6 +71,7 @@ impl<V: ReceiveView> ReceiveController<V> {
 
     pub(super) fn switch(&mut self, index: usize) {
         if self.base.switch(&mut self.view, index).is_some() {
+            self.failed = false;
             self.view.set_fields(&self.base.fields);
             self.read_key();
         }
@@ -136,12 +137,15 @@ impl<V: ReceiveView> ReceiveController<V> {
         let workers = run.workers().clone();
         let post = self.base.tasks.poster();
         let on_received = Arc::new(move |r: Received| post.post(ReceiveMsg::Received(r)));
+        let post = self.base.tasks.poster();
+        let on_transfers = Arc::new(move || post.post(ReceiveMsg::Transfers));
         let started = self.base.tasks.start(Site::ReceiveStart, None, move |_| {
-            let result = engine.start(&settings, psk, &workers, on_received);
+            let result = engine.start(&settings, psk, &workers, on_received, on_transfers);
             Some(ReceiveMsg::Started { seq, result })
         });
         match started {
             Ok(()) => {
+                self.failed = false;
                 self.state = State::Starting { seq, run };
                 self.base
                     .set_status(&mut self.view, catalog::text(Text::Starting).into());
@@ -173,6 +177,7 @@ impl<V: ReceiveView> ReceiveController<V> {
                 self.base.set_status(&mut self.view, text);
             }
             Err(e) => {
+                self.failed = true;
                 // The run may hold a landing thread from a partial start.
                 self.stop_run(seq, run);
                 self.base.fail(&mut self.view, e);
@@ -221,6 +226,12 @@ impl<V: ReceiveView> ReceiveController<V> {
         self.view.received_added(&row);
         self.view
             .request(Request::Announce(catalog::received(&row.name)));
+        self.render_receiving();
+    }
+
+    /// Shows the address and the sessions receiving while the receiver
+    /// runs.
+    pub(super) fn render_receiving(&mut self) {
         if let State::Running {
             address, transfers, ..
         } = &self.state

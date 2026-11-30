@@ -18,6 +18,7 @@ use qconvoy_core::sender::Item;
 use qconvoy_core::workers::SpawnError;
 use qconvoy_proto::key::Psk;
 
+use crate::connection::Connection;
 use crate::dispatch::Dispatcher;
 use crate::send::SendMsg;
 use crate::send::engine::{Delivery, Progress, SendEngine};
@@ -49,6 +50,14 @@ pub(crate) struct Batch {
     pub seq: u64,
     /// Sessions not yet ended.
     pub live: usize,
+    /// The last progress of a delivery was bytes sent, not a retry.
+    pub connected: bool,
+    /// A delivery sent bytes or landed.
+    pub ever_connected: bool,
+    /// A row failed or ended with its outcome unknown.
+    pub failed: bool,
+    /// Cancel stopped the batch.
+    pub canceled: bool,
     shared: Arc<Mutex<Shared>>,
     run: Run,
 }
@@ -97,6 +106,10 @@ impl Batch {
         let mut batch = Batch {
             seq,
             live: 0,
+            connected: false,
+            ever_connected: false,
+            failed: false,
+            canceled: false,
             shared,
             run,
         };
@@ -136,6 +149,20 @@ impl Batch {
         s.queue.retain(|(q, _)| *q != id);
         if let Some(run) = s.active.get(&id) {
             run.cancel();
+        }
+    }
+
+    /// The indicator state once the batch ended: Idle after Cancel, Up when
+    /// a delivery connected, Failed when none did and a row failed.
+    pub fn result(&self) -> Connection {
+        if self.canceled {
+            Connection::Idle
+        } else if self.ever_connected {
+            Connection::Up
+        } else if self.failed {
+            Connection::Failed
+        } else {
+            Connection::Idle
         }
     }
 

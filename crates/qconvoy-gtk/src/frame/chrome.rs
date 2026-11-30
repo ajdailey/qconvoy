@@ -1,5 +1,5 @@
 //! The window chrome both programs share: menu bar, actions, profile
-//! switcher, fingerprint and status bar.
+//! switcher, fingerprint and status bar with the connection indicator.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -12,6 +12,7 @@ use qconvoy_app::labels::{self, Control, Part};
 
 use super::icon_name;
 use crate::icons::Icons;
+use crate::indicator::Indicator;
 use crate::menus::{self, Actions};
 use crate::widgets::{describe, row};
 
@@ -33,9 +34,11 @@ pub struct Chrome {
     pub fingerprint: gtk4::Entry,
     /// The status line.
     pub status: gtk4::Label,
+    /// The connection indicator before the status line.
+    pub indicator: Rc<Indicator>,
     /// The new-warning marker.
     pub warning: gtk4::Button,
-    /// The status line and the marker.
+    /// The indicator, the status line and the marker.
     pub status_bar: gtk4::Box,
 }
 
@@ -82,7 +85,13 @@ impl Chrome {
         warning.set_tooltip_text(Some(catalog::NEW_WARNING_HINT));
         warning.set_visible(false);
         warning.add_css_class("flat");
-        let status_bar = row(&[status.upcast_ref(), warning.upcast_ref()]);
+        let indicator = Rc::new(Indicator::new(program));
+        let status_bar = row(&[
+            indicator.dot.upcast_ref(),
+            indicator.word.upcast_ref(),
+            status.upcast_ref(),
+            warning.upcast_ref(),
+        ]);
         Chrome {
             window,
             actions,
@@ -92,6 +101,7 @@ impl Chrome {
             profile_names,
             fingerprint,
             status,
+            indicator,
             warning,
             status_bar,
         }

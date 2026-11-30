@@ -33,6 +33,7 @@ use qconvoy_app::watchdog::{Breadcrumb, Probe};
 use crate::dispatch::{Wake, WinDispatcher};
 use crate::form::Look;
 use crate::icons::{self, Icons};
+use crate::indicator::Indicator;
 use crate::layout::Metrics;
 use crate::menus::{self, Commands};
 use crate::shell::Shell;
@@ -106,6 +107,10 @@ pub mod ids {
     pub const STATUS: u16 = 12;
     /// The fingerprint.
     pub const FINGERPRINT: u16 = 13;
+    /// The connection indicator's dot.
+    pub const DOT: u16 = 14;
+    /// The connection indicator's word.
+    pub const WORD: u16 = 15;
 }
 
 /// Fonts and metrics of the window at its DPI and zoom.
@@ -158,6 +163,8 @@ pub struct Frame<C: FrameController> {
     pub fingerprint: Hwnd,
     /// The status line.
     pub status: Hwnd,
+    /// The connection indicator before the status line.
+    pub indicator: Indicator,
     /// The new-warning marker.
     pub warning: Hwnd,
     /// The tooltips.
@@ -228,12 +235,14 @@ impl<C: FrameController> Frame<C> {
         let profiles = controls::create(window, Kind::Combo, ids::PROFILES, "");
         let fingerprint = controls::create(window, Kind::ReadOnly, ids::FINGERPRINT, "");
         fingerprint.subclass();
+        let indicator = Indicator::new(window, program, (ids::DOT, ids::WORD));
         let status = controls::create(window, Kind::Text, ids::STATUS, "");
         let warning = controls::create(window, Kind::Button, ids::WARNING, catalog::NEW_WARNING);
         warning.show(false);
+        let word = indicator.word;
         // The window font, as `Frame::add` gives every later control: a
         // control left on the system font draws its text large and bold.
-        for c in [profiles, fingerprint, status, warning] {
+        for c in [profiles, fingerprint, word, status, warning] {
             controls::set_font(c, &ui.font);
         }
         let tips = Tips::new(window);
@@ -246,13 +255,14 @@ impl<C: FrameController> Frame<C> {
             profiles,
             fingerprint,
             status,
+            indicator,
             warning,
             tips,
             ui: RefCell::new(ui),
             current,
             run: RefCell::new(None),
             on_rebuild: RefCell::new(None),
-            controls: RefCell::new(vec![profiles, fingerprint, status, warning]),
+            controls: RefCell::new(vec![profiles, fingerprint, word, status, warning]),
             headings: RefCell::new(Vec::new()),
             dialogs: RefCell::new(Vec::new()),
             manage: RefCell::new(None),

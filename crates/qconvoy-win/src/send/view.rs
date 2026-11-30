@@ -5,6 +5,7 @@
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 
+use qconvoy_app::connection::Connection;
 use qconvoy_app::enablement::{self, Enabled};
 use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::CommandId;
@@ -43,6 +44,12 @@ impl WindowView for WinSendView {
     fn set_status(&mut self, text: &str) {
         if let Some(app) = self.app() {
             app.frame.set_status(text);
+        }
+    }
+
+    fn set_connection(&mut self, state: Connection, announce: bool) {
+        if let Some(app) = self.app() {
+            app.frame.set_connection(state, announce);
         }
     }
 

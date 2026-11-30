@@ -17,6 +17,7 @@ use qconvoy_proto::key::Psk;
 
 use crate::base::{Base, BaseEvent, CloseReport, KeyInfo, ProfileAsk, Startup};
 use crate::catalog;
+use crate::connection::Connection;
 use crate::dispatch::Dispatcher;
 use crate::enablement::{Enabled, Shown};
 use crate::fields::SendFields;
@@ -164,6 +165,9 @@ pub struct SendController<V: SendView> {
     table: Table,
     batch: Option<Batch>,
     batch_gen: u64,
+    /// The indicator state between batches: the last batch's or Test
+    /// Connection's result, Pending while a test runs.
+    last_link: Connection,
     /// The cancelable operation in flight (an add or a test) and its
     /// generation; Cancel bumps the generation so its result is dropped.
     op: Option<Run>,
@@ -194,6 +198,7 @@ impl<V: SendView> SendController<V> {
             table: Table::default(),
             batch: None,
             batch_gen: 0,
+            last_link: Connection::Idle,
             op: None,
             op_gen: 0,
             orphans: Vec::new(),
@@ -243,8 +248,14 @@ impl<V: SendView> SendController<V> {
             SendMsg::Tested { seq, result } if seq == self.op_gen => {
                 self.op = None;
                 let text = match result {
-                    Ok(peer) => catalog::connected(&peer),
-                    Err(e) => catalog::connect_failed(&e),
+                    Ok(peer) => {
+                        self.last_link = Connection::Up;
+                        catalog::connected(&peer)
+                    }
+                    Err(e) => {
+                        self.last_link = Connection::Failed;
+                        catalog::connect_failed(&e)
+                    }
                 };
                 self.base.set_status(&mut self.view, text);
             }
@@ -265,7 +276,21 @@ impl<V: SendView> SendController<V> {
             | SendMsg::SessionEnded { .. } => {}
             SendMsg::CliExported(r) => self.cli_exported(r),
         }
+        let c = self.connection();
+        self.base.set_connection(&mut self.view, c, true);
         self.refresh();
+    }
+
+    /// The indicator state: a running batch is Idle once canceled, Up
+    /// while a delivery is sending and Pending while none is; otherwise the
+    /// last result.
+    pub fn connection(&self) -> Connection {
+        match &self.batch {
+            Some(b) if b.canceled => Connection::Idle,
+            Some(b) if b.connected => Connection::Up,
+            Some(_) => Connection::Pending,
+            None => self.last_link,
+        }
     }
 
     fn is_batch(&self, seq: u64) -> bool {
@@ -434,6 +459,8 @@ impl<V: SendView> SendController<V> {
 
 #[cfg(test)]
 mod command_tests;
+#[cfg(test)]
+mod connection_tests;
 #[cfg(test)]
 mod help_tests;
 #[cfg(test)]

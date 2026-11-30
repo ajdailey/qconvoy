@@ -7,7 +7,7 @@ use qconvoy_core::escape;
 use qconvoy_core::sender::{Item, ItemOutcome};
 
 use super::{RowView, SendController, actions};
-use crate::catalog;
+use crate::catalog::{self, Text};
 use crate::send::engine::Progress;
 use crate::send::table::{Row, RowId, RowState, Source};
 use crate::tasks::Site;
@@ -68,6 +68,8 @@ impl<V: SendView> SendController<V> {
     /// Renders busy, status and the enabled state of every control and
     /// command.
     pub(super) fn refresh(&mut self) {
+        let c = self.connection();
+        self.base.set_connection(&mut self.view, c, false);
         self.view.set_busy(self.base.busy());
         let controls = self.shown_controls.changes(self.controls());
         if !controls.is_empty() {
@@ -88,6 +90,10 @@ impl<V: SendView> SendController<V> {
     }
 
     pub(super) fn progress(&mut self, id: RowId, progress: Progress) {
+        if let Some(b) = &mut self.batch {
+            b.connected = matches!(progress, Progress::Done(_));
+            b.ever_connected |= b.connected;
+        }
         let Some((_, row)) = self.table.get_mut(id) else {
             return;
         };
@@ -113,6 +119,13 @@ impl<V: SendView> SendController<V> {
             let (_, text) = self.orphans.swap_remove(pos);
             self.remove_texts(text.into_iter().collect());
             return;
+        }
+        if let Some(b) = &mut self.batch {
+            match &outcome {
+                ItemOutcome::Landed { .. } => b.ever_connected = true,
+                ItemOutcome::Failed(_) | ItemOutcome::Unknown(_) => b.failed = true,
+                ItemOutcome::Canceled => {}
+            }
         }
         let (state, announce) = match outcome {
             ItemOutcome::Landed { name, earlier } => (RowState::Landed { name, earlier }, true),
@@ -147,7 +160,9 @@ impl<V: SendView> SendController<V> {
             None => false,
         };
         if ended {
-            self.batch = None;
+            if let Some(b) = self.batch.take() {
+                self.last_link = b.result();
+            }
             // Rows a canceled batch never claimed go back to Queued; rows
             // claimed but never finished are Canceled.
             let stranded: Vec<RowId> = self
@@ -218,6 +233,25 @@ impl<V: SendView> SendController<V> {
         if let Err(e) = started {
             self.base.fail(&mut self.view, e.to_string());
         }
+    }
+
+    /// Replaces the status line after a removal from a table of `before`
+    /// rows: the batch counts while one runs, else Ready over an empty
+    /// table or the number removed.
+    pub(super) fn removal_status(&mut self, before: usize) {
+        let gone = before.saturating_sub(self.table.rows().len());
+        if gone == 0 {
+            return;
+        }
+        if self.batch.is_some() {
+            return self.batch_status();
+        }
+        let text = if self.table.rows().is_empty() {
+            catalog::text(Text::Ready).to_string()
+        } else {
+            catalog::removed(gone)
+        };
+        self.base.set_status(&mut self.view, text);
     }
 
     /// Removes the rows at `indices` and renders the removal.

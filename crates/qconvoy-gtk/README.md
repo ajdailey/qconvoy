@@ -14,6 +14,7 @@ state and hold no domain state. On Windows and macOS the crate is empty.
 |---|---|
 | `frame` | `Frame`: what both windows share, every `WindowView` call, Manage Profiles and About requests, the ordered quit |
 | `frame::chrome` | `Chrome`: the window, menu bar, actions, profile switcher, fingerprint and status bar |
+| `indicator` | The connection indicator: the dot and the state word |
 | `frame::commands` | `handler`, the handler of every command, and the commands that act on the window |
 | `frame::startup` | The dispatcher, the controller's install, the watchdog start, `run` |
 | `send` | `qconvoy-send`: `App` over `SendController`, Queue Text |
@@ -181,7 +182,11 @@ width, and Send and Cancel another. Each table keeps at least `widgets::TABLE_MI
 height; `table::fit_columns_later` gives each column but the name column the
 width of its title or its `catalog::SAMPLE_*` cell, after the first frame and
 after each zoom. Dialog button rows put the default button last (Cancel OK, No Yes),
-per GNOME.
+per GNOME. The status row is the indicator's dot (a 16 px `Image` of a
+`MemoryTexture` holding the circle of `assets/icons/ui/dot.svg` in the
+state's color, drawn again at a theme switch; the same dot as an SVG texture
+did not load on the CI Linux coverage runner) and word (as wide as the program's widest state word), the message,
+and the new-warning marker.
 
 ## Send table
 
@@ -283,7 +288,11 @@ the text. Measured on GTK 4.14 with AT-SPI events: the Label, Log, Alert and
 Text Box roles carry the text, the Status role an empty name, and no label
 role emits a text event. Orca 46 speaks a name change only for the focused
 object (`default.onNameChanged`), so it does not speak the status line
-(measured against `qconvoy-send`, speech logged).
+(measured against `qconvoy-send`, speech logged). The connection indicator's
+word has the accessible label `catalog::connection_name` ("Receiver:
+Listening"), so every state change, announced or not, reaches AT-SPI the same
+way and Orca does not speak it either; this stays until the GTK floor
+reaches 4.14 (user, 2026-11-30). Its dot has the Presentation role.
 
 ## Long lists
 
@@ -339,6 +348,8 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `the_received_log_keeps_its_cap_and_its_menu` | 10,001 landings keep 10,000 rows with local time and sender; one row enables Show in Folder and Copy Path; the Menu key opens the menu below the focused row; Select All reaches the controller and prints its longest turn, which a release build fails past 100 ms; cells have a hover tooltip and no tooltip text; Delete removes a row |
 | `the_receiver_runs_and_the_ordered_quit_leaves_no_thread` | Receive starts a receiver on loopback and disables the fields; the quit is clean and leaves no worker, accept or landing thread |
 | `manage_profiles_renders_its_buttons_from_the_controller` | Manage Profiles enables its buttons from `manage_state` and owns the Rename dialog |
+| `the_indicator_shows_the_controller_state` | Receive stopped, listening in both themes, and stopped again; Send failing Test Connection to a closed port: the word, its tooltip and the color at the center of the dot's texture |
+| `no_button_mnemonic_matches_a_menu_bar_mnemonic` | In both programs no button or check button label underlines the mnemonic of a menu-bar menu or of another button; `every_command_has_a_handler_in_both_programs` and the Manage Profiles case check the same in each window they open |
 | `every_command_has_a_handler_in_both_programs` | Every keymap command of each program has its action; every command the frame runs opens its window or status line |
 | `the_ordered_quit_leaves_no_worker` | Quit closes cleanly, hides the window, ends every QConvoy worker thread and is idempotent |
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |

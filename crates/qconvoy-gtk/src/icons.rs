@@ -29,6 +29,7 @@ pub enum Icon {
     Remove,
     Reveal,
     Save,
+    Send,
     Stop,
 }
 
@@ -43,6 +44,7 @@ fn svg(icon: Icon) -> &'static str {
         Icon::Remove => include_str!("../../../assets/icons/ui/remove.svg"),
         Icon::Reveal => include_str!("../../../assets/icons/ui/reveal.svg"),
         Icon::Save => include_str!("../../../assets/icons/ui/save.svg"),
+        Icon::Send => include_str!("../../../assets/icons/ui/send.svg"),
         Icon::Stop => include_str!("../../../assets/icons/ui/stop.svg"),
     }
 }
@@ -162,6 +164,7 @@ mod tests {
             Icon::Remove,
             Icon::Reveal,
             Icon::Save,
+            Icon::Send,
             Icon::Stop,
         ] {
             for dark in [false, true] {

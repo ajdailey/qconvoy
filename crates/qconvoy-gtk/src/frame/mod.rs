@@ -27,6 +27,7 @@ use qconvoy_app::{CloseReport, logs};
 
 use crate::help::LogWindow;
 use crate::icons::Icons;
+use crate::indicator::Indicator;
 use crate::lifecycle::{self, Stop};
 use crate::menus::Actions;
 use crate::shell::Shell;
@@ -94,6 +95,8 @@ pub struct Frame<C: FrameController> {
     pub window: gtk4::ApplicationWindow,
     /// The status line.
     pub status: gtk4::Label,
+    /// The connection indicator.
+    pub indicator: Rc<Indicator>,
     /// The new-warning marker.
     pub warning: gtk4::Button,
     /// The profile switcher.
@@ -137,13 +140,19 @@ impl<C: FrameController> Frame<C> {
         run: Rc<dyn Fn(CommandId)>,
     ) -> Rc<Frame<C>> {
         let icons = Rc::clone(&chrome.icons);
-        let theme = ThemeFollow::new(move |dark| icons.reink(dark));
+        let indicator = Rc::clone(&chrome.indicator);
+        let theme = ThemeFollow::new(move |dark| {
+            icons.reink(dark);
+            indicator.redraw(dark);
+        });
         chrome.icons.reink(theme.dark());
+        chrome.indicator.redraw(theme.dark());
         Rc::new(Frame {
             program,
             shell: Shell::new(),
             window: chrome.window.clone(),
             status: chrome.status.clone(),
+            indicator: Rc::clone(&chrome.indicator),
             warning: chrome.warning.clone(),
             profiles: chrome.profiles.clone(),
             profile_names: chrome.profile_names.clone(),

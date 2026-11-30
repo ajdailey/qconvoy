@@ -182,6 +182,24 @@ fn moves_reorder_the_rows_and_announce_the_position() {
 }
 
 #[test]
+fn a_removal_replaces_the_add_count_and_the_move_announcement() {
+    let mut r = rig(false);
+    r.add(&["a", "b", "c"]);
+    assert_eq!(r.c.view().rec.status, "Added 3 files");
+    r.c.select(&[0]);
+    r.c.command(CommandId::MoveDown);
+    // A frontend shows the announcement on the status line.
+    r.c.view_mut().rec.status = "Moved to 2 of 3".into();
+    r.c.select(&[1]);
+    r.c.command(CommandId::RemoveSelected);
+    assert_eq!(r.c.view().rec.status, "Removed 1 file");
+    r.c.select(&[0, 1]);
+    r.c.command(CommandId::DeleteRows);
+    assert!(r.c.view().names().is_empty());
+    assert_eq!(r.c.view().rec.status, "Ready");
+}
+
+#[test]
 fn copy_details_and_show_in_folder_name_the_selected_row() {
     let mut r = rig(false);
     r.add(&["a", "b"]);

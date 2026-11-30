@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 
 use crate::about::About;
 use crate::catalog;
+use crate::connection::Connection;
 use crate::enablement::Enabled;
 use crate::fields::{ReceiveFields, SendFields};
 use crate::keymap::CommandId;
@@ -181,6 +182,9 @@ pub trait WindowView {
     fn set_busy(&mut self, busy: bool);
     /// The status line.
     fn set_status(&mut self, text: &str);
+    /// The connection indicator; with `announce`, a screen reader is told
+    /// the new state ([`catalog::connection_name`]).
+    fn set_connection(&mut self, state: Connection, announce: bool);
     /// The theme, applied at once.
     fn set_theme(&mut self, theme: Theme);
     /// The zoom in percent.

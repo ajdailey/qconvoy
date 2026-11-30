@@ -156,6 +156,7 @@ fn label(msg: &ReceiveMsg) -> &'static str {
         ReceiveMsg::Started { .. } => "msg-started",
         ReceiveMsg::Stopped { .. } => "msg-stopped",
         ReceiveMsg::Received(_) => "msg-received",
+        ReceiveMsg::Transfers => "msg-transfers",
     }
 }
 

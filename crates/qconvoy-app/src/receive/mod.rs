@@ -19,6 +19,7 @@ use qconvoy_core::workers::StillRunning;
 
 use crate::base::{Base, BaseEvent, CloseReport, KeyInfo, ProfileAsk, Startup};
 use crate::catalog::{self, Text};
+use crate::connection::Connection;
 use crate::dispatch::Dispatcher;
 use crate::enablement::{Enabled, Shown};
 use crate::fields::ReceiveFields;
@@ -86,6 +87,8 @@ pub enum ReceiveMsg {
     },
     /// A file landed.
     Received(Received),
+    /// The number of sessions receiving changed.
+    Transfers,
 }
 
 impl std::fmt::Debug for ReceiveMsg {
@@ -99,6 +102,7 @@ impl std::fmt::Debug for ReceiveMsg {
             ReceiveMsg::Started { .. } => "Started",
             ReceiveMsg::Stopped { .. } => "Stopped",
             ReceiveMsg::Received(_) => "Received",
+            ReceiveMsg::Transfers => "Transfers",
         };
         f.write_str(name)
     }
@@ -142,6 +146,8 @@ pub struct ReceiveController<V: ReceiveView> {
     time: Arc<dyn LocalTime>,
     state: State,
     run_gen: u64,
+    /// The last start failed; cleared by the next start or a profile switch.
+    failed: bool,
     /// Receive at Startup is waiting for the key.
     start_when_keyed: bool,
     log: ReceivedLog,
@@ -169,6 +175,7 @@ impl<V: ReceiveView> ReceiveController<V> {
             time,
             state: State::Stopped,
             run_gen: 0,
+            failed: false,
             start_when_keyed: false,
             log: ReceivedLog::default(),
             shown_controls: Shown::default(),
@@ -241,6 +248,8 @@ impl<V: ReceiveView> ReceiveController<V> {
                 if matches!(self.state, State::Stopping { seq: g } if g == seq) {
                     self.state = State::Stopped;
                     match result {
+                        // After a failed start the status keeps its reason.
+                        Ok(()) if self.failed => {}
                         Ok(()) => self
                             .base
                             .set_status(&mut self.view, catalog::text(Text::Stopped).into()),
@@ -251,8 +260,22 @@ impl<V: ReceiveView> ReceiveController<V> {
                 }
             }
             ReceiveMsg::Received(r) => self.received(r),
+            ReceiveMsg::Transfers => self.render_receiving(),
         }
+        let c = self.connection();
+        self.base.set_connection(&mut self.view, c, true);
         self.refresh();
+    }
+
+    /// The indicator state: Up while listening, Pending while starting,
+    /// Failed after a failed start, else Idle.
+    pub fn connection(&self) -> Connection {
+        match self.state {
+            State::Starting { .. } => Connection::Pending,
+            State::Running { .. } => Connection::Up,
+            State::Stopped | State::Stopping { .. } if self.failed => Connection::Failed,
+            State::Stopped | State::Stopping { .. } => Connection::Idle,
+        }
     }
 
     /// Applies the answer to the dialog `id`; an older dialog's answer is
@@ -444,6 +467,8 @@ impl<V: ReceiveView> ReceiveController<V> {
     }
 
     fn refresh(&mut self) {
+        let c = self.connection();
+        self.base.set_connection(&mut self.view, c, false);
         self.view.set_busy(self.base.busy());
         let controls = self.shown_controls.changes(self.controls());
         if !controls.is_empty() {

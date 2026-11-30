@@ -18,6 +18,9 @@ mod focus_cases;
 #[path = "gui/harness.rs"]
 mod harness;
 #[cfg(target_os = "linux")]
+#[path = "gui/indicator_cases.rs"]
+mod indicator_cases;
+#[cfg(target_os = "linux")]
 #[path = "gui/layout_cases.rs"]
 mod layout_cases;
 #[cfg(target_os = "linux")]

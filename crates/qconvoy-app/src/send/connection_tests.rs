@@ -1,0 +1,99 @@
+//! Controller tests of the Send connection indicator: Test Connection, a
+//! batch and Cancel, each transition with its announce flag.
+
+use std::sync::Arc;
+
+use qconvoy_core::sender::ItemOutcome;
+
+use super::tests::{Rig, bare_with, rig};
+use crate::connection::Connection::{self, Failed, Idle, Pending, Up};
+use crate::keymap::CommandId;
+use crate::testkit::{FakeEngine, key_file};
+
+/// The indicator states shown since `from`, with their announce flags.
+fn shown(r: &Rig, from: usize) -> Vec<(Connection, bool)> {
+    r.c.view().rec.connection[from..].to_vec()
+}
+
+fn rig_with(edit: impl FnOnce(&mut FakeEngine)) -> Rig {
+    let mut engine = Arc::try_unwrap(FakeEngine::new(true))
+        .ok()
+        .expect("one owner");
+    edit(&mut engine);
+    let mut r = bare_with(Arc::new(engine), |_| {});
+    let (key, _) = key_file(r.dir.path());
+    r.c.set_host("receiver.example.test");
+    r.c.set_key_file(Some(key));
+    r.settle();
+    r
+}
+
+#[test]
+fn the_indicator_starts_idle_and_a_test_shows_its_result() {
+    let mut r = rig(true);
+    assert_eq!(shown(&r, 0), [(Idle, false)]);
+    r.c.command(CommandId::TestConnection);
+    assert_eq!(shown(&r, 1), [(Pending, false)]);
+    r.engine.release();
+    r.settle();
+    assert_eq!(shown(&r, 2), [(Up, true)]);
+
+    let mut r = rig_with(|e| e.test_result = Err("connection refused".into()));
+    r.c.command(CommandId::TestConnection);
+    r.engine.release();
+    r.settle();
+    assert_eq!(shown(&r, 1), [(Pending, false), (Failed, true)]);
+}
+
+#[test]
+fn cancel_of_a_test_is_idle() {
+    let mut r = rig(true);
+    r.c.command(CommandId::TestConnection);
+    r.c.command(CommandId::Cancel);
+    r.settle();
+    assert_eq!(shown(&r, 1), [(Pending, false), (Idle, false)]);
+}
+
+#[test]
+fn a_batch_is_pending_then_up_and_keeps_up_after_it_ends() {
+    let mut r = rig(true);
+    r.c.set_sessions(1);
+    r.add(&["a", "b"]);
+    let from = r.c.view().rec.connection.len();
+    r.c.command(CommandId::Send);
+    assert_eq!(r.c.connection(), Pending);
+    r.until(|c| c.connection() == Up);
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    r.settle();
+    assert_eq!(shown(&r, from), [(Pending, false), (Up, true)]);
+}
+
+#[test]
+fn a_canceled_batch_is_idle() {
+    let mut r = rig(true);
+    r.add(&["a"]);
+    let from = r.c.view().rec.connection.len();
+    r.c.command(CommandId::Send);
+    r.until(|c| c.connection() == Up);
+    r.c.command(CommandId::Cancel);
+    r.until(|c| c.batch.is_none());
+    assert_eq!(
+        shown(&r, from),
+        [(Pending, false), (Up, true), (Idle, false)]
+    );
+}
+
+#[test]
+fn a_batch_that_never_connects_and_fails_is_failed() {
+    let mut r = rig_with(|e| {
+        e.connects = false;
+        e.outcome = |_| ItemOutcome::Failed("connection refused".into());
+    });
+    r.add(&["a"]);
+    let from = r.c.view().rec.connection.len();
+    r.c.command(CommandId::Send);
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    assert_eq!(shown(&r, from), [(Pending, false), (Failed, true)]);
+}

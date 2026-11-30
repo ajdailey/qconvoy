@@ -15,6 +15,7 @@ use qconvoy_proto::key::Psk;
 
 use crate::about::Runtime;
 use crate::catalog::{self, Text};
+use crate::connection::Connection;
 use crate::fields::Fields;
 use crate::flush::Flush;
 use crate::keymap::{CommandId, Program};
@@ -158,6 +159,8 @@ pub struct Base<M: Send + 'static, F: Fields, P> {
     /// Generation of the key read; a result of an older read is dropped.
     pub key_gen: u64,
     pub status: String,
+    /// The indicator state the view shows; `None` before the first render.
+    shown_connection: Option<Connection>,
     pub fetch: Arc<dyn Fetch>,
     pub install: Install,
     pub runtime: Runtime,
@@ -224,6 +227,7 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             key: None,
             key_gen: 0,
             status: catalog::text(Text::Ready).to_string(),
+            shown_connection: None,
             fetch: startup.fetch,
             install: startup.install,
             runtime: startup.runtime,
@@ -280,6 +284,15 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
     pub fn set_status(&mut self, view: &mut dyn WindowView, text: String) {
         view.set_status(&text);
         self.status = text;
+    }
+
+    /// Shows `state` on the indicator when it changed; `announce` for a
+    /// change the operator did not start.
+    pub fn set_connection(&mut self, view: &mut dyn WindowView, state: Connection, announce: bool) {
+        if self.shown_connection != Some(state) {
+            view.set_connection(state, announce && self.shown_connection.is_some());
+            self.shown_connection = Some(state);
+        }
     }
 
     /// Logs `text` as a warning and shows it on the status line.

@@ -274,3 +274,29 @@ pub fn send_rows(dir: &Path, names: &[&str]) -> Vec<(Item, u64, Source)> {
 pub fn row_names(app: &send::App) -> Vec<String> {
     app.rows.borrow().iter().map(|r| r.name.clone()).collect()
 }
+
+/// The text and mnemonic of each button and check box of `window`.
+pub fn button_mnemonics(window: qconvoy_win::sys::Hwnd) -> Vec<(String, char)> {
+    window
+        .children()
+        .into_iter()
+        .filter(|c| c.class() == "Button")
+        .filter_map(|c| {
+            let text = c.text();
+            qconvoy_app::keymap::mnemonic(&text).map(|m| (text, m))
+        })
+        .collect()
+}
+
+/// Fails when two buttons or check boxes of `window` share a mnemonic:
+/// Alt and the letter would then move the focus between them instead of
+/// pressing one.
+pub fn assert_unique_mnemonics(window: qconvoy_win::sys::Hwnd, what: &str) {
+    let mut seen: Vec<(String, char)> = Vec::new();
+    for (text, m) in button_mnemonics(window) {
+        if let Some((other, _)) = seen.iter().find(|(_, s)| *s == m) {
+            panic!("{what}: {text} and {other} share {m}");
+        }
+        seen.push((text, m));
+    }
+}

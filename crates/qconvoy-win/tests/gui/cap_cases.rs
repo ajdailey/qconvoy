@@ -1,18 +1,30 @@
-//! The Win32 Send table at its row cap: each change at 100,000 rows, timed.
-//! `scripts/slow-tests.sh` runs it in a release build on Windows.
+//! The Win32 Send table at its row cap: each change at 100,000 rows, timed,
+//! and Add Folder of 100,000 files with the loop's answer time measured.
+//! `scripts/slow-tests.sh` runs both in a release build on Windows.
 
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::send::{ADD_CHUNK, Add, MAX_ROWS, SendMsg};
+use qconvoy_app::watchdog::BUDGET;
+use qconvoy_core::workers::Workers;
 use qconvoy_win::sys::{controls, rows, theme};
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 1] = [(
-    "the_send_table_at_its_row_cap_keeps_the_task_bound",
-    the_send_table_at_its_row_cap_keeps_the_task_bound,
-)];
+pub const CASES: [(&str, fn()); 2] = [
+    (
+        "the_send_table_at_its_row_cap_keeps_the_task_bound",
+        the_send_table_at_its_row_cap_keeps_the_task_bound,
+    ),
+    (
+        "add_folder_at_the_row_cap_keeps_the_loop_answering",
+        add_folder_at_the_row_cap_keeps_the_loop_answering,
+    ),
+];
 
 /// Times `f` on the UI thread; the bound is asserted in a release build,
 /// since the debug build of the workspace crates is not optimized.
@@ -137,4 +149,111 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     if !cfg!(debug_assertions) {
         assert!(s.is_empty(), "{s:#?}");
     }
+}
+
+/// What the samplers saw while the UI thread ran.
+#[derive(Default)]
+struct Seen {
+    /// The longest answer times, each with when it began.
+    gaps: Vec<(Duration, Duration)>,
+    /// Each UI task label and the longest it was seen open.
+    tasks: BTreeMap<&'static str, Duration>,
+}
+
+/// Add Folder of [`MAX_ROWS`] files through the controller's add path, from
+/// the chooser's answer on. One thread sends `WM_NULL` and times each
+/// answer: the gap in which the UI thread reads no message. Another samples
+/// the watchdog's breadcrumb every 2 ms for the longest each task ran.
+fn add_folder_at_the_row_cap_keeps_the_loop_answering() {
+    if cfg!(debug_assertions) {
+        println!("  skipped: scripts/slow-tests.sh measures it in a release build");
+        return;
+    }
+    let f = send_fixture("send-add-folder");
+    let src = f.dir.path().join("many");
+    std::fs::create_dir(&src).unwrap();
+    let t = Instant::now();
+    for i in 0..MAX_ROWS {
+        std::fs::File::create(src.join(format!("f{i:06}.txt"))).unwrap();
+    }
+    println!(
+        "  {MAX_ROWS} files written in {} ms",
+        t.elapsed().as_millis()
+    );
+    let (app, table) = (&f.app, f.app.w.table);
+    let before = stalls().len();
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let start = Instant::now();
+    let workers = Workers::new();
+    {
+        let (seen, stop, window) = (Arc::clone(&seen), Arc::clone(&stop), app.frame.window);
+        workers
+            .spawn("test-pinger", move |_| {
+                while !stop.load(Ordering::Acquire) {
+                    let at = start.elapsed();
+                    let took = window
+                        .answer_time(Duration::from_secs(30))
+                        .unwrap_or(Duration::from_secs(30));
+                    let mut s = seen.lock().unwrap();
+                    s.gaps.push((took, at));
+                    s.gaps.sort_by(|a, b| b.cmp(a));
+                    s.gaps.truncate(5);
+                    drop(s);
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            })
+            .unwrap();
+    }
+    {
+        let (seen, stop, crumbs) = (
+            Arc::clone(&seen),
+            Arc::clone(&stop),
+            app.frame.shell.crumbs(),
+        );
+        workers
+            .spawn("test-sampler", move |_| {
+                while !stop.load(Ordering::Acquire) {
+                    for (label, open) in crumbs.trail().open {
+                        let mut s = seen.lock().unwrap();
+                        let max = s.tasks.entry(label).or_default();
+                        *max = (*max).max(open);
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            })
+            .unwrap();
+    }
+    app.frame
+        .shell
+        .with("test-add-folder", |c| c.add_paths(vec![src.clone()], None));
+    let done = pump_until(Duration::from_secs(300), || rows::count(table) == MAX_ROWS);
+    let total = start.elapsed();
+    // The pinger's last send is answered while the loop pumps.
+    stop.store(true, Ordering::Release);
+    pump(Duration::from_millis(200));
+    workers.close(Duration::from_secs(10)).unwrap();
+    assert!(
+        done,
+        "{} rows after {} ms",
+        rows::count(table),
+        total.as_millis()
+    );
+    println!("  rows after {} ms", total.as_millis());
+    let seen = seen.lock().unwrap();
+    for (took, at) in &seen.gaps {
+        println!(
+            "  answer took {} ms at {} ms",
+            took.as_millis(),
+            at.as_millis()
+        );
+    }
+    for (label, open) in &seen.tasks {
+        println!("  task {label}: longest seen {} ms", open.as_millis());
+    }
+    let s: Vec<String> = stalls().into_iter().skip(before).collect();
+    println!("  UI tasks past the bound: {s:#?}");
+    assert!(s.is_empty(), "{s:#?}");
+    let longest = seen.gaps.first().map_or(Duration::ZERO, |g| g.0);
+    assert!(longest < BUDGET, "the loop answered after {longest:?}");
 }

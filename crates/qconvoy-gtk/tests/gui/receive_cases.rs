@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use gtk4::gio;
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use qconvoy_app::catalog;
 use qconvoy_app::enablement::Reason;
 use qconvoy_app::fields::ReceiveFields;
@@ -36,7 +36,7 @@ thread_local! {
 }
 
 pub struct Fixture {
-    dir: TempDir,
+    pub dir: TempDir,
     pub app: Rc<App>,
 }
 
@@ -64,7 +64,7 @@ impl Drop for Fixture {
 }
 
 /// A key file with a fixed test key.
-fn key_file(dir: &Path) -> PathBuf {
+pub fn key_file(dir: &Path) -> PathBuf {
     let path = dir.join("test.key");
     qconvoy_core::keyfile::write_key_file(&path, &Psk::from_bytes([0x5a; 32])).unwrap();
     path
@@ -300,7 +300,7 @@ pub fn the_received_log_keeps_its_cap_and_its_menu() {
 
 /// A free loopback port; the controller takes no port 0, so the test binds
 /// port 0 once to find one.
-fn free_port() -> u16 {
+pub fn free_port() -> u16 {
     let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     l.local_addr().unwrap().port()
 }
@@ -377,8 +377,92 @@ fn runs(window: &gtk4::ApplicationWindow, status: &gtk4::Label, id: CommandId) {
         let shown = toplevel(title).unwrap();
         assert!(find_label(shown.upcast_ref(), "Close").is_some());
     }
+    assert_unique_mnemonics(toplevel(title).unwrap().upcast_ref(), title);
     toplevel(title).unwrap().close();
     pump(Duration::from_millis(20));
+}
+
+/// The mnemonic letters of the menu bar of `program`.
+fn bar_mnemonics(program: Program) -> Vec<char> {
+    let bar = qconvoy_gtk::menus::menubar(program);
+    (0..bar.n_items())
+        .filter_map(|i| {
+            bar.item_attribute_value(i, "label", Some(glib::VariantTy::STRING))
+                .and_then(|v| v.get::<String>())
+        })
+        .filter_map(|label| {
+            let mut chars = label.chars();
+            while let Some(c) = chars.next() {
+                if c == '_' {
+                    return chars.next().map(|m| m.to_ascii_lowercase());
+                }
+            }
+            None
+        })
+        .collect()
+}
+
+/// The label text and mnemonic of each button and check button under
+/// `window` whose label underlines one; `None` when `window` has no button.
+fn button_mnemonics(window: &gtk4::Widget) -> Option<Vec<(String, char)>> {
+    let mut all = Vec::new();
+    descendants(window, &mut all);
+    let buttons: Vec<gtk4::Widget> = all
+        .into_iter()
+        .filter(|w| w.is::<gtk4::Button>() || w.is::<gtk4::CheckButton>())
+        .collect();
+    if buttons.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for b in buttons {
+        let mut inner = Vec::new();
+        descendants(&b, &mut inner);
+        for label in inner.iter().filter_map(|w| w.downcast_ref::<gtk4::Label>()) {
+            if let Some(m) = label
+                .uses_underline()
+                .then(|| label.mnemonic_keyval().to_unicode())
+                .flatten()
+            {
+                out.push((label.label().to_string(), m.to_ascii_lowercase()));
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Fails when two buttons under `window` share a mnemonic.
+pub fn assert_unique_mnemonics(window: &gtk4::Widget, what: &str) {
+    let mut seen: Vec<(String, char)> = Vec::new();
+    for (text, m) in button_mnemonics(window).unwrap_or_default() {
+        if let Some((other, _)) = seen.iter().find(|(_, s)| *s == m) {
+            panic!("{what}: {text} and {other} share {m}");
+        }
+        seen.push((text, m));
+    }
+}
+
+/// Fails when a button or check button under `window` has the mnemonic of
+/// a menu-bar menu, which Alt and that letter would press instead, or of
+/// another button.
+fn button_mnemonics_clear_of_the_bar(window: &gtk4::Widget, program: Program) {
+    let bar = bar_mnemonics(program);
+    assert_eq!(bar.len(), 4, "{bar:?}");
+    let buttons = button_mnemonics(window).expect("the window has buttons");
+    for (text, m) in buttons {
+        assert!(
+            !bar.contains(&m),
+            "button {text} shares {m} with the menu bar"
+        );
+    }
+    assert_unique_mnemonics(window, &format!("{program:?}"));
+}
+
+pub fn no_button_mnemonic_matches_a_menu_bar_mnemonic() {
+    let f = fixture("recv-mnemonics");
+    button_mnemonics_clear_of_the_bar(f.app.frame.window.upcast_ref(), Program::Receive);
+    let s = super::send_cases::fixture("send-mnemonics");
+    button_mnemonics_clear_of_the_bar(s.app.frame.window.upcast_ref(), Program::Send);
 }
 
 pub fn every_command_has_a_handler_in_both_programs() {
@@ -428,6 +512,8 @@ pub fn manage_profiles_renders_its_buttons_from_the_controller() {
     .is_some()));
     let rename = toplevel("Rename Profile").unwrap();
     assert_eq!(rename.transient_for().as_ref(), Some(&w));
+    assert_unique_mnemonics(rename.upcast_ref(), "Rename Profile");
+    assert_unique_mnemonics(w.upcast_ref(), catalog::MANAGE_TITLE);
     rename.close();
     w.close();
     pump(Duration::from_millis(20));

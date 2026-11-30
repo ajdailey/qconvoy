@@ -1,6 +1,7 @@
-//! Win32 cases of the shared window code: sizes within the work area,
-//! menu states, tooltips over disabled controls, Manage Profiles with no
-//! profile, accessible names and Tab stops.
+//! Win32 cases of the shared window code: button mnemonics clear of the
+//! menu bar, sizes within the work area, menu states, tooltips over
+//! disabled controls, Manage Profiles with no profile, accessible names and
+//! Tab stops.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,17 +9,22 @@ use std::time::Duration;
 use qconvoy_app::catalog;
 use qconvoy_app::enablement::Reason;
 use qconvoy_app::fields::SendFields;
-use qconvoy_app::keymap::{CommandId, Program};
+use qconvoy_app::keymap::{self, CommandId, Program};
 use qconvoy_app::labels::{self, Control, Part};
 use qconvoy_app::prefs::{Theme, WindowSize};
 use qconvoy_app::receive::ReceiveControl;
 use qconvoy_app::send::SendControl;
 use qconvoy_win::menus::{self, Commands};
+use qconvoy_win::sys::menu::Menu;
 use qconvoy_win::sys::{Hwnd, Rect, controls, theme, window};
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 6] = [
+pub const CASES: [(&str, fn()); 7] = [
+    (
+        "no_button_mnemonic_matches_a_menu_bar_mnemonic",
+        no_button_mnemonic_matches_a_menu_bar_mnemonic,
+    ),
     (
         "windows_and_dialogs_fit_the_work_area",
         windows_and_dialogs_fit_the_work_area,
@@ -268,4 +274,33 @@ fn the_fingerprint_is_a_tab_stop() {
         at = window::next_tab_stop(frame.window, at);
     }
     assert_eq!(at, fp, "Tab from Browse does not reach the fingerprint");
+}
+
+/// The mnemonics of a window's buttons and check boxes against its menu
+/// bar's and each other's: a button that shares one with a menu takes Alt
+/// and the letter from it.
+fn button_mnemonics_clear_of_the_bar(window: Hwnd, what: &str) {
+    let bar: Vec<char> = Menu::of(window)
+        .unwrap()
+        .items()
+        .iter()
+        .filter_map(|i| keymap::mnemonic(&i.text))
+        .collect();
+    assert_eq!(bar.len(), 4, "{bar:?}");
+    let buttons = button_mnemonics(window);
+    assert!(!buttons.is_empty());
+    assert_unique_mnemonics(window, what);
+    for (text, m) in buttons {
+        assert!(
+            !bar.contains(&m),
+            "button {text} shares {m} with the menu bar"
+        );
+    }
+}
+
+fn no_button_mnemonic_matches_a_menu_bar_mnemonic() {
+    let f = fixture("mnemonics");
+    button_mnemonics_clear_of_the_bar(f.app.frame.window, "Receive");
+    let s = send_fixture("send-mnemonics");
+    button_mnemonics_clear_of_the_bar(s.app.frame.window, "Send");
 }

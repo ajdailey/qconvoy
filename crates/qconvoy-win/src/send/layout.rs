@@ -218,24 +218,7 @@ impl Widgets {
             m.line,
             m.gap,
         );
-        let warn_w = m.button(win, font, catalog::NEW_WARNING, false);
-        layout::row(
-            &[
-                (frame.status, Width::Fill),
-                (frame.warning, Width::Fixed(warn_w)),
-            ],
-            x,
-            status_y,
-            inner,
-            m.line,
-            m.gap,
-        );
-        let r = frame.status.rect_in(win);
-        frame.status.place(Rect {
-            y: r.y.saturating_add((m.line.saturating_sub(m.text)) / 2),
-            h: m.text.saturating_add(2),
-            ..r
-        });
+        frame.place_status_row(x, status_y, inner, m.line);
         frame.tips.moved_all();
     }
 

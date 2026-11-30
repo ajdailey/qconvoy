@@ -87,7 +87,8 @@ pub(super) fn run(
     };
     d.serve(token);
     if d.admitted {
-        ctx.sessions.fetch_sub(1, Ordering::SeqCst);
+        let before = ctx.sessions.fetch_sub(1, Ordering::SeqCst);
+        ctx.transfers_changed(before.saturating_sub(1));
     }
     debug!("{peer}: session {no} ended");
     d.conn.finish();
@@ -163,13 +164,16 @@ impl Driver<'_> {
                 }
                 ReceiverOutput::Authenticated => {
                     let max = self.ctx.max_sessions;
-                    self.admitted = self
-                        .ctx
-                        .sessions
-                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                            (n < max).then(|| n.saturating_add(1))
-                        })
-                        .is_ok();
+                    let admitted =
+                        self.ctx
+                            .sessions
+                            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                                (n < max).then(|| n.saturating_add(1))
+                            });
+                    self.admitted = admitted.is_ok();
+                    if let Ok(before) = admitted {
+                        self.ctx.transfers_changed(before.saturating_add(1));
+                    }
                     self.session.admit(self.admitted)
                 }
                 ReceiverOutput::Act(action) => self.act(action),

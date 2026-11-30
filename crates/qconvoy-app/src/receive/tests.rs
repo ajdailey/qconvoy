@@ -268,3 +268,54 @@ fn generate_and_export_key_write_owner_only_files() {
         "an existing file is not replaced"
     );
 }
+
+#[test]
+fn the_indicator_follows_start_stop_and_a_failed_start() {
+    use crate::connection::Connection::{Failed, Idle, Pending, Up};
+    let mut r = rig();
+    assert_eq!(r.c.view().rec.connection, [(Idle, false)]);
+    r.c.command(CommandId::Receive);
+    r.settle();
+    r.c.command(CommandId::Stop);
+    r.settle();
+    assert_eq!(
+        r.c.view().rec.connection[1..],
+        [(Pending, false), (Up, true), (Idle, false)]
+    );
+    r.engine.fail.store(true, Ordering::SeqCst);
+    r.c.command(CommandId::Receive);
+    r.settle();
+    assert_eq!(
+        r.c.view().rec.connection[4..],
+        [(Pending, false), (Failed, true)]
+    );
+    assert_eq!(r.c.view().rec.status, "bind failed");
+    r.engine.fail.store(false, Ordering::SeqCst);
+    // The failed start's run closes on a worker; Receive waits for it.
+    pump(&r.d, &mut r.c, ReceiveController::handle, |c| {
+        c.view().controls[&ReceiveControl::Receive].is_ok()
+    });
+    r.c.command(CommandId::Receive);
+    r.settle();
+    assert_eq!(
+        r.c.view().rec.connection[6..],
+        [(Pending, false), (Up, true)]
+    );
+}
+
+#[test]
+fn the_receiving_count_follows_each_session_change() {
+    let mut r = rig();
+    r.c.command(CommandId::Receive);
+    r.settle();
+    let address = r.c.address().unwrap().to_string();
+    r.engine.set_transfers(2);
+    r.landed("a.txt", None);
+    r.settle();
+    assert_eq!(r.c.view().rec.status, catalog::receiving(&address, 2));
+    // The sessions end with no file landing after them.
+    r.engine.set_transfers(1);
+    r.engine.set_transfers(0);
+    r.settle();
+    assert_eq!(r.c.view().rec.status, catalog::receiving(&address, 0));
+}

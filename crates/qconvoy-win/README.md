@@ -25,6 +25,7 @@ module, and add only their own controls.
 | `dispatch` | `WinDispatcher`, the path from a worker to the UI thread |
 | `menus` | The menu bar, context menus and accelerators from the keymap |
 | `icons` | UI icons inked for the theme; the program icons |
+| `indicator` | The connection indicator: the dot and the state word |
 | `theme` | Light, Dark and System: colors, control themes, the live switch |
 | `layout` | Row layout sized from the font |
 | `focus` | The focus handoff when a render disables the focused control |
@@ -251,9 +252,13 @@ Path and Remove from Log at the left and Receive and Stop, one width, at the
 right, with
 the no-Open hint between them shown only where it fits. Narrower than the
 two button groups, as at 150 % zoom on a 1024 px screen, Receive and Stop
-take a row of their own below. Send's Send and Cancel are one width too. The status row below holds the message and
-the new-warning marker. A window's minimum size never exceeds its monitor's
-work area.
+take a row of their own below. Send's Send and Cancel are one width too. The status row below
+(`Frame::place_status_row`) holds the connection indicator, the message and
+the new-warning marker. The indicator's dot is an image static of
+`assets/icons/ui/dot.svg` in the state's color at the text height, drawn
+again at a switch, a zoom or a DPI change; its word is a label as wide as the
+program's widest state word, so the message does not move. A window's
+minimum size never exceeds its monitor's work area.
 
 `form::Dialog::lay` places a dialog's rows: a row with a spacer is the
 button row, two gaps below the content and right-aligned, affirmative button
@@ -298,7 +303,10 @@ pointer over a disabled control; every layout moves every rectangle tool,
 since a stale one shows a neighbor's tip over a disabled control. The
 staging reset button's tip is the hint, the staging field's disabled reason
 or "The default staging folder is in use". An announcement sets the status line and
-raises `UiaRaiseNotificationEvent` on it.
+raises `UiaRaiseNotificationEvent` on it. The indicator's word is named
+`catalog::connection_name` ("Receiver: Listening") through
+`IAccPropServices`, and a change the controller announces raises the same
+notification with that name on the word, leaving the status line as it is.
 
 ## Ordered quit
 
@@ -326,6 +334,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | Case | Checks |
 |---|---|
 | `about_opens_inside_the_task_bound` | Runs first, twice: renders the program icon, opens a dialog with a link, memo and button, and opens About, printing the time of each |
+| `no_button_mnemonic_matches_a_menu_bar_mnemonic` | In both programs no button or check box has the mnemonic of File, Edit, View or Help, which Alt and the letter would otherwise press, or of another button; `every_window_and_dialog_keeps_the_layout_rules` checks the same among each dialog's buttons |
 | `menus_and_accelerators_cover_the_keymap` | Every keymap command has its menu item, text and id; every window-scope key is one accelerator, clipboard and table keys are not; table keys resolve to their commands; mnemonics are unique per menu |
 | `icons_render_on_menus_and_buttons` | Every menu item has a bitmap; a UI icon and the program icon render with ink |
 | `the_theme_chosen_at_start_applies` | Dark, Light and System set the title bar and the radio item |
@@ -370,6 +379,8 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `no_send_task_passed_its_bound` | No UI task of the Send cases logged a stall past 100 ms |
 | `receive_and_stop_hand_the_focus_to_each_other`, `send_and_cancel_hand_the_focus_to_each_other` | Space on a focused Receive, Stop, Send or Cancel, posted through the loop: the focus ends on the other button; after Cancel, with nothing queued, on an enabled Tab stop, then on Send once a new row enables it |
 | `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add (first chunk, then the rest), Select All, the selection report, Move to Bottom, Move to Top, Move Down, a drag, cell text, a switch each way, Remove and Remove of every row each print their time, then every UI task past 100 ms; a release build fails on either. `scripts/slow-tests.sh` runs it in release on Windows |
+| `add_folder_at_the_row_cap_keeps_the_loop_answering` | Release build only (`scripts/slow-tests.sh`): Add Folder of 100,000 files from the chooser's answer on, while one thread times the window's answer to `WM_NULL` and another samples the breadcrumb every 2 ms; prints the five longest answers and each task's longest sampled time, and fails on a stall or an answer at 100 ms or more |
+| `the_indicator_shows_the_controller_state` | Receive stopped, listening in Light and Dark, and stopped again; Send failing Test Connection to a closed port: the word, its UI Automation name and the dot's color at its center in `WM_PRINT` pixels |
 
 Not covered by a test: real key and pointer input (a real row drag, an
 Explorer drag, edge scroll), the choosers, the dark look on screen

@@ -22,6 +22,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `receive::log` | The Received log ring of 10,000 rows |
 | `receive::engine` | `ReceiveEngine`; `CoreReceive` over `qconvoy_core::receiver` |
 | `view` | `WindowView`, `SendView`, `ReceiveView`, dialogs (`Ask`, `Answer`) and requests |
+| `connection` | `Connection`, the connection indicator's state, and its dot colors |
 | `tasks` | `Tasks`, the one start path for workers, the busy count and `Site`, the start-site table |
 | `dispatch` | `Dispatcher`, the path from a worker to the UI thread; `ManualDispatcher` for tests |
 | `watchdog` | `Runner` (task timing, caught panics), `Breadcrumb`, `Probe` and the watchdog thread |
@@ -100,7 +101,9 @@ table order, and each free session (1 to 4) takes the topmost one. Move Up,
 Move Down, Move to Top, Move to Bottom and a drag are model operations on the
 selection; a row in transfer moves in the table and keeps its transfer.
 Remove Selected skips rows in transfer; Delete removes them too and cancels
-their delivery first. Neither deletes a source file.
+their delivery first. Neither deletes a source file. Either sets the status
+line to the number removed, Ready over an empty table, or the batch counts
+while a batch runs.
 
 | Row state | Set when |
 |---|---|
@@ -145,7 +148,11 @@ The receiver runs on its own `Run`. Receive binds and starts it on a worker;
 Stop closes the run on a worker within 10 s. Address, port, folders and key
 are disabled while it runs. Switching profile stops the receiver, and asks
 first while `Receiver::transfers` is above zero. With Receive at Startup on,
-the receiver starts once the key is read.
+the receiver starts once the key is read. The status line's count of sessions
+receiving is read again at each landing and at each `ReceiveMsg::Transfers`,
+which `Receiver::watch_transfers` posts when a session is admitted or ends,
+so the count returns to 0 when a sender goes away. After a failed start the
+status line keeps the reason.
 
 The Received log keeps the newest 10,000 rows in id order, so selecting and
 finding a row is a binary search. Landed names are escaped before
@@ -156,6 +163,26 @@ view carries out; the controller never opens a received file.
 
 Generate Key and Export Key write owner-only files and never replace an
 existing file, even after a chooser confirmed the replacement.
+
+## Connection indicator
+
+Each controller computes a `Connection` after every change and passes it to
+`WindowView::set_connection` when it differs from the one shown. A change
+applied from a worker result is announced; a change from the operator's own
+input (Receive, Stop, Send, Test Connection, Cancel) is not.
+
+| State | Dot | Send | Receive |
+|---|---|---|---|
+| `Idle` | grey | nothing tried yet, or the last test or batch canceled | stopped or stopping |
+| `Pending` | amber | Test Connection running; a batch whose last delivery progress was a retry, or none yet | starting |
+| `Up` | green | a batch delivery sending bytes; afterwards a test that connected, or a batch that sent bytes or landed a row | listening |
+| `Failed` | red | the last test failed, or a batch ended with a failed row and never connected | the last start failed (port in use, unusable folder) |
+
+A batch that connected stays `Up` after it ends even when rows failed; the
+status line carries the counts. `Connection::rgb` gives each dot color for
+Light and Dark, at least 3:1 against both frontends' window backgrounds
+(unit test). The word, accessible name and tooltip come from
+`catalog::connection_word`, `connection_name` and `connection_hint`.
 
 ## Settings and profiles
 
@@ -303,7 +330,9 @@ cancel and delete during a transfer, the profile commands (save, rename,
 delete, export, import, the full list), key entry and Show Key, the choosers,
 Text tab file cleanup, the Received log cap, the profile and settings file
 rules and keymap uniqueness, the palette filter, every control's name and
-tooltip, the watchdog's stall, panic and probe cases on a fake clock, the
+tooltip, the connection indicator per transition with its announce flag, the
+receiving count after the sessions end, the status line after a removal, the
+watchdog's stall, panic and probe cases on a fake clock, the
 coalesced writer, the release parser and version order, and the update dialog
 over a fake `Fetch`. `lifecycle_tests` closes each controller right after
 starting each operation, runs a seeded random sequence of actions before a

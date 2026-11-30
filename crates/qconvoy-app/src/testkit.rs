@@ -18,12 +18,13 @@ use qconvoy_core::settings::{Mode, Settings};
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::key::Psk;
 
+use crate::connection::Connection;
 use crate::dispatch::ManualDispatcher;
 use crate::enablement::Enabled;
 use crate::fields::{Fields, ReceiveFields, SendFields};
 use crate::keymap::CommandId;
 use crate::prefs::Theme;
-use crate::receive::engine::{OnReceived, ReceiveEngine, Started};
+use crate::receive::engine::{OnReceived, OnTransfers, ReceiveEngine, Started};
 use crate::receive::{LocalTime, ReceiveControl, ReceivedRow};
 use crate::send::engine::{Delivery, OnProgress, Progress, SendEngine};
 use crate::send::{RowView, SendControl, change};
@@ -138,6 +139,8 @@ pub struct Recorder {
     guard: Guard,
     pub busy: bool,
     pub status: String,
+    /// Each indicator state shown, with its announce flag.
+    pub connection: Vec<(Connection, bool)>,
     pub theme: Option<Theme>,
     pub zoom: u16,
     pub profiles: (Vec<String>, Option<usize>),
@@ -153,6 +156,7 @@ impl Recorder {
             guard: Guard::new(),
             busy: false,
             status: String::new(),
+            connection: Vec::new(),
             theme: None,
             zoom: 0,
             profiles: (Vec::new(), None),
@@ -183,6 +187,10 @@ macro_rules! window_view {
             fn set_status(&mut self, text: &str) {
                 self.rec.guard.check();
                 self.rec.status = text.to_string();
+            }
+            fn set_connection(&mut self, state: Connection, announce: bool) {
+                self.rec.guard.check();
+                self.rec.connection.push((state, announce));
             }
             fn set_theme(&mut self, theme: Theme) {
                 self.rec.guard.check();
@@ -330,15 +338,17 @@ impl ReceiveView for FakeReceive {
     }
 }
 
-/// A [`SendEngine`] that holds each delivery until released, then returns
-/// the outcome `outcome` picks; canceling the delivery's workers ends it
-/// as Canceled.
+/// A [`SendEngine`] that reports a delivery sending (or, without
+/// `connects`, retrying), holds it until released, then returns the
+/// outcome `outcome` picks; canceling the delivery's workers ends it as
+/// Canceled.
 pub struct FakeEngine {
     pub held: (Mutex<bool>, Condvar),
     pub delivered: Mutex<Vec<String>>,
     pub active: AtomicUsize,
     pub outcome: fn(&Item) -> ItemOutcome,
     pub test_result: Result<String, String>,
+    pub connects: bool,
 }
 
 impl FakeEngine {
@@ -352,6 +362,7 @@ impl FakeEngine {
                 earlier: false,
             },
             test_result: Ok("127.0.0.1:7655".into()),
+            connects: true,
         })
     }
 
@@ -383,7 +394,11 @@ impl SendEngine for FakeEngine {
     fn deliver(&self, job: &Delivery<'_>, workers: &Workers, progress: OnProgress) -> ItemOutcome {
         self.delivered.lock().unwrap().push(job.item.name.clone());
         self.active.fetch_add(1, Ordering::SeqCst);
-        progress(Progress::Done(0));
+        progress(if self.connects {
+            Progress::Done(0)
+        } else {
+            Progress::Retrying("connection refused".into())
+        });
         let go = self.wait(workers.token());
         self.active.fetch_sub(1, Ordering::SeqCst);
         if go {
@@ -403,11 +418,13 @@ impl SendEngine for FakeEngine {
 }
 
 /// A [`ReceiveEngine`] that starts one thread waiting for cancel and
-/// reports `transfers` sessions.
+/// reports `transfers` sessions; [`FakeReceiver::set_transfers`] reports a
+/// change as the core receiver does.
 pub struct FakeReceiver {
     pub fail: AtomicBool,
     pub transfers: Arc<AtomicUsize>,
     pub starts: AtomicUsize,
+    on_transfers: Mutex<Option<OnTransfers>>,
 }
 
 impl FakeReceiver {
@@ -416,7 +433,16 @@ impl FakeReceiver {
             fail: AtomicBool::new(false),
             transfers: Arc::new(AtomicUsize::new(0)),
             starts: AtomicUsize::new(0),
+            on_transfers: Mutex::new(None),
         })
+    }
+
+    /// Sets the count and calls the started receiver's watcher.
+    pub fn set_transfers(&self, n: usize) {
+        self.transfers.store(n, Ordering::SeqCst);
+        if let Some(f) = self.on_transfers.lock().unwrap().as_ref() {
+            f();
+        }
     }
 }
 
@@ -427,8 +453,10 @@ impl ReceiveEngine for FakeReceiver {
         _psk: Psk,
         workers: &Workers,
         _on_received: OnReceived,
+        on_transfers: OnTransfers,
     ) -> Result<Started, String> {
         self.starts.fetch_add(1, Ordering::SeqCst);
+        *self.on_transfers.lock().unwrap() = Some(on_transfers);
         if self.fail.load(Ordering::SeqCst) {
             return Err("bind failed".into());
         }

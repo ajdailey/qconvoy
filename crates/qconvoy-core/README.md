@@ -229,8 +229,11 @@ already synced.
   record, its path and the sender's address; `peer` is `None` for a landing
   finished at start from its landing record. `clock::random_key` returns a
   `Zeroizing` array.
-- `Receiver::transfers` reads how many sessions are receiving a file; a GUI
-  asks before stopping a receiver while it is above zero.
+- `Receiver::transfers` reads how many sessions are admitted; a GUI asks
+  before stopping a receiver while it is above zero.
+  `Receiver::watch_transfers`, set before `start`, is called on the session's
+  thread with the new count when a session is admitted and when an admitted
+  session ends, a dropped connection included.
 
 ## Settings directory
 
@@ -302,6 +305,7 @@ test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
 | `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up at `retry_for`; an unreachable receiver; a peer that is not a receiver; no common version; a corrupt landed record answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; a removed source; the text of each session end |
 | `tests/limits.rs` | the connection cap; a silent connection closed at the handshake deadline (10 s); a landed name with no free suffix retried as `LANDING_FAILED`, then resumed once a name is free |
 | `tests/sources.rs` | `collect` errors for a missing path, a socket, a non-UTF-8 name (Linux) and an unreadable folder (Unix); a canceled walk; `hash_file` |
+| `tests/sessions.rs` | the admitted-session count and its watcher return to 0 after a clean end and after a sender process is killed mid-transfer (the test binary runs itself as the child sender) |
 | `tests/stress.rs` | receiver and sender stopped in a random order after a random delay, then restarted until each file lands exactly once; a stop right after `Receiver::start` and right after `send` starts. Each close must leave no thread, no busy count and no panic; on Linux the descriptor count must return to its start value |
 | `tests/slow.rs` | ignored: a 3 GiB transfer with a cut halfway, and the two deadline measurements |
 

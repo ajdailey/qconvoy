@@ -25,6 +25,7 @@
 
 pub mod about;
 pub mod catalog;
+pub mod connection;
 pub mod dispatch;
 pub mod enablement;
 pub mod fields;

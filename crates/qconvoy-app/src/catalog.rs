@@ -6,10 +6,12 @@ use crate::keymap::{CommandId, Menu};
 use crate::profiles::ProfileError;
 use crate::send::table::RowState;
 
+mod connection;
 mod controls;
 mod help;
 mod window;
 
+pub use connection::*;
 pub use controls::{part, receive_control, send_control};
 pub use help::*;
 pub use window::*;
@@ -76,7 +78,7 @@ pub fn command(id: CommandId) -> &'static str {
         C::TestConnection => "Test &Connection",
         C::Cancel => "Ca&ncel",
         C::ShowKey => "Show &Key...",
-        C::EnterKey => "&Enter Key...",
+        C::EnterKey => "Enter Ke&y...",
         C::Receive => "&Receive",
         C::Stop => "S&top",
         C::GenerateKey => "Ge&nerate Key...",
@@ -96,15 +98,15 @@ pub fn command(id: CommandId) -> &'static str {
         C::Paste => "&Paste",
         C::SelectAll => "Select &All",
         C::RemoveSelected => "&Remove Selected",
-        C::DeleteRows => "&Delete",
+        C::DeleteRows => "De&lete",
         C::MoveUp => "Move &Up",
         C::MoveDown => "Move Do&wn",
         C::MoveToTop => "Move to T&op",
         C::MoveToBottom => "Move to &Bottom",
         C::CopyDetails => "Copy D&etails",
-        C::ShowInFolder => "Show in &Folder",
-        C::CopyPath => "Copy Pat&h",
-        C::RemoveFromLog => "&Remove from Log",
+        C::ShowInFolder => "Show &in Folder",
+        C::CopyPath => "C&opy Path",
+        C::RemoveFromLog => "Re&move from Log",
         C::ThemeLight => "&Light",
         C::ThemeDark => "&Dark",
         C::ThemeSystem => "&System",
@@ -282,6 +284,11 @@ pub fn added_with_errors(count: usize, errors: usize, first: &str) -> String {
         "Added {}; {errors} not added: {first}",
         count_of(count, "file")
     )
+}
+
+/// Rows removed from the table.
+pub fn removed(count: usize) -> String {
+    format!("Removed {}", count_of(count, "file"))
 }
 
 /// A single selected row moved.

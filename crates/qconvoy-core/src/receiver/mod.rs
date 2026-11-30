@@ -7,7 +7,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use log::{debug, error, info, warn};
@@ -104,9 +104,17 @@ pub(crate) struct Ctx {
     pub sessions: AtomicUsize,
     pub next_session: AtomicU64,
     pub jobs: Mutex<Option<Sender<LandJob>>>,
+    pub on_transfers: OnceLock<OnTransfers>,
 }
 
 impl Ctx {
+    /// Reports `count` admitted sessions to the watcher, if one is set.
+    pub fn transfers_changed(&self, count: usize) {
+        if let Some(f) = self.on_transfers.get() {
+            f(count);
+        }
+    }
+
     pub fn job_sender(&self) -> Option<Sender<LandJob>> {
         self.jobs
             .lock()
@@ -123,6 +131,10 @@ pub struct Receiver {
     lander: Lander,
     resume_retention_ms: u64,
 }
+
+/// Called with the new count each time a session is admitted or an
+/// admitted session ends, on that session's thread.
+pub type OnTransfers = Arc<dyn Fn(usize) + Send + Sync>;
 
 /// The number of sessions of one receiver in `RECEIVING`.
 #[derive(Clone)]
@@ -211,6 +223,7 @@ impl Receiver {
             sessions: AtomicUsize::new(0),
             next_session: AtomicU64::new(1),
             jobs: Mutex::new(None),
+            on_transfers: OnceLock::new(),
         });
         Ok(Receiver {
             socket,
@@ -225,6 +238,12 @@ impl Receiver {
     /// [`Self::start`].
     pub fn transfers(&self) -> Transfers {
         Transfers(Arc::clone(&self.ctx))
+    }
+
+    /// Calls `f` with the count [`Transfers::count`] reads each time it
+    /// changes. Set it before [`Self::start`]; a second call is ignored.
+    pub fn watch_transfers(&self, f: OnTransfers) {
+        let _ = self.ctx.on_transfers.set(f);
     }
 
     /// The bound address.

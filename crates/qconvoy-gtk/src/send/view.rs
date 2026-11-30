@@ -7,6 +7,7 @@ use std::rc::{Rc, Weak};
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
+use qconvoy_app::connection::Connection;
 use qconvoy_app::enablement::Enabled;
 use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::{CommandId, Program};
@@ -45,6 +46,12 @@ impl WindowView for GtkSendView {
     fn set_status(&mut self, text: &str) {
         if let Some(app) = self.app() {
             app.frame.status.set_text(text);
+        }
+    }
+
+    fn set_connection(&mut self, state: Connection, _announce: bool) {
+        if let Some(app) = self.app() {
+            app.frame.indicator.set(state);
         }
     }
 

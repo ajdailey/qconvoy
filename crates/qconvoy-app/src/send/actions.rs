@@ -12,6 +12,7 @@ use qconvoy_proto::key::Psk;
 use super::{ADD_CHUNK, Add, MAX_ROWS, MAX_TEXT, Pending, SendController, SendMsg};
 use crate::base::{KeyInfo, read_key};
 use crate::catalog::{self, Text};
+use crate::connection::Connection;
 use crate::keymap::CommandId;
 use crate::send::batch::Batch;
 use crate::send::table::{RowState, Source};
@@ -72,6 +73,7 @@ impl<V: SendView> SendController<V> {
                 .base
                 .ask(&mut self.view, Ask::KeyText, Pending::EnterKey),
             CommandId::RemoveSelected => {
+                let before = self.table.rows().len();
                 let rows = self.table.rows();
                 let free: Vec<usize> = self
                     .table
@@ -81,8 +83,13 @@ impl<V: SendView> SendController<V> {
                     .filter(|i| rows.get(*i).is_some_and(|r| !r.state.in_transfer()))
                     .collect();
                 self.removed(&free);
+                self.removal_status(before);
             }
-            CommandId::DeleteRows => self.delete_selected(),
+            CommandId::DeleteRows => {
+                let before = self.table.rows().len();
+                self.delete_selected();
+                self.removal_status(before);
+            }
             CommandId::MoveUp => self.moved(super::table::Table::move_up),
             CommandId::MoveDown => self.moved(super::table::Table::move_down),
             CommandId::MoveToTop => self.moved(super::table::Table::move_to_top),
@@ -389,18 +396,26 @@ impl<V: SendView> SendController<V> {
                     result: engine.test(&peer, &psk, token),
                 })
             });
+        if started.is_ok() {
+            self.last_link = Connection::Pending;
+        }
         self.base.started(&mut self.view, started);
     }
 
     fn cancel(&mut self) {
         if let Some(op) = self.op.take() {
             op.cancel();
+            // A test is the only operation that sets Pending.
+            if self.last_link == Connection::Pending {
+                self.last_link = Connection::Idle;
+            }
             self.op_gen = self.op_gen.wrapping_add(1);
             self.base
                 .set_status(&mut self.view, catalog::text(Text::Canceled).to_string());
         }
-        if let Some(b) = &self.batch {
+        if let Some(b) = &mut self.batch {
             b.cancel();
+            b.canceled = true;
         }
         if self.base.checking {
             self.base.cancel_update();

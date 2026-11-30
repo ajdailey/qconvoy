@@ -6,6 +6,7 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::Ordering;
 
 use log::warn;
+use qconvoy_app::connection::Connection;
 use qconvoy_app::enablement::Enabled;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::prefs::Theme;
@@ -14,8 +15,9 @@ use qconvoy_app::{catalog, logs};
 
 use super::{Frame, FrameController, Ui};
 use crate::icons::Icons;
+use crate::layout::{self, Width};
 use crate::menus;
-use crate::sys::{Hwnd, controls, menu, shell, theme as systheme};
+use crate::sys::{Hwnd, Rect, controls, menu, shell, theme as systheme};
 use crate::theme::{self, Palette};
 
 impl<C: FrameController> Frame<C> {
@@ -65,6 +67,52 @@ impl<C: FrameController> Frame<C> {
     /// `WindowView::set_status`.
     pub fn set_status(&self, text: &str) {
         self.status.set_text(text);
+    }
+
+    /// `WindowView::set_connection`.
+    pub fn set_connection(&self, state: Connection, announce: bool) {
+        let side = self.ui.borrow().m.text;
+        self.indicator
+            .set(state, self.current.dark(), side, &self.tips, announce);
+    }
+
+    /// Places the status row in the band `x..x + w` at `y`, `h` high: the
+    /// indicator's dot and word, the message filling the rest, and the
+    /// new-warning marker.
+    pub fn place_status_row(&self, x: i32, y: i32, w: i32, h: i32) {
+        let ui = self.ui.borrow();
+        let (m, font, win) = (ui.m, &ui.font, self.window);
+        let side = m.text;
+        let warn_w = m.button(win, font, catalog::NEW_WARNING, false);
+        let word_w = self.indicator.word_width(win, font, &m);
+        layout::row(
+            &[
+                (self.indicator.dot, Width::Fixed(side)),
+                (self.indicator.word, Width::Fixed(word_w)),
+                (self.status, Width::Fill),
+                (self.warning, Width::Fixed(warn_w)),
+            ],
+            x,
+            y,
+            w,
+            h,
+            m.gap,
+        );
+        let dy = (h.saturating_sub(m.text)) / 2;
+        for label in [self.indicator.word, self.status] {
+            let r = label.rect_in(win);
+            label.place(Rect {
+                y: y.saturating_add(dy),
+                h: m.text.saturating_add(2),
+                ..r
+            });
+        }
+        let r = self.indicator.dot.rect_in(win);
+        self.indicator.dot.place(Rect {
+            y: y.saturating_add((h.saturating_sub(side)) / 2),
+            h: side,
+            ..r
+        });
     }
 
     /// The theme in use.
@@ -137,6 +185,8 @@ impl<C: FrameController> Frame<C> {
     /// Renders every menu item and the program's button icons from the
     /// icons in use.
     fn reapply_icons(&self) {
+        let side = self.ui.borrow().m.text;
+        self.indicator.redraw(self.current.dark(), side);
         let states = self.states.borrow().clone();
         menus::render(self.window, &self.commands, &states, &self.current.icons());
         let hook = self.on_rebuild.borrow().clone();

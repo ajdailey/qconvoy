@@ -286,7 +286,7 @@ impl Widgets {
             Some(Icon::Reload),
             &command_label(CommandId::TestConnection),
         );
-        let send = button(icons, Some(Icon::Reload), &command_label(CommandId::Send));
+        let send = button(icons, Some(Icon::Send), &command_label(CommandId::Send));
         send.add_css_class("suggested-action");
         let cancel = button(icons, Some(Icon::Stop), &command_label(CommandId::Cancel));
         let pair = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);

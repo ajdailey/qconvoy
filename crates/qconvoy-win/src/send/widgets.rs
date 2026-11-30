@@ -280,7 +280,7 @@ impl Widgets {
             (self.queue_text, Icon::Add),
             (self.copy_details, Icon::Copy),
             (self.test, Icon::Reload),
-            (self.send, Icon::Reload),
+            (self.send, Icon::Send),
             (self.cancel, Icon::Stop),
         ]
     }

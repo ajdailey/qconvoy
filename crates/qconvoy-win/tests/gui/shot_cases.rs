@@ -123,6 +123,7 @@ fn assert_buttons(dialog: Hwnd, order: &[&str], pad: i32, what: &str) {
 /// Checks and shoots one dialog, then closes it.
 fn dialog_case(dialog: Hwnd, dir: Option<&Path>, name: &str, buttons: &[&str], pad: i32) {
     assert_inside(dialog, name);
+    assert_unique_mnemonics(dialog, name);
     if !buttons.is_empty() {
         assert_buttons(dialog, buttons, pad, name);
     }

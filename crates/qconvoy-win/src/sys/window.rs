@@ -294,6 +294,29 @@ impl Hwnd {
         let _ = unsafe { SetForegroundWindow(self.raw()) };
     }
 
+    /// Sends `WM_NULL` from another thread and waits for the window's
+    /// thread to answer it; the wait, or `None` past `bound` or when the
+    /// window is gone. The wait is the time that thread does not read its
+    /// messages.
+    pub fn answer_time(self, bound: std::time::Duration) -> Option<std::time::Duration> {
+        let start = std::time::Instant::now();
+        let ms = u32::try_from(bound.as_millis()).unwrap_or(u32::MAX);
+        // SAFETY: SendMessageTimeoutW accepts any handle; WM_NULL carries
+        // no pointers.
+        let answered = unsafe {
+            SendMessageTimeoutW(
+                self.raw(),
+                WM_NULL,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_NORMAL,
+                ms,
+                None,
+            )
+        };
+        (answered.0 != 0).then(|| start.elapsed())
+    }
+
     /// Queues `WM_APP + code` for the window; false when it is gone. Safe
     /// from any thread.
     pub fn post_app(self, code: u32) -> bool {

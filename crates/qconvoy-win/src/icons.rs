@@ -39,6 +39,7 @@ pub enum Icon {
     Reveal,
     Save,
     SelectAll,
+    Send,
     Stop,
     Unchecked,
     ZoomIn,
@@ -68,6 +69,7 @@ fn svg_text(icon: Icon) -> &'static str {
         Icon::Reveal => include_str!("../../../assets/icons/ui/reveal.svg"),
         Icon::Save => include_str!("../../../assets/icons/ui/save.svg"),
         Icon::SelectAll => include_str!("../../../assets/icons/ui/select-all.svg"),
+        Icon::Send => include_str!("../../../assets/icons/ui/send.svg"),
         Icon::Stop => include_str!("../../../assets/icons/ui/stop.svg"),
         Icon::Unchecked => include_str!("../../../assets/icons/ui/unchecked.svg"),
         Icon::ZoomIn => include_str!("../../../assets/icons/ui/zoom-in.svg"),
@@ -84,7 +86,8 @@ pub fn for_command(id: CommandId, checked: Option<bool>) -> Icon {
     }
     match id {
         C::AddFiles | C::AddFolder | C::QueueText | C::GenerateKey => Icon::Add,
-        C::Send | C::Receive | C::TestConnection | C::CheckForUpdates => Icon::Reload,
+        C::Send => Icon::Send,
+        C::Receive | C::TestConnection | C::CheckForUpdates => Icon::Reload,
         C::Cancel | C::Stop => Icon::Stop,
         C::ShowKey | C::EnterKey | C::OpenSettingsFolder | C::OpenLogFolder => Icon::Open,
         C::SaveProfile
