@@ -28,6 +28,7 @@ state and hold no domain state. On Windows and macOS the crate is empty.
 | `menus` | Menu bar, context menus, window actions, accelerators, table keys |
 | `keys` | Window keys GTK's accelerators match wrongly: function keys, Shift with a digit |
 | `fieldmenu` | A text field's menu on Shift+F10 and the Menu key, at the caret |
+| `focus` | The focus handoff when a render disables the focused control |
 | `dialogs` | The dialog window helper, the `Ask` dialogs, Show Key, text windows |
 | `about` | About and the update dialog |
 | `help`, `palette` | Show Log, Keyboard Shortcuts; the command palette |
@@ -125,6 +126,16 @@ it: on X11 with no window manager GTK can leave the focus on a bar item while
 the operator types an accelerator, and returning the focus then lost the
 next accelerator typed after a file chooser closed (measured under Xvfb).
 
+GTK clears the window's focus when the focused widget turns insensitive
+(measured under Xvfb), so Space and Enter then press nothing.
+`focus::Handoff::render` renders the enabled controls first and moves the
+focus before it disables the focused one: to the control
+`enablement::takeover` names (Receive and Stop, Send and Cancel) when that
+is enabled, else forward as Tab moves it past the controls being disabled,
+and on to the takeover at the first later render that enables it while the
+focus has not moved. Manage Profiles and the staging clear button move the
+focus forward with `focus::leave` before they disable a button.
+
 Plan row "Icons and menus" takes this form on GTK: menu items carry no icon,
 since GTK 4's popover menus show none beside a labeled item, and the UI icons
 are on the buttons.
@@ -165,7 +176,8 @@ drop-down and button of the form one height at every zoom, and
 height once it is allocated and after each zoom. Receive's log row is a
 `FlowBox` (`widgets::wrap_row`) of two groups, the log buttons and Receive
 with Stop: in a window narrower than both, Receive and Stop wrap to a row of
-their own, right-aligned. Each table keeps at least `widgets::TABLE_MIN` of
+their own, right-aligned. A horizontal `SizeGroup` gives Receive and Stop one
+width, and Send and Cancel another. Each table keeps at least `widgets::TABLE_MIN` of
 height; `table::fit_columns_later` gives each column but the name column the
 width of its title or its `catalog::SAMPLE_*` cell, after the first frame and
 after each zoom. Dialog button rows put the default button last (Cancel OK, No Yes),
@@ -330,7 +342,8 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `every_command_has_a_handler_in_both_programs` | Every keymap command of each program has its action; every command the frame runs opens its window or status line |
 | `the_ordered_quit_leaves_no_worker` | Quit closes cleanly, hides the window, ends every QConvoy worker thread and is idempotent |
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |
-| `receive_rows_share_heights_columns_and_wrap`, `send_rows_share_heights_columns` | At 100 % and 150 % zoom, at 1100 by 760 and at the least size: each form row one top and height, the clear button square and ending the field column, the Browse buttons in one column, the fields ending at one edge, Port above Sessions, Receive and Stop one width with Stop at the right and on their own row exactly when the row is narrower than both groups, every control inside the window, each table at least `TABLE_MIN` high |
+| `receive_and_stop_hand_the_focus_to_each_other`, `send_and_cancel_hand_the_focus_to_each_other` | Activating a focused Receive, Stop, Send or Cancel as Space does leaves the focus on the other button; after Cancel, with nothing queued, on an enabled widget, then on Send once a new row enables it; prints where GTK leaves the focus with no handoff |
+| `receive_rows_share_heights_columns_and_wrap`, `send_rows_share_heights_columns` | At 100 % and 150 % zoom, at 1100 by 760 and at the least size: each form row one top and height, the clear button square and ending the field column, the Browse buttons in one column, the fields ending at one edge, Port above Sessions, Receive and Stop and Send and Cancel one width each, Stop at the right and on their own row exactly when the row is narrower than both groups, every control inside the window, each table at least `TABLE_MIN` high |
 | `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add, Select All, one row, three moves, a drag, a switch each way, Remove and Remove of every row keep the table and selection right and print their time; nothing is asserted against the bound, since under Xvfb the first fill and the removal of every row pay GTK's per-row cost |
 
 The key cases call the bound shortcut's action and no case runs a real drag

@@ -6,6 +6,48 @@ use windows::core::{HSTRING, PWSTR};
 use super::gdi::Bitmap;
 use super::window::{Accel, Hwnd};
 
+/// Closes the pop-up menu open on this thread, menu bar menus included;
+/// does nothing when none is open.
+pub fn close_open_menu() {
+    // SAFETY: plain call.
+    let _ = unsafe { EndMenu() };
+}
+
+/// True while a pop-up menu of this thread is open.
+pub fn menu_open() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GUI_POPUPMENUMODE, GUITHREADINFO};
+    let mut info = GUITHREADINFO {
+        cbSize: u32::try_from(std::mem::size_of::<GUITHREADINFO>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: out struct with its size set.
+    unsafe { GetGUIThreadInfo(0, &mut info) }.is_ok() && info.flags.contains(GUI_POPUPMENUMODE)
+}
+
+type Later = Vec<(usize, Box<dyn FnOnce()>)>;
+
+thread_local!(static LATER: std::cell::RefCell<Later> = const { std::cell::RefCell::new(Vec::new()) });
+
+/// Runs `f` once from a thread timer after `ms`, in whichever message loop
+/// runs then, a menu's included; tests call it.
+pub fn run_after(ms: u32, f: Box<dyn FnOnce()>) {
+    // SAFETY: a thread timer with a callback; no window.
+    let id = unsafe { SetTimer(None, 0, ms, Some(fire)) };
+    LATER.with(|l| l.borrow_mut().push((id, f)));
+}
+
+unsafe extern "system" fn fire(_: windows::Win32::Foundation::HWND, _: u32, id: usize, _: u32) {
+    // SAFETY: the timer was set by run_after on this thread.
+    let _ = unsafe { KillTimer(None, id) };
+    let f = LATER.with(|l| {
+        let mut l = l.borrow_mut();
+        l.iter().position(|(i, _)| *i == id).map(|p| l.remove(p).1)
+    });
+    if let Some(f) = f {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    }
+}
+
 /// A menu. A popup built for one context menu is destroyed on drop; a menu
 /// bar or a submenu belongs to its window or its parent.
 pub struct Menu {

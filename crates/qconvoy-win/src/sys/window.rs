@@ -16,7 +16,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetFocus, GetKeyState, IsWindowEnabled, SetFocus, VK_CONTROL, VK_MENU, VK_SHIFT,
+    EnableWindow, GetActiveWindow, GetFocus, GetKeyState, IsWindowEnabled, SetFocus, VK_CONTROL,
+    VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::Shell::SetWindowSubclass;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -279,6 +280,12 @@ impl Hwnd {
     pub fn focused() -> Hwnd {
         // SAFETY: plain call.
         Hwnd::of(unsafe { GetFocus() })
+    }
+
+    /// The active top-level window of this thread.
+    pub fn active() -> Hwnd {
+        // SAFETY: plain call.
+        Hwnd::of(unsafe { GetActiveWindow() })
     }
 
     /// Brings a top-level window to the foreground.

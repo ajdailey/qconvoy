@@ -289,6 +289,9 @@ impl Widgets {
         let send = button(icons, Some(Icon::Reload), &command_label(CommandId::Send));
         send.add_css_class("suggested-action");
         let cancel = button(icons, Some(Icon::Stop), &command_label(CommandId::Cancel));
+        let pair = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);
+        pair.add_widget(&send);
+        pair.add_widget(&cancel);
         let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         let actions_row = row_box(&[

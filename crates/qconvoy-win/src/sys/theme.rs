@@ -1,9 +1,13 @@
 //! The dark title bar, the system's dark control themes, the app-mode
 //! setting, screen reader announcements and accessible names.
 
-use windows::Win32::Foundation::{ERROR_SUCCESS, HWND};
+use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, POINT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmSetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::{
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel,
+    ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Registry::{
@@ -16,15 +20,17 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, OBJID_CLIENT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPos, WS_HSCROLL, WS_VSCROLL,
+    CHILDID_SELF, GA_ROOT, GetAncestor, OBJID_CLIENT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WS_HSCROLL, WS_VSCROLL, WindowFromPoint,
 };
 use windows::core::{BSTR, HSTRING, PCWSTR, w};
 
 use super::window::Hwnd;
 
 /// Sets or clears the dark title bar of a top-level window and redraws
-/// its frame.
+/// its frame without activating it: activating a main window that a modal
+/// dialog has disabled moves the activation off the dialog, which then
+/// repaints its title bar before its own attribute changes.
 pub fn set_dark_title(hwnd: Hwnd, dark: bool) {
     let value = i32::from(dark);
     // SAFETY: the attribute is a 4-byte BOOL read during the call.
@@ -42,7 +48,7 @@ pub fn set_dark_title(hwnd: Hwnd, dark: bool) {
             0,
             0,
             0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
     }
 }
@@ -60,6 +66,56 @@ pub fn dark_title(hwnd: Hwnd) -> bool {
         )
     };
     read.is_ok() && value != 0
+}
+
+/// The mean luminance, 0 to 1, of the middle of `window`'s title bar as the
+/// screen shows it; `None` where another window covers it. Tests call it:
+/// Windows composes the title bar, so neither `WM_PRINT` nor the window's
+/// DC holds it.
+pub fn title_luminance(window: Hwnd) -> Option<f64> {
+    let win = window.window_rect();
+    let (cx, cy) = window.to_screen(0, 0);
+    let (cw, _) = window.client_size();
+    let (left, right) = (
+        cx.saturating_add(cw.saturating_mul(2) / 5),
+        cx.saturating_add(cw.saturating_mul(3) / 5),
+    );
+    let (top, bottom) = (win.y.saturating_add(4), cy.saturating_sub(4));
+    let (w, h) = (right.saturating_sub(left), bottom.saturating_sub(top));
+    if w <= 4 || h <= 4 {
+        return None;
+    }
+    let middle = POINT {
+        x: left.saturating_add(w / 2),
+        y: top.saturating_add(h / 2),
+    };
+    // SAFETY: the screen DC, memory DC and bitmap are released before
+    // return; GetPixel reads inside the bitmap.
+    unsafe {
+        if Hwnd::of(GetAncestor(WindowFromPoint(middle), GA_ROOT)) != window {
+            return None;
+        }
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, bitmap.into());
+        let _ = BitBlt(mem, 0, 0, w, h, Some(screen), left, top, SRCCOPY);
+        let (mut sum, mut n) = (0f64, 0f64);
+        for y in 0..h {
+            for x in 0..w {
+                let p = GetPixel(mem, x, y).0;
+                let (r, g, b) = (p & 0xff, (p >> 8) & 0xff, (p >> 16) & 0xff);
+                sum +=
+                    (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)) / 255.0;
+                n += 1.0;
+            }
+        }
+        SelectObject(mem, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        (n > 0.0).then(|| sum / n)
+    }
 }
 
 /// The visual theme class a control draws with.

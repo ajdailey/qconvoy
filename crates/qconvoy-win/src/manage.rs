@@ -30,6 +30,7 @@ pub struct Manage<C: FrameController> {
     buttons: Vec<(CommandId, Hwnd)>,
     close: Hwnd,
     refresh_due: Cell<bool>,
+    handoff: crate::focus::Handoff,
 }
 
 impl<C: FrameController> Manage<C> {
@@ -75,6 +76,7 @@ impl<C: FrameController> Manage<C> {
             return;
         };
         let index = self.index();
+        let before = Hwnd::focused();
         for (id, b) in &self.buttons {
             let Some(state) = frame.shell.read(|c| c.manage_state(*id, index)) else {
                 b.enable(false);
@@ -88,6 +90,7 @@ impl<C: FrameController> Manage<C> {
             };
             self.d.tips.set(*b, &tip);
         }
+        self.handoff.settle(before, Hwnd::NONE);
     }
 }
 
@@ -122,6 +125,7 @@ pub fn open<C: FrameController>(frame: &Rc<Frame<C>>) {
         buttons,
         close,
         refresh_due: Cell::new(false),
+        handoff: crate::focus::Handoff::default(),
     });
     m.d.route(m.clone());
     let w = m.d.width(70);

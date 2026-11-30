@@ -123,6 +123,8 @@ pub struct Frame<C: FrameController> {
     dispatcher: RefCell<Option<Arc<GlibDispatcher<C::Msg>>>>,
     log_waker: RefCell<Option<Waker>>,
     quitting: Cell<bool>,
+    /// The main window's focus handoff.
+    pub handoff: crate::focus::Handoff,
 }
 
 impl<C: FrameController> Frame<C> {
@@ -160,6 +162,7 @@ impl<C: FrameController> Frame<C> {
             dispatcher: RefCell::new(None),
             log_waker: RefCell::new(None),
             quitting: Cell::new(false),
+            handoff: crate::focus::Handoff::default(),
         })
     }
 

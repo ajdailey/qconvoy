@@ -27,6 +27,7 @@ module, and add only their own controls.
 | `icons` | UI icons inked for the theme; the program icons |
 | `theme` | Light, Dark and System: colors, control themes, the live switch |
 | `layout` | Row layout sized from the font |
+| `focus` | The focus handoff when a render disables the focused control |
 | `form` | `Dialog`, the helper every dialog is built on |
 | `dialogs`, `about`, `help`, `palette`, `manage`, `fieldmenu` | The `Ask` dialogs, Show Key and text windows; About and the update dialog; Show Log and Keyboard Shortcuts; the command palette; Manage Profiles; a text field's menu |
 
@@ -95,13 +96,19 @@ which drops it, and posts `WM_CLOSE` to it on Escape, which would quit the
 main window. Shift+F10 and the Menu key reach a control as
 `WM_CONTEXTMENU` without a point: the Received log opens its menu below the
 focused row's first column, an edit below the caret; a right click opens at
-the pointer, after the list selected the row under it. A control that an
-enablement change disables while it has the focus passes the focus to the
-next Tab stop.
+the pointer, after the list selected the row under it.
+
+`EnableWindow` clears the focus when it disables the focused control, which
+leaves Tab with nothing to move from. `focus::Handoff` moves it after each
+render: to the control `enablement::takeover` names (Receive and Stop, Send
+and Cancel) when that is enabled, else to the next Tab stop, and on to the
+takeover at the first later render that enables it while the focus has not
+moved. Stop disables both buttons until the receiver ends, so its focus
+waits on the next Tab stop. Manage Profiles and the staging reset button
+hand off the same way.
 
 Every menu item has an icon from `assets/icons/ui/`, faded while disabled;
 check and radio items show the checked or unchecked icon of their state.
-The assets hold no arrow icons, so the move commands use the zoom icons.
 
 ## Send window
 
@@ -159,9 +166,13 @@ The ordered quit destroys every open dialog.
 
 A View > Theme switch restyles the main window and every open dialog in
 place, so each keeps its position, size, selection, scroll and typed text.
-The main window changes in the switch's task; the menu and button icons and
-the open dialogs follow in two later tasks (`theme-icons`,
-`theme-dialogs`), each timed as its own UI task.
+The main window and every open dialog's title bar change in the switch's
+task; the menu and button icons and the rest of each open dialog follow in
+two later tasks (`theme-icons`, `theme-dialogs`), each timed as its own UI
+task. A switch closes an open pop-up menu (`EndMenu`): `FlushMenuThemes`
+recolors an open pop-up's rows but not its separators, which keep the old
+theme until it opens again (OBERON), and Windows has no documented call that
+redraws an open pop-up with a new theme.
 System follows Windows' app mode (`AppsUseLightTheme`), read at start and
 again at each `WM_SETTINGCHANGE` on the UI thread; the message's parameters
 are not read. While a modal dialog is open only an app-mode change reaches
@@ -169,7 +180,7 @@ it.
 
 | Part | Dark | Light |
 |---|---|---|
-| Title bar | `DWMWA_USE_IMMERSIVE_DARK_MODE` set, then a `SWP_FRAMECHANGED` redraw | Attribute cleared, same redraw |
+| Title bar | `DWMWA_USE_IMMERSIVE_DARK_MODE` set, then a `SWP_FRAMECHANGED` redraw with `SWP_NOACTIVATE` | Attribute cleared, same redraw |
 | Buttons, list views, list boxes, multi-line edits, tooltips, a combo box's list | `DarkMode_Explorer`; a list view's rows show column separators, since `DarkMode_ItemsView`, which draws none, leaves the scroll bars light (measured) | Default theme |
 | Single-line edits, combo boxes | `DarkMode_CFD` | Default theme |
 | Disabled push buttons' text | Repainted `#808080` after the theme draws (`sys::buttons`, a custom-draw subclass on the top-level window); `DarkMode_Explorer` draws it `#cccccc`; an icon-only button keeps the theme's drawing | The theme's |
@@ -181,6 +192,12 @@ it.
 | Menu bar and the line under it | Painted by `sys::menubar` on `WM_UAHDRAWMENU`, `WM_UAHDRAWMENUITEM`, `WM_NCPAINT` and `WM_NCACTIVATE`, then `DrawMenuBar` | Subclass removed: Windows draws it, then `DrawMenuBar` |
 | Pop-up menus | uxtheme `SetPreferredAppMode` force dark, then `FlushMenuThemes` | Force light, then `FlushMenuThemes` |
 | Windows, labels, fields | `WM_CTLCOLOR*` from the dark palette | System colors |
+
+The file choosers (`IFileDialog`) follow Windows' app mode, not the
+program's theme. Measured on the x64 Windows CI runner, 20 opens per case:
+light under a light app mode with uxtheme's dark preferred app mode set,
+dark under a dark app mode with the light one set, and still light after
+the open chooser's windows took `DarkMode_Explorer` and the dark title bar.
 
 The default theme is `SetWindowTheme` with no name, which also clears the
 dark theme of a control created dark, so a field built at a dark start draws
@@ -234,7 +251,7 @@ Path and Remove from Log at the left and Receive and Stop, one width, at the
 right, with
 the no-Open hint between them shown only where it fits. Narrower than the
 two button groups, as at 150 % zoom on a 1024 px screen, Receive and Stop
-take a row of their own below. The status row below holds the message and
+take a row of their own below. Send's Send and Cancel are one width too. The status row below holds the message and
 the new-warning marker. A window's minimum size never exceeds its monitor's
 work area.
 
@@ -314,9 +331,12 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `the_theme_chosen_at_start_applies` | Dark, Light and System set the title bar and the radio item |
 | `a_live_switch_restyles_both_programs_and_a_dialog` | With both programs and Keyboard Shortcuts open, two switches each way turn the title bars, a field, a button, the tab strip, the tables and their header text, read from `WM_PRINTCLIENT` pixels; windows, text and sizes stay; no thread is left |
 | `a_dark_start_returns_fields_and_buttons_to_light` | After a dark start and a switch to Light, a field holding text, buttons, the Text tab field and the empty table read light |
-| `scroll_bars_follow_every_switch` | From a dark and a light start, the scroll bars of the Received log, the Send table, the Text tab and Keyboard Shortcuts read from `WM_PRINT` pixels at the start and after Dark, Light and Dark |
+| `scroll_bars_follow_every_switch` | From a dark and a light start, the scroll bars of the Received log, the Send table, the Text tab, Keyboard Shortcuts and both of Show Log's read from `WM_PRINT` pixels at the start and after Dark, Light and Dark |
+| `dialog_title_bars_follow_every_app_mode_change` | Under System, with each modal dialog of both programs open and shown, 20 app-mode changes each: the dialog's title attribute, its title bar on the screen where the runner shows it, and the active window unchanged |
+| `a_switch_closes_an_open_pop_up_menu` | An app-mode change arriving while the File menu is open closes it and reaches the window; skipped where the menu does not open (windows-11-arm) |
+| `move_commands_draw_the_arrow_icons` | The move commands map to the arrow icons, which render with ink in both inks |
 | `the_menu_bar_follows_every_switch` | From a dark and a light start, both programs through three switches, then System with a dark, light and dark app mode: the bar's drawing after each step, and the bar and the line under it read from `WM_PRINT` pixels and, where the runner shows the window, from the screen |
-| `receive_rows_share_heights_gaps_and_columns`, `send_rows_share_heights_gaps_and_columns` | At 100 % and 150 % zoom: each button row one top and height, the gap between neighbors, the reset button square, the Browse buttons in one column, the fields ending at one edge, Receive and Stop on the log row with Stop at the right edge, an edit's text within 2 px of its label's |
+| `receive_rows_share_heights_gaps_and_columns`, `send_rows_share_heights_gaps_and_columns` | At 100 % and 150 % zoom: each button row one top and height, the gap between neighbors, the reset button square, the Browse buttons in one column, the fields ending at one edge, Receive and Stop on the log row with Stop at the right edge, Receive and Stop and Send and Cancel one width each, an edit's text within 2 px of its label's |
 | `text_buttons_keep_a_gap_after_the_icon` | A text button's icon is its side plus half wide; the icon-only clear button's is square |
 | `tables_name_their_header_row` | The Received log's header row reads "Received files column headers" through UI Automation |
 | `a_disabled_icon_button_draws_its_icon_and_no_text` | In Light and Dark, the disabled staging clear button draws its icon and no `#808080` text |
@@ -348,6 +368,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `a_file_sent_lands_in_the_receive_window` | Send delivers a file over loopback to a Receive window in the same process; the row reads Landed |
 | `the_send_quit_leaves_no_thread` | Quit during a Test Connection to a silent listener is clean, leaves no worker and revokes the drop targets |
 | `no_send_task_passed_its_bound` | No UI task of the Send cases logged a stall past 100 ms |
+| `receive_and_stop_hand_the_focus_to_each_other`, `send_and_cancel_hand_the_focus_to_each_other` | Space on a focused Receive, Stop, Send or Cancel, posted through the loop: the focus ends on the other button; after Cancel, with nothing queued, on an enabled Tab stop, then on Send once a new row enables it |
 | `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add (first chunk, then the rest), Select All, the selection report, Move to Bottom, Move to Top, Move Down, a drag, cell text, a switch each way, Remove and Remove of every row each print their time, then every UI task past 100 ms; a release build fails on either. `scripts/slow-tests.sh` runs it in release on Windows |
 
 Not covered by a test: real key and pointer input (a real row drag, an

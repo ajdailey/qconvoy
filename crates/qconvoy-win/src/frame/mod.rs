@@ -197,6 +197,7 @@ pub struct Frame<C: FrameController> {
     probe: RefCell<Option<Arc<Probe>>>,
     log_pending: Arc<AtomicBool>,
     last_focus: Cell<Hwnd>,
+    handoff: crate::focus::Handoff,
     quitting: Cell<bool>,
 }
 
@@ -271,6 +272,7 @@ impl<C: FrameController> Frame<C> {
             log_pending: Arc::new(AtomicBool::new(false)),
             // The first control in reading order has the focus at start.
             last_focus: Cell::new(profiles),
+            handoff: crate::focus::Handoff::default(),
             quitting: Cell::new(false),
         });
         let parts = [

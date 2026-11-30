@@ -198,14 +198,19 @@ impl Widgets {
             m.gap,
         );
         controls::fit_scroll_bar(self.details);
+        // Send and Cancel are one width, as Receive and Stop.
+        let pair = Width::Fixed(
+            m.button(win, font, command_label(CommandId::Send), true)
+                .max(m.button(win, font, command_label(CommandId::Cancel), true)),
+        );
         let copy = self.copy_details.rect_in(win);
         self.copy_details.place(Rect { h: m.line, ..copy });
         layout::row(
             &[
                 b(self.test, command_label(CommandId::TestConnection), true),
                 (Hwnd::NONE, Width::Fill),
-                b(self.send, command_label(CommandId::Send), true),
-                b(self.cancel, command_label(CommandId::Cancel), true),
+                (self.send, pair),
+                (self.cancel, pair),
             ],
             x,
             actions_y,

@@ -7,7 +7,7 @@ use gtk4::gdk;
 use qconvoy_app::keymap::Program;
 
 use super::harness::TempDir;
-use super::{cap_cases, layout_cases, receive_cases, send_cases};
+use super::{cap_cases, focus_cases, layout_cases, receive_cases, send_cases};
 
 pub fn main() -> ExitCode {
     let display = std::env::var_os("DISPLAY").filter(|v| !v.is_empty());
@@ -29,7 +29,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 25] = [
+    let cases: [(&str, fn()); 27] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -130,6 +130,14 @@ pub fn main() -> ExitCode {
         (
             "the_send_table_at_its_row_cap_keeps_the_task_bound",
             cap_cases::the_send_table_at_its_row_cap_keeps_the_task_bound,
+        ),
+        (
+            "receive_and_stop_hand_the_focus_to_each_other",
+            focus_cases::receive_and_stop_hand_the_focus_to_each_other,
+        ),
+        (
+            "send_and_cancel_hand_the_focus_to_each_other",
+            focus_cases::send_and_cancel_hand_the_focus_to_each_other,
         ),
     ];
     // A name filter, as libtest takes one: the first argument that is not

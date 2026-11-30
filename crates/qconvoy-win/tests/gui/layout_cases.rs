@@ -273,6 +273,11 @@ fn send_rows_share_heights_gaps_and_columns() {
             &format!("Send and Cancel {at}"),
         );
         assert_eq!(
+            rect(win, w.send).w,
+            rect(win, w.cancel).w,
+            "Send and Cancel widths {at}"
+        );
+        assert_eq!(
             rect(win, w.test).y,
             rect(win, w.send).y,
             "Test Connection on the action row {at}"

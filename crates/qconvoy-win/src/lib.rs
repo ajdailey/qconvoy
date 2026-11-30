@@ -12,6 +12,7 @@ pub mod about;
 pub mod dialogs;
 pub mod dispatch;
 pub mod fieldmenu;
+pub mod focus;
 pub mod form;
 pub mod frame;
 pub mod help;

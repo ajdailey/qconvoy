@@ -12,6 +12,9 @@ mod cap_cases;
 #[path = "gui/cases.rs"]
 mod cases;
 #[cfg(target_os = "linux")]
+#[path = "gui/focus_cases.rs"]
+mod focus_cases;
+#[cfg(target_os = "linux")]
 #[path = "gui/harness.rs"]
 mod harness;
 #[cfg(target_os = "linux")]

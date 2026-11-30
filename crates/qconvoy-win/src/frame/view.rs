@@ -15,8 +15,7 @@ use qconvoy_app::{catalog, logs};
 use super::{Frame, FrameController, Ui};
 use crate::icons::Icons;
 use crate::menus;
-use crate::sys::window;
-use crate::sys::{Hwnd, controls, shell, theme as systheme};
+use crate::sys::{Hwnd, controls, menu, shell, theme as systheme};
 use crate::theme::{self, Palette};
 
 impl<C: FrameController> Frame<C> {
@@ -97,14 +96,21 @@ impl<C: FrameController> Frame<C> {
         if self.current.dark() == dark {
             return;
         }
+        // An open pop-up recolors but keeps its separators' old theme
+        // until it is opened again, so a switch closes it.
+        menu::close_open_menu();
         theme::menus_follow(dark);
         let old = self.current.replace(
             Palette::new(dark),
             Icons::new(dark, theme::menus_dark(), self.window.dpi()),
         );
         theme::apply(self.window, dark);
-        // The icons and the dialogs follow in later tasks, each timed on
-        // its own; the old icons live until every item holds the new.
+        // Every title bar changes in this task; the icons and the rest of
+        // each dialog follow in later tasks, each timed on its own. The old
+        // icons live until every item holds the new.
+        for d in self.dialogs.borrow().iter().filter(|d| d.exists()) {
+            systheme::set_dark_title(*d, dark);
+        }
         let weak = Rc::downgrade(self);
         self.defer(
             "theme-icons",
@@ -217,16 +223,15 @@ impl<C: FrameController> Frame<C> {
         crate::manage::schedule_refresh(self);
     }
 
-    /// Moves the focus to the next Tab stop when an enablement change left
-    /// it on a disabled control.
-    pub fn keep_focus(&self) {
-        let f = Hwnd::focused();
-        if !f.is_none() && f.root() == self.window && !f.enabled() {
-            let next = window::next_tab_stop(self.window, f);
-            if !next.is_none() {
-                next.focus();
-            }
-        }
+    /// Moves the focus off `before` when a render disabled it
+    /// ([`crate::focus::Handoff::settle`]).
+    pub fn keep_focus(&self, before: Hwnd, takeover: Hwnd) {
+        let before = if before.root() == self.window {
+            before
+        } else {
+            Hwnd::NONE
+        };
+        self.handoff.settle(before, takeover);
     }
 
     /// Queues `msg` as a worker would; tests post landings through it.

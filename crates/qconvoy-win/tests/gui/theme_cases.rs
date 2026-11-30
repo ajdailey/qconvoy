@@ -316,8 +316,12 @@ fn the_menu_bar_follows_every_switch() {
 /// side.
 fn assert_scroll_bars(list: &[(Hwnd, &str)], dark: bool, step: &str) {
     for (c, what) in list {
-        let l = qconvoy_win::sys::gdi::scroll_bar_luminance(*c)
-            .unwrap_or_else(|| panic!("{what} {step}: no pixels"));
+        let read = if what.ends_with("horizontal") {
+            qconvoy_win::sys::gdi::hscroll_bar_luminance
+        } else {
+            qconvoy_win::sys::gdi::scroll_bar_luminance
+        };
+        let l = read(*c).unwrap_or_else(|| panic!("{what} {step}: no pixels"));
         println!("  {what} {step}: scroll bar {l:.2}");
         if dark {
             assert!(
@@ -355,11 +359,16 @@ fn scroll_bars_follow_every_switch() {
         let shortcuts = open_dialog(&s.app.frame.dialogs, || {
             s.app.run_command(CommandId::KeyboardShortcuts);
         });
+        let log = open_dialog(&r.app.frame.dialogs, || {
+            r.app.run_command(CommandId::ShowLog);
+        });
         let list = [
             (r.app.w.table, "Received log"),
             (s.app.w.table, "Send table"),
             (s.app.w.text, "Text tab"),
             (child_of(shortcuts, "SysListView32"), "Keyboard Shortcuts"),
+            (child_of(log, "Edit"), "Show Log"),
+            (child_of(log, "Edit"), "Show Log horizontal"),
         ];
         let at = format!("from a {start:?} start");
         assert_scroll_bars(&list, start == Theme::Dark, &at);
@@ -374,6 +383,7 @@ fn scroll_bars_follow_every_switch() {
             assert_scroll_bars(&list, dark, &format!("{at} after {id:?}"));
         }
         shortcuts.post_close();
+        log.post_close();
         pump(Duration::from_millis(20));
     }
 }

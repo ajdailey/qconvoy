@@ -115,7 +115,7 @@ impl ReceiveView for GtkReceiveView {
             .default_staging()
             .map(|p| catalog::staging_default(&p.to_string_lossy()));
         w.staging.set_placeholder_text(default.as_deref());
-        reset_state(w);
+        reset_state(&app.frame.window, w);
         set_text(&w.key, &path_text(fields.key_file.as_deref()));
     }
 
@@ -144,27 +144,33 @@ impl ReceiveView for GtkReceiveView {
 
     fn set_controls(&mut self, states: &[(ReceiveControl, Enabled)]) {
         let Some(app) = self.app() else { return };
-        for (control, widget) in app.w.controls(&app.frame.profiles) {
-            let Some((_, enabled)) = states.iter().find(|(c, _)| *c == control) else {
-                continue;
-            };
-            crate::widgets::render(
-                widget,
-                Program::Receive,
-                Control::Receive(control),
-                *enabled,
-            );
-        }
-        reset_state(&app.w);
+        let items: Vec<_> = app
+            .w
+            .controls(&app.frame.profiles)
+            .into_iter()
+            .filter_map(|(control, widget)| {
+                let (_, enabled) = states.iter().find(|(c, _)| *c == control)?;
+                Some((Control::Receive(control), widget.clone(), *enabled))
+            })
+            .collect();
+        app.frame
+            .handoff
+            .render(&app.frame.window, &items, |w, control, enabled| {
+                crate::widgets::render(w, Program::Receive, control, enabled);
+            });
+        reset_state(&app.frame.window, &app.w);
     }
 }
 
 /// Enables the staging clear button while a staging folder is chosen and
 /// the field is enabled; its tooltip says which.
-fn reset_state(w: &super::widgets::Widgets) {
+fn reset_state(window: &gtk4::ApplicationWindow, w: &super::widgets::Widgets) {
     let chosen = !w.staging.text().is_empty();
-    w.staging_reset
-        .set_sensitive(chosen && w.staging.is_sensitive());
+    let on = chosen && w.staging.is_sensitive();
+    if !on {
+        crate::focus::leave(window, &w.staging_reset);
+    }
+    w.staging_reset.set_sensitive(on);
     w.staging_reset.set_tooltip_text(Some(if chosen {
         catalog::STAGING_RESET_HINT
     } else {

@@ -191,6 +191,9 @@ pub fn refresh<C: FrameController>(frame: &Rc<Frame<C>>) {
     let Some(m) = manage.as_ref() else { return };
     for ((_, b), state) in m.buttons.iter().zip(states) {
         let reason = state.err().map(catalog::reason);
+        if reason.is_some() {
+            crate::focus::leave(&m.window, b);
+        }
         b.set_sensitive(reason.is_none());
         b.set_tooltip_text(reason);
         b.update_property(&[gtk4::accessible::Property::Description(

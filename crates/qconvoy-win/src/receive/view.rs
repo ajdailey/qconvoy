@@ -5,7 +5,7 @@
 use std::rc::{Rc, Weak};
 
 use qconvoy_app::catalog;
-use qconvoy_app::enablement::Enabled;
+use qconvoy_app::enablement::{self, Enabled};
 use qconvoy_app::fields::ReceiveFields;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::labels::Control;
@@ -155,7 +155,9 @@ impl ReceiveView for WinReceiveView {
             .unwrap_or_default();
         controls::set_cue(w.staging, &default);
         app.staging_set.set(fields.staging_dir.is_some());
+        let before = Hwnd::focused();
         reset_state(&app, None);
+        app.frame.keep_focus(before, Hwnd::NONE);
         set_text(w.key, &path_text(fields.key_file.as_deref()));
     }
 
@@ -204,7 +206,9 @@ impl ReceiveView for WinReceiveView {
 
     fn set_controls(&mut self, states: &[(ReceiveControl, Enabled)]) {
         let Some(app) = self.app() else { return };
-        for (control, hwnd) in app.w.controls(&app.frame) {
+        let all = app.w.controls(&app.frame);
+        let before = Hwnd::focused();
+        for &(control, hwnd) in &all {
             let Some((_, enabled)) = states.iter().find(|(c, _)| *c == control) else {
                 continue;
             };
@@ -216,6 +220,12 @@ impl ReceiveView for WinReceiveView {
                 reset_state(&app, Some(*enabled));
             }
         }
-        app.frame.keep_focus();
+        let takeover = all
+            .iter()
+            .find(|(_, h)| *h == before)
+            .and_then(|(c, _)| enablement::takeover(Control::Receive(*c)))
+            .and_then(|t| all.iter().find(|(c, _)| Control::Receive(*c) == t))
+            .map_or(Hwnd::NONE, |(_, h)| *h);
+        app.frame.keep_focus(before, takeover);
     }
 }

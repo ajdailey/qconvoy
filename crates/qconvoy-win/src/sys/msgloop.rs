@@ -1,6 +1,7 @@
 //! The message loop, the accelerator table, the cursor and the window
 //! helpers the frame calls between messages.
 
+use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
@@ -106,6 +107,22 @@ pub fn min_size(w: i32, h: i32) -> isize {
 pub fn next_tab_stop(root: Hwnd, from: Hwnd) -> Hwnd {
     // SAFETY: plain handle call.
     unsafe { GetNextDlgTabItem(root.raw(), Some(from.raw()), false) }.map_or(Hwnd::NONE, Hwnd::of)
+}
+
+/// Queues a press and release of the space bar for `hwnd`, as typed;
+/// tests press a focused button through the loop with it.
+pub fn post_space(hwnd: Hwnd) {
+    const VK_SPACE: usize = 0x20;
+    // SAFETY: PostMessageW is safe to call with any handle.
+    unsafe {
+        let _ = PostMessageW(Some(hwnd.raw()), WM_KEYDOWN, WPARAM(VK_SPACE), LPARAM(1));
+        let _ = PostMessageW(
+            Some(hwnd.raw()),
+            WM_KEYUP,
+            WPARAM(VK_SPACE),
+            LPARAM(isize::try_from(0xC000_0001_u32).unwrap_or(1)),
+        );
+    }
 }
 
 /// Sends `WM_QUERYENDSESSION` and `WM_ENDSESSION` as a logoff does; tests

@@ -312,6 +312,11 @@ pub fn send_rows_share_heights_columns() {
                 &format!("actions {at}"),
             );
             assert_near(
+                bounds(&w.send, top).width(),
+                bounds(&w.cancel, top).width(),
+                &format!("Send and Cancel widths {at}"),
+            );
+            assert_near(
                 bounds(&frame.profiles, top).height(),
                 bounds(&w.host, top).height(),
                 &format!("profile drop-down height {at}"),

@@ -15,6 +15,9 @@ mod cap_cases;
 #[path = "gui/cases.rs"]
 mod cases;
 #[cfg(windows)]
+#[path = "gui/focus_cases.rs"]
+mod focus_cases;
+#[cfg(windows)]
 #[path = "gui/harness.rs"]
 mod harness;
 #[cfg(windows)]
@@ -32,6 +35,9 @@ mod shot_cases;
 #[cfg(windows)]
 #[path = "gui/theme_cases.rs"]
 mod theme_cases;
+#[cfg(windows)]
+#[path = "gui/title_cases.rs"]
+mod title_cases;
 #[cfg(windows)]
 #[path = "gui/window_cases.rs"]
 mod window_cases;

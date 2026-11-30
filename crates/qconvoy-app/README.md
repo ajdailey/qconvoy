@@ -26,7 +26,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `dispatch` | `Dispatcher`, the path from a worker to the UI thread; `ManualDispatcher` for tests |
 | `watchdog` | `Runner` (task timing, caught panics), `Breadcrumb`, `Probe` and the watchdog thread |
 | `flush` | `Flush`, the coalesced writer of one settings file |
-| `enablement` | `Reason` a control is disabled |
+| `enablement` | `Reason` a control is disabled; `takeover`, the control that takes the focus when a render disables the focused one |
 | `prefs` | The program settings file |
 | `profiles` | The profile list and its file; Export and Import of one profile |
 | `fields` | Each program's connection fields and their stored form |

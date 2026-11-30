@@ -5,7 +5,7 @@
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 
-use qconvoy_app::enablement::Enabled;
+use qconvoy_app::enablement::{self, Enabled};
 use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::labels::Control;
@@ -15,7 +15,7 @@ use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
 
 use super::App;
 use crate::receive::view::set_text;
-use crate::sys::{controls, rows};
+use crate::sys::{Hwnd, controls, rows};
 
 /// The view of the Send window.
 pub struct WinSendView {
@@ -181,7 +181,9 @@ impl SendView for WinSendView {
 
     fn set_controls(&mut self, states: &[(SendControl, Enabled)]) {
         let Some(app) = self.app() else { return };
-        for (control, hwnd) in app.w.controls(&app.frame) {
+        let all = app.w.controls(&app.frame);
+        let before = Hwnd::focused();
+        for &(control, hwnd) in &all {
             let Some((_, enabled)) = states.iter().find(|(c, _)| *c == control) else {
                 continue;
             };
@@ -190,6 +192,12 @@ impl SendView for WinSendView {
             }
             app.frame.tip(hwnd, Control::Send(control), *enabled);
         }
-        app.frame.keep_focus();
+        let takeover = all
+            .iter()
+            .find(|(_, h)| *h == before)
+            .and_then(|(c, _)| enablement::takeover(Control::Send(*c)))
+            .and_then(|t| all.iter().find(|(c, _)| Control::Send(*c) == t))
+            .map_or(Hwnd::NONE, |(_, h)| *h);
+        app.frame.keep_focus(before, takeover);
     }
 }

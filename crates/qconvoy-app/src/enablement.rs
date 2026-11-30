@@ -2,6 +2,8 @@
 //! is disabled. The controller computes it; a view renders it and shows the
 //! reason's catalog text as the tooltip.
 
+use crate::labels::Control;
+
 /// Why a control is disabled.
 #[allow(missing_docs, reason = "each variant is its catalog text")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -99,5 +101,41 @@ impl<T: PartialEq + Clone> Shown<T> {
             .collect();
         self.0 = now;
         changed
+    }
+}
+
+/// The control that takes the keyboard focus when a render disables
+/// `control` while it has it: Receive and Stop, and Send and Cancel, hand
+/// it to each other. `None` sends it to the next enabled control in Tab
+/// order.
+pub fn takeover(control: Control) -> Option<Control> {
+    use crate::receive::ReceiveControl as R;
+    use crate::send::SendControl as S;
+    match control {
+        Control::Receive(R::Receive) => Some(Control::Receive(R::Stop)),
+        Control::Receive(R::Stop) => Some(Control::Receive(R::Receive)),
+        Control::Send(S::Send) => Some(Control::Send(S::Cancel)),
+        Control::Send(S::Cancel) => Some(Control::Send(S::Send)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::receive::ReceiveControl as R;
+    use crate::send::SendControl as S;
+
+    #[test]
+    fn start_and_stop_controls_hand_the_focus_to_each_other() {
+        for (a, b) in [
+            (Control::Receive(R::Receive), Control::Receive(R::Stop)),
+            (Control::Send(S::Send), Control::Send(S::Cancel)),
+        ] {
+            assert_eq!(takeover(a), Some(b));
+            assert_eq!(takeover(b), Some(a));
+        }
+        assert_eq!(takeover(Control::Send(S::TestConnection)), None);
+        assert_eq!(takeover(Control::Receive(R::BindField)), None);
     }
 }

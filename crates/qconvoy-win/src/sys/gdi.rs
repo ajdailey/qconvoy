@@ -231,10 +231,29 @@ pub fn scroll_width(dpi: u32) -> i32 {
 /// (its middle third, inside the border), as `WM_PRINT` paints it; `None`
 /// without pixels.
 pub fn scroll_bar_luminance(control: Hwnd) -> Option<f64> {
+    track_luminance(control, true)
+}
+
+/// [`scroll_bar_luminance`] of the horizontal scroll bar.
+pub fn hscroll_bar_luminance(control: Hwnd) -> Option<f64> {
+    track_luminance(control, false)
+}
+
+fn track_luminance(control: Hwnd, vertical: bool) -> Option<f64> {
     let (w, h, bgra) = print_window(control)?;
     let cx = scroll_width(control.dpi());
-    let (x0, x1) = (w.saturating_sub(cx).saturating_sub(1), w.saturating_sub(4));
-    let (y0, y1) = (h / 3, h.saturating_mul(2) / 3);
+    let across = |side: i32| {
+        (
+            side.saturating_sub(cx).saturating_sub(1),
+            side.saturating_sub(4),
+        )
+    };
+    let along = |side: i32| (side / 3, side.saturating_mul(2) / 3);
+    let ((x0, x1), (y0, y1)) = if vertical {
+        (across(w), along(h))
+    } else {
+        (along(w), across(h))
+    };
     let (mut sum, mut n) = (0f64, 0f64);
     for y in y0.max(0)..y1.min(h) {
         for x in x0.max(0)..x1.min(w) {
