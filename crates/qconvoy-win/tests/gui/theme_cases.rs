@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::prefs::Theme;
+use qconvoy_app::send::Add;
 use qconvoy_win::sys::menubar::Read;
 use qconvoy_win::sys::{Hwnd, dark, menubar, theme};
 
@@ -341,12 +342,13 @@ fn scroll_bars_follow_every_switch() {
         }
         let one = send_rows(s.dir.path(), &["scroll.txt"]).pop().unwrap();
         s.app.frame.shell.with("test-add", |c| {
-            c.handle(qconvoy_app::send::SendMsg::Added {
+            c.handle(qconvoy_app::send::SendMsg::Added(Add {
                 seq: None,
                 at: None,
                 rows: vec![one; 60],
                 errors: Vec::new(),
-            });
+                done: 0,
+            }));
         });
         s.app.w.text.set_text(&"line\r\n".repeat(200));
         pump(Duration::from_millis(100));

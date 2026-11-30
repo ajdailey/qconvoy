@@ -18,8 +18,9 @@ use qconvoy_proto::key::Psk;
 use crate::base::{Base, BaseEvent, CloseReport, KeyInfo, ProfileAsk, Startup};
 use crate::catalog;
 use crate::dispatch::Dispatcher;
+use crate::enablement::{Enabled, Shown};
 use crate::fields::SendFields;
-use crate::keymap::{KeyForm, Program};
+use crate::keymap::{CommandId, KeyForm, Program};
 use crate::palette;
 use crate::prefs::{Channel, WindowSize};
 use crate::tasks::{Run, Tasks};
@@ -28,6 +29,7 @@ use crate::watchdog::{Breadcrumb, Probe};
 
 mod actions;
 mod batch;
+pub mod change;
 mod enable;
 pub mod engine;
 pub mod export;
@@ -43,6 +45,9 @@ use table::{RowId, RowState, Source, Table};
 pub const MAX_TEXT: usize = 1024 * 1024;
 /// The most rows the table holds; an add past it stops with an error.
 pub const MAX_ROWS: usize = 100_000;
+/// The most rows one UI task inserts; an add of more continues in later
+/// tasks.
+pub const ADD_CHUNK: usize = 5_000;
 
 /// A row as the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +62,21 @@ pub struct RowView {
     pub progress: Option<(u64, u64)>,
 }
 
+/// Rows to add, at a drop position or the end.
+#[derive(Debug)]
+pub struct Add {
+    /// Operation generation; `None` for an add Cancel does not stop.
+    pub seq: Option<u64>,
+    /// Drop position.
+    pub at: Option<usize>,
+    /// File, size and source of each row.
+    pub rows: Vec<(Item, u64, Source)>,
+    /// One line per path that could not be added.
+    pub errors: Vec<String>,
+    /// Rows of this add already in the table; 0 from a worker.
+    pub done: usize,
+}
+
 /// Worker results for the Send controller.
 #[derive(Debug)]
 pub enum SendMsg {
@@ -65,16 +85,7 @@ pub enum SendMsg {
     /// A shared worker result.
     Base(BaseEvent<SendFields>),
     /// Files to add, at a drop position or the end.
-    Added {
-        /// Operation generation; `None` for an add Cancel does not stop.
-        seq: Option<u64>,
-        /// Drop position.
-        at: Option<usize>,
-        /// File, size and source of each row.
-        rows: Vec<(Item, u64, Source)>,
-        /// One line per path that could not be added.
-        errors: Vec<String>,
-    },
+    Added(Add),
     /// The key file was read.
     KeyRead {
         /// Key generation.
@@ -161,6 +172,8 @@ pub struct SendController<V: SendView> {
     /// delivery ends.
     orphans: Vec<(RowId, Option<PathBuf>)>,
     text_len: usize,
+    shown_controls: Shown<(SendControl, Enabled)>,
+    shown_commands: Shown<(CommandId, Enabled, Option<bool>)>,
     _ui: PhantomData<Rc<()>>,
 }
 
@@ -185,11 +198,13 @@ impl<V: SendView> SendController<V> {
             op_gen: 0,
             orphans: Vec::new(),
             text_len: 0,
+            shown_controls: Shown::default(),
+            shown_commands: Shown::default(),
             _ui: PhantomData,
         };
         c.base.render(&mut c.view);
         c.view.set_fields(&c.base.fields);
-        c.render_rows();
+        c.render_selection();
         c.remove_stale_text();
         c.read_key();
         c.base.startup_check(&mut c.view);
@@ -212,12 +227,7 @@ impl<V: SendView> SendController<V> {
         match msg {
             SendMsg::Busy => {}
             SendMsg::Base(e) => self.base.event(&mut self.view, e),
-            SendMsg::Added {
-                seq,
-                at,
-                rows,
-                errors,
-            } => self.added(seq, at, rows, &errors),
+            SendMsg::Added(add) => self.added(add),
             SendMsg::KeyRead { seq, result } if seq == self.base.key_gen => self.key_read(result),
             SendMsg::KeyWritten { seq, result } if seq == self.base.key_gen => match result {
                 Ok((path, key)) => {

@@ -7,7 +7,7 @@ use gtk4::gdk;
 use qconvoy_app::keymap::Program;
 
 use super::harness::TempDir;
-use super::{layout_cases, receive_cases, send_cases};
+use super::{cap_cases, layout_cases, receive_cases, send_cases};
 
 pub fn main() -> ExitCode {
     let display = std::env::var_os("DISPLAY").filter(|v| !v.is_empty());
@@ -29,7 +29,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 24] = [
+    let cases: [(&str, fn()); 25] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -127,11 +127,24 @@ pub fn main() -> ExitCode {
             "send_rows_share_heights_columns",
             layout_cases::send_rows_share_heights_columns,
         ),
+        (
+            "the_send_table_at_its_row_cap_keeps_the_task_bound",
+            cap_cases::the_send_table_at_its_row_cap_keeps_the_task_bound,
+        ),
     ];
-    let mut failed = 0;
+    // A name filter, as libtest takes one: the first argument that is not
+    // an option.
+    let filter: Option<String> = std::env::args().skip(1).find(|a| !a.starts_with('-'));
+    let (mut passed, mut failed) = (0, 0);
     for (name, case) in cases {
+        if filter.as_deref().is_some_and(|f| !name.contains(f)) {
+            continue;
+        }
         match catch_unwind(AssertUnwindSafe(case)) {
-            Ok(()) => println!("test {name} ... ok"),
+            Ok(()) => {
+                println!("test {name} ... ok");
+                passed += 1;
+            }
             Err(_) => {
                 println!("test {name} ... FAILED");
                 failed += 1;
@@ -139,9 +152,8 @@ pub fn main() -> ExitCode {
         }
     }
     println!(
-        "test result: {}. {} passed; {failed} failed",
+        "test result: {}. {passed} passed; {failed} failed",
         if failed == 0 { "ok" } else { "FAILED" },
-        cases.len() - failed
     );
     if failed == 0 {
         ExitCode::SUCCESS

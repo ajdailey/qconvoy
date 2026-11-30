@@ -194,15 +194,23 @@ impl<C: FrameController> Frame<C> {
 
     /// `WindowView::set_commands`: the menu items that changed.
     pub fn set_commands(self: &Rc<Self>, states: &[(CommandId, Enabled, Option<bool>)]) {
-        let changed: Vec<_> = {
-            let old = self.states.borrow();
-            states
-                .iter()
-                .filter(|s| !old.contains(s))
-                .cloned()
-                .collect()
-        };
-        *self.states.borrow_mut() = states.to_vec();
+        let mut changed = Vec::new();
+        {
+            let mut shown = self.states.borrow_mut();
+            for s in states {
+                match shown.iter_mut().find(|o| o.0 == s.0) {
+                    Some(o) if o == s => {}
+                    Some(o) => {
+                        *o = *s;
+                        changed.push(*s);
+                    }
+                    None => {
+                        shown.push(*s);
+                        changed.push(*s);
+                    }
+                }
+            }
+        }
         if !changed.is_empty() {
             menus::render(self.window, &self.commands, &changed, &self.current.icons());
         }

@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::disallowed_methods)]
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -25,7 +26,7 @@ use crate::prefs::Theme;
 use crate::receive::engine::{OnReceived, ReceiveEngine, Started};
 use crate::receive::{LocalTime, ReceiveControl, ReceivedRow};
 use crate::send::engine::{Delivery, OnProgress, Progress, SendEngine};
-use crate::send::{RowView, SendControl};
+use crate::send::{RowView, SendControl, change};
 use crate::view::{Ask, AskId, ReceiveView, Request, SendView, WindowView};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -201,7 +202,9 @@ macro_rules! window_view {
             }
             fn set_commands(&mut self, states: &[(CommandId, Enabled, Option<bool>)]) {
                 self.rec.guard.check();
-                self.rec.commands = states.iter().map(|(c, e, k)| (*c, (*e, *k))).collect();
+                self.rec
+                    .commands
+                    .extend(states.iter().map(|(c, e, k)| (*c, (*e, *k))));
             }
             fn ask(&mut self, id: AskId, ask: Ask) {
                 self.rec.guard.check();
@@ -223,6 +226,8 @@ pub struct FakeSend {
     pub selection: Vec<usize>,
     pub details: String,
     pub controls: BTreeMap<SendControl, Enabled>,
+    /// Control states passed so far, over every call.
+    pub passed: usize,
 }
 
 impl FakeSend {
@@ -234,6 +239,7 @@ impl FakeSend {
             selection: Vec::new(),
             details: String::new(),
             controls: BTreeMap::new(),
+            passed: 0,
         }
     }
 
@@ -253,9 +259,17 @@ impl SendView for FakeSend {
         self.rec.guard.check();
         self.fields = fields.clone();
     }
-    fn set_rows(&mut self, rows: &[RowView]) {
+    fn rows_inserted(&mut self, at: usize, rows: &[RowView]) {
         self.rec.guard.check();
-        self.rows = rows.to_vec();
+        self.rows.splice(at..at, rows.iter().cloned());
+    }
+    fn rows_removed(&mut self, ranges: &[Range<usize>]) {
+        self.rec.guard.check();
+        change::remove(&mut self.rows, ranges);
+    }
+    fn rows_moved(&mut self, order: &[Range<usize>]) {
+        self.rec.guard.check();
+        change::reorder(&mut self.rows, order);
     }
     fn set_row(&mut self, index: usize, row: &RowView) {
         self.rec.guard.check();
@@ -271,7 +285,8 @@ impl SendView for FakeSend {
     }
     fn set_controls(&mut self, states: &[(SendControl, Enabled)]) {
         self.rec.guard.check();
-        self.controls = states.iter().copied().collect();
+        self.passed = self.passed.saturating_add(states.len());
+        self.controls.extend(states.iter().copied());
     }
 }
 
@@ -311,7 +326,7 @@ impl ReceiveView for FakeReceive {
     }
     fn set_controls(&mut self, states: &[(ReceiveControl, Enabled)]) {
         self.rec.guard.check();
-        self.controls = states.iter().copied().collect();
+        self.controls.extend(states.iter().copied());
     }
 }
 

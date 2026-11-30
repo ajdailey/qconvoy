@@ -501,11 +501,6 @@ pub fn the_table_menu_opens_below_the_focused_row() {
     f.app.w.context.popdown();
 }
 
-/// The UI task bound, asserted in a release build only: a debug build
-/// opened the palette at the cap in 51 to 85 ms at load average 3 to 8
-/// (measured), too close to the bound to assert.
-const TASK_BOUND: Duration = Duration::from_millis(100);
-
 pub fn lists_at_the_profile_cap_open_within_the_task_bound() {
     for count in [0, qconvoy_app::profiles::MAX_PROFILES] {
         lists_open_within_the_bound(count);

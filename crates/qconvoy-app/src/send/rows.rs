@@ -1,6 +1,6 @@
 //! Rendering of the Send table and the handling of row events from a batch.
 
-use std::collections::BTreeSet;
+use std::ops::Range;
 use std::path::PathBuf;
 
 use qconvoy_core::escape;
@@ -14,10 +14,31 @@ use crate::tasks::Site;
 use crate::view::{Request, SendView};
 
 impl<V: SendView> SendController<V> {
-    pub(super) fn render_rows(&mut self) {
-        let rows: Vec<RowView> = self.table.rows().iter().map(row_view).collect();
-        self.view.set_rows(&rows);
-        self.view.set_selection(&self.table.selected_indices());
+    /// Renders `count` rows inserted at `at`, then the selection.
+    pub(super) fn render_inserted(&mut self, at: usize, count: usize) {
+        let end = at.saturating_add(count);
+        let shown: Vec<RowView> = self
+            .table
+            .rows()
+            .get(at..end)
+            .unwrap_or_default()
+            .iter()
+            .map(row_view)
+            .collect();
+        self.view.rows_inserted(at, &shown);
+        self.render_selection();
+    }
+
+    /// Renders a move, then the selection; an empty `order` moved nothing.
+    pub(super) fn render_moved(&mut self, order: &[Range<usize>]) {
+        if !order.is_empty() {
+            self.view.rows_moved(order);
+        }
+        self.render_selection();
+    }
+
+    pub(super) fn render_selection(&mut self) {
+        self.view.set_selection(self.table.selected());
         self.render_details();
     }
 
@@ -25,7 +46,7 @@ impl<V: SendView> SendController<V> {
         if let Some((index, row)) = self.table.find(id) {
             let shown = row_view(row);
             self.view.set_row(index, &shown);
-            if self.table.selected().len() == 1 && self.table.selected().contains(&id) {
+            if self.single().is_some_and(|r| r.id == id) {
                 self.render_details();
             }
         }
@@ -38,9 +59,8 @@ impl<V: SendView> SendController<V> {
 
     /// The one selected row.
     pub(super) fn single(&self) -> Option<&Row> {
-        let mut ids = self.table.selected().iter();
-        match (ids.next(), ids.next()) {
-            (Some(id), None) => self.table.find(*id).map(|(_, r)| r),
+        match self.table.selected() {
+            [one] => self.table.rows().get(*one),
             _ => None,
         }
     }
@@ -49,10 +69,14 @@ impl<V: SendView> SendController<V> {
     /// command.
     pub(super) fn refresh(&mut self) {
         self.view.set_busy(self.base.busy());
-        let controls = self.controls();
-        self.view.set_controls(&controls);
-        let commands = self.commands();
-        self.view.set_commands(&commands);
+        let controls = self.shown_controls.changes(self.controls());
+        if !controls.is_empty() {
+            self.view.set_controls(&controls);
+        }
+        let commands = self.shown_commands.changes(self.commands());
+        if !commands.is_empty() {
+            self.view.set_commands(&commands);
+        }
     }
 
     pub(super) fn set_state(&mut self, id: RowId, state: RowState, note: Option<String>) {
@@ -196,8 +220,9 @@ impl<V: SendView> SendController<V> {
         }
     }
 
-    pub(super) fn removed(&mut self, ids: &BTreeSet<RowId>) {
-        let gone = self.table.remove(ids);
+    /// Removes the rows at `indices` and renders the removal.
+    pub(super) fn removed(&mut self, indices: &[usize]) {
+        let (gone, ranges) = self.table.remove(indices);
         let texts = gone
             .into_iter()
             .filter_map(|r| match r.source {
@@ -207,7 +232,10 @@ impl<V: SendView> SendController<V> {
             .collect();
         self.remove_texts(texts);
         self.sync_queue();
-        self.render_rows();
+        if !ranges.is_empty() {
+            self.view.rows_removed(&ranges);
+        }
+        self.render_selection();
     }
 }
 

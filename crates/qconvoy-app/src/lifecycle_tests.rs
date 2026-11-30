@@ -267,9 +267,24 @@ fn a_real_transfer_between_the_two_controllers() {
         c.view().rows.len() == 1
     });
     c.command(CommandId::Send);
-    pump(&d, &mut c, SendController::handle, |c| {
-        c.view().rows[0].status == "Landed" && !c.view().rec.status.starts_with("Sending")
-    });
+    // Bounded by progress: on a loaded runner the debug build moves 9 MiB
+    // in more than 10 s while the row's state keeps changing.
+    let mut seen = (String::new(), None);
+    let mut last = Instant::now();
+    while !(c.view().rows[0].status == "Landed" && !c.view().rec.status.starts_with("Sending")) {
+        let row = &c.view().rows[0];
+        let now = (row.status.clone(), row.progress);
+        if now != seen {
+            seen = now;
+            last = Instant::now();
+        }
+        assert!(
+            last.elapsed() < Duration::from_secs(10),
+            "no progress in 10 s at {seen:?}"
+        );
+        d.wait(Duration::from_millis(20));
+        d.drain(|m| c.handle(m)).unwrap();
+    }
     pump(&r.d, &mut r.c, ReceiveController::handle, |c| {
         c.log().rows().len() == 1
     });

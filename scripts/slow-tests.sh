@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The tests too slow for the gate, in release mode: the multi-GB transfer
-# QCONVOY_MULTI_GB_RUNS times (default 1), stopping at the first failure, and
-# 40 rounds of the lifecycle stress test.
+# QCONVOY_MULTI_GB_RUNS times (default 1), stopping at the first failure,
+# 40 rounds of the lifecycle stress test, and on Windows the Win32 Send table
+# at its row cap, every UI task under 100 ms.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -22,3 +23,9 @@ done
 echo "slow-tests: multi-GB passed $runs of $runs"
 QCONVOY_STRESS_ITERATIONS=40 cargo test --release --locked -p qconvoy-core --test stress -- \
     --nocapture random_stops
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    cargo test --release --locked -p qconvoy-win --test gui -- \
+        the_send_table_at_its_row_cap_keeps_the_task_bound
+    ;;
+esac

@@ -63,9 +63,9 @@ impl SendControl {
     ];
 }
 
-/// What the table's enabled states depend on, from one pass over the rows:
-/// a render asks for every control and command, and a pass per state at
-/// the row cap (100,000) took 243 ms in a release build.
+/// What the table's enabled states depend on, computed once per render:
+/// a render asks for every control and command, and a pass over the rows
+/// per state at the row cap (100,000) took 243 ms in a release build.
 pub(super) struct Facts {
     some_free: bool,
     at_top: bool,
@@ -74,28 +74,19 @@ pub(super) struct Facts {
 }
 
 impl<V: SendView> SendController<V> {
+    /// Each scan stops at its first match: a table at the cap is mostly
+    /// Queued, and a selection mostly free.
     pub(super) fn facts(&self) -> Facts {
-        let selected = self.table.selected();
-        let mut f = Facts {
-            some_free: false,
-            at_top: true,
-            at_bottom: true,
-            queued: false,
-        };
-        let (mut seen_selected, mut seen_unselected) = (false, false);
-        for r in self.table.rows() {
-            let on = selected.contains(&r.id);
-            if on {
-                f.some_free |= !r.state.in_transfer();
-                f.at_top &= !seen_unselected;
-                seen_selected = true;
-            } else {
-                f.at_bottom &= !seen_selected;
-                seen_unselected = true;
-            }
-            f.queued |= r.state == RowState::Queued;
+        Facts {
+            some_free: self.table.selected_rows().any(|r| !r.state.in_transfer()),
+            at_top: self.table.at_top(),
+            at_bottom: self.table.at_bottom(),
+            queued: self
+                .table
+                .rows()
+                .iter()
+                .any(|r| r.state == RowState::Queued),
         }
-        f
     }
 
     /// The enabled state of `control`.

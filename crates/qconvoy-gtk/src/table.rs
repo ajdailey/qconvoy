@@ -69,7 +69,16 @@ pub fn text_column<R: IsA<glib::Object>>(
             .property_expression("item")
             .chain_property::<R>(property);
         text.bind(&label, "label", gtk4::Widget::NONE);
-        text.bind(&label, "tooltip-text", gtk4::Widget::NONE);
+        // Asked on hover: a bound tooltip per cell is about 40 % of a
+        // table fill under X11.
+        label.set_has_tooltip(true);
+        label.connect_query_tooltip(|label, _, _, _, tip| {
+            let cut = label.layout().is_ellipsized();
+            if cut {
+                tip.set_text(Some(&label.text()));
+            }
+            cut
+        });
         let click = gtk4::GestureClick::new();
         click.set_button(gdk::BUTTON_SECONDARY);
         let cell = item.downgrade();
@@ -96,8 +105,10 @@ pub fn text_column<R: IsA<glib::Object>>(
 /// Indices of the selected rows of `selection`.
 pub fn selected(selection: &gtk4::MultiSelection) -> Vec<u32> {
     let set = selection.selection();
-    let n = u32::try_from(set.size()).unwrap_or(u32::MAX);
-    (0..n).map(|i| set.nth(i)).collect()
+    match gtk4::BitsetIter::init_first(&set) {
+        Some((rest, first)) => std::iter::once(first).chain(rest).collect(),
+        None => Vec::new(),
+    }
 }
 
 /// A context menu of `ids` owned by `table`.

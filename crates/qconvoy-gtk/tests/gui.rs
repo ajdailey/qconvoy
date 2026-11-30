@@ -6,6 +6,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[cfg(target_os = "linux")]
+#[path = "gui/cap_cases.rs"]
+mod cap_cases;
+#[cfg(target_os = "linux")]
 #[path = "gui/cases.rs"]
 mod cases;
 #[cfg(target_os = "linux")]

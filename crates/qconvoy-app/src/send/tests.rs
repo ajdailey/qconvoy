@@ -334,3 +334,49 @@ fn a_view_call_after_dispose_fails() {
     r.c.view_mut().rec.dispose();
     r.c.select(&[]);
 }
+
+#[test]
+fn an_add_past_one_chunk_inserts_over_several_tasks() {
+    let mut r = rig(false);
+    r.add(&["a", "b"]);
+    let rows: Vec<_> = (0..ADD_CHUNK * 2 + 3)
+        .map(|i| (crate::testkit::item(&format!("n{i}")), 1, Source::File))
+        .collect();
+    r.c.handle(SendMsg::Added(Add {
+        seq: None,
+        at: Some(1),
+        rows,
+        errors: vec!["bad: gone".into()],
+        done: 0,
+    }));
+    assert_eq!(r.c.table.rows().len(), ADD_CHUNK + 2, "one chunk per task");
+    assert_eq!(r.c.view().rows.len(), ADD_CHUNK + 2);
+    r.until(|c| c.table.rows().len() == ADD_CHUNK * 2 + 5);
+    let names = r.c.view().names();
+    assert_eq!(names.first().map(String::as_str), Some("a"));
+    assert_eq!(names.get(1).map(String::as_str), Some("n0"));
+    assert_eq!(names.get(ADD_CHUNK + 1), Some(&format!("n{ADD_CHUNK}")));
+    assert_eq!(names.last().map(String::as_str), Some("b"));
+    assert_eq!(
+        r.c.view().rec.status,
+        catalog::added_with_errors(ADD_CHUNK * 2 + 3, 1, "bad: gone")
+    );
+}
+
+#[test]
+fn a_refresh_passes_only_the_states_that_changed() {
+    let mut r = rig(false);
+    r.add(&["a", "b"]);
+    let before = r.c.view().passed;
+    r.c.select(&[]);
+    r.c.command(CommandId::ZoomReset);
+    assert_eq!(r.c.view().passed, before, "nothing changed");
+    r.c.select(&[1]);
+    let row_controls = r.c.view().passed - before;
+    assert!(
+        (1..SendControl::ALL.len()).contains(&row_controls),
+        "{row_controls}"
+    );
+    assert_eq!(r.state(SendControl::MoveUp), Ok(()));
+    assert_eq!(r.state(SendControl::MoveDown), Err(Reason::AtBottom));
+}

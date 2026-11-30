@@ -6,16 +6,16 @@ use qconvoy_app::catalog;
 use qconvoy_app::enablement::Reason;
 use qconvoy_app::keymap::{self, CommandId, Program};
 use qconvoy_app::labels::{self, Control};
-use qconvoy_app::send::{MAX_ROWS, SendControl, SendMsg};
+use qconvoy_app::send::{Add, SendControl, SendMsg};
 use qconvoy_win::menus::Commands;
 use qconvoy_win::send::{App, CONTEXT};
 use qconvoy_win::shell::Stop;
 use qconvoy_win::sys::menu::Menu;
-use qconvoy_win::sys::{Hwnd, controls, droptarget, rows, theme};
+use qconvoy_win::sys::{Hwnd, controls, droptarget, rows};
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 10] = [
+pub const CASES: [(&str, fn()); 9] = [
     (
         "send_menus_and_the_row_menu_cover_the_keymap",
         send_menus_and_the_row_menu_cover_the_keymap,
@@ -49,19 +49,16 @@ pub const CASES: [(&str, fn()); 10] = [
         "no_send_task_passed_its_bound",
         no_send_task_passed_its_bound,
     ),
-    (
-        "the_send_table_at_its_row_cap_keeps_the_task_bound",
-        the_send_table_at_its_row_cap_keeps_the_task_bound,
-    ),
 ];
 
 fn add(app: &App, dir: &std::path::Path, names: &[&str]) {
-    app.frame.post(SendMsg::Added {
+    app.frame.post(SendMsg::Added(Add {
         seq: None,
         at: None,
         rows: send_rows(dir, names),
         errors: Vec::new(),
-    });
+        done: 0,
+    }));
 }
 
 fn state(app: &App, c: SendControl) -> bool {
@@ -377,101 +374,4 @@ fn the_send_quit_leaves_no_thread() {
 fn no_send_task_passed_its_bound() {
     let s = stalls();
     assert!(s.is_empty(), "{s:#?}");
-}
-
-/// Times `f` on the UI thread; the bound is asserted in a release build,
-/// since the debug build of the workspace crates is not optimized.
-fn timed(what: &str, f: impl FnOnce()) {
-    let t = Instant::now();
-    f();
-    let ms = t.elapsed().as_millis();
-    println!("  {what}: {ms} ms at {MAX_ROWS} rows");
-    if !cfg!(debug_assertions) {
-        assert!(ms < 100, "{what} took {ms} ms");
-    }
-}
-
-fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
-    let f = send_fixture("send-cap");
-    let (app, table) = (&f.app, f.app.w.table);
-    let one = send_rows(f.dir.path(), &["cap.txt"]).pop().unwrap();
-    let rows_in: Vec<_> = (0..MAX_ROWS).map(|_| one.clone()).collect();
-    timed("add", || {
-        app.frame.shell.with("test-add", |c| {
-            c.handle(SendMsg::Added {
-                seq: None,
-                at: None,
-                rows: rows_in,
-                errors: Vec::new(),
-            })
-        });
-    });
-    assert_eq!(rows::count(table), MAX_ROWS);
-    timed("select all", || controls::select_all_rows(table));
-    pump(Duration::from_millis(50));
-    timed("selection report", || {
-        let sel = controls::selected_rows(table);
-        app.frame.shell.with("test-select", |c| c.select(&sel));
-    });
-    controls::focus_row(table, 0);
-    pump(Duration::from_millis(50));
-    timed("move to bottom", || {
-        app.run_command(CommandId::MoveToBottom)
-    });
-    assert_eq!(controls::selected_rows(table), [MAX_ROWS - 1]);
-    timed("cell text", || {
-        for i in 0..64 {
-            let _ = app.cell(i, 2);
-        }
-    });
-    timed("theme dark", || app.run_command(CommandId::ThemeDark));
-    timed("theme dark, later tasks", || pump(Duration::from_millis(5)));
-    timed("theme light", || app.run_command(CommandId::ThemeLight));
-    timed("theme light, later tasks", || {
-        pump(Duration::from_millis(5))
-    });
-    // A command that changes nothing on screen: the controller's refresh of
-    // every control and command at the cap.
-    timed("refresh only (Reset Zoom)", || {
-        app.run_command(CommandId::ZoomReset)
-    });
-    // Parts of a switch, to place its cost.
-    let win = app.frame.window;
-    timed("  apply dark", || qconvoy_win::theme::apply(win, true));
-    timed("  apply light", || qconvoy_win::theme::apply(win, false));
-    timed("  table theme dark", || {
-        theme::set_control_theme(table, theme::ControlTheme::DarkExplorer)
-    });
-    timed("  table colors dark", || {
-        controls::set_table_colors(table, Some((0x2b2b2b, 0xe6e6e6)))
-    });
-    timed("  table theme light", || {
-        theme::set_control_theme(table, theme::ControlTheme::Light)
-    });
-    timed("  table colors light", || {
-        controls::set_table_colors(table, None)
-    });
-    timed("  title dark", || theme::set_dark_title(win, true));
-    timed("  title light", || theme::set_dark_title(win, false));
-    timed("  menus follow dark", || {
-        qconvoy_win::theme::menus_follow(true)
-    });
-    timed("  menus follow light", || {
-        qconvoy_win::theme::menus_follow(false)
-    });
-    let states = app.frame.states();
-    for dark in [true, false] {
-        timed(&format!("  menu icons dark {dark}"), || {
-            let icons = qconvoy_win::icons::Icons::new(dark, dark, win.dpi());
-            qconvoy_win::menus::render(win, &app.frame.commands, &states, &icons);
-            qconvoy_win::menus::render(
-                win,
-                &app.frame.commands,
-                &states,
-                &app.frame.current.icons(),
-            );
-        });
-    }
-    timed("remove", || app.run_command(CommandId::RemoveSelected));
-    assert_eq!(rows::count(table), MAX_ROWS - 1);
 }

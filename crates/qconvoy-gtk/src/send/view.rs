@@ -2,15 +2,17 @@
 //! method renders what the controller passes and decides nothing; the
 //! `WindowView` calls go to the shared frame.
 
+use std::ops::Range;
 use std::rc::{Rc, Weak};
 
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use qconvoy_app::enablement::Enabled;
 use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::{CommandId, Program};
 use qconvoy_app::labels::Control;
 use qconvoy_app::prefs::Theme;
-use qconvoy_app::send::{RowView, SendControl};
+use qconvoy_app::send::{RowView, SendControl, change};
 use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
 
 use super::App;
@@ -111,11 +113,60 @@ impl SendView for GtkSendView {
         set_text(&w.key, &key);
     }
 
-    fn set_rows(&mut self, rows: &[RowView]) {
+    fn rows_inserted(&mut self, at: usize, rows: &[RowView]) {
         let Some(app) = self.app() else { return };
         let objects: Vec<RowObject> = rows.iter().map(RowObject::new).collect();
         let store = &app.w.store;
-        store.splice(0, store.n_items(), &objects);
+        let at = u32::try_from(at).unwrap_or(u32::MAX).min(store.n_items());
+        store.splice(at, 0, &objects);
+    }
+
+    fn rows_removed(&mut self, ranges: &[Range<usize>]) {
+        let Some(app) = self.app() else { return };
+        let (Some(first), Some(last)) = (ranges.first(), ranges.last()) else {
+            return;
+        };
+        // One splice over the whole span: one items-changed however many
+        // ranges.
+        let span = first.start..last.end;
+        let mut kept: Vec<glib::Object> = items(&app.w.store, span.clone());
+        let mut local: Vec<Range<usize>> = ranges.to_vec();
+        for r in &mut local {
+            *r = r.start.saturating_sub(span.start)..r.end.saturating_sub(span.start);
+        }
+        change::remove(&mut kept, &local);
+        splice(&app.w.store, span, &kept);
+    }
+
+    fn rows_moved(&mut self, order: &[Range<usize>]) {
+        let Some(app) = self.app() else { return };
+        let store = &app.w.store;
+        // A store splice costs per row it removes and adds, in GTK: move
+        // only the blocks that leave their place.
+        if let Some(blocks) = change::blocks(order) {
+            let moving: Vec<Vec<glib::Object>> = blocks
+                .iter()
+                .map(|(r, _)| items(store, r.clone()))
+                .collect();
+            let mut gone: Vec<Range<usize>> = blocks.iter().map(|(r, _)| r.clone()).collect();
+            gone.sort_by_key(|r| r.start);
+            for r in gone.into_iter().rev() {
+                splice(store, r, &[]);
+            }
+            for ((_, at), rows) in blocks.iter().zip(&moving) {
+                splice(store, *at..*at, rows);
+            }
+            return;
+        }
+        let span = change::span(order);
+        let old = items(store, span.clone());
+        let start = span.start;
+        let moved: Vec<glib::Object> = change::within(order, span.clone())
+            .filter_map(|i| old.get(i.wrapping_sub(start)).cloned())
+            .collect();
+        if !moved.is_empty() {
+            splice(store, span, &moved);
+        }
     }
 
     fn set_row(&mut self, index: usize, row: &RowView) {
@@ -136,9 +187,9 @@ impl SendView for GtkSendView {
             return;
         }
         let set = gtk4::Bitset::new_empty();
-        for r in rows {
-            if let Ok(r) = u32::try_from(*r) {
-                set.add(r);
+        for r in change::runs(rows) {
+            if let (Ok(start), Ok(len)) = (u32::try_from(r.start), u32::try_from(r.len())) {
+                set.add_range(start, len);
             }
         }
         let mask = gtk4::Bitset::new_range(0, w.store.n_items());
@@ -159,5 +210,18 @@ impl SendView for GtkSendView {
             };
             crate::widgets::render(widget, Program::Send, Control::Send(control), *enabled);
         }
+    }
+}
+
+/// The store's objects at `span`.
+fn items(store: &gio::ListStore, span: Range<usize>) -> Vec<glib::Object> {
+    span.filter_map(|i| u32::try_from(i).ok().and_then(|i| store.item(i)))
+        .collect()
+}
+
+/// Replaces the store's objects at `span` with `with`.
+fn splice(store: &gio::ListStore, span: Range<usize>, with: &[glib::Object]) {
+    if let (Ok(at), Ok(n)) = (u32::try_from(span.start), u32::try_from(span.len())) {
+        store.splice(at, n.min(store.n_items().saturating_sub(at)), with);
     }
 }

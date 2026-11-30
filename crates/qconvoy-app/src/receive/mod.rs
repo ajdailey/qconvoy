@@ -20,6 +20,7 @@ use qconvoy_core::workers::StillRunning;
 use crate::base::{Base, BaseEvent, CloseReport, KeyInfo, ProfileAsk, Startup};
 use crate::catalog::{self, Text};
 use crate::dispatch::Dispatcher;
+use crate::enablement::{Enabled, Shown};
 use crate::fields::ReceiveFields;
 use crate::keymap::{CommandId, KeyForm, Program};
 use crate::palette;
@@ -144,6 +145,8 @@ pub struct ReceiveController<V: ReceiveView> {
     /// Receive at Startup is waiting for the key.
     start_when_keyed: bool,
     log: ReceivedLog,
+    shown_controls: Shown<(ReceiveControl, Enabled)>,
+    shown_commands: Shown<(CommandId, Enabled, Option<bool>)>,
     _ui: PhantomData<Rc<()>>,
 }
 
@@ -168,6 +171,8 @@ impl<V: ReceiveView> ReceiveController<V> {
             run_gen: 0,
             start_when_keyed: false,
             log: ReceivedLog::default(),
+            shown_controls: Shown::default(),
+            shown_commands: Shown::default(),
             _ui: PhantomData,
         };
         c.base.render(&mut c.view);
@@ -440,10 +445,14 @@ impl<V: ReceiveView> ReceiveController<V> {
 
     fn refresh(&mut self) {
         self.view.set_busy(self.base.busy());
-        let controls = self.controls();
-        self.view.set_controls(&controls);
-        let commands = self.commands();
-        self.view.set_commands(&commands);
+        let controls = self.shown_controls.changes(self.controls());
+        if !controls.is_empty() {
+            self.view.set_controls(&controls);
+        }
+        let commands = self.shown_commands.changes(self.commands());
+        if !commands.is_empty() {
+            self.view.set_commands(&commands);
+        }
     }
 }
 

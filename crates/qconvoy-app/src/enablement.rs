@@ -75,3 +75,29 @@ pub fn first(checks: &[(bool, Reason)]) -> Enabled {
         .find(|(holds, _)| !holds)
         .map_or(Ok(()), |(_, reason)| Err(*reason))
 }
+
+/// The states a view last rendered, so a refresh passes it only the
+/// states that changed. States come in the same order every time.
+#[derive(Debug)]
+pub(crate) struct Shown<T>(Vec<T>);
+
+impl<T> Default for Shown<T> {
+    fn default() -> Self {
+        Shown(Vec::new())
+    }
+}
+
+impl<T: PartialEq + Clone> Shown<T> {
+    /// The states in `now` that differ from the last call, all of them on
+    /// the first.
+    pub(crate) fn changes(&mut self, now: Vec<T>) -> Vec<T> {
+        let changed = now
+            .iter()
+            .enumerate()
+            .filter(|(i, s)| self.0.get(*i) != Some(*s))
+            .map(|(_, s)| s.clone())
+            .collect();
+        self.0 = now;
+        changed
+    }
+}

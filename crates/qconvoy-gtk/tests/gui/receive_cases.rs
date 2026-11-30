@@ -269,12 +269,22 @@ pub fn the_received_log_keeps_its_cap_and_its_menu() {
     let want = (x as i32, y as i32);
     assert_eq!((at.x(), at.y()), want);
     w.context.popdown();
-    // Select All of a full log reaches the controller inside the bound.
-    let before = probe_warnings();
+    // Select All of a full log reaches the controller; the task bound holds
+    // in a release build.
+    let t = std::time::Instant::now();
     w.selection.select_all();
-    pump(Duration::from_millis(400));
-    assert_eq!(probe_warnings(), before, "Select All stalled the UI loop");
+    let took = t.elapsed().max(slowest_turn(Duration::from_millis(400)));
+    println!("gui: Select All of {MAX_LOG} rows, longest turn {took:?}");
+    if !cfg!(debug_assertions) {
+        assert!(took < TASK_BOUND, "Select All took {took:?}");
+    }
     assert!(w.remove.is_sensitive() && !w.copy_path.is_sensitive());
+    // Cells set no tooltip; a cut one shows its text on hover.
+    let mut cells = Vec::new();
+    descendants(w.table.upcast_ref(), &mut cells);
+    let labels: Vec<&gtk4::Widget> = cells.iter().filter(|c| c.is::<gtk4::Label>()).collect();
+    assert!(labels.iter().any(|l| l.has_tooltip()));
+    assert!(labels.iter().all(|l| l.tooltip_text().is_none()));
     // Remove from Log on the table key drops the rows; the files stay.
     w.selection.unselect_all();
     w.selection.select_item(1, true);

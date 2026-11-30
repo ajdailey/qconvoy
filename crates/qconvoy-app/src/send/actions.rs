@@ -1,7 +1,7 @@
 //! Send commands and dialog answers.
 
-use std::collections::BTreeSet;
 use std::io::Write;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use log::warn;
@@ -9,12 +9,12 @@ use qconvoy_core::escape;
 use qconvoy_core::sender::{self, Item};
 use qconvoy_proto::key::Psk;
 
-use super::{MAX_ROWS, MAX_TEXT, Pending, SendController, SendMsg};
+use super::{ADD_CHUNK, Add, MAX_ROWS, MAX_TEXT, Pending, SendController, SendMsg};
 use crate::base::{KeyInfo, read_key};
 use crate::catalog::{self, Text};
 use crate::keymap::CommandId;
 use crate::send::batch::Batch;
-use crate::send::table::{RowId, RowState, Source};
+use crate::send::table::{RowState, Source};
 use crate::tasks::Site;
 use crate::view::{Answer, Ask, FileKind, Request, Secret, SendView};
 
@@ -72,14 +72,15 @@ impl<V: SendView> SendController<V> {
                 .base
                 .ask(&mut self.view, Ask::KeyText, Pending::EnterKey),
             CommandId::RemoveSelected => {
-                let ids: BTreeSet<RowId> = self
+                let rows = self.table.rows();
+                let free: Vec<usize> = self
                     .table
-                    .rows()
+                    .selected()
                     .iter()
-                    .filter(|r| self.table.selected().contains(&r.id) && !r.state.in_transfer())
-                    .map(|r| r.id)
+                    .copied()
+                    .filter(|i| rows.get(*i).is_some_and(|r| !r.state.in_transfer()))
                     .collect();
-                self.removed(&ids);
+                self.removed(&free);
             }
             CommandId::DeleteRows => self.delete_selected(),
             CommandId::MoveUp => self.moved(super::table::Table::move_up),
@@ -143,12 +144,13 @@ impl<V: SendView> SendController<V> {
                         (i, size, Source::File)
                     })
                     .collect();
-                Some(SendMsg::Added {
+                Some(SendMsg::Added(Add {
                     seq: Some(seq),
                     at,
                     rows,
                     errors,
-                })
+                    done: 0,
+                }))
             });
         self.base.started(&mut self.view, started);
         self.refresh();
@@ -168,12 +170,13 @@ impl<V: SendView> SendController<V> {
                 }
                 Err(e) => (Vec::new(), vec![e]),
             };
-            Some(SendMsg::Added {
+            Some(SendMsg::Added(Add {
                 seq: None,
                 at: None,
                 rows,
                 errors,
-            })
+                done: 0,
+            }))
         });
         self.base.started(&mut self.view, started);
         self.refresh();
@@ -181,54 +184,54 @@ impl<V: SendView> SendController<V> {
 
     /// Moves the rows at `indices` to the drop line before row `to`.
     pub fn drag(&mut self, indices: &[usize], to: usize) {
-        self.table.drag(indices, to);
-        self.after_move();
+        let order = self.table.drag(indices, to);
+        self.after_move(&order);
         self.refresh();
     }
 
-    fn moved(&mut self, op: fn(&mut super::table::Table)) {
-        op(&mut self.table);
-        self.after_move();
+    fn moved(&mut self, op: fn(&mut super::table::Table) -> Vec<Range<usize>>) {
+        let order = op(&mut self.table);
+        self.after_move(&order);
     }
 
-    fn after_move(&mut self) {
-        self.sync_queue();
-        self.render_rows();
-        let sel = self.table.selected_indices();
-        if let [one] = sel.as_slice() {
+    fn after_move(&mut self, order: &[Range<usize>]) {
+        if !order.is_empty() {
+            self.sync_queue();
+        }
+        self.render_moved(order);
+        if let [one] = self.table.selected() {
             let text = catalog::moved_to(one.saturating_add(1), self.table.rows().len());
             self.view.request(Request::Announce(text));
         }
     }
 
-    /// Removes the selected rows, canceling those in transfer first.
+    /// Removes the selected rows, canceling those in transfer first. Rows
+    /// in transfer leave the table now; their text files go when the
+    /// delivery ends.
     fn delete_selected(&mut self) {
-        let selected = self.table.selected().clone();
-        for row in self
-            .table
-            .rows()
-            .iter()
-            .filter(|r| selected.contains(&r.id))
-        {
-            if row.state.in_transfer()
-                && let Some(b) = &self.batch
-            {
-                b.cancel_row(row.id);
-                let text = match &row.source {
-                    Source::Text(p) => Some(p.clone()),
-                    Source::File => None,
+        let mut orphans = Vec::new();
+        if let Some(b) = &self.batch {
+            for i in self.table.selected() {
+                let Some(row) = self.table.rows().get(*i) else {
+                    continue;
                 };
-                self.orphans.push((row.id, text));
+                if row.state.in_transfer() {
+                    b.cancel_row(row.id);
+                    let text = match &row.source {
+                        Source::Text(p) => Some(p.clone()),
+                        Source::File => None,
+                    };
+                    self.orphans.push((row.id, text));
+                    orphans.push(*i);
+                }
             }
         }
-        let in_transfer: BTreeSet<RowId> = self.orphans.iter().map(|(id, _)| *id).collect();
-        let free: BTreeSet<RowId> = selected.difference(&in_transfer).copied().collect();
+        let (_, ranges) = self.table.remove(&orphans);
+        if !ranges.is_empty() {
+            self.view.rows_removed(&ranges);
+        }
+        let free = self.table.selected().to_vec();
         self.removed(&free);
-        // Rows in transfer leave the table now; their files go when the
-        // delivery ends.
-        self.table.remove(&in_transfer);
-        self.sync_queue();
-        self.render_rows();
     }
 
     /// Starts a cancelable operation: its generation and token.
@@ -247,14 +250,17 @@ impl<V: SendView> SendController<V> {
         }
     }
 
-    pub(super) fn added(
-        &mut self,
-        seq: Option<u64>,
-        at: Option<usize>,
-        rows: Vec<(Item, u64, Source)>,
-        errors: &[String],
-    ) {
-        errors.iter().for_each(|e| warn!("{e}"));
+    /// Inserts an add's rows, [`ADD_CHUNK`] per UI task: the rest is posted
+    /// again, so the loop paints and takes input between chunks. Cancel
+    /// drops the chunks not yet inserted.
+    pub(super) fn added(&mut self, add: Add) {
+        let Add {
+            seq,
+            at,
+            mut rows,
+            errors,
+            done,
+        } = add;
         if seq.is_some_and(|g| g != self.op_gen) {
             // Canceled: drop the rows, and a Text tab file with them.
             let texts = rows
@@ -267,17 +273,29 @@ impl<V: SendView> SendController<V> {
             self.remove_texts(texts);
             return;
         }
+        let rest = rows.split_off(rows.len().min(ADD_CHUNK));
+        let count = rows.len();
+        let first = self.table.insert(at.unwrap_or(usize::MAX), rows);
+        self.sync_queue();
+        self.render_inserted(first, count);
+        let done = done.saturating_add(count);
+        if !rest.is_empty() {
+            self.base.tasks.poster().post(SendMsg::Added(Add {
+                seq,
+                at: at.map(|_| first.saturating_add(count)),
+                rows: rest,
+                errors,
+                done,
+            }));
+            return;
+        }
         if seq.is_some() {
             self.op = None;
         }
-        let count = rows.len();
-        let at = at.unwrap_or(usize::MAX);
-        self.table.insert(at, rows);
-        self.sync_queue();
-        self.render_rows();
+        errors.iter().for_each(|e| warn!("{e}"));
         let text = match errors.first() {
-            Some(first) => catalog::added_with_errors(count, errors.len(), first),
-            None => catalog::added(count),
+            Some(first) => catalog::added_with_errors(done, errors.len(), first),
+            None => catalog::added(done),
         };
         self.base.set_status(&mut self.view, text);
     }

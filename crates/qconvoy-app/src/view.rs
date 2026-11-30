@@ -6,6 +6,7 @@
 //! controller's `answer` with the same [`AskId`]; an answer to an older ask
 //! is dropped.
 
+use std::ops::Range;
 use std::path::PathBuf;
 
 use zeroize::Zeroizing;
@@ -188,8 +189,9 @@ pub trait WindowView {
     fn set_profiles(&mut self, names: &[String], selected: Option<usize>);
     /// The fingerprint of the key in use, if any.
     fn set_fingerprint(&mut self, text: Option<&str>);
-    /// Enabled state of every menu command, with check state for check and
-    /// radio items.
+    /// Enabled state of the menu commands whose state changed, with check
+    /// state for check and radio items; the first call carries every
+    /// command.
     fn set_commands(&mut self, states: &[(CommandId, Enabled, Option<bool>)]);
     /// Opens a dialog.
     fn ask(&mut self, id: AskId, ask: Ask);
@@ -201,15 +203,22 @@ pub trait WindowView {
 pub trait SendView: WindowView {
     /// The connection fields.
     fn set_fields(&mut self, fields: &SendFields);
-    /// Every table row, in send order.
-    fn set_rows(&mut self, rows: &[RowView]);
+    /// Rows inserted before the row at `at`, in order.
+    fn rows_inserted(&mut self, at: usize, rows: &[RowView]);
+    /// Rows removed: index `ranges` before the removal, ascending and
+    /// disjoint ([`crate::send::change::remove`]).
+    fn rows_removed(&mut self, ranges: &[Range<usize>]);
+    /// Rows moved: the new order as index ranges before the move
+    /// ([`crate::send::change::reorder`]).
+    fn rows_moved(&mut self, order: &[Range<usize>]);
     /// One changed row.
     fn set_row(&mut self, index: usize, row: &RowView);
-    /// The selected rows.
+    /// The selected rows, ascending.
     fn set_selection(&mut self, rows: &[usize]);
     /// The Details panel of the selected row.
     fn set_details(&mut self, text: &str);
-    /// Enabled state of every control.
+    /// Enabled state of the controls whose state changed; the first call
+    /// carries every control.
     fn set_controls(&mut self, states: &[(SendControl, Enabled)]);
 }
 
@@ -222,6 +231,7 @@ pub trait ReceiveView: WindowView {
     /// Rows removed from the Received log by id; the oldest leave when it is
     /// full.
     fn received_removed(&mut self, ids: &[u64]);
-    /// Enabled state of every control.
+    /// Enabled state of the controls whose state changed; the first call
+    /// carries every control.
     fn set_controls(&mut self, states: &[(ReceiveControl, Enabled)]);
 }

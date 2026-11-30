@@ -171,6 +171,16 @@ width of its title or its `catalog::SAMPLE_*` cell, after the first frame and
 after each zoom. Dialog button rows put the default button last (Cancel OK, No Yes),
 per GNOME.
 
+## Send table
+
+The Send table is a `ColumnView` over a `gio::ListStore` of `RowObject`s,
+and a change splices only what it changed, since a store splice costs per
+row removed and added. An insert adds new objects; a removal splices the
+span from its first to its last range once; a move removes and reinserts
+only the blocks `change::blocks` returns, or splices its whole span past
+`change::MAX_RANGES` ranges. Cells of both tables set no tooltip: a cut cell
+shows its text on hover (`query-tooltip`), as the palette rows do.
+
 ## Send table row drag
 
 Each cell of the Send table has a `GtkDragSource`. A drag from a selected row
@@ -189,7 +199,8 @@ files and folders, which queue there. The order is the controller's.
 
 The Received log is a `ColumnView` over the controller's rows in id order, so
 a removal finds its rows by binary search; Select All on a full log (10,000
-rows) reaches the controller with no watchdog stall (measured). Landing times
+rows) reaches the controller in a 38 ms turn in a debug build under Xvfb at
+load average 15 (measured). Landing times
 are formatted by `GlibTime` in local time. The staging field shows the
 default beside the landing folder as placeholder text; the square clear
 button after it, Delete or Backspace return a chosen folder to that default. The two keys are
@@ -313,13 +324,14 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `receive_fields_and_enablement_render_from_the_controller` | Receive's fields, staging placeholder and reset (keys in the capture phase), disabled reasons, the key read enabling Receive, the Receive at Startup check box and action |
 | `a_busy_worker_shows_busy_with_receive_disabled` | A held update check shows the busy cursor and the Busy reason |
 | `a_receive_menu_item_returns_the_focus` | As the Send case, with the listen address field |
-| `the_received_log_keeps_its_cap_and_its_menu` | 10,001 landings keep 10,000 rows with local time and sender; one row enables Show in Folder and Copy Path; the Menu key opens the menu below the focused row; Select All logs no stall; Delete removes a row |
+| `the_received_log_keeps_its_cap_and_its_menu` | 10,001 landings keep 10,000 rows with local time and sender; one row enables Show in Folder and Copy Path; the Menu key opens the menu below the focused row; Select All reaches the controller and prints its longest turn, which a release build fails past 100 ms; cells have a hover tooltip and no tooltip text; Delete removes a row |
 | `the_receiver_runs_and_the_ordered_quit_leaves_no_thread` | Receive starts a receiver on loopback and disables the fields; the quit is clean and leaves no worker, accept or landing thread |
 | `manage_profiles_renders_its_buttons_from_the_controller` | Manage Profiles enables its buttons from `manage_state` and owns the Rename dialog |
 | `every_command_has_a_handler_in_both_programs` | Every keymap command of each program has its action; every command the frame runs opens its window or status line |
 | `the_ordered_quit_leaves_no_worker` | Quit closes cleanly, hides the window, ends every QConvoy worker thread and is idempotent |
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |
 | `receive_rows_share_heights_columns_and_wrap`, `send_rows_share_heights_columns` | At 100 % and 150 % zoom, at 1100 by 760 and at the least size: each form row one top and height, the clear button square and ending the field column, the Browse buttons in one column, the fields ending at one edge, Port above Sessions, Receive and Stop one width with Stop at the right and on their own row exactly when the row is narrower than both groups, every control inside the window, each table at least `TABLE_MIN` high |
+| `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add, Select All, one row, three moves, a drag, a switch each way, Remove and Remove of every row keep the table and selection right and print their time; nothing is asserted against the bound, since under Xvfb the first fill and the removal of every row pay GTK's per-row cost |
 
 The key cases call the bound shortcut's action and no case runs a real drag
 between processes; `scripts/gui-check/run.sh` checks key delivery, drag and

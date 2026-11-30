@@ -81,14 +81,16 @@ pub fn main() -> ExitCode {
     }
     let filter: Option<String> = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut failed = 0;
-    let all = CASES
+    let all = super::about_cases::CASES
         .into_iter()
+        .chain(CASES)
         .chain(super::window_cases::CASES)
         .chain(super::theme_cases::CASES)
         .chain(super::layout_cases::CASES)
         .chain(super::render_cases::CASES)
         .chain(super::shot_cases::CASES)
-        .chain(super::send_cases::CASES);
+        .chain(super::send_cases::CASES)
+        .chain(super::cap_cases::CASES);
     for (name, case) in all {
         if filter.as_deref().is_some_and(|f| !name.contains(f)) {
             continue;

@@ -14,6 +14,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 |---|---|
 | `send` | `SendController`: the Send table, fields, key, Test Connection and the running batch |
 | `send::table` | Rows in send order, row states, the selection and every move |
+| `send::change` | Row changes as a view receives them, applied to a view's copy |
 | `send::batch` | The session workers of one send |
 | `send::engine` | `SendEngine`, the transport seam; `CoreSend` over `qconvoy_core::sender` |
 | `send::export` | File > Export CLI Configuration |
@@ -125,10 +126,18 @@ owner-only file under `<settings>/text/`, offered as
 leaves the table, at close, and at the next start.
 
 Add Files and Add Folder walk on a worker through `sender::collect` and stop
-at 100,000 rows. An add is ignored while another add or a Test Connection
-runs. The enabled states that depend on the rows (Remove Selected, the
-moves, Send) come from one pass over the table per render, not one per
-control.
+at 100,000 rows (`MAX_ROWS`). An add is ignored while another add or a Test
+Connection runs. The controller inserts an add `ADD_CHUNK` (5,000) rows per
+UI task and posts the rest to itself, so the loop paints and takes input
+between chunks; Cancel drops the chunks not yet inserted and keeps the rows
+already in the table.
+
+`SendView` receives each change alone: inserted rows, removed index ranges,
+a move as the new order in index ranges (`send::change`) and one changed row
+by index. A refresh passes
+`set_controls` and `set_commands` only the states that changed since its last
+call. The table keeps the selection as sorted indices, and the row-dependent
+states (Remove Selected, the moves, Send) stop each scan at its first match.
 
 ## Receive
 

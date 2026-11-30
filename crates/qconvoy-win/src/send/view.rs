@@ -2,6 +2,7 @@
 //! method renders what the controller passes and decides nothing; the
 //! `WindowView` calls go to the shared frame.
 
+use std::ops::Range;
 use std::rc::{Rc, Weak};
 
 use qconvoy_app::enablement::Enabled;
@@ -9,7 +10,7 @@ use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::labels::Control;
 use qconvoy_app::prefs::Theme;
-use qconvoy_app::send::{RowView, SendControl};
+use qconvoy_app::send::{RowView, SendControl, change};
 use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
 
 use super::App;
@@ -109,15 +110,33 @@ impl SendView for WinSendView {
         set_text(w.key, &key);
     }
 
-    fn set_rows(&mut self, shown: &[RowView]) {
+    fn rows_inserted(&mut self, at: usize, shown: &[RowView]) {
         let Some(app) = self.app() else { return };
         let n = {
             let mut rows = app.rows.borrow_mut();
-            rows.clear();
-            rows.extend_from_slice(shown);
+            let at = at.min(rows.len());
+            rows.splice(at..at, shown.iter().cloned());
             rows.len()
         };
         controls::set_count(app.w.table, n);
+    }
+
+    fn rows_removed(&mut self, ranges: &[Range<usize>]) {
+        let Some(app) = self.app() else { return };
+        let n = {
+            let mut rows = app.rows.borrow_mut();
+            change::remove(&mut rows, ranges);
+            rows.len()
+        };
+        controls::set_count(app.w.table, n);
+    }
+
+    fn rows_moved(&mut self, order: &[Range<usize>]) {
+        let Some(app) = self.app() else { return };
+        let span = change::reorder(&mut app.rows.borrow_mut(), order);
+        if !span.is_empty() {
+            app.w.table.invalidate();
+        }
     }
 
     fn set_row(&mut self, index: usize, shown: &RowView) {

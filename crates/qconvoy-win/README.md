@@ -113,11 +113,13 @@ hidden page leaves the Tab order. The sessions field is a drop-down list of
 Text. An edit sends no `EN_CHANGE` for a multi-line `WM_SETTEXT`, and the
 controller never sets that text.
 
-The Send table is a virtual list view over the controller's `RowView`s in
-send order: `set_rows` copies them, `set_row` repaints one row, and a cell's
-text is formatted when the list asks for it, so only the rows on screen cost
-a format. `set_selection` returns early when the list already shows that
-selection and selects every row with one call when all are selected.
+The Send table is a virtual list view over the view's copy of the
+controller's `RowView`s in send order: `rows_inserted`, `rows_removed` and
+`rows_moved` apply each change to the copy (`send::change`) and set the row
+count or repaint, `set_row` repaints one row, and a cell's text is formatted
+when the list asks for it, so only the rows on screen cost a format.
+`set_selection` returns early when the list already shows that selection and
+selects every row with one call when all are selected.
 Progress shows as a percent with a bar drawn along the bottom of the cell
 after the list painted it.
 
@@ -306,6 +308,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 
 | Case | Checks |
 |---|---|
+| `about_opens_inside_the_task_bound` | Runs first, twice: renders the program icon, opens a dialog with a link, memo and button, and opens About, printing the time of each |
 | `menus_and_accelerators_cover_the_keymap` | Every keymap command has its menu item, text and id; every window-scope key is one accelerator, clipboard and table keys are not; table keys resolve to their commands; mnemonics are unique per menu |
 | `icons_render_on_menus_and_buttons` | Every menu item has a bitmap; a UI icon and the program icon render with ink |
 | `the_theme_chosen_at_start_applies` | Dark, Light and System set the title bar and the radio item |
@@ -345,7 +348,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `a_file_sent_lands_in_the_receive_window` | Send delivers a file over loopback to a Receive window in the same process; the row reads Landed |
 | `the_send_quit_leaves_no_thread` | Quit during a Test Connection to a silent listener is clean, leaves no worker and revokes the drop targets |
 | `no_send_task_passed_its_bound` | No UI task of the Send cases logged a stall past 100 ms |
-| `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add, Select All, the selection report, Move to Bottom, cell text, a switch each way and Remove each print their time; under 100 ms is asserted in a release build only |
+| `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add (first chunk, then the rest), Select All, the selection report, Move to Bottom, Move to Top, Move Down, a drag, cell text, a switch each way, Remove and Remove of every row each print their time, then every UI task past 100 ms; a release build fails on either. `scripts/slow-tests.sh` runs it in release on Windows |
 
 Not covered by a test: real key and pointer input (a real row drag, an
 Explorer drag, edge scroll), the choosers, the dark look on screen

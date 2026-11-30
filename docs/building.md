@@ -15,7 +15,7 @@ check (`scripts/check-mvc.sh`) and the tests. Fix formatting with
 cargo build --release
 scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run -a
 scripts/check.sh       # the gate
-scripts/slow-tests.sh  # release-mode multi-GB transfer and stress rounds, as CI runs it
+scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows) the Win32 row cap
 scripts/repeat-test.sh # one test QCONVOY_REPEAT_RUNS times (Repeating a test)
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
 scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
@@ -34,6 +34,11 @@ no network connection.
 
 A fuzz input that crashed a target is kept in `fuzz/regressions/<target>/` and
 replayed by `cargo test`.
+
+On Windows, `scripts/slow-tests.sh` also runs the Win32 case
+`the_send_table_at_its_row_cap_keeps_the_task_bound` in a release build, where
+it fails when any UI task at 100,000 rows takes 100 ms or more; elsewhere the
+script skips it, since the Win32 cases need Windows.
 
 ### Repeating a test
 

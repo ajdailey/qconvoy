@@ -6,6 +6,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[cfg(windows)]
+#[path = "gui/about_cases.rs"]
+mod about_cases;
+#[cfg(windows)]
+#[path = "gui/cap_cases.rs"]
+mod cap_cases;
+#[cfg(windows)]
 #[path = "gui/cases.rs"]
 mod cases;
 #[cfg(windows)]

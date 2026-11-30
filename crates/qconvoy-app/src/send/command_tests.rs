@@ -11,7 +11,7 @@ use qconvoy_core::sender::Item;
 use qconvoy_proto::key::Psk;
 
 use super::tests::{Rig, bare, bare_with, rig};
-use super::{SendMsg, Source};
+use super::{Add, SendMsg, Source};
 use crate::keymap::CommandId;
 use crate::testkit::{FakeEngine, key_file};
 use crate::view::{Answer, Ask, FileKind, Request, Secret};
@@ -229,12 +229,13 @@ fn a_canceled_add_drops_its_rows_and_removes_its_text_file() {
     std::fs::write(&path, b"text").unwrap();
     let item = Item::new(path.clone(), "canceled.txt".into()).unwrap();
     let stale = r.c.op_gen.wrapping_add(1);
-    r.c.handle(SendMsg::Added {
+    r.c.handle(SendMsg::Added(Add {
         seq: Some(stale),
         at: None,
         rows: vec![(item, 4, Source::Text(path.clone()))],
         errors: Vec::new(),
-    });
+        done: 0,
+    }));
     assert!(r.c.view().rows.is_empty());
     assert!(gone(&path), "the text file goes with the canceled add");
 }
