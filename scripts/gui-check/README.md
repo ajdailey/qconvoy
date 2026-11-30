@@ -9,7 +9,7 @@ between processes, the accessibility tree a screen reader reads, and pixels.
 It is not part of `scripts/check.sh` or CI.
 
 ```sh
-cargo build -p qconvoy-gtk -p qconvoy-cli
+cargo build -p qconvoy-gui -p qconvoy-cli
 scripts/gui-check/run.sh [x11|wayland|all] [OUT_DIR]
 ```
 

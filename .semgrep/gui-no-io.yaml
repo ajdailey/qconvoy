@@ -9,7 +9,7 @@ rules:
     paths:
       include:
         - "crates/qconvoy-gtk/**"
-        - "crates/qconvoy-win32/**"
+        - "crates/qconvoy-win/**"
         - "crates/qconvoy-macos/**"
         # The rule's own test file.
         - "gui-no-io.rs"
@@ -35,4 +35,6 @@ rules:
       - pattern: $FILE.load_contents(...)
       - pattern: $FILE.replace_contents(...)
       - pattern: $FILE.read(gio::Cancellable::NONE)
+      # Win32 file, socket and download calls.
+      - pattern-regex: \b(CreateFile[AW2]?|ReadFile|WriteFile|CopyFile(Ex)?[AW]|MoveFile(Ex)?[AW]|DeleteFile[AW]|FindFirstFile(Ex)?[AW]|WSAStartup|WSASocketW|URLDownloadToFile[AW]|InternetOpen[AW]|WinHttpOpen)\s*\(
       - pattern-regex: \buse\s+(std::(fs|net)|qconvoy_core)\b

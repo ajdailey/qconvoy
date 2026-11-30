@@ -1,0 +1,207 @@
+//! Fixtures for the Win32 cases: a temporary settings tree, a Receive
+//! window over it, a held update check, key files, the loop pump and the
+//! process's worker threads.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use qconvoy_app::fields::ReceiveFields;
+use qconvoy_app::keymap::Program;
+use qconvoy_app::launch::{Mode, Settings};
+use qconvoy_app::prefs::Theme;
+use qconvoy_app::receive::ReceiveMsg;
+use qconvoy_app::{Startup, logs};
+use qconvoy_core::receiver::Received;
+use qconvoy_core::records::LandedEntry;
+use qconvoy_proto::id::MessageId;
+use qconvoy_proto::key::Psk;
+use qconvoy_win::receive::{self, App};
+use qconvoy_win::sys::{process, window};
+
+/// A directory removed on drop, retried while Windows holds a file in it.
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    pub fn new(name: &str) -> TempDir {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("qconvoy-win-{name}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        for _ in 0..50 {
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+/// A releases API that answers only after [`HeldFetch::release`], or 10 s:
+/// a manual update check holds a busy worker until then.
+#[derive(Default)]
+pub struct HeldFetch {
+    released: Mutex<bool>,
+    wake: Condvar,
+}
+
+impl HeldFetch {
+    pub fn release(&self) {
+        *self.released.lock().unwrap() = true;
+        self.wake.notify_all();
+    }
+}
+
+impl qconvoy_app::update::Fetch for HeldFetch {
+    fn get(&self, _url: &str, _limit: u64) -> Result<Vec<u8>, String> {
+        let released = self.released.lock().unwrap();
+        let _held = self
+            .wake
+            .wait_timeout_while(released, Duration::from_secs(10), |r| !*r)
+            .unwrap();
+        Err("held by the test".into())
+    }
+}
+
+/// A Receive window over a fresh settings tree.
+pub struct Fixture {
+    pub app: Rc<App>,
+    pub fetch: Arc<HeldFetch>,
+    pub dir: TempDir,
+}
+
+/// The startup of a fresh settings tree under `dir` with `theme`.
+pub fn startup(dir: &Path, theme: Theme, fetch: Arc<HeldFetch>) -> Startup<ReceiveFields> {
+    let settings = Settings {
+        mode: Mode::Explicit,
+        dir: dir.join("settings"),
+        install_dir: dir.to_path_buf(),
+    };
+    std::fs::create_dir_all(&settings.dir).unwrap();
+    let mut s = qconvoy_app::load::<ReceiveFields>(Program::Receive, settings);
+    s.prefs.theme = theme;
+    s.fetch = fetch;
+    s.runtime = qconvoy_win::frame::runtime();
+    s
+}
+
+pub fn fixture(name: &str) -> Fixture {
+    fixture_with(name, Theme::Light)
+}
+
+pub fn fixture_with(name: &str, theme: Theme) -> Fixture {
+    let dir = TempDir::new(name);
+    let fetch = Arc::new(HeldFetch::default());
+    let app = receive::build(startup(dir.path(), theme, Arc::clone(&fetch)));
+    pump(Duration::from_millis(50));
+    Fixture { app, fetch, dir }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.fetch.release();
+        if self.app.frame.window.exists() {
+            self.app.frame.window.close();
+        }
+        pump(Duration::from_millis(20));
+    }
+}
+
+/// Handles window messages until `done` holds or `bound` passes; true when
+/// it held.
+pub fn pump_until(bound: Duration, done: impl Fn() -> bool) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < bound {
+        window::pump(qconvoy_win::sys::Hwnd::NONE, None);
+        if done() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    done()
+}
+
+pub fn pump(d: Duration) {
+    pump_until(d, || false);
+}
+
+/// The QConvoy worker threads alive in this process.
+pub fn worker_thread_names() -> Vec<String> {
+    let ours = [
+        "watchdog",
+        "save-prefs",
+        "save-profiles",
+        "read-key",
+        "log-file",
+        "recv-start",
+        "recv-stop",
+        "update-check",
+        "accept",
+        "landing",
+    ];
+    let mut found: Vec<String> = process::thread_names()
+        .into_iter()
+        .filter(|n| {
+            ours.iter()
+                .any(|o| n == o || n.starts_with(&format!("{o}-")))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// A new owner-only key file in `dir`.
+pub fn key_file(dir: &Path) -> PathBuf {
+    let path = dir.join("receive.key");
+    let key = qconvoy_core::clock::random_key().unwrap();
+    qconvoy_core::keyfile::write_key_file(&path, &Psk::from_bytes(*key)).unwrap();
+    path
+}
+
+/// A free loopback port: bound once, then released.
+pub fn free_port() -> u16 {
+    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// A landing message for file `n`.
+pub fn landed(dir: &Path, n: usize) -> ReceiveMsg {
+    ReceiveMsg::Received(Received {
+        entry: LandedEntry {
+            id: MessageId([0; 16]),
+            size: 1000,
+            landed_name: format!("file-{n}.txt"),
+            landed_ms: 1_795_900_442_000,
+        },
+        path: dir.join(format!("file-{n}.txt")),
+        peer: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 40_000))),
+    })
+}
+
+/// Lines of the log ring that report a UI task past its 100 ms bound.
+pub fn stalls() -> Vec<String> {
+    logs::get()
+        .map(logs::Logs::lines)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|l| l.contains("UI task") && l.contains(" took "))
+        .collect()
+}

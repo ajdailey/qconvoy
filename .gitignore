@@ -3,6 +3,7 @@
 
 # Packaging output
 /dist/
+/dist-preview/
 
 # Local tool state
 /.claude/

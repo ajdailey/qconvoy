@@ -14,6 +14,12 @@ fn bad(path: &Path) {
     let bytes = gio::File::for_path(path).load_contents(gio::Cancellable::NONE);
     // ruleid: gui-no-io
     let text = glib::file_get_contents(path);
+    // ruleid: gui-no-io
+    let handle = unsafe { CreateFileW(&name, GENERIC_READ.0, FILE_SHARE_READ, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None) };
+    // ruleid: gui-no-io
+    let read = unsafe { ReadFile(handle, Some(&mut buf), None, None) };
+    // ruleid: gui-no-io
+    let net = unsafe { WSAStartup(0x202, &mut data) };
 }
 
 fn good(controller: &Controller, path: &Path) {
@@ -21,4 +27,6 @@ fn good(controller: &Controller, path: &Path) {
     controller.open(path.to_path_buf());
     // ok: gui-no-io
     gtk4::FileLauncher::new(Some(&gio::File::for_path(path)));
+    // ok: gui-no-io
+    let chosen = shell::choose(owner, title, Pick::Open, None);
 }

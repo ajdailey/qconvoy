@@ -75,10 +75,28 @@ What the test logs is in
 
 ## GUI tests
 
-On Linux `qconvoy-gtk` needs the GTK 4 headers and `pkg-config` to build, and
-its display tests need `xvfb-run`; `scripts/install-gtk-deps.sh` installs them
-on Debian or Ubuntu (`libgtk-4-dev pkg-config xvfb xauth`). On Windows and
-macOS the crate is empty.
+`qconvoy-gui` builds `qconvoy-send` and `qconvoy-receive` over `qconvoy-gtk`
+on Linux and `qconvoy-win` on Windows. On Linux `qconvoy-gtk` needs the GTK 4
+headers and `pkg-config` to build, and its display tests need `xvfb-run`;
+`scripts/install-gtk-deps.sh` installs them on Debian or Ubuntu (`libgtk-4-dev
+pkg-config xvfb xauth`). `qconvoy-win` needs nothing beyond the Rust
+toolchain. Each frontend crate is empty on the other platforms, and on macOS
+both programs exit 1 with a message.
+
+The Win32 tests (`crates/qconvoy-win/tests/gui.rs`) build hidden windows on the
+test's main thread and run on the Windows runners of the `test` and `coverage`
+jobs; this Linux host cannot run them. Clippy for the Windows targets runs on
+Linux with the cross toolchain's C compiler for `ring`:
+
+```sh
+x=$QCONVOY_CROSS/xwin
+CARGO_FEATURE_PURE=1 CC_x86_64_pc_windows_msvc=$PWD/scripts/cross/clang-cl.sh \
+  cargo clippy --target x86_64-pc-windows-msvc -p qconvoy-win -p qconvoy-gui --all-targets
+CARGO_FEATURE_PURE=1 AR_aarch64_pc_windows_msvc=$PWD/scripts/cross/lib.sh \
+  CFLAGS_aarch64_pc_windows_msvc="-isystem $x/crt/include \
+  -isystem $x/sdk/include/ucrt -isystem $x/sdk/include/um -isystem $x/sdk/include/shared" \
+  cargo clippy --target aarch64-pc-windows-msvc -p qconvoy-win -p qconvoy-gui --all-targets
+```
 
 `scripts/test.sh` runs `cargo test --workspace`, on Linux under `xvfb-run -a`
 with `WAYLAND_DISPLAY` unset, so the display tests run on their own X server
@@ -108,8 +126,9 @@ directories, the test-only modules (`testutil.rs`, `testdir.rs`, `testkit.rs`,
 `fuzz/` crate is outside the workspace and is not measured.
 
 The badge is the line coverage of the shipped crates (`qconvoy-proto`,
-`qconvoy-core`, `qconvoy-sys`, `qconvoy-app`, `qconvoy-cli`, and on Linux
-`qconvoy-gtk`) merged over CI's Linux, Windows and macOS reports, rounded down
+`qconvoy-core`, `qconvoy-sys`, `qconvoy-app`, `qconvoy-cli`, `qconvoy-gui`, on
+Linux `qconvoy-gtk` and on Windows `qconvoy-win`) merged over CI's Linux,
+Windows and macOS reports, rounded down
 to one decimal. `coverage-badge.py` counts a source line once when any report
 instruments it, and as covered when any report ran it, so a platform module
 counts on the host that compiles it. CI enforces no coverage floor.
@@ -135,6 +154,13 @@ archive to `dist/`:
 Each holds `qconvoy/` with the CLI binary, `portable.txt` (CRLF on Windows),
 `LICENSE` and `NOTICE`; `portable.txt` puts the binary in portable mode.
 
+A Windows target also builds `qconvoy-send.exe` and `qconvoy-receive.exe` into
+`dist-preview/windows-<arch>/`, which the `package` job uploads as the
+artifact `gui-preview-windows-<arch>` (14 days). They are unsigned, in no
+archive and in no release; they exist for manual checks until packaging ships
+the desktop programs. On Windows `qconvoy-send` exits 1: its window is not
+built yet.
+
 `<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which the
 `package` job sets to the tag without its `v` on a `v*` tag, else the
 workspace version plus `+<short commit>` (`0.1.0+efcb5f4`). `qconvoy
@@ -154,6 +180,11 @@ Visual C++ Redistributable. The Windows link writes no PDB and passes
 archives.
 
 ### Cross toolchain
+
+`ring`, which the desktop programs link, runs `clang` by name on
+`aarch64-pc-windows-msvc` and ignores `CC`, so `package.sh` puts
+`scripts/cross/ring/` first on `PATH`; its `clang` is zig's with the xwin
+headers.
 
 `package.sh` builds the aarch64 musl and Windows targets on Linux x86_64 with
 the cross toolchain. `scripts/install-cross.sh DIR` installs zig in `DIR/zig`
@@ -179,7 +210,7 @@ A host with Docker as the only requirement builds in the image
 | `scripts/container.sh repeat` | `scripts/repeat-test.sh` |
 | `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
 | `scripts/container.sh coverage` | `scripts/coverage.sh`, report in `dist/lcov.info` |
-| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64, the static musl CLI, the portable archives for Linux and Windows on x86_64 and arm64, and the SBOM |
+| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64, the static musl CLI, the portable archives for Linux and Windows on x86_64 and arm64, and the SBOM; the Windows desktop programs into `dist-preview/` |
 | `scripts/container.sh shell` | A shell in the build image |
 | `scripts/container.sh clean` | Empties `dist/` |
 

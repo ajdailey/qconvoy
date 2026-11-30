@@ -239,6 +239,14 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
+      # The unsigned desktop programs for manual checks; no release takes them.
+      - if: startsWith(matrix.name, 'windows-')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-preview-${{ matrix.name }}
+          path: dist-preview/
+          if-no-files-found: error
+          retention-days: 14
 
   # Each cross-built archive unpacked on its own platform, and its qconvoy
   # run once.

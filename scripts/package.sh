@@ -5,6 +5,9 @@
 # LICENSE and NOTICE; <version> from scripts/version.sh. Linux x86_64 builds
 # the Linux and Windows targets, aarch64 musl and Windows through the cross
 # toolchain in QCONVOY_CROSS (scripts/install-cross.sh); macOS builds on macOS.
+# A Windows target also builds the desktop programs into
+# dist-preview/<os>-<arch>/, unsigned and outside every archive, for manual
+# checks until packaging ships them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -76,6 +79,8 @@ aarch64-unknown-linux-musl)
     flags='-C target-feature=+crt-static'
     if [[ "$host" != *-windows-* ]]; then
         cross clang-cl.sh lib.sh
+        # ring (desktop programs) runs `clang` by name for aarch64.
+        export PATH="$PWD/scripts/cross/ring:$PATH"
         arch=${triple%%-*}
         x=$QCONVOY_CROSS/xwin
         # No PDB, whose GUID differs from build to build, and /Brepro: a
@@ -90,6 +95,13 @@ esac
 # The image's toolchain is read-only and has its targets installed.
 rustup target list --installed | grep -qx "$triple" || rustup target add "$triple"
 cargo build --release --locked -p qconvoy-cli --target "$triple"
+if [[ "$triple" == *-windows-* ]]; then
+    cargo build --release --locked -p qconvoy-gui --target "$triple"
+    mkdir -p "dist-preview/$name"
+    for b in qconvoy-send qconvoy-receive; do
+        install -m 755 "${CARGO_TARGET_DIR:-target}/$triple/release/$b.exe" "dist-preview/$name/"
+    done
+fi
 
 target_dir=${CARGO_TARGET_DIR:-target}
 bin=qconvoy

@@ -1,0 +1,19 @@
+//! The platform module: every Win32 call of the crate, and its only
+//! `unsafe`, each block with a `// SAFETY:` comment. The rest of the crate
+//! calls the safe functions here.
+
+pub mod controls;
+mod event;
+pub mod gdi;
+pub mod menu;
+mod msgloop;
+mod notify;
+pub mod process;
+pub mod shell;
+pub mod svg;
+pub mod theme;
+mod tips;
+pub mod window;
+mod wndproc;
+
+pub use window::{Event, Handler, Hwnd, Notify, Rect};

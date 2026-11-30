@@ -1,10 +1,10 @@
 # qconvoy-gtk
 
-`qconvoy-gtk` holds the GTK 4 views of the QConvoy desktop programs on Linux
-and builds `qconvoy-send` and `qconvoy-receive`. The views implement
-`qconvoy-app`'s view traits and forward every input to its controllers; they
-decide no enabled state and hold no domain state. On Windows and macOS the
-crate and its binaries are empty.
+`qconvoy-gtk` holds the GTK 4 views of the QConvoy desktop programs on Linux;
+the `qconvoy-send` and `qconvoy-receive` binaries of `qconvoy-gui` call its
+`send::run` and `receive::run`. The views implement `qconvoy-app`'s view
+traits and forward every input to its controllers; they decide no enabled
+state and hold no domain state. On Windows and macOS the crate is empty.
 
 ---
 

@@ -1,0 +1,26 @@
+[package]
+name = "qconvoy-gui"
+description = "QConvoy desktop programs qconvoy-send and qconvoy-receive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "qconvoy-send"
+path = "src/bin/qconvoy-send.rs"
+
+[[bin]]
+name = "qconvoy-receive"
+path = "src/bin/qconvoy-receive.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+qconvoy-gtk.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+qconvoy-win.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,285 @@
+//! The `WindowView` calls both programs' views pass to their frame, and
+//! the dialogs and requests they open.
+
+use std::path::Path;
+use std::rc::{Rc, Weak};
+use std::sync::atomic::Ordering;
+
+use log::warn;
+use qconvoy_app::enablement::Enabled;
+use qconvoy_app::keymap::CommandId;
+use qconvoy_app::prefs::Theme;
+use qconvoy_app::view::{Answer, Ask, AskId, Request};
+use qconvoy_app::{catalog, logs};
+
+use super::{Frame, FrameController, Ui};
+use crate::menus;
+use crate::sys::window;
+use crate::sys::{Hwnd, controls, shell, theme as systheme};
+use crate::theme;
+
+impl<C: FrameController> Frame<C> {
+    /// Opens a fixed project URL.
+    pub fn open_url(&self, url: &str) {
+        self.opening();
+        if let Err(e) = shell::open_url(url) {
+            self.fail_open(Path::new(url), &e);
+        }
+    }
+
+    /// Help > User Guide: the shipped `guide.html` beside the binary, or a
+    /// status line naming it.
+    pub fn open_guide(&self) {
+        let guide = self.install_dir.join("guide.html");
+        self.opening();
+        if shell::open_file(&guide).is_err() {
+            self.status
+                .set_text(&catalog::guide_missing(&guide.to_string_lossy()));
+        }
+    }
+
+    /// Opens Show Log and clears the marker.
+    pub fn show_log(self: &Rc<Self>) {
+        self.seen_warnings
+            .set(logs::get().map_or(0, logs::Logs::warnings));
+        self.warning.show(false);
+        crate::help::show_log(self);
+    }
+
+    pub(super) fn log_changed(&self) {
+        self.log_pending.store(false, Ordering::Release);
+        let warnings = logs::get().map_or(0, logs::Logs::warnings);
+        self.warning.show(warnings > self.seen_warnings.get());
+        if let Some(w) = self.log_window.borrow().as_ref().and_then(Weak::upgrade) {
+            w.refresh();
+        }
+    }
+
+    /// `WindowView::set_busy`.
+    pub fn set_busy(&self, busy: bool) {
+        if self.busy.replace(busy) != busy {
+            self.render_cursor();
+        }
+    }
+
+    /// `WindowView::set_status`.
+    pub fn set_status(&self, text: &str) {
+        self.status.set_text(text);
+    }
+
+    /// The theme in use.
+    pub fn theme(&self) -> Theme {
+        self.theme.get()
+    }
+
+    /// `WindowView::set_theme`: the palette, icons and control themes of
+    /// the main window. Dialogs open now keep theirs.
+    pub fn set_theme(self: &Rc<Self>, theme: Theme) {
+        let dark = theme::is_dark(theme, self.system_dark);
+        let was = self.theme.replace(theme);
+        if theme::is_dark(was, self.system_dark) == dark && self.ui.borrow().icons.dark() == dark {
+            theme::apply(self.window, dark);
+            return;
+        }
+        self.rebuild_ui();
+    }
+
+    /// `WindowView::set_zoom`.
+    pub fn set_zoom(self: &Rc<Self>, percent: u16) {
+        if self.ui.borrow().zoom != percent {
+            self.ui.borrow_mut().zoom = percent;
+            self.rebuild_ui();
+        }
+    }
+
+    /// Rebuilds fonts, palette and icons for the window's DPI, zoom and
+    /// theme, then reapplies them and lays the window out again.
+    pub fn rebuild_ui(self: &Rc<Self>) {
+        let dark = theme::is_dark(self.theme.get(), self.system_dark);
+        let zoom = self.ui.borrow().zoom;
+        let fresh = Ui::new(self.program, self.window, zoom, dark);
+        for c in self.controls.borrow().iter() {
+            controls::set_font(*c, &fresh.font);
+        }
+        self.tips.set_font(&fresh.font);
+        // The old set lives until every menu item and button holds the new.
+        let old = std::mem::replace(&mut *self.ui.borrow_mut(), fresh);
+        let states = self.states.borrow().clone();
+        menus::render(
+            self.window,
+            &self.commands,
+            &states,
+            &self.ui.borrow().icons,
+        );
+        let hook = self.on_rebuild.borrow().clone();
+        if let Some(hook) = hook {
+            hook();
+        }
+        theme::apply(self.window, dark);
+        crate::sys::window::relayout(self.window);
+        drop(old);
+    }
+
+    /// `WindowView::set_profiles`. With no profile the one placeholder row
+    /// shows.
+    pub fn set_profiles(self: &Rc<Self>, names: &[String], selected: Option<usize>) {
+        let shown: Vec<String> = if names.is_empty() {
+            vec![catalog::NO_PROFILE.to_string()]
+        } else {
+            names.to_vec()
+        };
+        let at = selected.or(names.is_empty().then_some(0));
+        controls::set_items(self.profiles, &shown, at);
+        *self.names.borrow_mut() = names.to_vec();
+        crate::manage::names_changed(self);
+    }
+
+    /// `WindowView::set_fingerprint`.
+    pub fn set_fingerprint(&self, text: Option<&str>) {
+        self.fingerprint.set_text(text.unwrap_or(""));
+    }
+
+    /// `WindowView::set_commands`: the menu items that changed.
+    pub fn set_commands(self: &Rc<Self>, states: &[(CommandId, Enabled, Option<bool>)]) {
+        let changed: Vec<_> = {
+            let old = self.states.borrow();
+            states
+                .iter()
+                .filter(|s| !old.contains(s))
+                .cloned()
+                .collect()
+        };
+        *self.states.borrow_mut() = states.to_vec();
+        if !changed.is_empty() {
+            menus::render(
+                self.window,
+                &self.commands,
+                &changed,
+                &self.ui.borrow().icons,
+            );
+        }
+        crate::manage::schedule_refresh(self);
+    }
+
+    /// Moves the focus to the next Tab stop when an enablement change left
+    /// it on a disabled control.
+    pub fn keep_focus(&self) {
+        let f = Hwnd::focused();
+        if !f.is_none() && f.root() == self.window && !f.enabled() {
+            let next = window::next_tab_stop(self.window, f);
+            if !next.is_none() {
+                next.focus();
+            }
+        }
+    }
+
+    /// Queues `msg` as a worker would; tests post landings through it.
+    pub fn post(&self, msg: C::Msg) {
+        use qconvoy_app::dispatch::Dispatcher;
+        if let Some(d) = self.dispatcher.borrow().as_ref() {
+            d.post(msg);
+        }
+    }
+
+    /// The menu states last rendered.
+    pub fn states(&self) -> Vec<(CommandId, Enabled, Option<bool>)> {
+        self.states.borrow().clone()
+    }
+
+    /// `WindowView::ask`: the dialog opens over [`Self::owner`] from a later
+    /// loop turn; its answer reaches the controller from a later turn too.
+    pub fn ask(self: &Rc<Self>, id: AskId, ask: Ask) {
+        let weak = Rc::downgrade(self);
+        let label = match ask {
+            Ask::OpenFiles(_) | Ask::Open(_) | Ask::Save(_) => "chooser",
+            _ => "ask",
+        };
+        self.defer(
+            label,
+            Box::new(move || {
+                if let Some(f) = weak.upgrade() {
+                    crate::dialogs::ask(&f, id, ask);
+                }
+            }),
+        );
+    }
+
+    /// Answers the dialog `id` from a later loop turn.
+    pub fn answer(self: &Rc<Self>, id: AskId, answer: Answer) {
+        let weak = Rc::downgrade(self);
+        self.defer(
+            "answer",
+            Box::new(move || {
+                if let Some(f) = weak.upgrade() {
+                    f.shell.with("answer", |c| c.answer(id, answer));
+                }
+            }),
+        );
+    }
+
+    /// `WindowView::request`, carried out without waiting.
+    pub fn request(self: &Rc<Self>, request: Request) {
+        match request {
+            Request::CopyText(text) => {
+                if let Err(e) = shell::copy_text(self.window, &text) {
+                    warn!("clipboard: {e}");
+                }
+            }
+            Request::ShowInFolder(path) => {
+                self.opening();
+                if let Err(e) = shell::show_in_folder(&path) {
+                    self.fail_open(&path, &e);
+                }
+            }
+            Request::OpenFolder(path) => {
+                self.opening();
+                if let Err(e) = shell::open_folder(&path) {
+                    self.fail_open(&path, &e);
+                }
+            }
+            Request::OpenUrl(url) => self.open_url(&url),
+            Request::About(model) => {
+                let weak = Rc::downgrade(self);
+                self.defer(
+                    "about",
+                    Box::new(move || {
+                        if let Some(f) = weak.upgrade() {
+                            crate::about::about(&f, &model);
+                        }
+                    }),
+                );
+            }
+            Request::ManageProfiles => {
+                let weak = Rc::downgrade(self);
+                self.defer(
+                    "manage",
+                    Box::new(move || {
+                        if let Some(f) = weak.upgrade() {
+                            crate::manage::open(&f);
+                        }
+                    }),
+                );
+            }
+            Request::ShowKeyText(key) => {
+                let weak = Rc::downgrade(self);
+                self.defer(
+                    "show-key",
+                    Box::new(move || {
+                        if let Some(f) = weak.upgrade() {
+                            crate::dialogs::show_key(&f, key);
+                        }
+                    }),
+                );
+            }
+            Request::Announce(text) => {
+                self.status.set_text(&text);
+                systheme::announce(self.status, &text);
+            }
+            Request::CloseWindow => {
+                // The close runs the ordered quit, which takes the controller.
+                let window = self.window;
+                self.defer("close-window", Box::new(move || window.close()));
+            }
+        }
+    }
+}

@@ -63,9 +63,10 @@ releases and dependency checks.
 QConvoy targets Linux, Windows and macOS, each on x86_64 and aarch64. Each
 target's portable archive holds the `qconvoy` CLI
 ([Archives](docs/building.md#archives)), on Linux a static musl binary. The
-desktop programs run on Linux with GTK 4 (`crates/qconvoy-gtk`); the Windows
-(Win32) and macOS (AppKit) programs do not exist yet, and no archive holds a
-desktop program.
+desktop programs run on Linux with GTK 4 (`crates/qconvoy-gtk`);
+`qconvoy-receive` also runs on Windows (Win32, `crates/qconvoy-win`), while
+`qconvoy-send` on Windows and both programs on macOS exit 1 with a message. No
+archive holds a desktop program.
 
 ### GTK 4 floor
 
@@ -178,7 +179,9 @@ what GTK still writes outside.
 | `crates/qconvoy-sys` | Operating-system calls and every `unsafe` block outside the GUI crates |
 | `crates/qconvoy-app` | Toolkit-free models, controllers and view traits of the two GUI programs |
 | `crates/qconvoy-cli` | The `qconvoy` binary |
-| `crates/qconvoy-gtk` | The GTK 4 desktop programs `qconvoy-send` and `qconvoy-receive`, Linux only |
+| `crates/qconvoy-gui` | The `qconvoy-send` and `qconvoy-receive` binaries, which start the platform's frontend |
+| `crates/qconvoy-gtk` | The GTK 4 frontend, Linux only |
+| `crates/qconvoy-win` | The Win32 frontend, Windows only |
 | `vectors/` | Golden vectors for `PROTOCOL.md`, byte-exact |
 | `fuzz/` | cargo-fuzz harnesses and kept crash inputs (`regressions/`) |
 | `.semgrep/` | Semgrep project rules, each with its test cases |

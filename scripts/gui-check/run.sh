@@ -69,7 +69,7 @@ python3 -c 'import PIL; import gi; gi.require_version("GdkPixbuf", "2.0")' 2>/de
 command -v nautilus >/dev/null || echo "gui-check: nautilus not found; drags from a file manager report N/A" >&2
 for b in qconvoy qconvoy-send qconvoy-receive; do
     [[ -x $GC_BIN/$b ]] || {
-        echo "gui-check: $GC_BIN/$b not found; run cargo build -p qconvoy-gtk -p qconvoy-cli" >&2
+        echo "gui-check: $GC_BIN/$b not found; run cargo build -p qconvoy-gui -p qconvoy-cli" >&2
         missing=1
     }
 done
