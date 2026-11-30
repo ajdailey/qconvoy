@@ -1,6 +1,6 @@
-//! Fixtures for the Win32 cases: a temporary settings tree, a Receive
-//! window over it, a held update check, key files, the loop pump and the
-//! process's worker threads.
+//! Fixtures for the Win32 cases: a temporary settings tree, a Receive or
+//! Send window over it, a held update check, key files, the loop pump and
+//! the process's worker threads.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -9,17 +9,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use qconvoy_app::fields::ReceiveFields;
+use qconvoy_app::fields::SendFields;
+use qconvoy_app::fields::{Fields, ReceiveFields};
 use qconvoy_app::keymap::Program;
 use qconvoy_app::launch::{Mode, Settings};
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::receive::ReceiveMsg;
+use qconvoy_app::send::table::Source;
 use qconvoy_app::{Startup, logs};
 use qconvoy_core::receiver::Received;
 use qconvoy_core::records::LandedEntry;
+use qconvoy_core::sender::Item;
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::key::Psk;
 use qconvoy_win::receive::{self, App};
+use qconvoy_win::send;
 use qconvoy_win::sys::{process, window};
 
 /// A directory removed on drop, retried while Windows holds a file in it.
@@ -87,13 +91,23 @@ pub struct Fixture {
 
 /// The startup of a fresh settings tree under `dir` with `theme`.
 pub fn startup(dir: &Path, theme: Theme, fetch: Arc<HeldFetch>) -> Startup<ReceiveFields> {
+    startup_of(Program::Receive, dir, theme, fetch)
+}
+
+/// The startup of `program` over a fresh settings tree under `dir`.
+pub fn startup_of<F: Fields>(
+    program: Program,
+    dir: &Path,
+    theme: Theme,
+    fetch: Arc<HeldFetch>,
+) -> Startup<F> {
     let settings = Settings {
         mode: Mode::Explicit,
         dir: dir.join("settings"),
         install_dir: dir.to_path_buf(),
     };
     std::fs::create_dir_all(&settings.dir).unwrap();
-    let mut s = qconvoy_app::load::<ReceiveFields>(Program::Receive, settings);
+    let mut s = qconvoy_app::load::<F>(program, settings);
     s.prefs.theme = theme;
     s.fetch = fetch;
     s.runtime = qconvoy_win::frame::runtime();
@@ -153,6 +167,13 @@ pub fn worker_thread_names() -> Vec<String> {
         "update-check",
         "accept",
         "landing",
+        "add-paths",
+        "queue-text",
+        "show-key",
+        "write-key",
+        "test-conn",
+        "send-session",
+        "remove-text",
     ];
     let mut found: Vec<String> = process::thread_names()
         .into_iter()
@@ -204,4 +225,48 @@ pub fn stalls() -> Vec<String> {
         .into_iter()
         .filter(|l| l.contains("UI task") && l.contains(" took "))
         .collect()
+}
+
+/// A Send window over a fresh settings tree.
+pub struct SendFixture {
+    pub app: Rc<send::App>,
+    pub fetch: Arc<HeldFetch>,
+    pub dir: TempDir,
+}
+
+pub fn send_fixture(name: &str) -> SendFixture {
+    let dir = TempDir::new(name);
+    let fetch = Arc::new(HeldFetch::default());
+    let s = startup_of::<SendFields>(Program::Send, dir.path(), Theme::Light, Arc::clone(&fetch));
+    let app = send::build(s);
+    pump(Duration::from_millis(50));
+    SendFixture { app, fetch, dir }
+}
+
+impl Drop for SendFixture {
+    fn drop(&mut self) {
+        self.fetch.release();
+        if self.app.frame.window.exists() {
+            self.app.frame.window.close();
+        }
+        pump(Duration::from_millis(20));
+    }
+}
+
+/// Files `names` in `dir`, each holding its name, as table rows.
+pub fn send_rows(dir: &Path, names: &[&str]) -> Vec<(Item, u64, Source)> {
+    names
+        .iter()
+        .map(|n| {
+            let path = dir.join(n);
+            std::fs::write(&path, n.as_bytes()).unwrap();
+            let item = Item::new(path, (*n).to_string()).unwrap();
+            (item, n.len() as u64, Source::File)
+        })
+        .collect()
+}
+
+/// The Send table's names in order.
+pub fn row_names(app: &send::App) -> Vec<String> {
+    app.rows.borrow().iter().map(|r| r.name.clone()).collect()
 }

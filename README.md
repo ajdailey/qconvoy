@@ -25,13 +25,13 @@ plus an update check that is off by default.
 
 QConvoy is written in Rust. The desktop programs are native GTK 4 and Win32
 programs, and the macOS AppKit programs are not built yet; today both run on
-Linux and `qconvoy-receive` runs on Windows ([Targets](#targets)). QConvoy is
-a file mover, not a pipeline: the receiver writes files into a directory and
-does not validate, inspect or execute their content. The desktop programs
-check for updates on Help > Check for Updates, and at each start once "Check
-for updates at startup" is turned on. A check is one HTTPS GET of the GitHub
-releases API ([endpoints](crates/qconvoy-app/README.md#update-check)), and
-nothing is downloaded. The CLI makes no update call and holds no HTTP client
+Linux and Windows ([Targets](#targets)). QConvoy is a file mover, not a
+pipeline: the receiver writes files into a directory and does not validate,
+inspect or execute their content. The desktop programs check for updates on
+Help > Check for Updates, and at each start once "Check for updates at startup"
+is turned on. A check is one HTTPS GET of the GitHub releases API
+([endpoints](crates/qconvoy-app/README.md#update-check)), and nothing is
+downloaded. The CLI makes no update call and holds no HTTP client
 (`scripts/check-mvc.sh`). The only network connections are the transfer
 connection the operator configures and that update request. QConvoy has no
 release yet; the protocol, command line and settings may change before 0.1.0.
@@ -72,10 +72,9 @@ releases and dependency checks.
 QConvoy targets Linux, Windows and macOS, each on x86_64 and aarch64. Each
 target's portable archive holds the `qconvoy` CLI
 ([Archives](docs/building.md#archives)), on Linux a static musl binary. The
-desktop programs run on Linux with GTK 4 (`crates/qconvoy-gtk`);
-`qconvoy-receive` also runs on Windows (Win32, `crates/qconvoy-win`), while
-`qconvoy-send` on Windows and both programs on macOS exit 1 with a message. No
-archive holds a desktop program.
+desktop programs run on Linux with GTK 4 (`crates/qconvoy-gtk`) and on
+Windows with Win32 (`crates/qconvoy-win`); on macOS both exit 1 with a
+message. No archive holds a desktop program.
 
 ### GTK 4 floor
 
@@ -120,8 +119,9 @@ updated 2026-11-24), and below the default ephemeral ranges of Linux (32768
 and up) and Windows (49152 and up), from which outgoing connections take their
 source ports.
 
-The first `receive` on a Windows host raises the Windows Defender Firewall
-prompt. Allowing it adds inbound allow rules for `qconvoy.exe`, observed on
+The first `receive` on a Windows host with a `--listen` address other than
+loopback raises the Windows Defender Firewall prompt; a receiver on
+`127.0.0.1` raises none (measured on Windows 11). Allowing it adds inbound allow rules for `qconvoy.exe`, observed on
 Windows 11 as broad TCP and UDP rules. QConvoy uses TCP only: in Windows
 Defender Firewall with Advanced Security, under Inbound Rules, limit the TCP
 rules to the `--listen` port and the senders' addresses and delete the UDP

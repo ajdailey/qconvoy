@@ -45,6 +45,38 @@ fn path_text(path: Option<&std::path::Path>) -> String {
         .unwrap_or_default()
 }
 
+/// Enables the staging reset button while a folder is chosen and the
+/// staging field is enabled (`field`, else its last rendered state), and
+/// sets its tooltip: the hint, the field's disabled reason, or that the
+/// default is in use.
+fn reset_state(app: &App, field: Option<Enabled>) {
+    let w = &app.w;
+    if let Some(f) = field {
+        app.staging_field.set(f);
+    }
+    let field = app.staging_field.get();
+    let chosen = app.staging_set.get();
+    let on = field.is_ok() && chosen;
+    if w.staging_reset.enabled() != on {
+        w.staging_reset.enable(on);
+    }
+    match field {
+        Err(_) => app.frame.tip(
+            w.staging_reset,
+            Control::Receive(ReceiveControl::StagingField),
+            field,
+        ),
+        Ok(()) if chosen => app
+            .frame
+            .tips
+            .set(w.staging_reset, catalog::STAGING_RESET_HINT),
+        Ok(()) => app
+            .frame
+            .tips
+            .set(w.staging_reset, catalog::STAGING_RESET_DEFAULT),
+    }
+}
+
 impl WindowView for WinReceiveView {
     fn set_busy(&mut self, busy: bool) {
         if let Some(app) = self.app() {
@@ -123,8 +155,7 @@ impl ReceiveView for WinReceiveView {
             .unwrap_or_default();
         controls::set_cue(w.staging, &default);
         app.staging_set.set(fields.staging_dir.is_some());
-        w.staging_reset
-            .enable(fields.staging_dir.is_some() && w.staging.enabled());
+        reset_state(&app, None);
         set_text(w.key, &path_text(fields.key_file.as_deref()));
     }
 
@@ -182,9 +213,7 @@ impl ReceiveView for WinReceiveView {
             }
             app.frame.tip(hwnd, Control::Receive(control), *enabled);
             if control == ReceiveControl::StagingField {
-                app.w
-                    .staging_reset
-                    .enable(enabled.is_ok() && app.staging_set.get());
+                reset_state(&app, Some(*enabled));
             }
         }
         app.frame.keep_focus();

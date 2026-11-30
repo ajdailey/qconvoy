@@ -118,7 +118,7 @@ impl Dialog {
     }
 
     /// Sizes the client area to `w` by `h`, centers the dialog over its
-    /// owner, applies the theme, disables the owner and shows the dialog
+    /// owner within the monitor's work area, applies the theme, disables the owner and shows the dialog
     /// with the focus on `focus`.
     pub fn show(&self, w: i32, h: i32, focus: Hwnd) {
         let outer = self.hwnd.window_rect();
@@ -128,6 +128,7 @@ impl Dialog {
             h.saturating_add(outer.h.saturating_sub(ch)),
         );
         self.hwnd.center_over(self.owner);
+        self.hwnd.fit_to_work_area();
         theme::apply(self.hwnd, self.palette.dark());
         self.owner.enable(false);
         self.hwnd.show(true);

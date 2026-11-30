@@ -33,6 +33,8 @@ pub enum Kind {
     Password,
     /// A read-only multi-line edit with scroll bars.
     Memo,
+    /// An editable multi-line edit that wraps, with a vertical scroll bar.
+    TextArea,
     /// A push button.
     Button,
     /// The default push button of a dialog.
@@ -49,6 +51,8 @@ pub enum Kind {
     Table,
     /// A SysLink with one link.
     Link,
+    /// A tab control's strip of tabs.
+    Tabs,
     /// A static showing an icon.
     Image,
 }
@@ -77,6 +81,11 @@ pub fn create(parent: Hwnd, kind: Kind, id: u16, text: &str) -> Hwnd {
                 | WS_HSCROLL.0,
             WS_EX_CLIENTEDGE.0,
         ),
+        Kind::TextArea => (
+            w!("EDIT"),
+            tab | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32 | WS_VSCROLL.0,
+            WS_EX_CLIENTEDGE.0,
+        ),
         Kind::Button => (w!("BUTTON"), tab | BS_PUSHBUTTON as u32, 0),
         Kind::DefaultButton => (w!("BUTTON"), tab | BS_DEFPUSHBUTTON as u32, 0),
         Kind::IconButton => (w!("BUTTON"), tab | (BS_PUSHBUTTON | BS_ICON) as u32, 0),
@@ -97,6 +106,7 @@ pub fn create(parent: Hwnd, kind: Kind, id: u16, text: &str) -> Hwnd {
             WS_EX_CLIENTEDGE.0,
         ),
         Kind::Link => (w!("SysLink"), tab, 0),
+        Kind::Tabs => (w!("SysTabControl32"), tab, 0),
         Kind::Image => (w!("STATIC"), SS_ICON | SS_REALSIZEIMAGE, 0),
     };
     // SAFETY: system classes; the strings outlive the call.
@@ -267,6 +277,13 @@ pub fn selected_item(control: Hwnd) -> Option<usize> {
     usize::try_from(control.send(msg, 0, 0)).ok()
 }
 
+/// Selects item `i` of a combo box or list box; the control sends no
+/// change notification.
+pub fn select_item(control: Hwnd, i: usize) {
+    let combo = control.class().eq_ignore_ascii_case("ComboBox");
+    control.send(if combo { CB_SETCURSEL } else { LB_SETCURSEL }, i, 0);
+}
+
 /// Opens or closes a combo box's list.
 pub fn drop_down(control: Hwnd, open: bool) {
     control.send(CB_SHOWDROPDOWN, usize::from(open), 0);
@@ -324,6 +341,12 @@ pub fn set_count(table: Hwnd, rows: usize) {
 
 /// The selected rows, in order.
 pub fn selected_rows(table: Hwnd) -> Vec<usize> {
+    // Select All on a full table: no walk of every row.
+    let n = usize::try_from(table.send(LVM_GETITEMCOUNT, 0, 0)).unwrap_or(0);
+    let selected = usize::try_from(table.send(LVM_GETSELECTEDCOUNT, 0, 0)).unwrap_or(0);
+    if n > 0 && selected == n {
+        return (0..n).collect();
+    }
     let mut out = Vec::new();
     let mut at: isize = -1;
     loop {
@@ -369,6 +392,13 @@ pub fn focus_row(table: Hwnd, row: usize) {
     table.send(LVM_ENSUREVISIBLE, row, 0);
 }
 
+/// Gives `row` the focus mark, keeping the selection, and scrolls it into
+/// view.
+pub fn set_focused_row(table: Hwnd, row: usize) {
+    set_state(table, Some(row), LVIS_FOCUSED.0, LVIS_FOCUSED.0);
+    table.send(LVM_ENSUREVISIBLE, row, 0);
+}
+
 /// The focused row.
 pub fn focused_row(table: Hwnd) -> Option<usize> {
     usize::try_from(table.send(LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize)).ok()
@@ -406,5 +436,8 @@ pub fn notify_parent(parent: Hwnd, control: Hwnd, code: u16) {
 }
 
 pub(super) use super::notify::decode_notify;
-pub use super::notify::{CustomDraw, DRAW_DEFAULT, DRAW_ROWS, TextSlot};
+pub use super::notify::{
+    CustomDraw, DRAW_AFTER, DRAW_CELLS, DRAW_DEFAULT, DRAW_ROWS, DRAW_ROWS_AND_AFTER, Stage,
+    TextSlot,
+};
 pub use super::tips::Tips;

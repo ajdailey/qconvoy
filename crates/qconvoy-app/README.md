@@ -126,7 +126,9 @@ leaves the table, at close, and at the next start.
 
 Add Files and Add Folder walk on a worker through `sender::collect` and stop
 at 100,000 rows. An add is ignored while another add or a Test Connection
-runs.
+runs. The enabled states that depend on the rows (Remove Selected, the
+moves, Send) come from one pass over the table per render, not one per
+control.
 
 ## Receive
 

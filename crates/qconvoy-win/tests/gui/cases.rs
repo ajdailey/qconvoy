@@ -1,4 +1,5 @@
-//! The Win32 cases of `qconvoy-receive` and the shared plumbing.
+//! The Win32 cases of `qconvoy-receive` and the shared plumbing; `main`
+//! runs them, then the window cases and the `qconvoy-send` cases.
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -80,7 +81,11 @@ pub fn main() -> ExitCode {
     }
     let filter: Option<String> = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut failed = 0;
-    for (name, case) in CASES {
+    let all = CASES
+        .into_iter()
+        .chain(super::window_cases::CASES)
+        .chain(super::send_cases::CASES);
+    for (name, case) in all {
         if filter.as_deref().is_some_and(|f| !name.contains(f)) {
             continue;
         }

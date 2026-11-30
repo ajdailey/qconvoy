@@ -27,6 +27,13 @@ pub enum Notify<'a> {
     ListActivate,
     /// `NM_CUSTOMDRAW` on a list.
     ListDraw(CustomDraw<'a>),
+    /// `LVN_BEGINDRAG`: a row drag with the left button started on `item`.
+    BeginDrag {
+        /// Row.
+        item: usize,
+    },
+    /// `TCN_SELCHANGE`: a tab control's selected tab changed.
+    TabChanged,
     /// `NM_CLICK` or `NM_RETURN` on a SysLink.
     Link,
     /// Another code.
@@ -79,6 +86,17 @@ pub enum Event<'a> {
         /// Held modifiers.
         mods: Mods,
     },
+    /// `WM_MOUSEMOVE` or `WM_LBUTTONUP` at a client point of the window.
+    Mouse {
+        /// Client x.
+        x: i32,
+        /// Client y.
+        y: i32,
+        /// True for the left button's release.
+        up: bool,
+    },
+    /// `WM_CAPTURECHANGED`: the window lost the mouse capture.
+    CaptureLost,
     /// `WM_TIMER`.
     Timer(usize),
     /// `WM_DPICHANGED` with the suggested window rectangle.

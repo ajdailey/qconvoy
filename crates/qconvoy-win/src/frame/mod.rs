@@ -223,7 +223,8 @@ impl<C: FrameController> Frame<C> {
         let commands = Commands::new(program);
         menus::build_bar(window, &commands, &ui.icons);
         let profiles = controls::create(window, Kind::Combo, ids::PROFILES, "");
-        let fingerprint = controls::create(window, Kind::Text, ids::FINGERPRINT, "");
+        let fingerprint = controls::create(window, Kind::ReadOnly, ids::FINGERPRINT, "");
+        fingerprint.subclass();
         let status = controls::create(window, Kind::Text, ids::STATUS, "");
         let warning = controls::create(window, Kind::Button, ids::WARNING, catalog::NEW_WARNING);
         warning.show(false);

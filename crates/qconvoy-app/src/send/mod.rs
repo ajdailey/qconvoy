@@ -281,10 +281,11 @@ impl<V: SendView> SendController<V> {
             .map(|p| p.name.clone())
             .collect();
         let switch = self.control_state(SendControl::ProfileSwitcher);
+        let facts = self.facts();
         palette::entries(
             Program::Send,
             form,
-            |id| self.command_state(id),
+            |id| self.command_with(id, &facts),
             &names,
             switch,
         )
@@ -352,9 +353,11 @@ impl<V: SendView> SendController<V> {
         self.refresh();
     }
 
-    /// The key file field changed; the file is read on a worker.
+    /// The key file changed (a drop on the key field); the field shows it
+    /// and the file is read on a worker.
     pub fn set_key_file(&mut self, path: Option<PathBuf>) {
         self.base.fields.key_file = path;
+        self.view.set_fields(&self.base.fields);
         self.read_key();
         self.refresh();
     }

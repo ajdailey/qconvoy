@@ -6,7 +6,7 @@ selects the frontend once, by target:
 | Target | `qconvoy-send` | `qconvoy-receive` |
 |---|---|---|
 | Linux | `qconvoy_gtk::send::run` | `qconvoy_gtk::receive::run` |
-| Windows | exits 1: no Win32 window yet | `qconvoy_win::receive::run` |
+| Windows | `qconvoy_win::send::run` | `qconvoy_win::receive::run` |
 | macOS | exits 1 | exits 1 |
 
 A program without a frontend prints `<program>: the desktop program is not

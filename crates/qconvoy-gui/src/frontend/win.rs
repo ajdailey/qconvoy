@@ -1,9 +1,9 @@
-//! Windows: the Win32 programs. `qconvoy-send` has no Win32 window yet.
+//! Windows: the Win32 programs.
 
 use std::process::ExitCode;
 
 pub fn send() -> ExitCode {
-    super::unavailable("qconvoy-send")
+    qconvoy_win::send::run()
 }
 
 pub fn receive() -> ExitCode {

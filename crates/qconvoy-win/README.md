@@ -1,22 +1,24 @@
 # qconvoy-win
 
 `qconvoy-win` holds the Win32 views of the QConvoy desktop programs on
-Windows, over the `windows` crate; `qconvoy-gui`'s `qconvoy-receive` calls
-`receive::run`. The views implement `qconvoy-app`'s view traits and forward
-every input to its controllers; they decide no enabled state and hold no
-domain state. On Linux and macOS the crate is empty. `qconvoy-send` has no
-Win32 window yet; the frame, dialogs and plumbing here are shared, so its
-window adds only its own controls.
+Windows, over the `windows` crate; `qconvoy-gui`'s `qconvoy-send` and
+`qconvoy-receive` call `send::run` and `receive::run`. The views implement
+`qconvoy-app`'s view traits and forward every input to its controllers; they
+decide no enabled state and hold no domain state. On Linux and macOS the
+crate is empty. Both windows share the frame, the dialogs and the platform
+module, and add only their own controls.
 
 ## Map
 
 | Module | Responsibility |
 |---|---|
 | `sys` | Every Win32 call and every `unsafe` block: windows, the window procedure, controls, menus, GDI objects, SVG rendering, choosers and the shell, theme and announcements, process setup |
+| `sys::droptarget`, `sys::rows` | The OLE drop target for files from other programs; list view row geometry, the mouse capture, the tab control |
 | `frame` | `Frame`: what both windows share, every `WindowView` call, deferred UI work, the window messages both handle, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command |
 | `frame::run` | The program's `run`: settings, logger, process setup, message loop, exit code |
 | `receive` | `qconvoy-receive`: `App` over `ReceiveController`, its controls, layout and `WinReceiveView` |
+| `send` | `qconvoy-send`: `App` over `SendController`, its controls (`widgets`) and layout (`layout`), `WinSendView`, its input (`input`), row drag and drops (`drag`) |
 | `shell` | `Shell`: the controller slot and the watchdog `Runner` every handler goes through |
 | `dispatch` | `WinDispatcher`, the path from a worker to the UI thread |
 | `menus` | The menu bar, context menus and accelerators from the keymap |
@@ -63,8 +65,9 @@ stall, and the loop they run still dispatches posted wakes.
 
 Opening a URL or a folder uses `ShellExecuteExW` with `SEE_MASK_ASYNCOK`, and
 Show in Folder `SHOpenFolderAndSelectItems`; each shows the busy cursor for
-1 s and runs under the `Runner`, so a slow call logs its stall. The crate
-starts no thread.
+1 s and runs under the `Runner`, so a slow call logs its stall. OLE calls a
+drop target from the message loop of the UI thread; its drop reaches the
+controller through `Shell::with`. The crate starts no thread.
 
 ## Menus and keys
 
@@ -79,7 +82,11 @@ the US-layout `VK_OEM_*` keys.
 
 `IsDialogMessageW` runs for every top-level window: Tab and Shift+Tab move in
 creation order, which `sys::window::order` sets to reading order with each
-field's label right before it. Shift+F10 and the Menu key reach a control as
+field's label right before it. A multi-line edit answers `WM_GETDLGCODE`
+without Tab and Escape, and with Enter only while editable: an edit that
+takes every key sends Tab's focus move to a parent that is not a dialog,
+which drops it, and posts `WM_CLOSE` to it on Escape, which would quit the
+main window. Shift+F10 and the Menu key reach a control as
 `WM_CONTEXTMENU` without a point: the Received log opens its menu below the
 focused row's first column, an edit below the caret; a right click opens at
 the pointer, after the list selected the row under it. A control that an
@@ -90,7 +97,45 @@ Every menu item has an icon from `assets/icons/ui/`, faded while disabled;
 check and radio items show the checked or unchecked icon of their state.
 The assets hold no arrow icons, so the move commands use the zoom icons.
 
+## Send window
+
+The Files and Text tabs are a tab control's strip of tabs above the page;
+`Widgets::show_tab` shows one page's controls and hides the other's, so the
+hidden page leaves the Tab order. The sessions field is a drop-down list of
+1 to 4. The Text tab is a multi-line edit limited to `MAX_TEXT` characters;
+`EN_CHANGE` passes its UTF-8 length to the controller, which enables Queue
+Text. An edit sends no `EN_CHANGE` for a multi-line `WM_SETTEXT`, and the
+controller never sets that text.
+
+The Send table is a virtual list view over the controller's `RowView`s in
+send order: `set_rows` copies them, `set_row` repaints one row, and a cell's
+text is formatted when the list asks for it, so only the rows on screen cost
+a format. `set_selection` returns early when the list already shows that
+selection and selects every row with one call when all are selected.
+Progress shows as a percent with a bar drawn along the bottom of the cell
+after the list painted it.
+
+`LVN_BEGINDRAG` starts a row drag of the selection, or of the row under the
+pointer alone, which it selects first. The main window takes the mouse
+capture; the release over the table moves the rows to the drop line through
+the controller's `drag`, a release outside it, Escape (the `IDCANCEL` that
+`IsDialogMessageW` sends) or a lost capture ends the drag with no move. A
+drag from another program reaches the table's OLE drop target, which accepts
+a copy of a `CF_HDROP` list while Add Files is enabled and passes at most
+100,000 paths to `add_paths` at the drop line; the key field's target reads
+the first file dropped as the key file. During either drag the drop line is
+drawn in the list's post-paint stage at the gap nearest the pointer, and
+within 24 logical px of the top or bottom edge a 30 ms timer scrolls the rows.
+The drop targets are revoked at the main window's `WM_DESTROY`.
+
 ## Dialogs
+
+A context menu item and its icon take one state: a row menu reports a
+pending selection change to the controller before it reads the command
+states, and a field's menu focuses the field first, so Cut and Copy follow
+the selection on screen. Manage Profiles keeps a button disabled while the
+controller cannot be read and reads it again from a later turn. Each file
+chooser lists the file types of its kind (`catalog::chooser_types`).
 
 Every dialog is a `form::Dialog`: owned by the window that opened it (Manage
 Profiles while it is open, else the main window), the owner's icons, the
@@ -107,8 +152,8 @@ View > Theme applies to the main window when chosen; System reads Windows'
 app mode (`AppsUseLightTheme`) once at start. Dark sets
 `DWMWA_USE_IMMERSIVE_DARK_MODE`, the `DarkMode_Explorer`, `DarkMode_CFD` and
 `DarkMode_ItemsView` control themes, list view colors and `WM_CTLCOLOR*`
-colors; Light restores the default themes. The menu bar and check box text
-stay light: Windows has no documented dark form of either. Dialogs open at a
+colors; Light restores the default themes. The menu bar, the tab strip and
+check box text stay light: Windows has no documented dark form of them. Dialogs open at a
 switch keep their theme. Following an OS change while running is not built.
 
 ## DPI and zoom
@@ -117,7 +162,10 @@ The process is per-monitor DPI aware (v2). Fonts are the system message font
 at the window's DPI, scaled by the zoom; the layout is in multiples of the
 font's height, so zoom and DPI scale every row. `WM_DPICHANGED` moves the
 window to the suggested rectangle and rebuilds fonts and icons; a dialog moved
-to another monitor keeps its font.
+to another monitor keeps its font. Each main window and dialog is shrunk to
+its monitor's work area and moved inside it when it opens, and the main
+window again after `WM_DPICHANGED`: a 900 by 640 logical client area at
+150 % is taller than a 1080 px screen's work area.
 
 ## Icons
 
@@ -130,10 +178,17 @@ small and large icon sizes; About shows the variant of the theme.
 
 A field's accessible name is the label right before it in z-order; buttons
 and check boxes are named by their text, and the icon-only staging reset
-button by its window text. Tooltips come from `labels::tooltip` with the keys
+button by its window text. Each Browse button and each table carries the
+name of its control from `labels` through dynamic annotation
+(`IAccPropServices`), since the text alone reads "Browse..." and the list
+view otherwise reads as its header. The fingerprint is a read-only field, so
+Tab reaches it. Tooltips come from `labels::tooltip` with the keys
 in the Windows form and `TTS_NOPREFIX`, so `&` stays literal. Each control has
 a tool on itself and a rectangle tool on its parent, which receives the
-pointer over a disabled control. An announcement sets the status line and
+pointer over a disabled control; every layout moves every rectangle tool,
+since a stale one shows a neighbor's tip over a disabled control. The
+staging reset button's tip is the hint, the staging field's disabled reason
+or "The default staging folder is in use". An announcement sets the status line and
 raises `UiaRaiseNotificationEvent` on it.
 
 ## Ordered quit
@@ -153,7 +208,10 @@ the bound or a worker panicked.
 ## Testing
 
 `tests/gui.rs` builds hidden windows on the test's main thread with its own
-harness and drives them with messages; no case sends real input. It runs on
+harness and drives them with messages; no case sends real input. A drop
+goes through `sys::droptarget::simulate`, which calls the registered
+target's `DragEnter`, `DragOver` and `Drop` with a shell data object holding
+the paths. It runs on
 the Windows runners of CI's `test` and `coverage` jobs.
 
 | Case | Checks |
@@ -171,7 +229,23 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `a_session_end_runs_the_ordered_quit` | `WM_ENDSESSION` runs the quit before it returns |
 | `a_console_close_waits_for_the_ordered_quit` | The console handler posts the close and waits until `stop_finished` |
 | `no_ui_task_passed_its_bound` | No UI task in the run logged a stall past 100 ms |
+| `windows_and_dialogs_fit_the_work_area` | A saved 20,000 px window, Keyboard Shortcuts and the palette open inside the work area; Send's minimum height fits a 1008 px work area at 150 % |
+| `context_menu_items_take_their_state` | Each row menu item is enabled as its state says and has its icon |
+| `the_staging_reset_tip_names_its_state` | The reset button's tip, read by a hit test over the disabled button, is "default in use" at idle and the Receiving reason while receiving |
+| `manage_profiles_disables_row_buttons_with_no_profile` | Rename, Delete and Export are disabled with no profile; Import is enabled |
+| `browse_buttons_and_tables_carry_their_names` | UI Automation reads each Browse button and table by its control name |
+| `the_fingerprint_is_a_tab_stop` | The fingerprint is a read-only field that Tab reaches |
+| `send_menus_and_the_row_menu_cover_the_keymap` | Every Send keymap command has a menu item; every row menu command is a Send command |
+| `the_send_view_renders_the_controller` | Send's disabled reason, the fields, the key read and fingerprint, the sessions list, a queued row's cells, and every control's enabled state follow the controller |
+| `a_busy_send_worker_shows_the_busy_cursor` | A held update check shows the busy cursor and disables Browse with the Busy reason |
+| `moves_and_a_row_drag_reach_the_controller` | Move to Top reorders and announces; a row drag shows the drop line and moves the row below the last; a canceled drag moves nothing |
+| `a_drop_reaches_the_controller` | A file and a folder dropped through the table's COM drop target queue at the drop line; a key file dropped on the key field is read |
+| `the_text_tab_queues_a_row` | The Text tab shows its page; typed text enables Queue Text, which queues one row and keeps the text |
+| `a_file_sent_lands_in_the_receive_window` | Send delivers a file over loopback to a Receive window in the same process; the row reads Landed |
+| `the_send_quit_leaves_no_thread` | Quit during a Test Connection to a silent listener is clean, leaves no worker and revokes the drop targets |
+| `no_send_task_passed_its_bound` | No UI task of the Send cases logged a stall past 100 ms |
+| `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add, Select All, the selection report, Move to Bottom, cell text and Remove each print their time; under 100 ms is asserted in a release build only |
 
-Not covered by a test: real key and pointer input, the choosers, the dark
-look of each control, a DPI change, tooltips over disabled controls, and what
-Narrator reads.
+Not covered by a test: real key and pointer input (a real row drag, an
+Explorer drag, edge scroll), the choosers, the dark look of each control,
+a DPI change, tooltips over disabled controls, and what Narrator reads.

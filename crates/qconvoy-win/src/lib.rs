@@ -21,6 +21,7 @@ pub mod manage;
 pub mod menus;
 pub mod palette;
 pub mod receive;
+pub mod send;
 pub mod shell;
 #[allow(unsafe_code, reason = "the platform module")]
 pub mod sys;

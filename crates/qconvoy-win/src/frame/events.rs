@@ -120,6 +120,7 @@ impl<C: FrameController> Frame<C> {
             }
             Event::DpiChanged(r) => {
                 hwnd.place_window(r);
+                hwnd.fit_to_work_area();
                 self.rebuild_ui();
                 Some(0)
             }

@@ -1,22 +1,25 @@
 //! The dark title bar, the system's dark control themes, the app-mode
-//! setting and screen reader announcements.
+//! setting, screen reader announcements and accessible names.
 
 use windows::Win32::Foundation::{ERROR_SUCCESS, HWND};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows::Win32::UI::Accessibility::{
-    NotificationKind_Other, NotificationProcessing_MostRecent, UiaHostProviderFromHwnd,
+    CLSID_AccPropServices, CUIAutomation, IAccPropServices, IUIAutomation, NotificationKind_Other,
+    NotificationProcessing_MostRecent, PROPID_ACC_NAME, UiaHostProviderFromHwnd,
     UiaRaiseNotificationEvent,
 };
 use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::UI::WindowsAndMessaging::{
-    SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    CHILDID_SELF, OBJID_CLIENT, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowPos,
 };
-use windows::core::{BSTR, PCWSTR, w};
+use windows::core::{BSTR, HSTRING, PCWSTR, w};
 
 use super::window::Hwnd;
 
@@ -163,5 +166,41 @@ pub fn announce(control: Hwnd, text: &str) {
                 &BSTR::from("qconvoy-status"),
             );
         }
+    }
+}
+
+/// Sets the accessible name a screen reader reads for `control`, in place
+/// of its window text, through the system's dynamic annotation
+/// (`IAccPropServices`).
+pub fn set_accessible_name(control: Hwnd, name: &str) {
+    // SAFETY: COM is initialized on this thread (process::init); the
+    // string lives for the call.
+    unsafe {
+        let Ok(props) = CoCreateInstance::<_, IAccPropServices>(
+            &CLSID_AccPropServices,
+            None,
+            CLSCTX_INPROC_SERVER,
+        ) else {
+            return;
+        };
+        let _ = props.SetHwndPropStr(
+            control.raw(),
+            OBJID_CLIENT.0 as u32,
+            CHILDID_SELF,
+            PROPID_ACC_NAME,
+            &HSTRING::from(name),
+        );
+    }
+}
+
+/// The name UI Automation reports for `control`, as Narrator reads it.
+pub fn accessible_name(control: Hwnd) -> Option<String> {
+    // SAFETY: COM is initialized on this thread (process::init); the
+    // element and the string are used within the call.
+    unsafe {
+        let uia: IUIAutomation =
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let element = uia.ElementFromHandle(control.raw()).ok()?;
+        element.CurrentName().ok().map(|b| b.to_string())
     }
 }

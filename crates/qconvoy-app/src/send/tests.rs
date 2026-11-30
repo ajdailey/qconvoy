@@ -87,6 +87,13 @@ impl Rig {
 }
 
 #[test]
+fn a_chosen_or_dropped_key_file_shows_in_its_field() {
+    let r = rig(false);
+    let shown = r.c.view().fields.key_file.clone();
+    assert_eq!(shown, Some(r.dir.path().join("peer.key")));
+}
+
+#[test]
 fn send_is_enabled_by_peer_key_and_queued_rows() {
     let mut r = bare(false);
     assert_eq!(r.state(SendControl::Send), Err(Reason::NoHost));

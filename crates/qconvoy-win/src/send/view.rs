@@ -1,0 +1,175 @@
+//! `WinSendView`: the `SendView` and `WindowView` of `qconvoy-send`. Every
+//! method renders what the controller passes and decides nothing; the
+//! `WindowView` calls go to the shared frame.
+
+use std::rc::{Rc, Weak};
+
+use qconvoy_app::enablement::Enabled;
+use qconvoy_app::fields::SendFields;
+use qconvoy_app::keymap::CommandId;
+use qconvoy_app::labels::Control;
+use qconvoy_app::prefs::Theme;
+use qconvoy_app::send::{RowView, SendControl};
+use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
+
+use super::App;
+use crate::receive::view::set_text;
+use crate::sys::{controls, rows};
+
+/// The view of the Send window.
+pub struct WinSendView {
+    app: Weak<App>,
+}
+
+impl WinSendView {
+    /// A view over the window of `app`.
+    pub fn new(app: Weak<App>) -> WinSendView {
+        WinSendView { app }
+    }
+
+    fn app(&self) -> Option<Rc<App>> {
+        self.app.upgrade()
+    }
+}
+
+impl WindowView for WinSendView {
+    fn set_busy(&mut self, busy: bool) {
+        if let Some(app) = self.app() {
+            app.frame.set_busy(busy);
+        }
+    }
+
+    fn set_status(&mut self, text: &str) {
+        if let Some(app) = self.app() {
+            app.frame.set_status(text);
+        }
+    }
+
+    fn set_theme(&mut self, theme: Theme) {
+        if let Some(app) = self.app() {
+            app.frame.set_theme(theme);
+        }
+    }
+
+    fn set_zoom(&mut self, percent: u16) {
+        if let Some(app) = self.app() {
+            app.frame.set_zoom(percent);
+        }
+    }
+
+    fn set_profiles(&mut self, names: &[String], selected: Option<usize>) {
+        if let Some(app) = self.app() {
+            app.frame.set_profiles(names, selected);
+        }
+    }
+
+    fn set_fingerprint(&mut self, text: Option<&str>) {
+        if let Some(app) = self.app() {
+            app.frame.set_fingerprint(text);
+        }
+    }
+
+    fn set_commands(&mut self, states: &[(CommandId, Enabled, Option<bool>)]) {
+        if let Some(app) = self.app() {
+            app.frame.set_commands(states);
+        }
+    }
+
+    fn ask(&mut self, id: AskId, ask: Ask) {
+        if let Some(app) = self.app() {
+            app.frame.ask(id, ask);
+        }
+    }
+
+    fn request(&mut self, request: Request) {
+        if let Some(app) = self.app() {
+            app.frame.request(request);
+        }
+    }
+}
+
+impl SendView for WinSendView {
+    fn set_fields(&mut self, fields: &SendFields) {
+        let Some(app) = self.app() else { return };
+        let w = &app.w;
+        set_text(w.host, &fields.host);
+        set_text(
+            w.port,
+            &fields.port.map(|p| p.to_string()).unwrap_or_default(),
+        );
+        let at = usize::from(fields.sessions.saturating_sub(1));
+        if controls::selected_item(w.sessions) != Some(at) {
+            controls::select_item(w.sessions, at);
+        }
+        let key = fields
+            .key_file
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        set_text(w.key, &key);
+    }
+
+    fn set_rows(&mut self, shown: &[RowView]) {
+        let Some(app) = self.app() else { return };
+        let n = {
+            let mut rows = app.rows.borrow_mut();
+            rows.clear();
+            rows.extend_from_slice(shown);
+            rows.len()
+        };
+        controls::set_count(app.w.table, n);
+    }
+
+    fn set_row(&mut self, index: usize, shown: &RowView) {
+        let Some(app) = self.app() else { return };
+        let changed = {
+            let mut rows = app.rows.borrow_mut();
+            match rows.get_mut(index) {
+                Some(r) if r != shown => {
+                    r.clone_from(shown);
+                    true
+                }
+                _ => false,
+            }
+        };
+        if changed {
+            rows::redraw_row(app.w.table, index);
+        }
+    }
+
+    fn set_selection(&mut self, selected: &[usize]) {
+        let Some(app) = self.app() else { return };
+        let table = app.w.table;
+        if controls::selected_rows(table) == selected {
+            return;
+        }
+        if !selected.is_empty() && selected.len() == app.rows.borrow().len() {
+            controls::select_all_rows(table);
+        } else {
+            controls::select_rows(table, selected);
+        }
+        if let Some(first) = selected.first() {
+            controls::set_focused_row(table, *first);
+        }
+    }
+
+    fn set_details(&mut self, text: &str) {
+        if let Some(app) = self.app() {
+            set_text(app.w.details, &text.replace('\n', "\r\n"));
+        }
+    }
+
+    fn set_controls(&mut self, states: &[(SendControl, Enabled)]) {
+        let Some(app) = self.app() else { return };
+        for (control, hwnd) in app.w.controls(&app.frame) {
+            let Some((_, enabled)) = states.iter().find(|(c, _)| *c == control) else {
+                continue;
+            };
+            if hwnd.enabled() != enabled.is_ok() {
+                hwnd.enable(enabled.is_ok());
+            }
+            app.frame.tip(hwnd, Control::Send(control), *enabled);
+        }
+        app.frame.keep_focus();
+    }
+}

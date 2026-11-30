@@ -9,8 +9,8 @@ use crate::frame::{Frame, FrameController};
 use crate::icons::Icon;
 use crate::layout::{self, Width};
 use crate::sys::controls::{self, Column, Kind};
-use crate::sys::window;
 use crate::sys::{Hwnd, Rect};
+use crate::sys::{theme, window};
 
 /// Every Receive control.
 #[allow(missing_docs, reason = "each field is its control")]
@@ -181,6 +181,14 @@ impl Widgets {
         frame.tips.set(staging_reset, catalog::STAGING_RESET_HINT);
         frame.tip(table, Control::Part(Part::ReceivedLog), Ok(()));
         frame.tips.set(no_open, catalog::NO_OPEN_HINT);
+        for (b, c) in [
+            (browse_landing, ReceiveControl::BrowseLanding),
+            (browse_staging, ReceiveControl::BrowseStaging),
+            (browse_key, ReceiveControl::BrowseKey),
+        ] {
+            theme::set_accessible_name(b, name(c));
+        }
+        theme::set_accessible_name(table, labels::label(Control::Part(Part::ReceivedLog)).name);
         w
     }
 
@@ -413,9 +421,7 @@ impl Widgets {
             h: m.text.saturating_add(2),
             ..r
         });
-        for (_, c) in self.controls(frame) {
-            frame.tips.moved(c);
-        }
+        frame.tips.moved_all();
     }
 
     /// The minimum client size for the layout.

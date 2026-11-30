@@ -158,8 +158,7 @@ A Windows target also builds `qconvoy-send.exe` and `qconvoy-receive.exe` into
 `dist-preview/windows-<arch>/`, which the `package` job uploads as the
 artifact `gui-preview-windows-<arch>` (14 days). They are unsigned, in no
 archive and in no release; they exist for manual checks until packaging ships
-the desktop programs. On Windows `qconvoy-send` exits 1: its window is not
-built yet.
+the desktop programs.
 
 `<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which the
 `package` job sets to the tag without its `v` on a `v*` tag, else the

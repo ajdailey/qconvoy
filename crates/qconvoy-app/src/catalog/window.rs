@@ -82,6 +82,16 @@ pub const RECEIVED_HEADING: &str = "Received";
 /// The note beside the Received log's buttons.
 pub const NO_OPEN_HINT: &str = "Received files are not opened from here";
 
+/// A Send row's progress column: `done` of `total` bytes as a whole
+/// percent, `0%` for an empty file.
+pub fn progress_text(done: u64, total: u64) -> String {
+    let percent = u128::from(done.min(total))
+        .saturating_mul(100)
+        .checked_div(u128::from(total))
+        .unwrap_or(0);
+    format!("{percent}%")
+}
+
 /// The Received log's row cap, beside its heading.
 pub fn received_cap(rows: usize) -> String {
     let text = rows.to_string();
@@ -102,6 +112,8 @@ pub fn staging_default(path: &str) -> String {
 /// The staging field's clear icon.
 pub const STAGING_RESET_HINT: &str =
     "Use the default beside the landing folder (Delete or Backspace in the field)";
+/// The staging field's clear icon while the default is in use.
+pub const STAGING_RESET_DEFAULT: &str = "The default staging folder is in use";
 
 /// Manage Profiles: the window title.
 pub const MANAGE_TITLE: &str = "Manage Profiles";
@@ -150,6 +162,17 @@ pub fn chooser_title(kind: FileKind, save: bool) -> &'static str {
 }
 
 /// The name a save chooser offers for `kind`.
+pub fn chooser_types(kind: FileKind) -> &'static [(&'static str, &'static str)] {
+    const ALL: (&str, &str) = ("All files", "*.*");
+    match kind {
+        FileKind::Key => &[("Key files (*.key)", "*.key"), ALL],
+        FileKind::Profile | FileKind::CliConfig => &[("TOML files (*.toml)", "*.toml"), ALL],
+        FileKind::Send => &[ALL],
+        FileKind::SendFolder | FileKind::Directory => &[],
+    }
+}
+
+/// The file name a Save chooser proposes for `kind`.
 pub fn chooser_name(kind: FileKind) -> Option<&'static str> {
     match kind {
         FileKind::Key => Some("qconvoy.key"),

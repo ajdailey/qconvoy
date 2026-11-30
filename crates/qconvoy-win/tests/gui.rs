@@ -11,6 +11,12 @@ mod cases;
 #[cfg(windows)]
 #[path = "gui/harness.rs"]
 mod harness;
+#[cfg(windows)]
+#[path = "gui/send_cases.rs"]
+mod send_cases;
+#[cfg(windows)]
+#[path = "gui/window_cases.rs"]
+mod window_cases;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {

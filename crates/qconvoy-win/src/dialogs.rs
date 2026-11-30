@@ -69,7 +69,8 @@ fn choose(owner: Hwnd, kind: FileKind, pick: Pick, respond: Respond) {
     let name = (pick == Pick::Save)
         .then(|| catalog::chooser_name(kind))
         .flatten();
-    let mut paths = shell::choose(owner, title, pick, name);
+    let types = catalog::chooser_types(kind);
+    let mut paths = shell::choose(owner, title, pick, name, types);
     let answer = match (pick, paths.len()) {
         (_, 0) => Answer::Canceled,
         (Pick::OpenMany, _) => Answer::Paths(paths),

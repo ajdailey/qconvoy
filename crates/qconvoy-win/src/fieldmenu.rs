@@ -33,6 +33,9 @@ pub fn anchor(field: Hwnd, at: Option<(i32, i32)>) -> (i32, i32) {
 pub fn show(icons: &Icons, owner: Hwnd, field: Hwnd, at: Option<(i32, i32)>) {
     // The clipboard commands are the same in both programs.
     let commands = Commands::new(Program::Receive);
+    if Hwnd::focused() != field {
+        field.focus();
+    }
     let editable = !controls::read_only(field);
     let selected = controls::has_selection(field);
     let on = |b: bool| -> Enabled { if b { Ok(()) } else { Err(Reason::NoSelection) } };

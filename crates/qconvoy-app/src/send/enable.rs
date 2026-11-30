@@ -3,6 +3,7 @@
 use crate::enablement::{Enabled, Reason, first};
 use crate::keymap::{CommandId, Program, commands};
 use crate::prefs::Theme;
+use crate::send::table::RowState;
 use crate::send::{MAX_TEXT, SendController};
 use crate::view::SendView;
 
@@ -62,9 +63,47 @@ impl SendControl {
     ];
 }
 
+/// What the table's enabled states depend on, from one pass over the rows:
+/// a render asks for every control and command, and a pass per state at
+/// the row cap (100,000) took 243 ms in a release build.
+pub(super) struct Facts {
+    some_free: bool,
+    at_top: bool,
+    at_bottom: bool,
+    queued: bool,
+}
+
 impl<V: SendView> SendController<V> {
+    pub(super) fn facts(&self) -> Facts {
+        let selected = self.table.selected();
+        let mut f = Facts {
+            some_free: false,
+            at_top: true,
+            at_bottom: true,
+            queued: false,
+        };
+        let (mut seen_selected, mut seen_unselected) = (false, false);
+        for r in self.table.rows() {
+            let on = selected.contains(&r.id);
+            if on {
+                f.some_free |= !r.state.in_transfer();
+                f.at_top &= !seen_unselected;
+                seen_selected = true;
+            } else {
+                f.at_bottom &= !seen_selected;
+                seen_unselected = true;
+            }
+            f.queued |= r.state == RowState::Queued;
+        }
+        f
+    }
+
     /// The enabled state of `control`.
     pub fn control_state(&self, control: SendControl) -> Enabled {
+        self.state_with(control, &self.facts())
+    }
+
+    fn state_with(&self, control: SendControl, facts: &Facts) -> Enabled {
         let busy = self.base.busy();
         let running = self.batch.is_some();
         let f = &self.base.fields;
@@ -76,10 +115,7 @@ impl<V: SendView> SendController<V> {
         let selected = self.table.selected();
         let any = (!selected.is_empty(), Reason::NoSelection);
         let one = (selected.len() == 1, Reason::NotOneRow);
-        let rows = self.table.rows();
-        let some_free = rows
-            .iter()
-            .any(|r| selected.contains(&r.id) && !r.state.in_transfer());
+        let some_free = facts.some_free;
         let text_row = self
             .single()
             .is_some_and(|r| matches!(r.source, crate::send::table::Source::Text(_)));
@@ -105,10 +141,10 @@ impl<V: SendView> SendController<V> {
             SendControl::RemoveSelected => first(&[any, (some_free, Reason::AllInTransfer)]),
             SendControl::DeleteRows => first(&[any]),
             SendControl::MoveUp | SendControl::MoveToTop => {
-                first(&[any, (!self.table.at_top(), Reason::AtTop)])
+                first(&[any, (!facts.at_top, Reason::AtTop)])
             }
             SendControl::MoveDown | SendControl::MoveToBottom => {
-                first(&[any, (!self.table.at_bottom(), Reason::AtBottom)])
+                first(&[any, (!facts.at_bottom, Reason::AtBottom)])
             }
             SendControl::CopyDetails => first(&[one]),
             SendControl::ShowInFolder => first(&[one, (!text_row, Reason::TextRow)]),
@@ -119,7 +155,7 @@ impl<V: SendView> SendController<V> {
                 host,
                 port,
                 key,
-                (!self.table.queued().is_empty(), Reason::NothingQueued),
+                (facts.queued, Reason::NothingQueued),
             ]),
             // `checking` outlasts the busy count: the worker lowers the count
             // after it posts the result, before the controller handles it.
@@ -131,14 +167,19 @@ impl<V: SendView> SendController<V> {
     }
 
     pub(super) fn controls(&self) -> Vec<(SendControl, Enabled)> {
+        let facts = self.facts();
         SendControl::ALL
             .iter()
-            .map(|c| (*c, self.control_state(*c)))
+            .map(|c| (*c, self.state_with(*c, &facts)))
             .collect()
     }
 
     /// The enabled state of the command `id`.
     pub fn command_state(&self, id: CommandId) -> Enabled {
+        self.command_with(id, &self.facts())
+    }
+
+    pub(super) fn command_with(&self, id: CommandId, facts: &Facts) -> Enabled {
         let control = match id {
             CommandId::AddFiles => SendControl::AddFiles,
             CommandId::AddFolder => SendControl::AddFolder,
@@ -166,11 +207,12 @@ impl<V: SendView> SendController<V> {
             }
             _ => return self.base.shared_state(id),
         };
-        self.control_state(control)
+        self.state_with(control, facts)
     }
 
     pub(super) fn commands(&self) -> Vec<(CommandId, Enabled, Option<bool>)> {
         let theme = self.base.prefs.theme;
+        let facts = self.facts();
         commands(Program::Send)
             .iter()
             .map(|c| {
@@ -181,7 +223,7 @@ impl<V: SendView> SendController<V> {
                     CommandId::DebugLogFile => Some(self.base.prefs.debug_log_file),
                     _ => None,
                 };
-                (c.id, self.command_state(c.id), check)
+                (c.id, self.command_with(c.id, &facts), check)
             })
             .collect()
     }

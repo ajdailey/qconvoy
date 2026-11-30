@@ -410,6 +410,14 @@ mod tests {
     }
 
     #[test]
+    fn progress_reads_as_a_whole_percent() {
+        assert_eq!(progress_text(0, 0), "0%");
+        assert_eq!(progress_text(1, 3), "33%");
+        assert_eq!(progress_text(u64::MAX, u64::MAX), "100%");
+        assert_eq!(progress_text(5, 4), "100%");
+    }
+
+    #[test]
     fn text_names_carry_the_utc_time() {
         assert_eq!(text_file_name(0), "text-19700101-000000.txt");
         // 2026-11-28 21:14:02 UTC.

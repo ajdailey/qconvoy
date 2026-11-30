@@ -10,6 +10,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{HBRUSH, HDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::NMHDR;
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use windows::Win32::UI::Shell::DefSubclassProc;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::HSTRING;
@@ -147,6 +148,15 @@ unsafe fn decode<'a>(msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Event<'
             from: Hwnd::from_value(w as isize),
             at: (lparam.0 != -1).then(|| point(lparam.0)),
         },
+        WM_MOUSEMOVE | WM_LBUTTONUP => {
+            let (x, y) = point(lparam.0);
+            Event::Mouse {
+                x,
+                y,
+                up: msg == WM_LBUTTONUP,
+            }
+        }
+        WM_CAPTURECHANGED => Event::CaptureLost,
         WM_TIMER => Event::Timer(w),
         WM_DPICHANGED => {
             // SAFETY: WM_DPICHANGED's lparam points at the suggested RECT.
@@ -236,6 +246,33 @@ fn root_handler(hwnd: HWND) -> Option<Rc<dyn Handler>> {
     }
 }
 
+/// A subclassed control's `WM_GETDLGCODE`. A multi-line edit asks for every
+/// key, so Tab and Escape would reach it; in a window that is not a dialog
+/// it then sends Tab's focus move to a parent that ignores it and posts
+/// `WM_CLOSE` to the parent on Escape, which quits a main window. Its code
+/// leaves Tab and Escape to the dialog keys, and keeps Enter for an editable
+/// one.
+///
+/// # Safety
+/// The subclass procedure's parameters.
+unsafe fn dialog_code(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
+    // SAFETY: the subclass contract.
+    let code = unsafe { DefSubclassProc(hwnd, WM_GETDLGCODE, wparam, lparam) }.0;
+    let style = Hwnd::of(hwnd).style();
+    if style & (ES_MULTILINE as u32) == 0 {
+        return code;
+    }
+    let mut code = code & !((DLGC_WANTALLKEYS | DLGC_WANTTAB) as isize);
+    let msg = lparam.0 as *const MSG;
+    // SAFETY: a non-null lparam is the message IsDialogMessageW is handling.
+    let enter = !msg.is_null()
+        && unsafe { (*msg).message == WM_KEYDOWN && (*msg).wParam.0 == usize::from(VK_RETURN.0) };
+    if enter && style & (ES_READONLY as u32) == 0 {
+        code |= DLGC_WANTMESSAGE as isize;
+    }
+    code
+}
+
 pub(super) unsafe extern "system" fn subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -244,6 +281,10 @@ pub(super) unsafe extern "system" fn subclass_proc(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
+    if msg == WM_GETDLGCODE {
+        // SAFETY: the subclass contract.
+        return LRESULT(unsafe { dialog_code(hwnd, wparam, lparam) });
+    }
     let event = match msg {
         WM_KEYDOWN | WM_SYSKEYDOWN => Some(Event::Key {
             from: Hwnd::of(hwnd),

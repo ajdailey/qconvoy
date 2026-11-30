@@ -49,10 +49,11 @@ impl<C: FrameController> Manage<C> {
         };
         let index = self.index();
         for (id, b) in &self.buttons {
-            let state = frame
-                .shell
-                .read(|c| c.manage_state(*id, index))
-                .unwrap_or(Ok(()));
+            let Some(state) = frame.shell.read(|c| c.manage_state(*id, index)) else {
+                b.enable(false);
+                schedule_refresh(&frame);
+                continue;
+            };
             b.enable(state.is_ok());
             let tip = match state {
                 Ok(()) => qconvoy_app::keymap::display(catalog::command(*id)),

@@ -31,7 +31,7 @@ use crate::sys::controls;
 use crate::sys::window::{self, Accel};
 use crate::sys::{Event, Handler, Hwnd, Notify, process};
 
-mod view;
+pub(crate) mod view;
 mod widgets;
 
 pub use view::WinReceiveView;
@@ -70,6 +70,7 @@ pub struct App {
     pub selected: RefCell<Vec<u64>>,
     selection_due: Cell<bool>,
     staging_set: Cell<bool>,
+    staging_field: Cell<Enabled>,
     me: RefCell<std::rc::Weak<App>>,
 }
 
@@ -179,6 +180,23 @@ impl App {
         });
     }
 
+    /// Reports the table's selection to the controller now, when a report
+    /// is due.
+    fn report_selection(&self) {
+        if !self.selection_due.replace(false) {
+            return;
+        }
+        let ids: Vec<u64> = {
+            let rows = self.rows.borrow();
+            controls::selected_rows(self.w.table)
+                .iter()
+                .filter_map(|i| rows.get(*i).map(|r| r.id))
+                .collect()
+        };
+        *self.selected.borrow_mut() = ids.clone();
+        self.frame.shell.with("select-received", |c| c.select(&ids));
+    }
+
     /// Reports the table's selection to the controller from a later loop
     /// turn; one report covers a burst of changes.
     fn selection_changed(self: &Rc<Self>) {
@@ -189,17 +207,9 @@ impl App {
         self.frame.defer(
             "select-received",
             Box::new(move || {
-                let Some(app) = weak.upgrade() else { return };
-                app.selection_due.set(false);
-                let ids: Vec<u64> = {
-                    let rows = app.rows.borrow();
-                    controls::selected_rows(app.w.table)
-                        .iter()
-                        .filter_map(|i| rows.get(*i).map(|r| r.id))
-                        .collect()
-                };
-                *app.selected.borrow_mut() = ids.clone();
-                app.frame.shell.with("select-received", |c| c.select(&ids));
+                if let Some(app) = weak.upgrade() {
+                    app.report_selection();
+                }
             }),
         );
     }
@@ -210,6 +220,7 @@ impl App {
     }
 
     fn table_menu(&self, at: Option<(i32, i32)>) {
+        self.report_selection();
         let (x, y) = at.unwrap_or_else(|| {
             let t = self.w.table;
             let r = controls::focused_row(t).and_then(|row| controls::row_rect(t, row));
@@ -397,6 +408,7 @@ pub fn build_with(startup: Startup<ReceiveFields>, options: Options) -> Rc<App> 
         selected: RefCell::new(Vec::new()),
         selection_due: Cell::new(false),
         staging_set: Cell::new(false),
+        staging_field: Cell::new(Ok(())),
         me: RefCell::new(std::rc::Weak::new()),
     });
     *app.me.borrow_mut() = Rc::downgrade(&app);
@@ -422,6 +434,7 @@ pub fn build_with(startup: Startup<ReceiveFields>, options: Options) -> Rc<App> 
         Some(s) => hwnd.set_client_size(scale(s.width), scale(s.height)),
         None => hwnd.set_client_size(scale(900), scale(640)),
     }
+    hwnd.fit_to_work_area();
     crate::theme::apply(
         hwnd,
         crate::theme::is_dark(theme, crate::theme::system_dark()),

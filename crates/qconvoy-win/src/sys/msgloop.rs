@@ -1,6 +1,9 @@
 //! The message loop, the accelerator table, the cursor and the window
 //! helpers the frame calls between messages.
 
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::window::{Hwnd, Rect, cursor_pos};
@@ -132,6 +135,41 @@ impl Hwnd {
                 SWP_NOZORDER | SWP_NOACTIVATE,
             )
         };
+    }
+
+    /// The work area (the monitor without the taskbar) of the monitor
+    /// holding most of the window, in screen pixels.
+    pub fn work_area(self) -> Rect {
+        let mut info = MONITORINFO {
+            cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or(0),
+            ..Default::default()
+        };
+        // SAFETY: info is a valid out struct with its size set.
+        let ok = unsafe {
+            let monitor = MonitorFromWindow(self.raw(), MONITOR_DEFAULTTONEAREST);
+            GetMonitorInfoW(monitor, &mut info).as_bool()
+        };
+        if ok {
+            Rect::from_raw(info.rcWork)
+        } else {
+            self.window_rect()
+        }
+    }
+
+    /// Shrinks a top-level window to its monitor's work area and moves it
+    /// inside, so no edge is off screen.
+    pub fn fit_to_work_area(self) {
+        let work = self.work_area();
+        let r = self.window_rect();
+        let w = r.w.min(work.w);
+        let h = r.h.min(work.h);
+        let right = work.x.saturating_add(work.w);
+        let bottom = work.y.saturating_add(work.h);
+        let x = r.x.min(right.saturating_sub(w)).max(work.x);
+        let y = r.y.min(bottom.saturating_sub(h)).max(work.y);
+        if (x, y, w, h) != (r.x, r.y, r.w, r.h) {
+            self.place_window(Rect { x, y, w, h });
+        }
     }
 
     /// Sizes a top-level window so its client area is `w` by `h` pixels.

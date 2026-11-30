@@ -12,7 +12,7 @@ use windows::Win32::System::DataExchange::{
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
-use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows::Win32::UI::Shell::Common::{self, ITEMIDLIST};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, w};
@@ -48,7 +48,13 @@ fn item_path(item: &IShellItem) -> Option<PathBuf> {
 
 /// Opens a chooser over `owner` and returns the paths picked; empty when
 /// canceled. Runs a modal loop until the chooser closes.
-pub fn choose(owner: Hwnd, title: &str, pick: Pick, name: Option<&str>) -> Vec<PathBuf> {
+pub fn choose(
+    owner: Hwnd,
+    title: &str,
+    pick: Pick,
+    name: Option<&str>,
+    types: &[(&str, &str)],
+) -> Vec<PathBuf> {
     // SAFETY: COM is initialized on this thread (process::init); the dialog
     // and its results are used within the call.
     let run = || -> windows::core::Result<Vec<PathBuf>> {
@@ -71,6 +77,29 @@ pub fn choose(owner: Hwnd, title: &str, pick: Pick, name: Option<&str>) -> Vec<P
             dialog.SetTitle(&HSTRING::from(title))?;
             if let Some(name) = name {
                 dialog.SetFileName(&HSTRING::from(name))?;
+            }
+            if pick != Pick::Folder && !types.is_empty() {
+                // The strings outlive SetFileTypes, which copies them.
+                let held: Vec<(HSTRING, HSTRING)> = types
+                    .iter()
+                    .map(|(n, s)| (HSTRING::from(*n), HSTRING::from(*s)))
+                    .collect();
+                let specs: Vec<Common::COMDLG_FILTERSPEC> = held
+                    .iter()
+                    .map(|(n, s)| Common::COMDLG_FILTERSPEC {
+                        pszName: PCWSTR(n.as_ptr()),
+                        pszSpec: PCWSTR(s.as_ptr()),
+                    })
+                    .collect();
+                dialog.SetFileTypes(&specs)?;
+                dialog.SetFileTypeIndex(1)?;
+                if let Some(ext) = types
+                    .first()
+                    .and_then(|(_, s)| s.strip_prefix("*."))
+                    .filter(|e| *e != "*")
+                {
+                    dialog.SetDefaultExtension(&HSTRING::from(ext))?;
+                }
             }
             if dialog.Show(Some(owner.raw())).is_err() {
                 return Ok(Vec::new());

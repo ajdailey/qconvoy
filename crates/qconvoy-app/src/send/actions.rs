@@ -183,6 +183,7 @@ impl<V: SendView> SendController<V> {
     pub fn drag(&mut self, indices: &[usize], to: usize) {
         self.table.drag(indices, to);
         self.after_move();
+        self.refresh();
     }
 
     fn moved(&mut self, op: fn(&mut super::table::Table)) {
@@ -198,7 +199,6 @@ impl<V: SendView> SendController<V> {
             let text = catalog::moved_to(one.saturating_add(1), self.table.rows().len());
             self.view.request(Request::Announce(text));
         }
-        self.refresh();
     }
 
     /// Removes the selected rows, canceling those in transfer first.
