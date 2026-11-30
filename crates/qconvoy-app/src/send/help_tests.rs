@@ -163,6 +163,14 @@ fn the_startup_check_is_silent_unless_a_release_is_newer() {
     // Cancel drops a running check's result.
     let mut r = Rig::new(|s| s.fetch = FakeFetch::new(Ok(NEWER)));
     r.c().command(CommandId::CheckForUpdates);
+    // The worker lowers the busy count before its result is handled; Cancel
+    // stays enabled through that gap.
+    let start = std::time::Instant::now();
+    while r.c().base.busy() {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(r.c().command_state(CommandId::Cancel), Ok(()));
     r.c().command(CommandId::Cancel);
     r.settle();
     assert!(r.update_ask().is_none());

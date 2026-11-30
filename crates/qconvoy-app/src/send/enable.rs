@@ -121,7 +121,12 @@ impl<V: SendView> SendController<V> {
                 key,
                 (!self.table.queued().is_empty(), Reason::NothingQueued),
             ]),
-            SendControl::Cancel => first(&[(busy || running, Reason::NothingToCancel)]),
+            // `checking` outlasts the busy count: the worker lowers the count
+            // after it posts the result, before the controller handles it.
+            SendControl::Cancel => first(&[(
+                busy || running || self.base.checking,
+                Reason::NothingToCancel,
+            )]),
         }
     }
 
