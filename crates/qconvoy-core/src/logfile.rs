@@ -268,7 +268,8 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert_eq!(text.matches("cannot roll").count(), 1, "{text}");
         assert!(text.contains("WARN"), "{text}");
-        assert_eq!(text.matches('x').count(), 160);
+        // Runs, not single bytes: the WARN line's temp path can hold an `x`.
+        assert_eq!(text.matches(&"x".repeat(40)[..]).count(), 4, "{text}");
     }
 
     #[cfg(unix)]
