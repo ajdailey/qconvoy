@@ -6,13 +6,12 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use crate::icons::Icons;
 use crate::layout::{self, Metrics, Width};
 use crate::sys::controls::{self, Kind, Tips};
 use crate::sys::gdi::Font;
 use crate::sys::window::{self, ColorKind, Event};
 use crate::sys::{Handler, Hwnd};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Current};
 
 /// `IDOK`: Enter, and the default button's id.
 pub const OK: u16 = 1;
@@ -49,23 +48,19 @@ pub struct Dialog {
     pub m: Metrics,
     /// The tooltips.
     pub tips: Tips,
-    /// The program window's UI icons.
-    pub icons: Rc<Icons>,
-    palette: Palette,
+    current: Current,
     back: Hwnd,
     closed: Cell<bool>,
     late: Weak<Late>,
 }
 
-/// The theme, zoom and icons a dialog takes from its program window.
+/// The zoom, palette and icons a dialog takes from its program window.
 #[derive(Clone)]
 pub struct Look {
-    /// Dark theme.
-    pub dark: bool,
     /// Zoom in percent.
     pub zoom: u16,
-    /// The window's UI icons.
-    pub icons: Rc<Icons>,
+    /// The program window's palette and UI icons.
+    pub current: Current,
 }
 
 impl Dialog {
@@ -92,8 +87,7 @@ impl Dialog {
             font,
             m,
             tips,
-            icons: look.icons,
-            palette: Palette::new(look.dark),
+            current: look.current,
             back: Hwnd::focused(),
             closed: Cell::new(false),
             late: Rc::downgrade(&late),
@@ -129,7 +123,7 @@ impl Dialog {
         );
         self.hwnd.center_over(self.owner);
         self.hwnd.fit_to_work_area();
-        theme::apply(self.hwnd, self.palette.dark());
+        theme::apply(self.hwnd, self.current.dark());
         self.owner.enable(false);
         self.hwnd.show(true);
         self.hwnd.activate();
@@ -168,7 +162,7 @@ impl Dialog {
 
     /// The field context menu of an edit in the dialog.
     pub fn field_menu(&self, field: Hwnd, at: Option<(i32, i32)>) {
-        crate::fieldmenu::show(&self.icons, self.hwnd, field, at);
+        crate::fieldmenu::show(&self.current.icons(), self.hwnd, field, at);
     }
 
     /// True once closed.
@@ -200,10 +194,10 @@ impl Dialog {
                 } else {
                     *kind
                 };
-                self.palette.color(*dc, kind, false)
+                self.current.palette().color(*dc, kind, false)
             }
             Event::Erase(dc) => {
-                self.palette.erase(*dc, self.hwnd);
+                self.current.palette().erase(*dc, self.hwnd);
                 Some(1)
             }
             Event::ContextMenu { from, at } if controls::is_edit(*from) => {

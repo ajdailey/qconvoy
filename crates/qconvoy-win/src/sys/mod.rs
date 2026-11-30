@@ -3,10 +3,12 @@
 //! calls the safe functions here.
 
 pub mod controls;
+pub mod dark;
 pub mod droptarget;
 mod event;
 pub mod gdi;
 pub mod menu;
+pub mod menubar;
 mod msgloop;
 mod notify;
 pub mod process;

@@ -41,7 +41,7 @@ pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
     let d = Dialog::new(frame.window, &model.title(), false, look.clone());
     let side = d.m.text.saturating_mul(4).max(48);
     let image = d.add(Kind::Image, 100, "");
-    let icon = icons::app_icon(model.program, !look.dark, side);
+    let icon = icons::app_icon(model.program, !look.current.dark(), side);
     if let Some(i) = &icon {
         controls::set_image(image, i);
     }

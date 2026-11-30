@@ -14,6 +14,8 @@ module, and add only their own controls.
 |---|---|
 | `sys` | Every Win32 call and every `unsafe` block: windows, the window procedure, controls, menus, GDI objects, SVG rendering, choosers and the shell, theme and announcements, process setup |
 | `sys::droptarget`, `sys::rows` | The OLE drop target for files from other programs; list view row geometry, the mouse capture, the tab control |
+| `sys::dark` | Dark header text and tab strip; owned tooltips and combo lists; the pixel read of the tests |
+| `sys::menubar` | The dark menu bar and the pop-up menu side, through undocumented Windows interfaces |
 | `frame` | `Frame`: what both windows share, every `WindowView` call, deferred UI work, the window messages both handle, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command |
 | `frame::run` | The program's `run`: settings, logger, process setup, message loop, exit code |
@@ -23,7 +25,7 @@ module, and add only their own controls.
 | `dispatch` | `WinDispatcher`, the path from a worker to the UI thread |
 | `menus` | The menu bar, context menus and accelerators from the keymap |
 | `icons` | UI icons inked for the theme; the program icons |
-| `theme` | Light, Dark and System at start: colors and control themes |
+| `theme` | Light, Dark and System: colors, control themes, the live switch |
 | `layout` | Row layout sized from the font |
 | `form` | `Dialog`, the helper every dialog is built on |
 | `dialogs`, `about`, `help`, `palette`, `manage`, `fieldmenu` | The `Ask` dialogs, Show Key and text windows; About and the update dialog; Show Log and Keyboard Shortcuts; the command palette; Manage Profiles; a text field's menu |
@@ -138,8 +140,9 @@ controller cannot be read and reads it again from a later turn. Each file
 chooser lists the file types of its kind (`catalog::chooser_types`).
 
 Every dialog is a `form::Dialog`: owned by the window that opened it (Manage
-Profiles while it is open, else the main window), the owner's icons, the
-window's theme and zoom, the owner disabled while it is open, Enter for the
+Profiles while it is open, else the main window), the owner's window icons,
+the window's zoom, its palette and UI icons (`theme::Current`, so a switch
+reaches the dialog), the owner disabled while it is open, Enter for the
 default button (`IDOK`), Escape and the close box for Cancel (`IDCANCEL`),
 and the focus returned to the control that had it. An `Ask` dialog answers
 once; a dialog closed any other way answers Cancel. Key text is read with
@@ -148,13 +151,66 @@ The ordered quit destroys every open dialog.
 
 ## Theme
 
-View > Theme applies to the main window when chosen; System reads Windows'
-app mode (`AppsUseLightTheme`) once at start. Dark sets
-`DWMWA_USE_IMMERSIVE_DARK_MODE`, the `DarkMode_Explorer`, `DarkMode_CFD` and
-`DarkMode_ItemsView` control themes, list view colors and `WM_CTLCOLOR*`
-colors; Light restores the default themes. The menu bar, the tab strip and
-check box text stay light: Windows has no documented dark form of them. Dialogs open at a
-switch keep their theme. Following an OS change while running is not built.
+A View > Theme switch restyles the main window and every open dialog in
+place, so each keeps its position, size, selection, scroll and typed text.
+The main window changes in the switch's task; the menu and button icons and
+the open dialogs follow in two later tasks (`theme-icons`,
+`theme-dialogs`), each timed as its own UI task.
+System follows Windows' app mode (`AppsUseLightTheme`), read at start and
+again at each `WM_SETTINGCHANGE` on the UI thread; the message's parameters
+are not read. While a modal dialog is open only an app-mode change reaches
+it.
+
+| Part | Dark | Light |
+|---|---|---|
+| Title bar | `DWMWA_USE_IMMERSIVE_DARK_MODE` set, then a `SWP_FRAMECHANGED` redraw | Attribute cleared, same redraw |
+| Buttons, list views with their scroll bars, tooltips, a combo box's list | `DarkMode_Explorer` | Default theme |
+| Edits, combo boxes | `DarkMode_CFD` | Default theme |
+| List header | `DarkMode_ItemsView`; text `#e6e6e6` set in the header's custom draw, which the list receives | Default theme and text |
+| List colors | `#2b2b2b` with `#e6e6e6` text | `COLOR_WINDOW` and `COLOR_WINDOWTEXT` |
+| Tab strip | Painted by `sys::dark` in place of the control | The control's own drawing |
+| Menu bar and the line under it | Painted by `sys::menubar` on `WM_UAHDRAWMENU`, `WM_UAHDRAWMENUITEM`, `WM_NCPAINT` and `WM_NCACTIVATE`, then `DrawMenuBar` | Subclass removed: Windows draws it, then `DrawMenuBar` |
+| Pop-up menus | uxtheme `SetPreferredAppMode` force dark, then `FlushMenuThemes` | Force light, then `FlushMenuThemes` |
+| Windows, labels, fields | `WM_CTLCOLOR*` from the dark palette | System colors |
+
+The default theme is `SetWindowTheme` with no name, which also clears the
+dark theme of a control created dark, so a field built at a dark start draws
+light after Dark to Light. A light list gets the system colors explicitly:
+with `CLR_DEFAULT` an empty list drew black. Every menu item and button icon
+is inked again. About keeps the program icon variant it opened with; check
+box text keeps the light look.
+
+The menu bar and pop-up menu rows use interfaces Windows does not document:
+the two `WM_UAH*` messages with their structs, and uxtheme's
+`SetPreferredAppMode` (ordinal 135, from build 18362) and `FlushMenuThemes`
+(ordinal 136), loaded from System32 by ordinal. The bar keeps its native
+`HMENU`, so keys, mnemonics and Narrator are unchanged; each item is drawn
+hot, open or disabled, with the mnemonic underline unless the keyboard cue
+is off, in the DC and font Windows passes at the window's DPI. Where a
+message never arrives the bar stays light, and where an ordinal is missing
+menus keep their first side.
+
+## Layout
+
+Both programs have GTK's rows, order and alignment. A row is the natural height of a single-line edit: the text
+height plus, above and below, the 3D border at the window's DPI
+(`SM_CYEDGE`) and 1 px. An edit draws its text that far below its top at any
+height, and the border does not grow with the zoom, so labels and button
+text, centered in the row, sit on the edit's text line. After a zoom or DPI
+change the window grows to its minimum size, which on Receive fits the log
+row. Buttons, edits and drop-down lists (`set_combo_height`) take the
+row's height and the layout's gap. The rows with fields lay out as a grid:
+every field ends at one column edge and the controls after it start there,
+so the Browse buttons line up; Generate Key and Export Key follow the
+fingerprint. The staging reset button is square and ends the staging
+field's column. Receive's log row holds Show in Folder, Copy
+Path and Remove from Log at the left and Receive and Stop, one width, at the
+right, with
+the no-Open hint between them shown only where it fits. Narrower than the
+two button groups, as at 150 % zoom on a 1024 px screen, Receive and Stop
+take a row of their own below. The status row below holds the message and
+the new-warning marker. A window's minimum size never exceeds its monitor's
+work area.
 
 ## DPI and zoom
 
@@ -219,6 +275,11 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `menus_and_accelerators_cover_the_keymap` | Every keymap command has its menu item, text and id; every window-scope key is one accelerator, clipboard and table keys are not; table keys resolve to their commands; mnemonics are unique per menu |
 | `icons_render_on_menus_and_buttons` | Every menu item has a bitmap; a UI icon and the program icon render with ink |
 | `the_theme_chosen_at_start_applies` | Dark, Light and System set the title bar and the radio item |
+| `a_live_switch_restyles_both_programs_and_a_dialog` | With both programs and Keyboard Shortcuts open, two switches each way turn the title bars, a field, a button, the tab strip, the tables and their header text, read from `WM_PRINTCLIENT` pixels; windows, text and sizes stay; no thread is left |
+| `a_dark_start_returns_fields_and_buttons_to_light` | After a dark start and a switch to Light, a field holding text, buttons, the Text tab field and the empty table read light |
+| `the_menu_bar_follows_every_switch` | From a dark and a light start, both programs through three switches, then System with a dark, light and dark app mode: the bar's drawing after each step, and the bar and the line under it read from `WM_PRINT` pixels and, where the runner shows the window, from the screen |
+| `receive_rows_share_heights_gaps_and_columns`, `send_rows_share_heights_gaps_and_columns` | At 100 % and 150 % zoom: each button row one top and height, the gap between neighbors, the reset button square, the Browse buttons in one column, the fields ending at one edge, Receive and Stop on the log row with Stop at the right edge, an edit's text within 2 px of its label's |
+| `system_follows_an_app_mode_change` | Under System, a simulated app mode and `WM_SETTINGCHANGE` turn both programs and an open palette each way; Light holds under a dark app mode |
 | `enablement_and_tooltips_render_from_the_controller` | Receive's state and disabled-reason tooltip follow the fields and the key read; the enabled tooltip has Windows keys; the Receive at Startup check box follows the controller |
 | `a_busy_worker_shows_the_busy_cursor` | A held update check shows the busy cursor and the Busy reason, and its end clears both |
 | `the_received_log_keeps_its_cap_and_its_menu` | 10,001 posted landings keep 10,000 rows with local time and sender; one row enables Copy Path; Select All and Remove from Log empty the log |
@@ -244,8 +305,9 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `a_file_sent_lands_in_the_receive_window` | Send delivers a file over loopback to a Receive window in the same process; the row reads Landed |
 | `the_send_quit_leaves_no_thread` | Quit during a Test Connection to a silent listener is clean, leaves no worker and revokes the drop targets |
 | `no_send_task_passed_its_bound` | No UI task of the Send cases logged a stall past 100 ms |
-| `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add, Select All, the selection report, Move to Bottom, cell text and Remove each print their time; under 100 ms is asserted in a release build only |
+| `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add, Select All, the selection report, Move to Bottom, cell text, a switch each way and Remove each print their time; under 100 ms is asserted in a release build only |
 
 Not covered by a test: real key and pointer input (a real row drag, an
-Explorer drag, edge scroll), the choosers, the dark look of each control,
-a DPI change, tooltips over disabled controls, and what Narrator reads.
+Explorer drag, edge scroll), the choosers, the dark look on screen
+(tooltips, scroll bars, check boxes, pop-up menus, the file choosers), the
+menu bar while a menu is open, a DPI change, tooltips over disabled controls, and what Narrator reads.

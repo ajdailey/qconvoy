@@ -14,6 +14,7 @@ use crate::frame::{Frame, FrameController};
 use crate::layout::Width;
 use crate::sys::controls::{self, Column, DRAW_DEFAULT, DRAW_ROWS, Kind};
 use crate::sys::{Event, Handler, Hwnd, Notify};
+use crate::theme::Current;
 
 const VK_UP: u16 = 0x26;
 const VK_DOWN: u16 = 0x28;
@@ -26,7 +27,7 @@ struct Palette {
     entries: Rc<dyn Fn() -> Vec<Entry>>,
     chosen: Rc<dyn Fn(Target)>,
     shown: RefCell<Vec<Entry>>,
-    dim: u32,
+    current: Current,
 }
 
 /// Opens the palette over the main window.
@@ -65,7 +66,6 @@ pub fn command_palette<C: FrameController>(
             },
         ],
     );
-    let dim = frame.ui.borrow().palette.dim_text();
     let p = Rc::new(Palette {
         d,
         label,
@@ -74,7 +74,7 @@ pub fn command_palette<C: FrameController>(
         entries,
         chosen,
         shown: RefCell::new(all),
-        dim,
+        current: frame.current.clone(),
     });
     p.d.route(p.clone());
     p.refilter();
@@ -198,7 +198,7 @@ impl Handler for Palette {
                             .get(row)
                             .is_some_and(|e| e.enabled.is_err())
                         {
-                            draw.set_text_color(self.dim);
+                            draw.set_text_color(self.current.palette().dim_text());
                         }
                         Some(DRAW_DEFAULT)
                     }

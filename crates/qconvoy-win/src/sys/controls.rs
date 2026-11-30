@@ -414,10 +414,35 @@ pub fn row_rect(table: Hwnd, row: usize) -> Option<Rect> {
     (ok != 0).then(|| Rect::from_raw(r))
 }
 
+/// The top of an edit's text in its client area (`EM_GETRECT`).
+pub fn text_top(edit: Hwnd) -> i32 {
+    let mut r = RECT::default();
+    edit.send(EM_GETRECT, 0, std::ptr::from_mut(&mut r) as isize);
+    r.top
+}
+
+/// Sizes a drop-down list's closed height to `h` pixels; its height
+/// otherwise follows its font, not its window size.
+pub fn set_combo_height(combo: Hwnd, h: i32) {
+    let field = combo.send(CB_GETITEMHEIGHT, usize::MAX, 0);
+    let outer = isize::try_from(combo.window_rect().h).unwrap_or(0);
+    let border = outer.saturating_sub(field).max(0);
+    let want = isize::try_from(h).unwrap_or(0).saturating_sub(border);
+    if want > 0 && want != field {
+        combo.send(CB_SETITEMHEIGHT, usize::MAX, want);
+    }
+}
+
 /// Sets a list view's colors; `None` restores the system's.
 pub fn set_table_colors(table: Hwnd, colors: Option<(u32, u32)>) {
-    // CLR_DEFAULT restores the system color.
-    let (bg, fg) = colors.unwrap_or((0xFF00_0000, 0xFF00_0000));
+    // LVM_SETBKCOLOR documents no CLR_DEFAULT: with it an empty list drew
+    // black on Windows 11.
+    let (bg, fg) = colors.unwrap_or_else(|| {
+        (
+            super::gdi::system_color(super::gdi::SysColor::Window),
+            super::gdi::system_color(super::gdi::SysColor::Text),
+        )
+    });
     table.send(LVM_SETBKCOLOR, 0, bg as isize);
     table.send(LVM_SETTEXTBKCOLOR, 0, bg as isize);
     table.send(LVM_SETTEXTCOLOR, 0, fg as isize);

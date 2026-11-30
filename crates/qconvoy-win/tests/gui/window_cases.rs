@@ -120,7 +120,7 @@ fn windows_and_dialogs_fit_the_work_area() {
 fn context_menu_items_take_their_state() {
     let f = fixture("menu-states");
     let commands = Commands::new(Program::Receive);
-    let icons = std::rc::Rc::clone(&f.app.frame.ui.borrow().icons);
+    let icons = f.app.frame.current.icons();
     let states = vec![
         (CommandId::ShowInFolder, Ok(()), None),
         (CommandId::CopyPath, Err(Reason::NotOneRow), None),

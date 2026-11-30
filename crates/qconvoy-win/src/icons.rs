@@ -145,20 +145,25 @@ pub fn app_icon(program: Program, light: bool, side: i32) -> Option<HIcon> {
 }
 
 /// Rendered UI icons for one window, by theme and DPI. Menus and buttons
-/// hold the handles, so a set lives as long as its window.
+/// hold the handles, so a set lives as long as its window. Menu icons take
+/// the ink of the menus' own side, which stays light where Windows cannot
+/// draw dark menus.
 #[derive(Default)]
 pub struct Icons {
     dark: bool,
+    menu_dark: bool,
     side: i32,
     menu: RefCell<HashMap<(Icon, bool), Bitmap>>,
     buttons: RefCell<HashMap<Icon, HIcon>>,
 }
 
 impl Icons {
-    /// An empty set for the theme and the small icon size at `dpi`.
-    pub fn new(dark: bool, dpi: u32) -> Icons {
+    /// An empty set for the theme, the menus' side and the small icon size
+    /// at `dpi`.
+    pub fn new(dark: bool, menu_dark: bool, dpi: u32) -> Icons {
         Icons {
             dark,
+            menu_dark,
             side: gdi::small_icon(dpi),
             ..Icons::default()
         }
@@ -178,8 +183,8 @@ impl Icons {
     ) -> T {
         let mut menu = self.menu.borrow_mut();
         if let std::collections::hash_map::Entry::Vacant(slot) = menu.entry((icon, disabled)) {
-            let px =
-                pixels(icon, self.dark, self.side).map(|p| if disabled { p.faded(40) } else { p });
+            let px = pixels(icon, self.menu_dark, self.side)
+                .map(|p| if disabled { p.faded(40) } else { p });
             if let Some(b) = px.as_ref().and_then(Bitmap::new) {
                 slot.insert(b);
             }

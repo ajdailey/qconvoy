@@ -116,6 +116,7 @@ pub fn fill(dc: Dc, hwnd: Hwnd, brush: &Brush) {
 pub fn system_color(index: SysColor) -> u32 {
     let i = match index {
         SysColor::Face => COLOR_BTNFACE,
+        SysColor::Window => COLOR_WINDOW,
         SysColor::Text => COLOR_WINDOWTEXT,
         SysColor::GrayText => COLOR_GRAYTEXT,
     };
@@ -128,10 +129,18 @@ pub fn system_color(index: SysColor) -> u32 {
 pub enum SysColor {
     /// Dialog background.
     Face,
+    /// Field and list background.
+    Window,
     /// Window text.
     Text,
     /// Disabled text.
     GrayText,
+}
+
+/// The height of a 3D border (`SM_CYEDGE`, 2 px at 96 DPI) at `dpi`.
+pub fn edge(dpi: u32) -> i32 {
+    // SAFETY: plain call.
+    unsafe { GetSystemMetricsForDpi(SM_CYEDGE, dpi) }.max(1)
 }
 
 /// The small icon size (16 px at 96 DPI) at `dpi`.

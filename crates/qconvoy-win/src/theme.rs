@@ -1,17 +1,26 @@
-//! View > Theme on Win32: Light, Dark, and System, which reads Windows' app
-//! mode once at start.
+//! View > Theme on Win32: Light, Dark, and System, which follows Windows'
+//! app mode. A switch restyles the open windows in place, so no window is
+//! rebuilt.
 //!
-//! Dark sets the dark title bar through `DwmSetWindowAttribute`, the
-//! system's dark control themes where Windows has one (`DarkMode_Explorer`
-//! for buttons, lists and scroll bars, `DarkMode_CFD` for edits and combo
-//! boxes, `DarkMode_ItemsView` for list headers), list view colors, and the
-//! window, label and field colors through `WM_CTLCOLOR*`. The menu bar and
-//! check box text keep the light look: Windows has no documented dark form
-//! of either. Light restores every control's default theme.
+//! Dark sets the dark title bar through `DwmSetWindowAttribute` with a
+//! frame redraw, the system's dark control themes where Windows has one
+//! (`DarkMode_Explorer` for buttons, lists, scroll bars and tooltips,
+//! `DarkMode_CFD` for edits and combo boxes, `DarkMode_ItemsView` for list
+//! headers), list view colors, the window, label and field colors through
+//! `WM_CTLCOLOR*`, the header text through its custom draw and a painted
+//! tab strip, and `sys::menubar`'s menu bar and pop-up menu side. Light
+//! sets every control's default theme again, which also clears a dark theme
+//! left from a dark start. Check box text keeps the light look.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use qconvoy_app::prefs::Theme;
 
+use crate::icons::Icons;
+use crate::sys::dark::{self, TabColors};
 use crate::sys::gdi::{self, Brush, SysColor};
+use crate::sys::menubar::{self, BarColors};
 use crate::sys::theme::{self, ControlTheme};
 use crate::sys::window::{ColorKind, Dc};
 use crate::sys::{Hwnd, controls};
@@ -20,9 +29,27 @@ const DARK_BG: u32 = 0x0020_2020;
 const DARK_FIELD: u32 = 0x002b_2b2b;
 const DARK_TEXT: u32 = 0x00e6_e6e6;
 const DARK_DIM: u32 = 0x00a0_a0a0;
+const DARK_LINE: u32 = 0x0055_5555;
 
-/// True when `theme` draws dark; System reads `system_dark`, the app mode
-/// read at start.
+static DARK_TABS: TabColors = TabColors {
+    back: DARK_BG,
+    tab: DARK_BG,
+    selected: DARK_FIELD,
+    text: DARK_TEXT,
+    line: DARK_LINE,
+};
+
+static DARK_BAR: BarColors = BarColors {
+    back: DARK_BG,
+    hot: 0x0035_3535,
+    selected: 0x0040_4040,
+    text: DARK_TEXT,
+    dim: DARK_DIM,
+};
+
+thread_local!(static SIMULATED: Cell<Option<bool>> = const { Cell::new(None) });
+
+/// True when `theme` draws dark; System reads `system_dark`, the app mode.
 pub fn is_dark(theme: Theme, system_dark: bool) -> bool {
     match theme {
         Theme::Light => false,
@@ -31,9 +58,36 @@ pub fn is_dark(theme: Theme, system_dark: bool) -> bool {
     }
 }
 
-/// Windows' app mode now: true for dark.
+/// Windows' app mode now, true for dark; the simulated mode while one is
+/// set on this thread.
 pub fn system_dark() -> bool {
-    theme::apps_dark()
+    SIMULATED.with(Cell::get).unwrap_or_else(theme::apps_dark)
+}
+
+/// Sets the app mode [`system_dark`] reports on this thread in place of
+/// Windows'; `None` reads Windows' again.
+pub fn simulate_system(dark: Option<bool>) {
+    SIMULATED.with(|s| s.set(dark));
+}
+
+thread_local!(static MENUS_DARK: Cell<bool> = const { Cell::new(false) });
+
+/// Sets the side pop-up menus draw on and clears uxtheme's cached menu
+/// theme, so menus opened from now on take `dark`; where Windows lacks the
+/// calls, menus stay light.
+pub fn menus_follow(dark: bool) {
+    thread_local!(static BUILD: u32 = theme::os_version()
+        .rsplit('.')
+        .next()
+        .and_then(|b| b.parse().ok())
+        .unwrap_or(0));
+    let set = menubar::set_menu_side(dark, BUILD.with(|b| *b));
+    MENUS_DARK.with(|m| m.set(dark && set));
+}
+
+/// True while pop-up menus draw dark, so their icons take the dark ink.
+pub fn menus_dark() -> bool {
+    MENUS_DARK.with(Cell::get)
 }
 
 /// The colors and brushes of one theme.
@@ -108,28 +162,85 @@ impl Palette {
     }
 }
 
-/// Applies the theme to a top-level window and every control in it.
+/// The palette and UI icons a program window and its dialogs draw with.
+/// A switch replaces both; an open dialog reads them at its next paint or
+/// menu.
+#[derive(Clone)]
+pub struct Current(Rc<RefCell<(Rc<Palette>, Rc<Icons>)>>);
+
+impl Current {
+    /// Starts with `palette` and `icons`.
+    pub fn new(palette: Palette, icons: Icons) -> Current {
+        Current(Rc::new(RefCell::new((Rc::new(palette), Rc::new(icons)))))
+    }
+
+    /// The palette in use.
+    pub fn palette(&self) -> Rc<Palette> {
+        Rc::clone(&self.0.borrow().0)
+    }
+
+    /// The UI icons in use.
+    pub fn icons(&self) -> Rc<Icons> {
+        Rc::clone(&self.0.borrow().1)
+    }
+
+    /// True while the dark palette is in use.
+    pub fn dark(&self) -> bool {
+        self.0.borrow().0.dark()
+    }
+
+    /// Puts `palette` and `icons` in use and returns the old pair, which
+    /// the caller drops once every menu item and button holds the new icons.
+    pub fn replace(&self, palette: Palette, icons: Icons) -> (Rc<Palette>, Rc<Icons>) {
+        std::mem::replace(
+            &mut *self.0.borrow_mut(),
+            (Rc::new(palette), Rc::new(icons)),
+        )
+    }
+}
+
+/// Applies the theme to a top-level window, every control in it and its
+/// tooltips, then repaints it.
 pub fn apply(window: Hwnd, dark: bool) {
+    menubar::set_bar_colors(window, dark.then_some(&DARK_BAR));
     theme::set_dark_title(window, dark);
     for child in window.children() {
         apply_control(child, dark);
     }
+    for tip in dark::owned_tooltips(window) {
+        theme::set_control_theme(tip, pick(dark, ControlTheme::DarkExplorer));
+    }
     window.redraw();
+}
+
+fn pick(dark: bool, t: ControlTheme) -> ControlTheme {
+    if dark { t } else { ControlTheme::Light }
 }
 
 fn apply_control(control: Hwnd, dark: bool) {
     let class = control.class().to_ascii_lowercase();
-    let pick = |t: ControlTheme| if dark { t } else { ControlTheme::Light };
     match class.as_str() {
-        "button" => theme::set_control_theme(control, pick(ControlTheme::DarkExplorer)),
-        "edit" | "combobox" | "listbox" => {
-            theme::set_control_theme(control, pick(ControlTheme::DarkFields))
+        "button" => theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer)),
+        "edit" | "listbox" => {
+            theme::set_control_theme(control, pick(dark, ControlTheme::DarkFields))
+        }
+        "combobox" => {
+            theme::set_control_theme(control, pick(dark, ControlTheme::DarkFields));
+            let list = dark::combo_list(control);
+            if !list.is_none() {
+                theme::set_control_theme(list, pick(dark, ControlTheme::DarkExplorer));
+            }
         }
         "syslistview32" => {
-            theme::set_control_theme(control, pick(ControlTheme::DarkExplorer));
-            theme::set_control_theme(controls::header(control), pick(ControlTheme::DarkItems));
+            theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer));
+            theme::set_control_theme(
+                controls::header(control),
+                pick(dark, ControlTheme::DarkItems),
+            );
             controls::set_table_colors(control, dark.then_some((DARK_FIELD, DARK_TEXT)));
+            dark::set_header_text(control, dark.then_some(DARK_TEXT));
         }
+        "systabcontrol32" => dark::set_tab_colors(control, dark.then_some(&DARK_TABS)),
         _ => {}
     }
 }

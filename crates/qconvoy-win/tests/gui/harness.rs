@@ -235,9 +235,13 @@ pub struct SendFixture {
 }
 
 pub fn send_fixture(name: &str) -> SendFixture {
+    send_fixture_with(name, Theme::Light)
+}
+
+pub fn send_fixture_with(name: &str, theme: Theme) -> SendFixture {
     let dir = TempDir::new(name);
     let fetch = Arc::new(HeldFetch::default());
-    let s = startup_of::<SendFields>(Program::Send, dir.path(), Theme::Light, Arc::clone(&fetch));
+    let s = startup_of::<SendFields>(Program::Send, dir.path(), theme, Arc::clone(&fetch));
     let app = send::build(s);
     pump(Duration::from_millis(50));
     SendFixture { app, fetch, dir }

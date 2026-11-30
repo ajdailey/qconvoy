@@ -11,7 +11,7 @@ use qconvoy_win::menus::Commands;
 use qconvoy_win::send::{App, CONTEXT};
 use qconvoy_win::shell::Stop;
 use qconvoy_win::sys::menu::Menu;
-use qconvoy_win::sys::{Hwnd, controls, droptarget, rows};
+use qconvoy_win::sys::{Hwnd, controls, droptarget, rows, theme};
 
 use super::harness::*;
 
@@ -424,6 +424,54 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
             let _ = app.cell(i, 2);
         }
     });
+    timed("theme dark", || app.run_command(CommandId::ThemeDark));
+    timed("theme dark, later tasks", || pump(Duration::from_millis(5)));
+    timed("theme light", || app.run_command(CommandId::ThemeLight));
+    timed("theme light, later tasks", || {
+        pump(Duration::from_millis(5))
+    });
+    // A command that changes nothing on screen: the controller's refresh of
+    // every control and command at the cap.
+    timed("refresh only (Reset Zoom)", || {
+        app.run_command(CommandId::ZoomReset)
+    });
+    // Parts of a switch, to place its cost.
+    let win = app.frame.window;
+    timed("  apply dark", || qconvoy_win::theme::apply(win, true));
+    timed("  apply light", || qconvoy_win::theme::apply(win, false));
+    timed("  table theme dark", || {
+        theme::set_control_theme(table, theme::ControlTheme::DarkExplorer)
+    });
+    timed("  table colors dark", || {
+        controls::set_table_colors(table, Some((0x2b2b2b, 0xe6e6e6)))
+    });
+    timed("  table theme light", || {
+        theme::set_control_theme(table, theme::ControlTheme::Light)
+    });
+    timed("  table colors light", || {
+        controls::set_table_colors(table, None)
+    });
+    timed("  title dark", || theme::set_dark_title(win, true));
+    timed("  title light", || theme::set_dark_title(win, false));
+    timed("  menus follow dark", || {
+        qconvoy_win::theme::menus_follow(true)
+    });
+    timed("  menus follow light", || {
+        qconvoy_win::theme::menus_follow(false)
+    });
+    let states = app.frame.states();
+    for dark in [true, false] {
+        timed(&format!("  menu icons dark {dark}"), || {
+            let icons = qconvoy_win::icons::Icons::new(dark, dark, win.dpi());
+            qconvoy_win::menus::render(win, &app.frame.commands, &states, &icons);
+            qconvoy_win::menus::render(
+                win,
+                &app.frame.commands,
+                &states,
+                &app.frame.current.icons(),
+            );
+        });
+    }
     timed("remove", || app.run_command(CommandId::RemoveSelected));
     assert_eq!(rows::count(table), MAX_ROWS - 1);
 }

@@ -230,7 +230,7 @@ impl App {
             }
         });
         let states = self.frame.states();
-        let icons = Rc::clone(&self.frame.ui.borrow().icons);
+        let icons = self.frame.current.icons();
         let menu = menus::context(&self.frame.commands, &CONTEXT, &states, &icons);
         if let Some(id) = menu
             .track(self.frame.window, x, y)
@@ -435,10 +435,7 @@ pub fn build_with(startup: Startup<ReceiveFields>, options: Options) -> Rc<App> 
         None => hwnd.set_client_size(scale(900), scale(640)),
     }
     hwnd.fit_to_work_area();
-    crate::theme::apply(
-        hwnd,
-        crate::theme::is_dark(theme, crate::theme::system_dark()),
-    );
+    crate::theme::apply(hwnd, app.frame.dark());
     let dispatcher = app.frame.dispatcher();
     let view = WinReceiveView::new(Rc::downgrade(&app));
     let controller =

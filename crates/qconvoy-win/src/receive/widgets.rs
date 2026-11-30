@@ -39,6 +39,9 @@ pub struct Widgets {
     pub stop: Hwnd,
 }
 
+/// The log row's buttons at the left and at the right.
+type LogRow = ([(Hwnd, Width); 3], [(Hwnd, Width); 2]);
+
 /// The Received log's context menu.
 pub const CONTEXT: [CommandId; 3] = [
     CommandId::ShowInFolder,
@@ -151,15 +154,15 @@ impl Widgets {
             browse_landing,
             l_staging,
             staging,
-            browse_staging,
             staging_reset,
+            browse_staging,
             l_key,
             key,
             browse_key,
-            generate_key,
-            export_key,
             l_fp,
             frame.fingerprint,
+            generate_key,
+            export_key,
             // The heading right before the log names it.
             cap,
             heading,
@@ -232,10 +235,11 @@ impl Widgets {
 
     /// Sets each button's icon from the frame's current set.
     pub fn set_icons<C: FrameController>(&self, frame: &Frame<C>) {
-        let icons = std::rc::Rc::clone(&frame.ui.borrow().icons);
+        let icons = frame.current.icons();
         for (b, icon) in self.icon_buttons() {
             icons.with_button(icon, |i| controls::set_button_icon(b, i));
         }
+        icons.with_button(Icon::Reload, |i| controls::set_button_icon(self.receive, i));
         icons.with_button(Icon::Stop, |i| controls::set_button_icon(self.stop, i));
     }
 
@@ -291,63 +295,78 @@ impl Widgets {
         let b = |hwnd: Hwnd, text: &str, icon: bool| {
             (hwnd, Width::Fixed(m.button(win, font, text, icon)))
         };
-        line(&[(frame.profiles, Width::Fill)], Some(0), &mut y);
+        // As a grid: every field ends at one column edge, and each row's
+        // buttons start there, so the Browse buttons line up.
         let port_label = self.labels.get(2).map_or(Hwnd::NONE, |l| l.0);
         let port_label_w = m.label(win, font, name(ReceiveControl::PortField));
-        line(
-            &[
-                (self.bind, Width::Fill),
-                (port_label, Width::Fixed(port_label_w)),
-                (self.port, Width::Fixed(m.text.saturating_mul(4))),
-                b(
-                    self.at_startup,
-                    command_label(CommandId::ReceiveAtStartup),
-                    true,
-                ),
-            ],
-            Some(1),
-            &mut y,
-        );
+        let after_bind = [
+            (port_label, Width::Fixed(port_label_w)),
+            (self.port, Width::Fixed(m.text.saturating_mul(4))),
+            b(
+                self.at_startup,
+                command_label(CommandId::ReceiveAtStartup),
+                true,
+            ),
+        ];
+        // Generate Key and Export Key follow the fingerprint, which they
+        // change, so the key row's Browse stays in the Browse column.
+        let after_fingerprint = [
+            b(
+                self.generate_key,
+                command_label(CommandId::GenerateKey),
+                true,
+            ),
+            b(self.export_key, command_label(CommandId::ExportKey), true),
+        ];
+        let right = layout::span(&after_bind, m.gap)
+            .max(layout::span(&after_fingerprint, m.gap))
+            .max(browse);
+        let column = field_w
+            .saturating_sub(right)
+            .saturating_sub(m.gap)
+            .max(m.line);
+        let with = |field: Hwnd, after: &[(Hwnd, Width)]| {
+            let mut items = vec![(field, Width::Fixed(column))];
+            items.extend_from_slice(after);
+            items.push((Hwnd::NONE, Width::Fill));
+            items
+        };
+        line(&with(frame.profiles, &[]), Some(0), &mut y);
+        line(&with(self.bind, &after_bind), Some(1), &mut y);
         // The port label sits in the row, centered like the others.
-        let dy = (m.line.saturating_sub(m.text)) / 2;
         let r = port_label.rect_in(win);
-        port_label.place(Rect {
-            y: r.y.saturating_add(dy),
-            h: m.text.saturating_add(2),
-            ..r
-        });
+        layout::label(port_label, r.x, r.y, r.w, &m);
+        let browse_at = |hwnd: Hwnd| [(hwnd, Width::Fixed(browse))];
         line(
-            &[
-                (self.landing, Width::Fill),
-                (self.browse_landing, Width::Fixed(browse)),
-            ],
+            &with(self.landing, &browse_at(self.browse_landing)),
             Some(3),
             &mut y,
         );
+        // The reset button ends the field's column, so Browse stays in line.
         line(
             &[
-                (self.staging, Width::Fill),
-                (self.browse_staging, Width::Fixed(browse)),
+                (
+                    self.staging,
+                    Width::Fixed(column.saturating_sub(m.line).saturating_sub(m.gap)),
+                ),
                 (self.staging_reset, Width::Fixed(m.line)),
+                (self.browse_staging, Width::Fixed(browse)),
+                (Hwnd::NONE, Width::Fill),
             ],
             Some(4),
             &mut y,
         );
         line(
-            &[
-                (self.key, Width::Fill),
-                (self.browse_key, Width::Fixed(browse)),
-                b(
-                    self.generate_key,
-                    command_label(CommandId::GenerateKey),
-                    true,
-                ),
-                b(self.export_key, command_label(CommandId::ExportKey), true),
-            ],
+            &with(self.key, &browse_at(self.browse_key)),
             Some(5),
             &mut y,
         );
-        line(&[(frame.fingerprint, Width::Fill)], Some(6), &mut y);
+        line(
+            &with(frame.fingerprint, &after_fingerprint),
+            Some(6),
+            &mut y,
+        );
+        controls::set_combo_height(frame.profiles, m.line);
         let cap_w = m.label(win, font, &catalog::received_cap(MAX_LOG));
         layout::row(
             &[(self.heading, Width::Fill), (self.cap, Width::Fixed(cap_w))],
@@ -361,9 +380,22 @@ impl Widgets {
         let status_h = m.line;
         let bottom = h.saturating_sub(m.pad);
         let status_y = bottom.saturating_sub(status_h);
+        // One row: the log buttons at the left, Receive and Stop at the
+        // right, the hint between them where it fits. Narrower than both
+        // groups (150 % zoom on a 1024 px screen), Receive and Stop take
+        // their own row below, so neither is cut off.
+        let (left, right) = self.log_row(frame);
+        let groups = layout::span(&left, m.gap)
+            .saturating_add(layout::span(&right, m.gap))
+            .saturating_add(m.gap);
+        let one_row = inner >= groups;
         let actions_y = status_y.saturating_sub(m.gap).saturating_sub(m.line);
-        let log_buttons_y = actions_y.saturating_sub(m.gap).saturating_sub(m.line);
-        let table_h = log_buttons_y
+        let buttons_y = if one_row {
+            actions_y
+        } else {
+            actions_y.saturating_sub(m.gap).saturating_sub(m.line)
+        };
+        let table_h = buttons_y
             .saturating_sub(m.gap)
             .saturating_sub(y)
             .max(m.line);
@@ -373,35 +405,27 @@ impl Widgets {
             w: inner,
             h: table_h,
         });
-        layout::row(
-            &[
-                b(
-                    self.show_in_folder,
-                    command_label(CommandId::ShowInFolder),
-                    true,
-                ),
-                b(self.copy_path, command_label(CommandId::CopyPath), true),
-                b(self.remove, command_label(CommandId::RemoveFromLog), true),
-                (self.no_open, Width::Fill),
-            ],
-            x,
-            log_buttons_y,
-            inner,
-            m.line,
-            m.gap,
-        );
-        layout::row(
-            &[
-                (Hwnd::NONE, Width::Fill),
-                b(self.receive, command_label(CommandId::Receive), false),
-                b(self.stop, command_label(CommandId::Stop), true),
-            ],
-            x,
-            actions_y,
-            inner,
-            m.line,
-            m.gap,
-        );
+        let hint_fits = one_row
+            && inner.saturating_sub(groups).saturating_sub(m.gap)
+                >= m.label(win, font, catalog::NO_OPEN_HINT);
+        self.no_open.show(hint_fits);
+        let mut items = left.to_vec();
+        items.push((
+            if hint_fits { self.no_open } else { Hwnd::NONE },
+            Width::Fill,
+        ));
+        if one_row {
+            items.extend_from_slice(&right);
+        } else {
+            let mut actions = vec![(Hwnd::NONE, Width::Fill)];
+            actions.extend_from_slice(&right);
+            layout::row(&actions, x, actions_y, inner, m.line, m.gap);
+        }
+        layout::row(&items, x, buttons_y, inner, m.line, m.gap);
+        if hint_fits {
+            let r = self.no_open.rect_in(win);
+            layout::label(self.no_open, r.x, r.y, r.w, &m);
+        }
         let warn_w = m.button(win, font, catalog::NEW_WARNING, false);
         layout::row(
             &[
@@ -427,6 +451,40 @@ impl Widgets {
     /// The minimum client size for the layout.
     pub fn min_size<C: FrameController>(&self, frame: &Frame<C>) -> (i32, i32) {
         let m = frame.ui.borrow().m;
-        (m.text.saturating_mul(40), m.line.saturating_mul(16))
+        let (left, right) = self.log_row(frame);
+        let row = layout::span(&left, m.gap)
+            .max(layout::span(&right, m.gap))
+            .saturating_add(m.pad.saturating_mul(2));
+        (
+            m.text.saturating_mul(40).max(row),
+            m.line.saturating_mul(16),
+        )
+    }
+
+    /// The log row's buttons: Show in Folder, Copy Path and Remove from Log
+    /// at the left; Receive and Stop, one width, at the right.
+    fn log_row<C: FrameController>(&self, frame: &Frame<C>) -> LogRow {
+        let ui = frame.ui.borrow();
+        let (m, font, win) = (ui.m, &ui.font, frame.window);
+        let b = |hwnd: Hwnd, id: CommandId| {
+            (
+                hwnd,
+                Width::Fixed(m.button(win, font, command_label(id), true)),
+            )
+        };
+        let pair = m
+            .button(win, font, command_label(CommandId::Receive), true)
+            .max(m.button(win, font, command_label(CommandId::Stop), true));
+        (
+            [
+                b(self.show_in_folder, CommandId::ShowInFolder),
+                b(self.copy_path, CommandId::CopyPath),
+                b(self.remove, CommandId::RemoveFromLog),
+            ],
+            [
+                (self.receive, Width::Fixed(pair)),
+                (self.stop, Width::Fixed(pair)),
+            ],
+        )
     }
 }

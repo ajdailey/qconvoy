@@ -8,7 +8,7 @@ use qconvoy_app::keymap::CommandId;
 use super::widgets::{FINGERPRINT, HOST, KEY, PORT, PROFILE, SESSIONS, Widgets, command_label};
 use crate::frame::{Frame, FrameController};
 use crate::layout::{self, Width};
-use crate::sys::{Hwnd, Rect, rows};
+use crate::sys::{Hwnd, Rect, controls, rows};
 
 impl Widgets {
     /// Lays the window out in its `w` by `h` client area.
@@ -48,31 +48,40 @@ impl Widgets {
             (hwnd, Width::Fixed(m.button(win, font, text, icon)))
         };
         let narrow = Width::Fixed(m.text.saturating_mul(4));
-        line(&[(frame.profiles, Width::Fill)], PROFILE, &mut y);
+        // As a grid: every field ends at one column edge, and each row's
+        // controls start there.
+        let after_host = [inline(PORT), (self.port, narrow)];
+        let after_key = [
+            b(self.browse, catalog::BROWSE, true),
+            b(self.show_key, command_label(CommandId::ShowKey), true),
+            b(self.enter_key, command_label(CommandId::EnterKey), true),
+        ];
+        let after_fingerprint = [inline(SESSIONS), (self.sessions, narrow)];
+        let right = [&after_host[..], &after_key[..], &after_fingerprint[..]]
+            .iter()
+            .map(|a| layout::span(a, m.gap))
+            .max()
+            .unwrap_or(0);
+        let column = field_w
+            .saturating_sub(right)
+            .saturating_sub(m.gap)
+            .max(m.line);
+        let with = |field: Hwnd, after: &[(Hwnd, Width)]| {
+            let mut items = vec![(field, Width::Fixed(column))];
+            items.extend_from_slice(after);
+            items.push((Hwnd::NONE, Width::Fill));
+            items
+        };
+        line(&with(frame.profiles, &[]), PROFILE, &mut y);
+        line(&with(self.host, &after_host), HOST, &mut y);
+        line(&with(self.key, &after_key), KEY, &mut y);
         line(
-            &[(self.host, Width::Fill), inline(PORT), (self.port, narrow)],
-            HOST,
-            &mut y,
-        );
-        line(
-            &[
-                (self.key, Width::Fill),
-                b(self.browse, catalog::BROWSE, true),
-                b(self.show_key, command_label(CommandId::ShowKey), true),
-                b(self.enter_key, command_label(CommandId::EnterKey), true),
-            ],
-            KEY,
-            &mut y,
-        );
-        line(
-            &[
-                (frame.fingerprint, Width::Fill),
-                inline(SESSIONS),
-                (self.sessions, narrow),
-            ],
+            &with(frame.fingerprint, &after_fingerprint),
             FINGERPRINT,
             &mut y,
         );
+        controls::set_combo_height(frame.profiles, m.line);
+        controls::set_combo_height(self.sessions, m.line);
 
         // From the bottom: status, actions, Details.
         let bottom = h.saturating_sub(m.pad);

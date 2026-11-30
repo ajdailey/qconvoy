@@ -22,9 +22,14 @@ impl Metrics {
     pub fn of(hwnd: Hwnd, font: &Font) -> Metrics {
         let (_, text) = gdi::measure(hwnd, font, "Ag");
         let text = text.max(8);
+        // A single-line edit draws its text below its border and a 1 px
+        // margin whatever its height, and the border scales with the DPI
+        // but not the zoom. A row of the edit's natural height centers
+        // label and button text on the edit's text line.
+        let inset = gdi::edge(hwnd.dpi()).saturating_add(1);
         Metrics {
             text,
-            line: text.saturating_mul(7) / 4,
+            line: text.saturating_add(inset.saturating_mul(2)),
             gap: text / 2,
             pad: text.saturating_mul(3) / 4,
         }
@@ -93,6 +98,19 @@ pub fn row(items: &[(Hwnd, Width)], x: i32, y: i32, w: i32, h: i32, gap: i32) ->
         at = at.saturating_add(width).saturating_add(gap);
     }
     out
+}
+
+/// The width of the fixed `items` placed `gap` apart.
+pub fn span(items: &[(Hwnd, Width)], gap: i32) -> i32 {
+    items
+        .iter()
+        .map(|(_, w)| match w {
+            Width::Fixed(px) => px.saturating_add(gap),
+            Width::Fill => 0,
+        })
+        .sum::<i32>()
+        .saturating_sub(gap)
+        .max(0)
 }
 
 /// Places a label in a row's band, centered on the field height.

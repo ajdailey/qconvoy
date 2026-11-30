@@ -172,6 +172,19 @@ impl Hwnd {
         }
     }
 
+    /// Grows the client area to the minimum the window's handler reports
+    /// (`WM_GETMINMAXINFO`), within the work area.
+    pub fn grow_to_min(self) {
+        let mut info = MINMAXINFO::default();
+        self.send(WM_GETMINMAXINFO, 0, std::ptr::from_mut(&mut info) as isize);
+        let (w, h) = self.client_size();
+        let (min_w, min_h) = (info.ptMinTrackSize.x, info.ptMinTrackSize.y);
+        if w < min_w || h < min_h {
+            self.set_client_size(w.max(min_w), h.max(min_h));
+            self.fit_to_work_area();
+        }
+    }
+
     /// Sizes a top-level window so its client area is `w` by `h` pixels.
     pub fn set_client_size(self, w: i32, h: i32) {
         let outer = self.window_rect();

@@ -124,6 +124,10 @@ impl<C: FrameController> Frame<C> {
                 self.rebuild_ui();
                 Some(0)
             }
+            Event::SettingChange => {
+                self.shell.run("system-theme", || self.system_changed());
+                Some(0)
+            }
             Event::QueryEndSession => Some(1),
             Event::EndSession(true) => {
                 warn!("stop requested: the session ends");
@@ -136,10 +140,10 @@ impl<C: FrameController> Frame<C> {
                 } else {
                     kind
                 };
-                self.ui.borrow().palette.color(dc, kind, false)
+                self.current.palette().color(dc, kind, false)
             }
             Event::Erase(dc) => {
-                self.ui.borrow().palette.erase(dc, hwnd);
+                self.current.palette().erase(dc, hwnd);
                 Some(1)
             }
             Event::Activate(false) => {

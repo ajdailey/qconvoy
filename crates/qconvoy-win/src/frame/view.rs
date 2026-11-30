@@ -13,10 +13,11 @@ use qconvoy_app::view::{Answer, Ask, AskId, Request};
 use qconvoy_app::{catalog, logs};
 
 use super::{Frame, FrameController, Ui};
+use crate::icons::Icons;
 use crate::menus;
 use crate::sys::window;
 use crate::sys::{Hwnd, controls, shell, theme as systheme};
-use crate::theme;
+use crate::theme::{self, Palette};
 
 impl<C: FrameController> Frame<C> {
     /// Opens a fixed project URL.
@@ -72,16 +73,70 @@ impl<C: FrameController> Frame<C> {
         self.theme.get()
     }
 
-    /// `WindowView::set_theme`: the palette, icons and control themes of
-    /// the main window. Dialogs open now keep theirs.
+    /// True when the theme in use resolves to dark now.
+    pub fn dark(&self) -> bool {
+        theme::is_dark(self.theme.get(), self.system_dark.get())
+    }
+
+    /// `WindowView::set_theme`: the main window and every open dialog take
+    /// the side the theme resolves to.
     pub fn set_theme(self: &Rc<Self>, theme: Theme) {
-        let dark = theme::is_dark(theme, self.system_dark);
-        let was = self.theme.replace(theme);
-        if theme::is_dark(was, self.system_dark) == dark && self.ui.borrow().icons.dark() == dark {
-            theme::apply(self.window, dark);
+        self.theme.set(theme);
+        self.follow();
+    }
+
+    /// `WM_SETTINGCHANGE`: reads Windows' app mode again; under System a
+    /// change of side restyles the windows.
+    pub fn system_changed(self: &Rc<Self>) {
+        self.system_dark.set(theme::system_dark());
+        self.follow();
+    }
+
+    fn follow(self: &Rc<Self>) {
+        let dark = self.dark();
+        if self.current.dark() == dark {
             return;
         }
-        self.rebuild_ui();
+        theme::menus_follow(dark);
+        let old = self.current.replace(
+            Palette::new(dark),
+            Icons::new(dark, theme::menus_dark(), self.window.dpi()),
+        );
+        theme::apply(self.window, dark);
+        // The icons and the dialogs follow in later tasks, each timed on
+        // its own; the old icons live until every item holds the new.
+        let weak = Rc::downgrade(self);
+        self.defer(
+            "theme-icons",
+            Box::new(move || {
+                if let Some(f) = weak.upgrade() {
+                    f.reapply_icons();
+                }
+                drop(old);
+            }),
+        );
+        let weak = Rc::downgrade(self);
+        self.defer(
+            "theme-dialogs",
+            Box::new(move || {
+                let Some(f) = weak.upgrade() else { return };
+                let dialogs: Vec<Hwnd> = f.dialogs.borrow().clone();
+                for d in dialogs.into_iter().filter(|d| d.exists()) {
+                    theme::apply(d, f.current.dark());
+                }
+            }),
+        );
+    }
+
+    /// Renders every menu item and the program's button icons from the
+    /// icons in use.
+    fn reapply_icons(&self) {
+        let states = self.states.borrow().clone();
+        menus::render(self.window, &self.commands, &states, &self.current.icons());
+        let hook = self.on_rebuild.borrow().clone();
+        if let Some(hook) = hook {
+            hook();
+        }
     }
 
     /// `WindowView::set_zoom`.
@@ -92,32 +147,27 @@ impl<C: FrameController> Frame<C> {
         }
     }
 
-    /// Rebuilds fonts, palette and icons for the window's DPI, zoom and
-    /// theme, then reapplies them and lays the window out again.
+    /// Rebuilds fonts and icons for the window's DPI and zoom, then
+    /// reapplies them and lays the window out again.
     pub fn rebuild_ui(self: &Rc<Self>) {
-        let dark = theme::is_dark(self.theme.get(), self.system_dark);
+        let dark = self.dark();
         let zoom = self.ui.borrow().zoom;
-        let fresh = Ui::new(self.program, self.window, zoom, dark);
+        let fresh = Ui::new(self.program, self.window, zoom);
         for c in self.controls.borrow().iter() {
             controls::set_font(*c, &fresh.font);
         }
         self.tips.set_font(&fresh.font);
-        // The old set lives until every menu item and button holds the new.
-        let old = std::mem::replace(&mut *self.ui.borrow_mut(), fresh);
-        let states = self.states.borrow().clone();
-        menus::render(
-            self.window,
-            &self.commands,
-            &states,
-            &self.ui.borrow().icons,
+        let old_ui = std::mem::replace(&mut *self.ui.borrow_mut(), fresh);
+        let old = self.current.replace(
+            Palette::new(dark),
+            Icons::new(dark, theme::menus_dark(), self.window.dpi()),
         );
-        let hook = self.on_rebuild.borrow().clone();
-        if let Some(hook) = hook {
-            hook();
-        }
+        self.reapply_icons();
         theme::apply(self.window, dark);
+        self.window.grow_to_min();
         crate::sys::window::relayout(self.window);
         drop(old);
+        drop(old_ui);
     }
 
     /// `WindowView::set_profiles`. With no profile the one placeholder row
@@ -151,12 +201,7 @@ impl<C: FrameController> Frame<C> {
         };
         *self.states.borrow_mut() = states.to_vec();
         if !changed.is_empty() {
-            menus::render(
-                self.window,
-                &self.commands,
-                &changed,
-                &self.ui.borrow().icons,
-            );
+            menus::render(self.window, &self.commands, &changed, &self.current.icons());
         }
         crate::manage::schedule_refresh(self);
     }

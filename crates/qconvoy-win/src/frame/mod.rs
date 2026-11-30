@@ -40,7 +40,7 @@ use crate::sys::Hwnd;
 use crate::sys::controls::{self, Kind, Tips};
 use crate::sys::gdi::{self, Font, Icon as HIcon};
 use crate::sys::window::{self, Accel};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Current, Palette};
 
 mod commands;
 mod events;
@@ -108,8 +108,7 @@ pub mod ids {
     pub const FINGERPRINT: u16 = 13;
 }
 
-/// Fonts, metrics, palette and icons of the window at its DPI, zoom and
-/// theme.
+/// Fonts and metrics of the window at its DPI and zoom.
 pub struct Ui {
     /// The window font.
     pub font: Font,
@@ -119,15 +118,11 @@ pub struct Ui {
     pub m: Metrics,
     /// Zoom in percent.
     pub zoom: u16,
-    /// Colors and brushes.
-    pub palette: Palette,
-    /// UI icons.
-    pub icons: Rc<Icons>,
     _window_icons: (Option<HIcon>, Option<HIcon>),
 }
 
 impl Ui {
-    fn new(program: Program, window: Hwnd, zoom: u16, dark: bool) -> Ui {
+    fn new(program: Program, window: Hwnd, zoom: u16) -> Ui {
         let dpi = window.dpi();
         let font = Font::message(dpi, zoom, false);
         let bold = Font::message(dpi, zoom, true);
@@ -142,8 +137,6 @@ impl Ui {
             bold,
             m,
             zoom,
-            palette: Palette::new(dark),
-            icons: Rc::new(Icons::new(dark, dpi)),
             _window_icons: (small, large),
         }
     }
@@ -169,12 +162,14 @@ pub struct Frame<C: FrameController> {
     pub warning: Hwnd,
     /// The tooltips.
     pub tips: Tips,
-    /// Fonts, palette and icons.
+    /// Fonts and metrics.
     pub ui: RefCell<Ui>,
+    /// The palette and UI icons, shared with the open dialogs.
+    pub current: Current,
     /// The program's command runner, the one every menu item calls.
     pub run: RefCell<Option<Runner>>,
-    /// Reapplies the program's button icons after a font, theme or DPI
-    /// rebuild, before the old icons are released.
+    /// Reapplies the program's button icons after a zoom, theme or DPI
+    /// change, before the old icons are released.
     pub on_rebuild: RefCell<Option<Rc<dyn Fn()>>>,
     /// Every control a font or theme change reaches.
     pub controls: RefCell<Vec<Hwnd>>,
@@ -187,7 +182,7 @@ pub struct Frame<C: FrameController> {
     /// The profile names, in order.
     pub names: RefCell<Vec<String>>,
     accel: RefCell<Option<Accel>>,
-    system_dark: bool,
+    system_dark: Cell<bool>,
     theme: Cell<Theme>,
     states: RefCell<Vec<(CommandId, Enabled, Option<bool>)>>,
     busy: Cell<bool>,
@@ -219,9 +214,14 @@ impl<C: FrameController> Frame<C> {
     pub fn new(program: Program, window: Hwnd, theme: Theme, install_dir: PathBuf) -> Rc<Frame<C>> {
         let system_dark = theme::system_dark();
         let dark = theme::is_dark(theme, system_dark);
-        let ui = Ui::new(program, window, 100, dark);
+        theme::menus_follow(dark);
+        let ui = Ui::new(program, window, 100);
+        let current = Current::new(
+            Palette::new(dark),
+            Icons::new(dark, theme::menus_dark(), window.dpi()),
+        );
         let commands = Commands::new(program);
-        menus::build_bar(window, &commands, &ui.icons);
+        menus::build_bar(window, &commands, &current.icons());
         let profiles = controls::create(window, Kind::Combo, ids::PROFILES, "");
         let fingerprint = controls::create(window, Kind::ReadOnly, ids::FINGERPRINT, "");
         fingerprint.subclass();
@@ -241,6 +241,7 @@ impl<C: FrameController> Frame<C> {
             warning,
             tips,
             ui: RefCell::new(ui),
+            current,
             run: RefCell::new(None),
             on_rebuild: RefCell::new(None),
             controls: RefCell::new(vec![profiles, fingerprint, status, warning]),
@@ -248,7 +249,7 @@ impl<C: FrameController> Frame<C> {
             manage: RefCell::new(None),
             log_window: RefCell::new(None),
             names: RefCell::new(Vec::new()),
-            system_dark,
+            system_dark: Cell::new(system_dark),
             theme: Cell::new(theme),
             states: RefCell::new(Vec::new()),
             busy: Cell::new(false),
@@ -331,11 +332,9 @@ impl<C: FrameController> Frame<C> {
 
     /// The look dialogs take from this window.
     pub fn look(&self) -> Look {
-        let ui = self.ui.borrow();
         Look {
-            dark: ui.palette.dark(),
-            zoom: ui.zoom,
-            icons: Rc::clone(&ui.icons),
+            zoom: self.ui.borrow().zoom,
+            current: self.current.clone(),
         }
     }
 

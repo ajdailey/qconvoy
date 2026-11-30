@@ -67,6 +67,6 @@ pub fn show(icons: &Icons, owner: Hwnd, field: Hwnd, at: Option<(i32, i32)>) {
 
 /// Opens the menu of a main-window field.
 pub fn open<C: FrameController>(frame: &Rc<Frame<C>>, field: Hwnd, at: Option<(i32, i32)>) {
-    let icons = Rc::clone(&frame.ui.borrow().icons);
+    let icons = frame.current.icons();
     show(&icons, frame.window, field, at);
 }

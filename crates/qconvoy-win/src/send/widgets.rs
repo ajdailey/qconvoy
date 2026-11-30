@@ -279,7 +279,7 @@ impl Widgets {
 
     /// Sets each button's icon from the frame's current set.
     pub fn set_icons<C: FrameController>(&self, frame: &Frame<C>) {
-        let icons = std::rc::Rc::clone(&frame.ui.borrow().icons);
+        let icons = frame.current.icons();
         for (b, icon) in self.icon_buttons() {
             icons.with_button(icon, |i| controls::set_button_icon(b, i));
         }

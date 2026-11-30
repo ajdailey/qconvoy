@@ -124,16 +124,14 @@ impl Widgets {
             (
                 name(ReceiveControl::KeyField),
                 key.upcast_ref(),
-                vec![
-                    browse_key.upcast_ref(),
-                    generate_key.upcast_ref(),
-                    export_key.upcast_ref(),
-                ],
+                vec![browse_key.upcast_ref()],
             ),
+            // Generate Key and Export Key follow the fingerprint, which they
+            // change, so the key row's Browse stays in the Browse column.
             (
                 labels::label(Control::Part(Part::Fingerprint)).name,
                 chrome.fingerprint.upcast_ref(),
-                Vec::new(),
+                vec![generate_key.upcast_ref(), export_key.upcast_ref()],
             ),
         ];
         for (line, (text, field, after)) in (0..).zip(fields) {
@@ -198,6 +196,19 @@ impl Widgets {
         no_open.add_css_class("dim-label");
         no_open.set_hexpand(true);
         no_open.set_xalign(1.0);
+        let receive = button(
+            icons,
+            Some(Icon::Reload),
+            &command_label(CommandId::Receive),
+        );
+        receive.add_css_class("suggested-action");
+        let stop = button(icons, Some(Icon::Stop), &command_label(CommandId::Stop));
+        let pair = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);
+        pair.add_widget(&receive);
+        pair.add_widget(&stop);
+        // The log buttons at the left, Receive and Stop at the right; the
+        // hint shrinks to an ellipsis rather than push them.
+        no_open.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         let log = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
         log.append(&row(&[heading.upcast_ref(), cap.upcast_ref()]));
         log.append(&table_scroll);
@@ -206,20 +217,14 @@ impl Widgets {
             copy_path.upcast_ref(),
             remove.upcast_ref(),
             no_open.upcast_ref(),
+            receive.upcast_ref(),
+            stop.upcast_ref(),
         ]));
         log.set_vexpand(true);
-
-        let receive = button(icons, None, &command_label(CommandId::Receive));
-        receive.add_css_class("suggested-action");
-        let stop = button(icons, Some(Icon::Stop), &command_label(CommandId::Stop));
-        let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-        spacer.set_hexpand(true);
-        let actions_row = row(&[spacer.upcast_ref(), receive.upcast_ref(), stop.upcast_ref()]);
 
         let body = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
         body.append(&grid);
         body.append(&log);
-        body.append(&actions_row);
         chrome.set_body(&body);
 
         let w = Widgets {

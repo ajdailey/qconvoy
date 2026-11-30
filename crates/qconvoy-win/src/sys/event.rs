@@ -103,6 +103,9 @@ pub enum Event<'a> {
     DpiChanged(Rect),
     /// `WM_APP + n`.
     App(u32),
+    /// `WM_SETTINGCHANGE`. Its parameters are not read: the frontend reads
+    /// the setting it follows again.
+    SettingChange,
     /// `WM_QUERYENDSESSION`.
     QueryEndSession,
     /// `WM_ENDSESSION`; true when the session ends.

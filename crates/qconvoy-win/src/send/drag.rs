@@ -214,7 +214,7 @@ pub fn draw_progress(app: &App, draw: &mut CustomDraw<'_>, row: usize) {
             u128::from(done.min(total)) * u128::from(track.w.unsigned_abs()) / u128::from(total);
         i32::try_from(part).unwrap_or(track.w)
     };
-    draw.fill(track, app.frame.ui.borrow().palette.dim_text());
+    draw.fill(track, app.frame.current.palette().dim_text());
     draw.fill(Rect { w: filled, ..track }, ACCENT);
 }
 
