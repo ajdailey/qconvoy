@@ -201,6 +201,8 @@ fn an_id_with_a_corrupt_landed_record_is_refused_as_a_conflict() {
 fn a_corrupt_resume_record_is_discarded_and_the_file_sent_from_the_start() {
     let _watchdog =
         watchdog("a_corrupt_resume_record_is_discarded_and_the_file_sent_from_the_start");
+    // On a failure the debug log names the side that ended the session.
+    log_to_stderr();
     let dir = TempDir::new("corrupt-resume");
     let rx = receiver(dir.path(), |_| {});
     let a = dir.path().join("a.bin");
@@ -218,7 +220,8 @@ fn a_corrupt_resume_record_is_discarded_and_the_file_sent_from_the_start() {
     let got = link.deliver(id, &item(&a, "a.bin"), &workers, &token, &progress);
     assert!(
         matches!(got, Attempt::Done(Outcome::Landed { .. })),
-        "{got:?}"
+        "{got:?}, session end {:?}",
+        link.end()
     );
     assert_eq!(first.get(), 0, "sent from the first chunk");
     link.close();

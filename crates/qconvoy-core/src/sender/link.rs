@@ -191,6 +191,9 @@ impl Link {
                 }
                 SenderOutput::Act(SenderAction::Outcome(o)) => self.outcome = Some(o),
                 SenderOutput::Act(SenderAction::Ended(end)) => {
+                    if self.ended.is_none() {
+                        debug!("{}: session ended: {}", self.peer, describe_end(&end));
+                    }
                     self.ended.get_or_insert(end);
                 }
             }
@@ -207,7 +210,14 @@ impl Link {
         let out = match polled {
             Ok(None) => return,
             Ok(Some(Input::Refusal(r))) => self.session.on_refusal(r),
-            Ok(Some(Input::Message(m))) => self.session.on_message(m),
+            Ok(Some(Input::Message(m))) => {
+                let out = self.session.on_message(m);
+                let lost = SenderOutput::Act(SenderAction::Ended(SessionEnd::Lost));
+                if out.contains(&lost) {
+                    debug!("{}: a frame failed to decrypt", self.peer);
+                }
+                out
+            }
             Err(e) => {
                 debug!("{}: connection lost: {e}", self.peer);
                 self.session.connection_lost()

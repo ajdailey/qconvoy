@@ -332,9 +332,11 @@ The second command adds the measurements; `--test-threads=1` keeps them from
 sharing the disk. Repeating the multi-GB test is in
 [docs/building.md](../../docs/building.md#repeating-the-multi-gb-test).
 
-The multi-GB test installs `log_to_stderr` from `tests/common`, which writes
-every record at DEBUG with the seconds since start and the thread name: the
-sender's retries, each session's end on both sides, and from the proxy each
+The multi-GB test and the corrupt resume record test in `tests/refusals.rs`
+install `log_to_stderr` from `tests/common`, which writes every record at DEBUG
+with the seconds since start and the thread name: the sender's retries, each
+session's end on both sides (on the sender with its `SessionEnd` and a frame
+that failed to decrypt), and from the multi-GB test's proxy each
 accept and, per direction, the bytes moved and what ended it (the cut, end of
 stream, or a read or write error). `Rx::probe` logs the receiver's running
 tasks, the sessions receiving a file and each staged file with its size every
