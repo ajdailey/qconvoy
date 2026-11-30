@@ -18,6 +18,7 @@ Windows for key-file ACLs and file identity.
 |---|---|
 | `receiver` | `Receiver::bind` and `start`: directories, recovery, pruning, the accept loop, connection and session limits |
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
+| `receiver::stoplog` | The INFO line for each session a stop ends |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
 | `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 2048 chunks and the resume record update on the file's sync thread |
 | `landing` | The landing thread: create-only placement, the landed record, crash recovery; `probe` chooses the placement mode |
@@ -177,7 +178,9 @@ chunk boundary.
 2. Each session thread in `RECEIVING`, `AWAITING_DIGEST` or `IDLE` sends
    `ERROR` `SHUTTING_DOWN` and retains its staged data. A session waiting on
    the landing thread waits for the outcome, sends `ACK` or `NAK`, then
-   `SHUTTING_DOWN`.
+   `SHUTTING_DOWN`. Before `SHUTTING_DOWN`, an authenticated session logs
+   one INFO line (`receiver::stoplog`): the peer address, the files landed in
+   that session, and the id mid-transfer or `idle`.
 3. The landing thread lands every queued job and exits when the last session
    has dropped its job sender.
 4. A sender before `DIGEST` sends `ABORT` with retain and reports
@@ -294,7 +297,7 @@ test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
 | Suite | Covers |
 |---|---|
 | `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and the sync interval plus 4 MiB; `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; the landed-record cap; a source replaced after it was chosen; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
-| `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement, reported with no sender; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
+| `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; the stop's INFO line for an idle session and one mid-transfer; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement, reported with no sender; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
 | `tests/recovery.rs` | landing recovery at start: a hard-linked file completed, a record already landed, both files missing, a short staging file, a corrupt landing record left in place |
 | `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up at `retry_for`; an unreachable receiver; a peer that is not a receiver; no common version; a corrupt landed record answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; a removed source; the text of each session end |
 | `tests/limits.rs` | the connection cap; a silent connection closed at the handshake deadline (10 s); a landed name with no free suffix retried as `LANDING_FAILED`, then resumed once a name is free |
@@ -320,6 +323,12 @@ replaces and removes it once released, and a Unix test that a link at the
 and by a link (skipped where the account cannot create links) and, on Unix, a
 FIFO. The key-file tests run on every platform (a FIFO key path on Unix); on
 Windows they exercise the owner-only DACL and the ACL check.
+
+`landing` unit tests drive `Lander` directly: `Placement::Rename` under a
+free name and refusing a name taken after the check, a missing staging file,
+and a record directory replaced by a file, before placement (no file placed)
+and after it (the landing record kept for recovery). `logfile` tests a roll
+that fails on a directory at `<name>.1`: one WARN line, appending continues.
 
 Run the slow tests in release mode, as CI and `scripts/container.sh slow` do:
 

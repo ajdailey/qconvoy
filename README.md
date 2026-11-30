@@ -110,6 +110,13 @@ updated 2026-11-24), and below the default ephemeral ranges of Linux (32768
 and up) and Windows (49152 and up), from which outgoing connections take their
 source ports.
 
+The first `receive` on a Windows host raises the Windows Defender Firewall
+prompt. Allowing it adds inbound allow rules for `qconvoy.exe`, observed on
+Windows 11 as broad TCP and UDP rules. QConvoy uses TCP only: in Windows
+Defender Firewall with Advanced Security, under Inbound Rules, limit the TCP
+rules to the `--listen` port and the senders' addresses and delete the UDP
+rules, or delete every `qconvoy.exe` rule to block the receiver.
+
 The key is read from `--key-file` or the configuration file, then from the
 `QCONVOY_KEY` environment variable, then from a prompt with echo off. It is
 never read from the command line. A key file other users can read is warned

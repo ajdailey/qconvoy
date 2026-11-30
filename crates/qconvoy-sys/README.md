@@ -84,8 +84,10 @@ own, or the console host blocks on a full pipe.
 `read_hidden` reads at most 4096 bytes from `/dev/tty` or `CONIN$` with echo
 off and restores the terminal mode on every return. Every buffer that held the
 line is zeroized, and the returned `Zeroizing<String>` is zeroized on drop. It
-returns `Ok(None)` when the process has no terminal. On Unix it polls every
-50 ms and returns `Interrupted` once the caller's cancel check is true. On
+returns `Ok(None)` when the process has no terminal. On Unix it reads without
+blocking, waits up to 50 ms between reads, and returns `Interrupted` once the
+caller's cancel check is true; where `poll` reports `POLLNVAL` for the
+terminal, the wait is a 50 ms sleep. On
 Windows the console read blocks until Enter; the check runs before and after
 it.
 
@@ -107,11 +109,13 @@ listener per process, a request, a wake and a timeout (Unix), the
 `request_stop` refusals and each event's name. The `ConsoleChild`
 command-line quoting has a unit test.
 
-`tests/prompt_pty.rs` (Linux; its cases hang on macOS) runs `read_hidden` in a
-child process whose controlling terminal is a pseudo-terminal: echo is off
+`tests/prompt_pty.rs` (Linux and macOS) runs `read_hidden` in a child process
+whose controlling terminal is a pseudo-terminal: echo is off
 while it waits and restored after, the typed key is not echoed, Ctrl+D ends the read, a line that
 is not UTF-8 or longer than 4096 bytes is `InvalidData`, a cancel is
-`Interrupted`, and a process with no terminal gets `Ok(None)`. Each `dump` module has a test that calls
+`Interrupted`, and a process with no terminal gets `Ok(None)`. Each wait in a
+case fails after 20 s, and a watchdog aborts the binary with the case's name
+after 60 s. Each `dump` module has a test that calls
 `disable` and reads the setting back: `getrlimit` and `PR_GET_DUMPABLE` on
 Linux, `getrlimit` elsewhere on Unix, `GetErrorMode` on Windows. The `file`
 unit tests refuse a FIFO (Unix) or a named pipe (Windows) without a writer

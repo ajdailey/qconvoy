@@ -152,3 +152,27 @@ fn a_canceled_prune_removes_nothing() {
     assert_eq!(records.resume(old.id), Some(old));
     assert!(stray.exists());
 }
+
+#[test]
+fn a_resume_record_filed_under_another_id_is_discarded() {
+    let dir = TempDir::new("rec");
+    let records = Records::open(dir.path()).unwrap();
+    let e = ResumeEntry {
+        id: id(1_000),
+        size: 10,
+        offered_name: b"a".to_vec(),
+        confirmed: 0,
+        touched_ms: 5,
+    };
+    records.put_resume(&e).unwrap();
+    let resume = dir.path().join("records/resume");
+    let other = id(2_000);
+    std::fs::copy(
+        resume.join(e.id.to_string()),
+        resume.join(other.to_string()),
+    )
+    .unwrap();
+    assert_eq!(records.resume(other), None);
+    assert!(!resume.join(other.to_string()).exists());
+    assert_eq!(records.resume(e.id), Some(e));
+}

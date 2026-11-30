@@ -25,6 +25,7 @@ use crate::workers::Workers;
 
 pub(crate) mod registry;
 mod session;
+mod stoplog;
 
 use registry::Registry;
 

@@ -106,6 +106,53 @@ fn a_stop_after_the_last_chunk_resumes_without_padding() {
 }
 
 #[test]
+fn a_stop_logs_each_session_it_ends() {
+    let _watchdog = watchdog("a_stop_logs_each_session_it_ends");
+    let logs = capture_logs();
+    let dir = TempDir::new("stop-log");
+    let rx = start_with(settings(dir.path()), psk());
+    let small = dir.path().join("a.txt");
+    generate(&small, 100, 5);
+    let mut idle = Raw::connect(rx.addr, psk());
+    idle.offer(new_id().unwrap(), 100, "a.txt");
+    idle.send_chunks(&small, 0, 1);
+    let landed = idle.digest(*hash_of(&small).as_bytes(), Duration::from_secs(10));
+    assert!(matches!(landed, Some(Outcome::Landed { .. })), "{landed:?}");
+    let big = dir.path().join("b.bin");
+    let size = 4 * qconvoy_proto::limits::CHUNK_SIZE;
+    generate(&big, size, 6);
+    let id = new_id().unwrap();
+    let mut busy = Raw::connect(rx.addr, psk());
+    busy.offer(id, size, "b.bin");
+    busy.send_chunks(&big, 0, 2);
+    // Joining the session threads orders their stop lines before this returns.
+    rx.stop();
+    let lines = logs.lock().unwrap().clone();
+    let of = |peer: std::net::SocketAddr| -> Vec<String> {
+        let prefix = format!("INFO {peer}: stop ended session ");
+        lines
+            .iter()
+            .filter(|l| l.starts_with(&prefix))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(
+        of(idle.local),
+        [format!(
+            "INFO {}: stop ended session 1: 1 files landed, idle",
+            idle.local
+        )]
+    );
+    assert_eq!(
+        of(busy.local),
+        [format!(
+            "INFO {}: stop ended session 2: 0 files landed, mid-transfer {id}",
+            busy.local
+        )]
+    );
+}
+
+#[test]
 fn an_interrupted_landing_is_finished_at_the_next_start() {
     let _watchdog = watchdog("an_interrupted_landing_is_finished_at_the_next_start");
     let dir = TempDir::new("recover");

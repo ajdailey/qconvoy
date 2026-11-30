@@ -48,6 +48,7 @@ struct Driver<'a> {
     active: Option<Active>,
     landing: Option<Receiver<Outcome>>,
     admitted: bool,
+    landed: u64,
     staging_failed: bool,
     stopping: bool,
     write_failed: bool,
@@ -78,6 +79,7 @@ pub(super) fn run(
         active: None,
         landing: None,
         admitted: false,
+        landed: 0,
         staging_failed: false,
         stopping: false,
         write_failed: false,
@@ -96,6 +98,10 @@ impl Driver<'_> {
         while !self.closed {
             if token.is_canceled() && !self.stopping && self.landing.is_none() {
                 self.stopping = true;
+                if self.admitted {
+                    let mid = self.active.as_ref().map(|a| a.id);
+                    super::stoplog::ended(self.peer, self.no, self.landed, mid);
+                }
                 let out = self.session.shutting_down();
                 self.apply(out);
                 continue;
@@ -395,6 +401,9 @@ impl Driver<'_> {
             Err(TryRecvError::Disconnected) => Err(LandingFailure::LandingFailed),
         };
         self.landing = None;
+        if outcome.is_ok() {
+            self.landed = self.landed.saturating_add(1);
+        }
         let out = self.session.landing_finished(outcome);
         self.apply(out);
     }

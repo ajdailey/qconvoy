@@ -71,6 +71,37 @@ impl log::Log for StderrLog {
     fn flush(&self) {}
 }
 
+/// Keeps every log record at INFO and above as `<LEVEL> <message>`.
+struct CaptureLog(Mutex<Vec<String>>);
+
+static CAPTURE: CaptureLog = CaptureLog(Mutex::new(Vec::new()));
+
+/// Installs the capturing logger and returns the records kept. Records of
+/// every test in the binary land here; filter by a peer address. Fails when
+/// another logger is installed first.
+pub fn capture_logs() -> &'static Mutex<Vec<String>> {
+    if log::set_logger(&CAPTURE).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+    assert_eq!(log::max_level(), log::LevelFilter::Info, "another logger");
+    &CAPTURE.0
+}
+
+impl log::Log for CaptureLog {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Info
+    }
+
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            let line = format!("{} {}", r.level(), r.args());
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 /// How long an integration test may run before [`Watchdog`] aborts the process.
 pub const HANG_LIMIT: Duration = Duration::from_secs(300);
 
@@ -325,6 +356,8 @@ pub fn wait_until(limit: Duration, mut cond: impl FnMut() -> bool) -> bool {
 /// A sender driven frame by frame, for displacement and staging tests.
 pub struct Raw {
     conn: Conn,
+    /// This end's address, the peer address the receiver logs.
+    pub local: SocketAddr,
     pub s: SenderSession,
     pub accepted: Option<u64>,
     pub ended: Option<SessionEnd>,
@@ -333,10 +366,13 @@ pub struct Raw {
 
 impl Raw {
     pub fn connect(addr: SocketAddr, key: Psk) -> Raw {
-        let conn = Conn::new(TcpStream::connect(addr).unwrap()).unwrap();
+        let stream = TcpStream::connect(addr).unwrap();
+        let local = stream.local_addr().unwrap();
+        let conn = Conn::new(stream).unwrap();
         let (s, pre) = SenderSession::new(key, SUPPORTED);
         let mut raw = Raw {
             conn,
+            local,
             s,
             accepted: None,
             ended: None,

@@ -263,3 +263,7 @@ pub fn probe(staging: &Path, landing: &Path) -> io::Result<Placement> {
         )
     })
 }
+
+#[cfg(test)]
+#[path = "landing_tests.rs"]
+mod tests;

@@ -83,7 +83,10 @@ list is collected; the item then holds its target.
 Without a log file, WARN and above go to stderr. At INFO the sender and the
 receiver log each transfer's start (`<peer>: sending <id> <name> (<size>
 bytes)`, `receiving` on the receiver) and a resume (`<peer>: resuming <id> at
-chunk <n> of <count>`); the last line of a run is `stopped, exit code <n>`.
+chunk <n> of <count>`). A receiver stop logs one line for each authenticated
+session it ends (`<peer>: stop ended session <n>: <k> files landed,
+mid-transfer <id>`, or `idle`); the last line of a run is `stopped, exit code
+<n>`.
 `--log <file>` adds the file at INFO; `--debug` raises QConvoy's own crates to
 DEBUG and, without `--log`, writes `<settings>/logs/qconvoy-<pid>.log`, pruning
 `qconvoy-*.log` files older than 7 days at startup. Other crates log to the
@@ -105,7 +108,7 @@ with the test's name:
 | Suite | Covers |
 |---|---|
 | `tests/cli.rs` | version, help and the usage exit code; `keygen` and `fingerprint` through `QCONVOY_KEY`; files and a walked folder landing, then a second run; `--save` storing a path relative to the settings folder; a watched directory; on Linux, a running receiver's core limit is 0 and its `/proc` entries are owned by root (not dumpable) |
-| `tests/exits.rs` | exit 3 for a missing key file and a non-UTF-8 `QCONVOY_KEY` (Unix); exit 2 with the option named for `--sessions` and `--watch` misuse; an unusable `--log`, `--config` or landing path; `receive --save` written before the key is read; `--debug` logging to `<settings>/logs`; `--max-file-size` refusing a file while a `--`-escaped name lands, then a receiver exiting 0 on SIGTERM (Unix) |
+| `tests/exits.rs` | exit 3 for a missing key file and a non-UTF-8 `QCONVOY_KEY` (Unix); exit 2 with the option named for `--sessions` and `--watch` misuse; an unusable `--log`, `--config` or landing path; `receive --save` written before the key is read; `--debug` logging to `<settings>/logs`; `--max-file-size` refusing a file while a `--`-escaped name lands, then a receiver exiting 0 on SIGTERM (Unix); a missing path failing the run with exit 1 while the other file lands; on Unix a watch that keeps a refused file and one that logs a WARN for its missing directory, each exiting 0 on SIGTERM |
 | `tests/stop.rs` | Unix: a receiver stopped by SIGINT, SIGTERM and SIGHUP exits 0 with `stopped, exit code 0` as its last log line; a sender held in its handshake exits 4 on SIGINT. Windows: a receiver in its own process group exits 0 on CTRL_BREAK, skipped when the runner has no console; a receiver whose pseudoconsole is closed logs `stop requested: CTRL_CLOSE` and ends its log with `stopped, exit code 0`, skipped when no pseudoconsole can be created |
 
 Each stop test waits for the process to exit, checks the code and that stderr

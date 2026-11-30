@@ -252,6 +252,25 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"y\n");
     }
 
+    #[test]
+    fn a_failed_roll_warns_once_and_keeps_appending() {
+        let dir = TempDir::new("log");
+        let path = dir.path().join("q.log");
+        let mut rolled = path.clone().into_os_string();
+        rolled.push(".1");
+        // A non-empty directory at `<name>.1` fails the rename.
+        fs::create_dir_all(Path::new(&rolled).join("held")).unwrap();
+        let target = Target::open(&path, 100).unwrap();
+        for _ in 0..4 {
+            target.write(&[b'x'; 40]);
+        }
+        drop(target);
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("cannot roll").count(), 1, "{text}");
+        assert!(text.contains("WARN"), "{text}");
+        assert_eq!(text.matches('x').count(), 160);
+    }
+
     #[cfg(unix)]
     #[test]
     fn log_directory_and_file_are_owner_only() {

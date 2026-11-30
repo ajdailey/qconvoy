@@ -1,9 +1,11 @@
 //! Exit codes and messages of the `qconvoy` binary for key, usage, save,
 //! log and receiver failures; `--debug` logging; `--` and
-//! `--max-file-size` end to end.
+//! `--max-file-size` end to end; a missing path and `--watch` errors.
 
 mod common;
 
+#[cfg(unix)]
+use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::Duration;
 
@@ -212,4 +214,78 @@ fn a_file_over_the_limit_fails_and_a_dash_name_after_double_dash_lands() {
             .expect("signal");
         assert_eq!(rx.wait_exit(Duration::from_secs(20)).code(), Some(0));
     }
+}
+
+#[test]
+fn a_missing_path_fails_the_run_while_the_other_file_lands() {
+    let _watchdog = watchdog("a_missing_path_fails_the_run_while_the_other_file_lands");
+    let dir = TempDir::new("missing");
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, b"alpha").expect("write");
+    let (mut rx, addr) = receiver(dir.path(), |_| {});
+    let out = qconvoy(dir.path())
+        .args(["send", "--peer", &addr, "--key-file"])
+        .arg(dir.path().join("k.key"))
+        .arg(dir.path().join("absent.txt"))
+        .arg(&file)
+        .output()
+        .expect("run qconvoy");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout
+            .lines()
+            .any(|l| l.starts_with("failed ") && l.contains("absent.txt")),
+        "{stdout}"
+    );
+    assert!(stdout.contains("as a.txt"), "{stdout}");
+    rx.wait_line("received a.txt", Duration::from_secs(10));
+}
+
+/// Starts `send --watch <watched>` against `addr` with a log file.
+#[cfg(unix)]
+fn watcher(dir: &Path, addr: &str, watched: &Path) -> (Running, PathBuf) {
+    let log = dir.join("watch.log");
+    let mut cmd = qconvoy(dir);
+    cmd.args(["send", "--peer", addr, "--key-file"])
+        .arg(dir.join("k.key"))
+        .arg("--log")
+        .arg(&log)
+        .arg("--watch")
+        .arg(watched);
+    (Running::spawn(cmd), log)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_watch_skips_a_refused_file_and_warns_while_its_directory_is_missing() {
+    use qconvoy_sys::stop::{StopEvent, request_stop};
+    let _watchdog =
+        watchdog("a_watch_skips_a_refused_file_and_warns_while_its_directory_is_missing");
+    let dir = TempDir::new("watch-errors");
+    let (_rx, addr) = receiver(dir.path(), |c| {
+        c.args(["--max-file-size", "4"]);
+    });
+    let watched = dir.path().join("out");
+    std::fs::create_dir_all(&watched).expect("mkdir");
+    std::fs::write(watched.join("big.txt"), b"0123456789").expect("write");
+    let (mut tx, _) = watcher(dir.path(), &addr, &watched);
+    let failed = tx.wait_line("failed ", Duration::from_secs(20));
+    assert!(failed.contains("refused TOO_LARGE"), "{failed}");
+    request_stop(tx.child.id(), StopEvent::Terminate).expect("signal");
+    assert_eq!(tx.wait_exit(Duration::from_secs(20)).code(), Some(0));
+    assert!(watched.join("big.txt").exists(), "a refused file is kept");
+
+    let missing = dir.path().join("absent");
+    let (mut tx, log) = watcher(dir.path(), &addr, &missing);
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while !std::fs::read_to_string(&log).is_ok_and(|t| t.contains("WARN") && t.contains("absent")) {
+        assert!(
+            std::time::Instant::now() < end,
+            "no WARN for the missing directory"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    request_stop(tx.child.id(), StopEvent::Terminate).expect("signal");
+    assert_eq!(tx.wait_exit(Duration::from_secs(20)).code(), Some(0));
 }
