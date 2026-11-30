@@ -12,20 +12,29 @@
 [![License](https://img.shields.io/github/license/ajdailey/qconvoy)](LICENSE)
 [![Continuous build](https://img.shields.io/github/release-date-pre/ajdailey/qconvoy?label=continuous)](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
 
-QConvoy moves files between two hosts over an authenticated, encrypted TCP
-link. It ships a command-line binary, `qconvoy`, and two desktop programs,
-`qconvoy-send` and `qconvoy-receive`, which exist on Linux (GTK 4) so far
-([Targets](#targets)). QConvoy has no release yet; the protocol, command line
-and settings may change before 0.1.0.
+QConvoy moves files between two hosts on Linux, Windows and macOS, through a
+command-line program, `qconvoy`, and two desktop programs, `qconvoy-send` and
+`qconvoy-receive`. The sender gives each file a message id that survives a
+reconnect, and the receiver lands each id exactly once. The receiver
+acknowledges a file only after it is durably landed. Both ends prove to each
+other that they hold the same pre-shared key, and nothing on the wire can be
+replayed. Multi-gigabyte files stream in integrity-checked chunks, and an
+interrupted transfer resumes from the last confirmed chunk. It needs no account
+and has no telemetry; it connects only to the peer the operator configures,
+plus an update check that is off by default.
 
-QConvoy is a file mover. The receiver writes files into a directory; it does
-not validate, inspect or execute their content. It has no telemetry. The CLI
-makes no update call and holds no HTTP client (`scripts/check-mvc.sh`). The
-desktop programs connect for an update check only on Help > Check for Updates,
-or at each start once "Check for updates at startup" (off by default) is
-turned on: one HTTPS GET of the GitHub releases API
-([endpoints](crates/qconvoy-app/README.md#update-check)). Nothing is
-downloaded.
+QConvoy is written in Rust. The desktop programs are native GTK 4 and Win32
+programs, and the macOS AppKit programs are not built yet; today both run on
+Linux and `qconvoy-receive` runs on Windows ([Targets](#targets)). QConvoy is
+a file mover, not a pipeline: the receiver writes files into a directory and
+does not validate, inspect or execute their content. The desktop programs
+check for updates on Help > Check for Updates, and at each start once "Check
+for updates at startup" is turned on. A check is one HTTPS GET of the GitHub
+releases API ([endpoints](crates/qconvoy-app/README.md#update-check)), and
+nothing is downloaded. The CLI makes no update call and holds no HTTP client
+(`scripts/check-mvc.sh`). The only network connections are the transfer
+connection the operator configures and that update request. QConvoy has no
+release yet; the protocol, command line and settings may change before 0.1.0.
 
 ## Features
 
