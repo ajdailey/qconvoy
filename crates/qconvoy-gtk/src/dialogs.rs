@@ -62,24 +62,26 @@ pub fn button(label: &str) -> gtk4::Button {
     gtk4::Button::with_mnemonic(&mnemonic_label(label))
 }
 
-/// A vertical box with the dialog's margins.
+/// A vertical box with the dialog's margins, its rows a unit apart.
 pub fn content() -> gtk4::Box {
-    let b = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    let b = gtk4::Box::new(gtk4::Orientation::Vertical, crate::widgets::UNIT);
     for side in [
         gtk4::Widget::set_margin_top,
         gtk4::Widget::set_margin_bottom,
         gtk4::Widget::set_margin_start,
         gtk4::Widget::set_margin_end,
     ] {
-        side(b.upcast_ref(), 18);
+        side(b.upcast_ref(), crate::widgets::GROUP);
     }
     b
 }
 
-/// A right-aligned row of buttons; the last is the default.
+/// The dialog's button row: right-aligned, a group's space below the
+/// content, the default (affirmative) button last.
 pub fn buttons(w: &gtk4::Window, list: &[&gtk4::Button]) -> gtk4::Box {
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, crate::widgets::UNIT);
     row.set_halign(gtk4::Align::End);
+    row.set_margin_top(crate::widgets::GROUP - crate::widgets::UNIT);
     for b in list {
         row.append(*b);
     }

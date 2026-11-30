@@ -19,7 +19,7 @@ cr_generate_key() {
     if gc_choose "Save Key File" "$GC_KEY" && gc_until 5 test -s "$GC_KEY"; then
         local mode fp
         mode=$(stat -c %a "$GC_KEY")
-        fp=$(probe find --app "$GC_APP" --title "$GC_TITLE" --name "Key fingerprint" --role label --index 1 \
+        fp=$(probe find --app "$GC_APP" --title "$GC_TITLE" --name "Key fingerprint" --role text \
             | cut -f3)
         gc_result "accelerator ctrl+g writes a key file" PASS "" "mode $mode"
         [[ $mode == 600 ]] || gc_result "the key file is owner-only" FAIL "" "mode $mode"
@@ -44,10 +44,10 @@ cr_landing() {
 }
 
 # The staging field: empty with the default as placeholder; Browse sets it;
-# the clear icon and Backspace return it to the default.
+# the clear button and Backspace return it to the default.
 cr_staging() {
     st() { probe text --app "$GC_APP" --title "$GC_TITLE" --name "Staging folder" --role text; }
-    local x y w h shot
+    local shot
     shot=$(gc_shot receive-staging-placeholder)
     [[ -z $(st) ]] || gc_result "staging starts empty" FAIL "$shot" "field: $(st)"
     gc_click --title "$GC_TITLE" --name "Browse for staging folder" --role "push button"
@@ -57,14 +57,13 @@ cr_staging() {
     else
         gc_result "staging Browse sets the staging folder" FAIL "$(gc_shot receive-staging)" "field: $(st)"
     fi
-    # The clear icon sits at the field's right end.
-    read -r x y w h < <(probe rect --app "$GC_APP" --title "$GC_TITLE" --name "Staging folder" --role text)
-    inp click $((x + w - 26)) $((y + h / 2))
+    gc_click --title "$GC_TITLE" --name "Use the default beside the landing folder (Delete or Backspace in the field)" \
+        --role "push button"
     sleep 0.5
     if [[ -z $(st) ]]; then
-        gc_result "the staging clear icon returns to the default" PASS "$(gc_shot receive-staging-cleared)"
+        gc_result "the staging clear button returns to the default" PASS "$(gc_shot receive-staging-cleared)"
     else
-        gc_result "the staging clear icon returns to the default" FAIL "$(gc_shot receive-staging-cleared)" \
+        gc_result "the staging clear button returns to the default" FAIL "$(gc_shot receive-staging-cleared)" \
             "field: $(st)"
     fi
     gc_click --title "$GC_TITLE" --name "Browse for staging folder" --role "push button"

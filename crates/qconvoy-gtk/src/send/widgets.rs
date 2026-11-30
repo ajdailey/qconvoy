@@ -20,7 +20,7 @@ use crate::widgets::{describe, field_label, path_field, row as row_box};
 pub struct Widgets {
     pub host: gtk4::Entry,
     pub port: gtk4::Entry,
-    pub sessions: gtk4::SpinButton,
+    pub sessions: gtk4::DropDown,
     pub key: gtk4::Entry,
     pub browse: gtk4::Button,
     pub show_key: gtk4::Button,
@@ -44,6 +44,14 @@ pub struct Widgets {
     pub send: gtk4::Button,
     pub cancel: gtk4::Button,
 }
+
+/// The Send table's columns and their samples (`table::fit_columns_later`).
+pub const COLUMNS: [(&str, &str); 4] = [
+    (catalog::COLUMN_NAME, ""),
+    (catalog::COLUMN_SIZE, catalog::SAMPLE_SIZE),
+    (catalog::COLUMN_STATUS, catalog::SAMPLE_STATUS),
+    (catalog::COLUMN_PROGRESS, catalog::SAMPLE_PROGRESS),
+];
 
 /// The commands of the table's context menu, in order.
 pub const CONTEXT: [CommandId; 8] = [
@@ -80,9 +88,7 @@ fn progress_column() -> gtk4::ColumnViewColumn {
         row.chain_property::<RowObject>("sending")
             .bind(&bar, "visible", gtk4::Widget::NONE);
     });
-    let column = gtk4::ColumnViewColumn::new(Some(catalog::COLUMN_PROGRESS), Some(factory));
-    column.set_fixed_width(140);
-    column
+    gtk4::ColumnViewColumn::new(Some(catalog::COLUMN_PROGRESS), Some(factory))
 }
 
 impl Widgets {
@@ -92,11 +98,15 @@ impl Widgets {
         let icons = &chrome.icons;
         let host = gtk4::Entry::new();
         host.set_hexpand(true);
+        host.set_width_chars(16);
         let port = gtk4::Entry::new();
         port.set_input_purpose(gtk4::InputPurpose::Digits);
         port.set_width_chars(6);
+        port.set_max_width_chars(6);
         port.set_max_length(5);
-        let sessions = gtk4::SpinButton::with_range(1.0, 4.0, 1.0);
+        port.set_halign(gtk4::Align::Start);
+        let sessions = gtk4::DropDown::from_strings(&["1", "2", "3", "4"]);
+        sessions.set_halign(gtk4::Align::Start);
         let key = path_field();
         let browse = button(icons, Some(Icon::Open), catalog::BROWSE);
         let show_key = button(
@@ -111,52 +121,70 @@ impl Widgets {
         );
 
         let grid = gtk4::Grid::new();
-        grid.set_row_spacing(6);
-        grid.set_column_spacing(6);
-        let fields: [(&str, &gtk4::Widget); 4] = [
+        grid.set_row_spacing(crate::widgets::UNIT.unsigned_abs());
+        grid.set_column_spacing(crate::widgets::UNIT.unsigned_abs());
+        // An inline label and its field end at the field column's edge.
+        let host_cell = row_box(&[
+            host.upcast_ref(),
+            crate::widgets::port_separator(&port, name(SendControl::PortField)).upcast_ref(),
+            port.upcast_ref(),
+        ]);
+        let narrow = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);
+        narrow.add_widget(&port);
+        narrow.add_widget(&sessions);
+        let fingerprint_cell = row_box(&[
+            chrome.fingerprint.upcast_ref(),
+            field_label(name(SendControl::SessionsField), &sessions).upcast_ref(),
+            sessions.upcast_ref(),
+        ]);
+        // Show Key and Enter Key follow the fingerprint, as Generate Key and
+        // Export Key do on Receive, so Browse stays alone in its column.
+        let fields: [(&str, &gtk4::Widget, &gtk4::Widget, Vec<&gtk4::Widget>); 4] = [
             (
                 name(SendControl::ProfileSwitcher),
                 chrome.profiles.upcast_ref(),
+                chrome.profiles.upcast_ref(),
+                Vec::new(),
             ),
-            (name(SendControl::HostField), host.upcast_ref()),
-            (name(SendControl::KeyField), key.upcast_ref()),
+            (
+                name(SendControl::HostField),
+                host_cell.upcast_ref(),
+                host.upcast_ref(),
+                Vec::new(),
+            ),
+            (
+                name(SendControl::KeyField),
+                key.upcast_ref(),
+                key.upcast_ref(),
+                vec![browse.upcast_ref()],
+            ),
             (
                 labels::label(Control::Part(Part::Fingerprint)).name,
+                fingerprint_cell.upcast_ref(),
                 chrome.fingerprint.upcast_ref(),
+                vec![show_key.upcast_ref(), enter_key.upcast_ref()],
             ),
         ];
-        for (row, (text, field)) in (0..).zip(fields) {
+        // Attached row by row, so Tab follows the rows.
+        for (row, (text, cell, field, after)) in (0..).zip(fields) {
             grid.attach(&field_label(text, field), 0, row, 1, 1);
-            grid.attach(field, 1, row, 1, 1);
+            grid.attach(cell, 1, row, 1, 1);
+            if !after.is_empty() {
+                grid.attach(&row_box(&after), 2, row, 1, 1);
+            }
         }
-        grid.attach(
-            &field_label(name(SendControl::PortField), &port),
-            2,
-            1,
-            1,
-            1,
-        );
-        grid.attach(&port, 3, 1, 1, 1);
-        grid.attach(
-            &row_box(&[
-                browse.upcast_ref(),
-                show_key.upcast_ref(),
-                enter_key.upcast_ref(),
-            ]),
-            2,
-            2,
-            2,
-            1,
-        );
-        grid.attach(
-            &field_label(name(SendControl::SessionsField), &sessions),
-            2,
-            3,
-            1,
-            1,
-        );
-        grid.attach(&sessions, 3, 3, 1, 1);
 
+        crate::widgets::same_height(&[
+            chrome.profiles.upcast_ref(),
+            host.upcast_ref(),
+            port.upcast_ref(),
+            key.upcast_ref(),
+            browse.upcast_ref(),
+            show_key.upcast_ref(),
+            enter_key.upcast_ref(),
+            sessions.upcast_ref(),
+            chrome.fingerprint.upcast_ref(),
+        ]);
         let store = gio::ListStore::new::<RowObject>();
         let selection = gtk4::MultiSelection::new(Some(store.clone()));
         let table = gtk4::ColumnView::new(Some(selection.clone()));
@@ -171,6 +199,7 @@ impl Widgets {
             ));
         }
         table.append_column(&progress_column());
+        crate::table::fit_columns_later(&table, &COLUMNS);
         describe(&table, Control::Part(Part::SendTable));
         let context = crate::table::context_menu(Program::Send, &CONTEXT, &table);
         // With no row the scrolled window takes the Tab stop in the table's
@@ -182,6 +211,7 @@ impl Widgets {
         describe(&table_scroll, Control::Part(Part::SendTable));
         table_scroll.set_child(Some(&table));
         table_scroll.set_vexpand(true);
+        table_scroll.set_min_content_height(crate::widgets::TABLE_MIN);
         let drop_line = drag::drop_line();
         let overlay = gtk4::Overlay::new();
         overlay.set_child(Some(&table_scroll));
@@ -206,8 +236,8 @@ impl Widgets {
         let hint = gtk4::Label::new(Some(catalog::DROP_HINT));
         hint.add_css_class("dim-label");
         hint.set_hexpand(true);
-        hint.set_xalign(1.0);
-        let files = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+        hint.set_xalign(0.0);
+        let files = crate::widgets::page();
         files.append(&overlay);
         files.append(&row_box(&[
             add_files.upcast_ref(),
@@ -225,7 +255,7 @@ impl Widgets {
         text_scroll.set_child(Some(&text));
         text_scroll.set_vexpand(true);
         let queue_text = button(icons, Some(Icon::Add), &command_label(CommandId::QueueText));
-        let text_page = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+        let text_page = crate::widgets::page();
         text_page.append(&text_scroll);
         text_page.append(&row_box(&[queue_text.upcast_ref()]));
 
@@ -256,7 +286,7 @@ impl Widgets {
             Some(Icon::Reload),
             &command_label(CommandId::TestConnection),
         );
-        let send = button(icons, None, &command_label(CommandId::Send));
+        let send = button(icons, Some(Icon::Reload), &command_label(CommandId::Send));
         send.add_css_class("suggested-action");
         let cancel = button(icons, Some(Icon::Stop), &command_label(CommandId::Cancel));
         let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -268,7 +298,7 @@ impl Widgets {
             cancel.upcast_ref(),
         ]);
 
-        let body = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+        let body = gtk4::Box::new(gtk4::Orientation::Vertical, crate::widgets::GROUP);
         body.append(&grid);
         body.append(&tabs);
         body.append(&details_frame);

@@ -86,6 +86,8 @@ pub fn main() -> ExitCode {
         .chain(super::window_cases::CASES)
         .chain(super::theme_cases::CASES)
         .chain(super::layout_cases::CASES)
+        .chain(super::render_cases::CASES)
+        .chain(super::shot_cases::CASES)
         .chain(super::send_cases::CASES);
     for (name, case) in all {
         if filter.as_deref().is_some_and(|f| !name.contains(f)) {

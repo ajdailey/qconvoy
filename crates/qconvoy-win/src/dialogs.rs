@@ -83,6 +83,7 @@ fn choose(owner: Hwnd, kind: FileKind, pick: Pick, respond: Respond) {
 struct Prompt {
     d: Dialog,
     label: Hwnd,
+    prompt: String,
     field: Hwnd,
     cancel: Hwnd,
     ok: Hwnd,
@@ -101,18 +102,19 @@ impl Prompt {
         respond: Respond,
     ) -> Hwnd {
         let d = Dialog::new(owner, title, false, look);
-        let label = d.add(Kind::Text, 100, prompt);
+        let label = d.add(Kind::Paragraph, 100, prompt);
         let kind = if secret { Kind::Password } else { Kind::Edit };
         let field = d.add(kind, 101, initial);
         if secret {
             let l = labels::label(Control::Part(Part::KeyText));
             d.tips.set(field, l.hint);
         }
-        let cancel = d.add(Kind::Button, form::CANCEL, catalog::CANCEL);
         let ok = d.add(Kind::DefaultButton, form::OK, catalog::OK);
+        let cancel = d.add(Kind::Button, form::CANCEL, catalog::CANCEL);
         let p = Rc::new(Prompt {
             d,
             label,
+            prompt: prompt.to_string(),
             field,
             cancel,
             ok,
@@ -132,11 +134,14 @@ impl Prompt {
         self.d.lay(
             w,
             &[
-                (vec![(self.label, Width::Fill)], m.text.saturating_add(2)),
+                (
+                    vec![(self.label, Width::Fill)],
+                    self.d.wrapped(w, &self.prompt),
+                ),
                 (vec![(self.field, Width::Fill)], m.line),
                 (
                     self.d
-                        .buttons(&[(self.cancel, catalog::CANCEL), (self.ok, catalog::OK)]),
+                        .buttons(&[(self.ok, catalog::OK), (self.cancel, catalog::CANCEL)]),
                     m.line,
                 ),
             ],
@@ -192,26 +197,22 @@ struct Confirm {
 impl Confirm {
     fn open(owner: Hwnd, look: form::Look, title: &str, text: &str, respond: Respond) -> Hwnd {
         let d = Dialog::new(owner, title, false, look);
-        let label = d.add(Kind::Text, 100, text);
-        let no = d.add(Kind::Button, form::CANCEL, catalog::NO);
+        let label = d.add(Kind::Paragraph, 100, text);
         let yes = d.add(Kind::DefaultButton, form::OK, catalog::YES);
+        let no = d.add(Kind::Button, form::CANCEL, catalog::NO);
         let c = Rc::new(Confirm {
             d,
             respond: RefCell::new(Some(respond)),
         });
         c.d.route(c.clone());
         let w = c.d.width(64);
-        let lines = i32::try_from(text.len() / 60 + 1).unwrap_or(1).min(8);
         let m = c.d.m;
         let h = c.d.lay(
             w,
             &[
+                (vec![(label, Width::Fill)], c.d.wrapped(w, text)),
                 (
-                    vec![(label, Width::Fill)],
-                    m.text.saturating_mul(lines).saturating_add(4),
-                ),
-                (
-                    c.d.buttons(&[(no, catalog::NO), (yes, catalog::YES)]),
+                    c.d.buttons(&[(yes, catalog::YES), (no, catalog::NO)]),
                     m.line,
                 ),
             ],
@@ -264,7 +265,7 @@ struct ShowKey {
 /// Opens Show Key with `key`.
 pub fn show_key<C: FrameController>(frame: &Rc<Frame<C>>, key: Secret) {
     let d = Dialog::new(frame.owner(), catalog::SHOW_KEY_TITLE, false, frame.look());
-    let note = d.add(Kind::Text, 100, catalog::SHOW_KEY_TEXT);
+    let note = d.add(Kind::Paragraph, 100, catalog::SHOW_KEY_TEXT);
     let text = d.add(Kind::ReadOnly, 101, &key);
     drop(key);
     let copy = d.add(Kind::Button, 102, catalog::COPY_KEY);
@@ -278,7 +279,7 @@ pub fn show_key<C: FrameController>(frame: &Rc<Frame<C>>, key: Secret) {
         &[
             (
                 vec![(note, Width::Fill)],
-                m.text.saturating_mul(2).saturating_add(4),
+                s.d.wrapped(w, catalog::SHOW_KEY_TEXT),
             ),
             (vec![(text, Width::Fill)], m.line),
             (
@@ -332,7 +333,7 @@ pub fn text_window<C: FrameController>(frame: &Rc<Frame<C>>, title: &str, text: 
 /// Opens a text window over `owner`; returns its window.
 pub fn open_text(owner: Hwnd, look: form::Look, title: &str, text: &str) -> Hwnd {
     let d = Dialog::new(owner, title, true, look);
-    let body = d.add(Kind::Memo, 100, &crlf(text));
+    let body = d.add(Kind::Note, 100, &crlf(text));
     let copy = d.add(Kind::Button, 101, catalog::DIALOG_COPY);
     let close = d.add(Kind::DefaultButton, form::OK, catalog::CLOSE);
     let t = Rc::new(TextWindow {
@@ -343,7 +344,7 @@ pub fn open_text(owner: Hwnd, look: form::Look, title: &str, text: &str) -> Hwnd
     });
     t.d.route(t.clone());
     let w = t.d.width(110);
-    let h = t.d.m.text.saturating_mul(30);
+    let h = t.d.height(t.d.m.text.saturating_mul(30));
     t.layout(w, h);
     t.d.show(w, h, close);
     t.d.hwnd
@@ -352,10 +353,7 @@ pub fn open_text(owner: Hwnd, look: form::Look, title: &str, text: &str) -> Hwnd
 impl TextWindow {
     fn layout(&self, w: i32, h: i32) {
         let m = self.d.m;
-        let body = h
-            .saturating_sub(m.line)
-            .saturating_sub(m.pad.saturating_mul(2))
-            .saturating_sub(m.gap);
+        let body = self.d.body(h, 1);
         self.d.lay(
             w,
             &[

@@ -15,6 +15,33 @@ use qconvoy_app::keymap::{CommandId, Program};
 
 use crate::menus;
 
+/// Sizes `table`'s columns from a later main-loop turn, once its font is
+/// known: each column with a sample fits the wider of its title and the
+/// sample, plus padding; a column without one expands into the rest. Call
+/// again after a zoom.
+pub fn fit_columns_later(
+    table: &gtk4::ColumnView,
+    columns: &'static [(&'static str, &'static str)],
+) {
+    let table = table.downgrade();
+    glib::idle_add_local_once(move || {
+        let Some(table) = table.upgrade() else { return };
+        let list = table.columns();
+        for (i, (title, sample)) in (0u32..).zip(columns) {
+            let Some(column) = list.item(i).and_downcast::<gtk4::ColumnViewColumn>() else {
+                continue;
+            };
+            if sample.is_empty() {
+                column.set_expand(true);
+                continue;
+            }
+            let width = |text: &str| table.create_pango_layout(Some(text)).pixel_size().0;
+            // The cell's and the header's padding, both sides.
+            column.set_fixed_width(width(title).max(width(sample)).saturating_add(24));
+        }
+    });
+}
+
 /// Called with each new cell widget and its list item, for the Send
 /// table's row drag.
 pub type OnCell = Rc<dyn Fn(&gtk4::Widget, &gtk4::ListItem)>;

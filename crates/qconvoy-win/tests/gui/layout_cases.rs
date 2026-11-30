@@ -1,16 +1,18 @@
-//! Win32 cases of the row layout: in each button row of Receive and Send,
+//! Win32 cases of the row layout: in each form row of Receive and Send,
 //! one top and one height for fields, buttons and drop-down lists, the
 //! layout's gap between neighbors, square icon-only buttons, the buttons
-//! after the fields in one column, and an edit's text on the label's line,
-//! at 100 % zoom and at 150 %.
+//! after the fields in one column, the port separator, and an edit's text
+//! on the label's line, at 100 % zoom and at 150 %; the icon gap of a text
+//! button and the table header's name.
 
 use std::time::Duration;
 
-use qconvoy_win::sys::{Hwnd, Rect, controls};
+use qconvoy_app::catalog;
+use qconvoy_win::sys::{Hwnd, Rect, buttons, controls, gdi, theme};
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 2] = [
+pub const CASES: [(&str, fn()); 4] = [
     (
         "receive_rows_share_heights_gaps_and_columns",
         receive_rows_share_heights_gaps_and_columns,
@@ -19,13 +21,18 @@ pub const CASES: [(&str, fn()); 2] = [
         "send_rows_share_heights_gaps_and_columns",
         send_rows_share_heights_gaps_and_columns,
     ),
+    (
+        "text_buttons_keep_a_gap_after_the_icon",
+        text_buttons_keep_a_gap_after_the_icon,
+    ),
+    ("tables_name_their_header_row", tables_name_their_header_row),
 ];
 
 /// Pixels an edit's text may sit off its label's text: a rounding of the
 /// border at 150 %.
 const BASELINE: i32 = 2;
 
-fn rect(window: Hwnd, c: Hwnd) -> Rect {
+pub fn rect(window: Hwnd, c: Hwnd) -> Rect {
     c.rect_in(window)
 }
 
@@ -43,6 +50,33 @@ fn assert_row(window: Hwnd, row: &[Hwnd], line: i32, gap: i32, what: &str) {
             "{what}: gap after control {i}"
         );
     }
+}
+
+/// Asserts the `:` between an address field and its port field: a gap
+/// from each, its text centered on the row, and the port field named
+/// "Port".
+fn assert_separator(
+    win: Hwnd,
+    field: Hwnd,
+    colon: Hwnd,
+    port: Hwnd,
+    m: &qconvoy_win::layout::Metrics,
+    what: &str,
+) {
+    let (f, c, p) = (rect(win, field), rect(win, colon), rect(win, port));
+    assert_eq!(colon.text(), catalog::PORT_SEPARATOR, "{what}");
+    assert_eq!(c.x, f.x + f.w + m.gap, "{what}: a gap before the colon");
+    assert_eq!(p.x, c.x + c.w + m.gap, "{what}: a gap after the colon");
+    let (cy, py) = (c.y + c.h / 2, p.y + p.h / 2);
+    assert!(
+        (cy - py).abs() <= 1,
+        "{what}: colon centered at {cy}, port at {py}"
+    );
+    assert_eq!(
+        theme::accessible_name(port).as_deref(),
+        Some("Port"),
+        "{what}"
+    );
 }
 
 /// Asserts that `edit`'s text starts within [`BASELINE`] of `label`'s.
@@ -115,10 +149,29 @@ fn receive_rows_share_heights_gaps_and_columns() {
         for b in [w.browse_staging, w.browse_key, w.generate_key] {
             assert_eq!(rect(win, b).x, column, "Browse column {at}");
         }
+        let field_edge = rect(win, w.key).x + rect(win, w.key).w;
         assert_eq!(
             rect(win, w.landing).x + rect(win, w.landing).w,
-            rect(win, w.key).x + rect(win, w.key).w,
+            field_edge,
             "fields end at one edge {at}"
+        );
+        assert_eq!(
+            rect(win, w.port).x + rect(win, w.port).w,
+            field_edge,
+            "the port field ends the field column {at}"
+        );
+        assert_eq!(
+            rect(win, w.at_startup).x,
+            column,
+            "Receive at Startup starts the Browse column {at}"
+        );
+        assert_separator(
+            win,
+            w.bind,
+            w.labels[2].0,
+            w.port,
+            &m,
+            &format!("receive {at}"),
         );
         let (min_w, _) = w.min_size(frame);
         let one_row = rect(win, w.receive).y == rect(win, w.remove).y;
@@ -184,12 +237,26 @@ fn send_rows_share_heights_gaps_and_columns() {
             rect(win, frame.fingerprint).y,
             "sessions on the fingerprint row {at}"
         );
+        assert_row(win, &[w.key, w.browse], m.line, m.gap, &format!("key {at}"));
         assert_row(
             win,
-            &[w.key, w.browse, w.show_key, w.enter_key],
+            &[w.sessions, w.show_key, w.enter_key],
             m.line,
             m.gap,
-            &format!("key {at}"),
+            &format!("fingerprint {at}"),
+        );
+        assert_eq!(
+            rect(win, w.show_key).x,
+            rect(win, w.browse).x,
+            "Show Key starts the Browse column {at}"
+        );
+        assert_separator(
+            win,
+            w.host,
+            w.labels[2].0,
+            w.port,
+            &m,
+            &format!("send {at}"),
         );
         assert_row(
             win,
@@ -210,11 +277,45 @@ fn send_rows_share_heights_gaps_and_columns() {
             rect(win, w.send).y,
             "Test Connection on the action row {at}"
         );
+        let field_edge = rect(win, w.key).x + rect(win, w.key).w;
         assert_eq!(
-            rect(win, w.host).x + rect(win, w.host).w,
-            rect(win, w.key).x + rect(win, w.key).w,
-            "fields end at one edge {at}"
+            rect(win, frame.profiles).x + rect(win, frame.profiles).w,
+            field_edge,
+            "the profile switcher ends the field column {at}"
         );
+        for (field, what) in [(w.port, "port"), (w.sessions, "sessions")] {
+            assert_eq!(
+                rect(win, field).x + rect(win, field).w,
+                field_edge,
+                "the {what} field ends the field column {at}"
+            );
+        }
         assert_baseline(win, w.labels[1].0, w.host, &format!("host {at}"));
     }
+}
+
+fn text_buttons_keep_a_gap_after_the_icon() {
+    let f = fixture("layout-icons");
+    let w = &f.app.w;
+    let side = gdi::small_icon(f.app.frame.window.dpi());
+    let (iw, ih) = buttons::button_icon_size(w.browse_landing).expect("Browse has an icon");
+    assert_eq!(
+        (iw, ih),
+        (side + side / 2, side),
+        "Browse icon with its gap"
+    );
+    let (rw, rh) = buttons::button_icon_size(w.staging_reset).expect("the clear icon");
+    assert_eq!((rw, rh), (side, side), "an icon-only button has no gap");
+}
+
+fn tables_name_their_header_row() {
+    let f = fixture("layout-header");
+    let log = qconvoy_app::labels::label(qconvoy_app::labels::Control::Part(
+        qconvoy_app::labels::Part::ReceivedLog,
+    ))
+    .name;
+    assert_eq!(
+        theme::accessible_name(controls::header(f.app.w.table)).as_deref(),
+        Some(catalog::column_headers(log).as_str())
+    );
 }

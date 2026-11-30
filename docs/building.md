@@ -85,7 +85,9 @@ both programs exit 1 with a message.
 
 The Win32 tests (`crates/qconvoy-win/tests/gui.rs`) build hidden windows on the
 test's main thread and run on the Windows runners of the `test` and `coverage`
-jobs; this Linux host cannot run them. Clippy for the Windows targets runs on
+jobs; this Linux host cannot run them. With `QCONVOY_SHOTS` naming a
+directory, the layout case writes a BMP of every window and dialog there; the
+`test` job sets it. Clippy for the Windows targets runs on
 Linux with the cross toolchain's C compiler for `ring`:
 
 ```sh

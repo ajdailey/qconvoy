@@ -79,7 +79,7 @@ pub fn command_palette<C: FrameController>(
     p.d.route(p.clone());
     p.refilter();
     let w = p.d.width(70);
-    let h = p.d.m.text.saturating_mul(30);
+    let h = p.d.height(p.d.m.text.saturating_mul(30));
     p.layout(w, h);
     p.d.show(w, h, filter);
     frame.opened(p.d.hwnd);
@@ -88,6 +88,8 @@ pub fn command_palette<C: FrameController>(
 impl Palette {
     fn layout(&self, w: i32, h: i32) {
         let m = self.d.m;
+        // The label names the field for a screen reader; the cue shows it.
+        self.label.place(crate::sys::Rect::default());
         let table = h
             .saturating_sub(m.line)
             .saturating_sub(m.pad.saturating_mul(2))
@@ -95,10 +97,7 @@ impl Palette {
         self.d.lay(
             w,
             &[
-                (
-                    vec![(self.label, Width::Fixed(0)), (self.filter, Width::Fill)],
-                    m.line,
-                ),
+                (vec![(self.filter, Width::Fill)], m.line),
                 (vec![(self.table, Width::Fill)], table),
             ],
         );

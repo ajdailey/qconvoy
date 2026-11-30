@@ -61,6 +61,8 @@ impl WindowView for GtkReceiveView {
     fn set_zoom(&mut self, percent: u16) {
         if let Some(app) = self.app() {
             app.frame.theme.zoom(percent);
+            crate::widgets::square_later(&app.w.staging_reset);
+            crate::table::fit_columns_later(&app.w.table, &super::widgets::COLUMNS);
         }
     }
 
@@ -113,17 +115,7 @@ impl ReceiveView for GtkReceiveView {
             .default_staging()
             .map(|p| catalog::staging_default(&p.to_string_lossy()));
         w.staging.set_placeholder_text(default.as_deref());
-        w.staging.set_icon_activatable(
-            gtk4::EntryIconPosition::Secondary,
-            fields.staging_dir.is_some(),
-        );
-        w.staging.set_icon_from_icon_name(
-            gtk4::EntryIconPosition::Secondary,
-            fields
-                .staging_dir
-                .is_some()
-                .then_some("edit-clear-symbolic"),
-        );
+        reset_state(w);
         set_text(&w.key, &path_text(fields.key_file.as_deref()));
     }
 
@@ -163,5 +155,19 @@ impl ReceiveView for GtkReceiveView {
                 *enabled,
             );
         }
+        reset_state(&app.w);
     }
+}
+
+/// Enables the staging clear button while a staging folder is chosen and
+/// the field is enabled; its tooltip says which.
+fn reset_state(w: &super::widgets::Widgets) {
+    let chosen = !w.staging.text().is_empty();
+    w.staging_reset
+        .set_sensitive(chosen && w.staging.is_sensitive());
+    w.staging_reset.set_tooltip_text(Some(if chosen {
+        catalog::STAGING_RESET_HINT
+    } else {
+        catalog::STAGING_RESET_DEFAULT
+    }));
 }

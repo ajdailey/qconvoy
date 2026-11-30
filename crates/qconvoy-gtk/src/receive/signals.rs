@@ -82,7 +82,7 @@ pub fn connect(app: &Rc<App>) {
     f.warning.connect_clicked(move |_| show_log());
 
     let weak = Rc::downgrade(app);
-    w.staging.connect_icon_release(move |_, _| {
+    w.staging_reset.connect_clicked(move |_| {
         if let Some(app) = weak.upgrade() {
             reset_staging(&app);
         }
@@ -119,7 +119,14 @@ pub fn connect(app: &Rc<App>) {
         &w.context,
         Rc::clone(&f.run),
     );
-    for field in [&w.bind, &w.port, &w.landing, &w.staging, &w.key] {
+    for field in [
+        &w.bind,
+        &w.port,
+        &w.landing,
+        &w.staging,
+        &w.key,
+        &f.fingerprint,
+    ] {
         fieldmenu::bind(field);
     }
 }

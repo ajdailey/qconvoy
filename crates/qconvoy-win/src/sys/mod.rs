@@ -2,6 +2,7 @@
 //! `unsafe`, each block with a `// SAFETY:` comment. The rest of the crate
 //! calls the safe functions here.
 
+pub mod buttons;
 pub mod controls;
 pub mod dark;
 pub mod droptarget;
@@ -12,6 +13,7 @@ pub mod menubar;
 mod msgloop;
 mod notify;
 pub mod process;
+pub mod query;
 pub mod rows;
 pub mod shell;
 pub mod svg;

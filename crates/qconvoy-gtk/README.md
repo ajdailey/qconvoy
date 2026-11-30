@@ -148,6 +148,29 @@ disabled entry its reason as description and the disabled state; the state
 is set from the next main-loop turn, since setting it during the bind fails
 GTK 4.14 assertions and ends the process (measured).
 
+## Layout
+
+The windows follow the "Layout rules" of the layout sketches: `widgets::UNIT`
+(6 px) between controls and rows, `widgets::GROUP` (12 px) between groups and
+as the window and dialog margins. The form rows are a `Grid`: labels
+right-aligned in column 0, fields in column 1 ending at one edge, the Browse
+buttons starting column 2. The port field shares its address field's cell
+after a `:` (`widgets::port_separator`), carrying the name "Port" and a
+"Port" placeholder; Sessions shares the fingerprint's cell with its label;
+both end at the cell's edge. Receive at Startup and Send's Show Key and
+Enter Key start column 2. The fingerprint is a read-only `Entry`, so Tab
+reaches it and its text can be selected and copied. A vertical `SizeGroup` gives every field,
+drop-down and button of the form one height at every zoom, and
+`widgets::square_later` makes the staging clear button as wide as that
+height once it is allocated and after each zoom. Receive's log row is a
+`FlowBox` (`widgets::wrap_row`) of two groups, the log buttons and Receive
+with Stop: in a window narrower than both, Receive and Stop wrap to a row of
+their own, right-aligned. Each table keeps at least `widgets::TABLE_MIN` of
+height; `table::fit_columns_later` gives each column but the name column the
+width of its title or its `catalog::SAMPLE_*` cell, after the first frame and
+after each zoom. Dialog button rows put the default button last (Cancel OK, No Yes),
+per GNOME.
+
 ## Send table row drag
 
 Each cell of the Send table has a `GtkDragSource`. A drag from a selected row
@@ -168,8 +191,8 @@ The Received log is a `ColumnView` over the controller's rows in id order, so
 a removal finds its rows by binary search; Select All on a full log (10,000
 rows) reaches the controller with no watchdog stall (measured). Landing times
 are formatted by `GlibTime` in local time. The staging field shows the
-default beside the landing folder as placeholder text; its clear icon,
-Delete or Backspace return a chosen folder to that default. The two keys are
+default beside the landing folder as placeholder text; the square clear
+button after it, Delete or Backspace return a chosen folder to that default. The two keys are
 shortcuts in the capture phase, since the field's text child takes them
 first.
 
@@ -296,6 +319,7 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `every_command_has_a_handler_in_both_programs` | Every keymap command of each program has its action; every command the frame runs opens its window or status line |
 | `the_ordered_quit_leaves_no_worker` | Quit closes cleanly, hides the window, ends every QConvoy worker thread and is idempotent |
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |
+| `receive_rows_share_heights_columns_and_wrap`, `send_rows_share_heights_columns` | At 100 % and 150 % zoom, at 1100 by 760 and at the least size: each form row one top and height, the clear button square and ending the field column, the Browse buttons in one column, the fields ending at one edge, Port above Sessions, Receive and Stop one width with Stop at the right and on their own row exactly when the row is narrower than both groups, every control inside the window, each table at least `TABLE_MIN` high |
 
 The key cases call the bound shortcut's action and no case runs a real drag
 between processes; `scripts/gui-check/run.sh` checks key delivery, drag and

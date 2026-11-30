@@ -173,6 +173,8 @@ pub struct Frame<C: FrameController> {
     pub on_rebuild: RefCell<Option<Rc<dyn Fn()>>>,
     /// Every control a font or theme change reaches.
     pub controls: RefCell<Vec<Hwnd>>,
+    /// The headings among them, which take the bold font.
+    pub headings: RefCell<Vec<Hwnd>>,
     /// The open dialogs.
     pub dialogs: RefCell<Vec<Hwnd>>,
     /// The open Manage Profiles dialog.
@@ -228,6 +230,11 @@ impl<C: FrameController> Frame<C> {
         let status = controls::create(window, Kind::Text, ids::STATUS, "");
         let warning = controls::create(window, Kind::Button, ids::WARNING, catalog::NEW_WARNING);
         warning.show(false);
+        // The window font, as `Frame::add` gives every later control: a
+        // control left on the system font draws its text large and bold.
+        for c in [profiles, fingerprint, status, warning] {
+            controls::set_font(c, &ui.font);
+        }
         let tips = Tips::new(window);
         let frame = Rc::new(Frame {
             program,
@@ -245,6 +252,7 @@ impl<C: FrameController> Frame<C> {
             run: RefCell::new(None),
             on_rebuild: RefCell::new(None),
             controls: RefCell::new(vec![profiles, fingerprint, status, warning]),
+            headings: RefCell::new(Vec::new()),
             dialogs: RefCell::new(Vec::new()),
             manage: RefCell::new(None),
             log_window: RefCell::new(None),
@@ -284,6 +292,15 @@ impl<C: FrameController> Frame<C> {
         }
         frame.tips.set(warning, catalog::NEW_WARNING_HINT);
         frame
+    }
+
+    /// Adds a heading label in the bold window font, as GTK's `heading`
+    /// style draws it.
+    pub fn add_heading(&self, id: u16, text: &str) -> Hwnd {
+        let c = self.add(Kind::Label, id, text);
+        controls::set_font(c, &self.ui.borrow().bold);
+        self.headings.borrow_mut().push(c);
+        c
     }
 
     /// Adds a program control in the window font; an edit is subclassed for
@@ -368,8 +385,11 @@ impl<C: FrameController> Frame<C> {
         loop {
             let next = self.deferred.borrow_mut().pop_front();
             let Some((label, task)) = next else { return };
-            // A chooser runs its own modal loop; it is not a UI task.
+            // A chooser runs its own modal loop; it is not a UI task, and
+            // the probe waits for it.
             if label == "chooser" {
+                let probe = self.probe.borrow().clone();
+                let _modal = probe.as_ref().map(|p| p.modal());
                 task();
             } else {
                 self.shell.run(label, task);

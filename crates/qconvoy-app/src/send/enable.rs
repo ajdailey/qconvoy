@@ -166,7 +166,8 @@ impl<V: SendView> SendController<V> {
         }
     }
 
-    pub(super) fn controls(&self) -> Vec<(SendControl, Enabled)> {
+    /// Every control's enabled state, as the view renders it.
+    pub fn controls(&self) -> Vec<(SendControl, Enabled)> {
         let facts = self.facts();
         SendControl::ALL
             .iter()

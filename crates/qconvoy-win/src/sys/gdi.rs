@@ -70,6 +70,84 @@ pub fn measure(hwnd: Hwnd, font: &Font, text: &str) -> (i32, i32) {
     (size.cx, size.cy)
 }
 
+/// The height of `text` in `font` word-wrapped to `width` px, as a static
+/// label draws it.
+pub fn measure_wrapped(hwnd: Hwnd, font: &Font, text: &str, width: i32) -> i32 {
+    let mut wide: Vec<u16> = text.encode_utf16().collect();
+    let mut r = RECT {
+        right: width.max(1),
+        ..Default::default()
+    };
+    // SAFETY: the DC is released below; the font outlives the selection;
+    // DT_CALCRECT only measures, writing the rectangle.
+    unsafe {
+        let dc = GetDC(Some(hwnd.raw()));
+        let old = SelectObject(dc, font.0.into());
+        let _ = DrawTextW(
+            dc,
+            &mut wide,
+            &mut r,
+            DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EXPANDTABS,
+        );
+        SelectObject(dc, old);
+        ReleaseDC(Some(hwnd.raw()), dc);
+    }
+    r.bottom.saturating_sub(r.top)
+}
+
+/// A window painted with its frame and children by `WM_PRINT` into a
+/// memory bitmap, shown or not: width, height and BGRA rows top down.
+/// `None` when the window is empty or the bitmap fails.
+pub fn print_window(hwnd: Hwnd) -> Option<(i32, i32, Vec<u8>)> {
+    let r = hwnd.window_rect();
+    if r.w <= 0 || r.h <= 0 {
+        return None;
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap_or(0),
+            biWidth: r.w,
+            biHeight: r.h.saturating_neg(),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let len = usize::try_from(r.w)
+        .ok()?
+        .checked_mul(usize::try_from(r.h).ok()?)?
+        .checked_mul(4)?;
+    let mut bits: *mut c_void = std::ptr::null_mut();
+    // SAFETY: the DIB section is w by h 32-bit pixels, written by the window
+    // during the send and copied out before the DC and bitmap are deleted.
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let bitmap = match CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
+            Ok(b) if !bits.is_null() => b,
+            other => {
+                if let Ok(b) = other {
+                    let _ = DeleteObject(b.into());
+                }
+                let _ = DeleteDC(dc);
+                return None;
+            }
+        };
+        let old = SelectObject(dc, bitmap.into());
+        hwnd.send(
+            WM_PRINT,
+            dc.0 as usize,
+            (PRF_NONCLIENT | PRF_CLIENT | PRF_CHILDREN | PRF_ERASEBKGND) as isize,
+        );
+        let out = std::slice::from_raw_parts(bits.cast::<u8>(), len).to_vec();
+        SelectObject(dc, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(dc);
+        Some((r.w, r.h, out))
+    }
+}
+
 /// A solid brush.
 pub struct Brush(HBRUSH);
 
@@ -143,6 +221,35 @@ pub fn edge(dpi: u32) -> i32 {
     unsafe { GetSystemMetricsForDpi(SM_CYEDGE, dpi) }.max(1)
 }
 
+/// The width of a vertical scroll bar at `dpi`.
+pub fn scroll_width(dpi: u32) -> i32 {
+    // SAFETY: plain call.
+    unsafe { GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) }.max(1)
+}
+
+/// The mean luminance, 0 to 1, of `control`'s vertical scroll bar track
+/// (its middle third, inside the border), as `WM_PRINT` paints it; `None`
+/// without pixels.
+pub fn scroll_bar_luminance(control: Hwnd) -> Option<f64> {
+    let (w, h, bgra) = print_window(control)?;
+    let cx = scroll_width(control.dpi());
+    let (x0, x1) = (w.saturating_sub(cx).saturating_sub(1), w.saturating_sub(4));
+    let (y0, y1) = (h / 3, h.saturating_mul(2) / 3);
+    let (mut sum, mut n) = (0f64, 0f64);
+    for y in y0.max(0)..y1.min(h) {
+        for x in x0.max(0)..x1.min(w) {
+            let i = usize::try_from(y.saturating_mul(w).saturating_add(x))
+                .ok()?
+                .saturating_mul(4);
+            let p = bgra.get(i..i.saturating_add(3))?;
+            sum += (0.0722 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.2126 * f64::from(p[2]))
+                / 255.0;
+            n += 1.0;
+        }
+    }
+    (n > 0.0).then(|| sum / n)
+}
+
 /// The small icon size (16 px at 96 DPI) at `dpi`.
 pub fn small_icon(dpi: u32) -> i32 {
     // SAFETY: plain call.
@@ -187,10 +294,16 @@ impl Pixels {
 }
 
 fn dib(px: &Pixels) -> Option<HBITMAP> {
+    dib_wide(px, px.side)
+}
+
+/// A DIB `width` px wide holding `px` at its left; the rest is transparent.
+fn dib_wide(px: &Pixels, width: i32) -> Option<HBITMAP> {
+    let width = width.max(px.side);
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap_or(0),
-            biWidth: px.side,
+            biWidth: width,
             biHeight: px.side.saturating_neg(),
             biPlanes: 1,
             biBitCount: 32,
@@ -199,20 +312,26 @@ fn dib(px: &Pixels) -> Option<HBITMAP> {
         },
         ..Default::default()
     };
+    let side = usize::try_from(px.side).unwrap_or(0);
+    let stride = usize::try_from(width).unwrap_or(0).saturating_mul(4);
+    let row = side.saturating_mul(4);
+    if px.bgra.len() != row.saturating_mul(side) {
+        return None;
+    }
     let mut bits: *mut c_void = std::ptr::null_mut();
-    // SAFETY: the DIB section is sized from the header; the copy writes
-    // exactly side * side * 4 bytes.
+    // SAFETY: the DIB section is `stride * side` bytes from the header; each
+    // copy writes one source row of `row <= stride` bytes inside its row.
     unsafe {
         let bmp = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-        let len = usize::try_from(px.side)
-            .unwrap_or(0)
-            .pow(2)
-            .saturating_mul(4);
-        if bits.is_null() || px.bgra.len() != len {
+        if bits.is_null() {
             let _ = DeleteObject(bmp.into());
             return None;
         }
-        std::ptr::copy_nonoverlapping(px.bgra.as_ptr(), bits.cast::<u8>(), len);
+        let out = bits.cast::<u8>();
+        std::ptr::write_bytes(out, 0, stride.saturating_mul(side));
+        for (y, src) in px.bgra.chunks_exact(row).enumerate() {
+            std::ptr::copy_nonoverlapping(src.as_ptr(), out.add(y.saturating_mul(stride)), row);
+        }
         Some(bmp)
     }
 }
@@ -244,11 +363,18 @@ pub struct Icon(HICON);
 impl Icon {
     /// The icon of `px`.
     pub fn new(px: &Pixels) -> Option<Icon> {
-        let color = dib(px)?;
+        Icon::padded(px, 0)
+    }
+
+    /// The icon of `px` with `right` transparent pixels after it, which a
+    /// button draws between the icon and its text.
+    pub fn padded(px: &Pixels, right: i32) -> Option<Icon> {
+        let width = px.side.saturating_add(right.max(0));
+        let color = dib_wide(px, width)?;
         // SAFETY: the mask is a monochrome bitmap of the same size; both
         // bitmaps are copied into the icon and deleted after.
         unsafe {
-            let mask = CreateBitmap(px.side, px.side, 1, 1, None);
+            let mask = CreateBitmap(width, px.side, 1, 1, None);
             let info = ICONINFO {
                 fIcon: true.into(),
                 hbmMask: mask,

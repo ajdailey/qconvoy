@@ -9,6 +9,7 @@ use std::rc::{Rc, Weak};
 use crate::layout::{self, Metrics, Width};
 use crate::sys::controls::{self, Kind, Tips};
 use crate::sys::gdi::Font;
+use crate::sys::query;
 use crate::sys::window::{self, ColorKind, Event};
 use crate::sys::{Handler, Hwnd};
 use crate::theme::{self, Current};
@@ -131,19 +132,47 @@ impl Dialog {
     }
 
     /// Places `rows` top down in a band `w` wide at the margin, each row
-    /// `(controls, height)`; returns the content height with margins.
+    /// `(controls, height)`; returns the content height with margins. A
+    /// row with a spacer (the button row of [`Dialog::buttons`]) sits two
+    /// gaps below the row before it; in a row one line high, a label is
+    /// centered on the line and a drop-down list takes the line's height.
     pub fn lay(&self, w: i32, rows: &[(Vec<(Hwnd, Width)>, i32)]) -> i32 {
         let m = &self.m;
         let mut y = m.pad;
         let inner = w.saturating_sub(m.pad.saturating_mul(2));
         for (items, h) in rows {
-            layout::row(items, m.pad, y, inner, *h, m.gap);
+            if items.iter().any(|(c, _)| c.is_none()) {
+                y = y.saturating_add(m.gap);
+            }
+            let placed = layout::row(items, m.pad, y, inner, *h, m.gap);
+            if *h == m.line {
+                for ((c, _), r) in items.iter().zip(placed) {
+                    if c.is_none() {
+                        continue;
+                    }
+                    if query::is_label(*c) {
+                        layout::label(*c, r.x, r.y, r.w, m);
+                    } else if query::is_combo(*c) {
+                        controls::set_combo_height(*c, m.line);
+                    }
+                }
+            }
             y = y.saturating_add(*h).saturating_add(m.gap);
         }
         y.saturating_add(m.pad).saturating_sub(m.gap)
     }
 
-    /// A right-aligned row of `buttons`, each sized to its text.
+    /// The height `lay` gives a body row in a dialog `h` high whose other
+    /// rows are `lines` rows one line high, the last a button row.
+    pub fn body(&self, h: i32, lines: i32) -> i32 {
+        let m = &self.m;
+        h.saturating_sub(m.line.saturating_mul(lines))
+            .saturating_sub(m.pad.saturating_mul(2))
+            .saturating_sub(m.gap.saturating_mul(lines.saturating_add(1)))
+    }
+
+    /// A right-aligned row of `buttons`, each sized to its text: the
+    /// dialog's button row, affirmative button first.
     pub fn buttons(&self, buttons: &[(Hwnd, &str)]) -> Vec<(Hwnd, Width)> {
         let mut row = vec![(Hwnd::NONE, Width::Fill)];
         for (b, text) in buttons {
@@ -155,9 +184,35 @@ impl Dialog {
         row
     }
 
-    /// The width of a dialog `chars` average characters wide.
+    /// The height of `text` wrapped in a dialog `w` wide, at least one
+    /// text line.
+    pub fn wrapped(&self, w: i32, text: &str) -> i32 {
+        let inner = w.saturating_sub(self.m.pad.saturating_mul(2));
+        crate::sys::gdi::measure_wrapped(self.hwnd, &self.font, text, inner)
+            .max(self.m.text)
+            .saturating_add(2)
+    }
+
+    /// The client width of a dialog `chars` average characters wide, at
+    /// most what fits the monitor's work area, so the layout is made for the
+    /// width the dialog shows.
     pub fn width(&self, chars: i32) -> i32 {
-        self.m.text.saturating_mul(chars) / 2
+        let frame = self
+            .hwnd
+            .window_rect()
+            .w
+            .saturating_sub(self.hwnd.client_size().0);
+        (self.m.text.saturating_mul(chars) / 2).min(self.hwnd.work_area().w.saturating_sub(frame))
+    }
+
+    /// `h` as a client height, at most what fits the monitor's work area.
+    pub fn height(&self, h: i32) -> i32 {
+        let frame = self
+            .hwnd
+            .window_rect()
+            .h
+            .saturating_sub(self.hwnd.client_size().1);
+        h.min(self.hwnd.work_area().h.saturating_sub(frame))
     }
 
     /// The field context menu of an edit in the dialog.

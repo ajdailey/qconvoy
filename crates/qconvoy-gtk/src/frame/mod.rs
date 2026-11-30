@@ -101,7 +101,7 @@ pub struct Frame<C: FrameController> {
     /// The switcher's names.
     pub profile_names: gtk4::StringList,
     /// The key fingerprint.
-    pub fingerprint: gtk4::Label,
+    pub fingerprint: gtk4::Entry,
     /// The window actions.
     pub actions: Actions,
     /// The inked UI icons.

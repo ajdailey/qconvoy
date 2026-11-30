@@ -35,12 +35,12 @@ thread_local! {
     };
 }
 
-struct Fixture {
+pub struct Fixture {
     dir: TempDir,
-    app: Rc<App>,
+    pub app: Rc<App>,
 }
 
-fn fixture(tag: &str) -> Fixture {
+pub fn fixture(tag: &str) -> Fixture {
     fixture_with(tag, |_| {})
 }
 

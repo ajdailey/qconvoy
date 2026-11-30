@@ -13,7 +13,7 @@ use qconvoy_win::sys::{Hwnd, dark, menubar, theme};
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 4] = [
+pub const CASES: [(&str, fn()); 5] = [
     (
         "a_live_switch_restyles_both_programs_and_a_dialog",
         a_live_switch_restyles_both_programs_and_a_dialog,
@@ -29,6 +29,10 @@ pub const CASES: [(&str, fn()); 4] = [
     (
         "the_menu_bar_follows_every_switch",
         the_menu_bar_follows_every_switch,
+    ),
+    (
+        "scroll_bars_follow_every_switch",
+        scroll_bars_follow_every_switch,
     ),
 ];
 
@@ -305,4 +309,69 @@ fn the_menu_bar_follows_every_switch() {
         }
     }
     println!("  {screen} of 32 bar reads from the screen; every step printed");
+}
+
+/// Asserts that every control in `list` shows a scroll bar on the `dark`
+/// side.
+fn assert_scroll_bars(list: &[(Hwnd, &str)], dark: bool, step: &str) {
+    for (c, what) in list {
+        let l = qconvoy_win::sys::gdi::scroll_bar_luminance(*c)
+            .unwrap_or_else(|| panic!("{what} {step}: no pixels"));
+        println!("  {what} {step}: scroll bar {l:.2}");
+        if dark {
+            assert!(
+                l < DARK_MAX,
+                "{what} {step}: scroll bar reads {l:.2}, not dark"
+            );
+        } else {
+            assert!(
+                l > LIGHT_MIN,
+                "{what} {step}: scroll bar reads {l:.2}, not light"
+            );
+        }
+    }
+}
+
+fn scroll_bars_follow_every_switch() {
+    for start in [Theme::Dark, Theme::Light] {
+        let r = fixture_with("scroll-receive", start);
+        let s = send_fixture_with("scroll-send", start);
+        for n in 0..60 {
+            r.app.frame.post(landed(r.dir.path(), n));
+        }
+        let one = send_rows(s.dir.path(), &["scroll.txt"]).pop().unwrap();
+        s.app.frame.shell.with("test-add", |c| {
+            c.handle(qconvoy_app::send::SendMsg::Added {
+                seq: None,
+                at: None,
+                rows: vec![one; 60],
+                errors: Vec::new(),
+            });
+        });
+        s.app.w.text.set_text(&"line\r\n".repeat(200));
+        pump(Duration::from_millis(100));
+        let shortcuts = open_dialog(&s.app.frame.dialogs, || {
+            s.app.run_command(CommandId::KeyboardShortcuts);
+        });
+        let list = [
+            (r.app.w.table, "Received log"),
+            (s.app.w.table, "Send table"),
+            (s.app.w.text, "Text tab"),
+            (child_of(shortcuts, "SysListView32"), "Keyboard Shortcuts"),
+        ];
+        let at = format!("from a {start:?} start");
+        assert_scroll_bars(&list, start == Theme::Dark, &at);
+        for (id, dark) in [
+            (CommandId::ThemeDark, true),
+            (CommandId::ThemeLight, false),
+            (CommandId::ThemeDark, true),
+        ] {
+            r.app.run_command(id);
+            s.app.run_command(id);
+            pump(Duration::from_millis(50));
+            assert_scroll_bars(&list, dark, &format!("{at} after {id:?}"));
+        }
+        shortcuts.post_close();
+        pump(Duration::from_millis(20));
+    }
 }

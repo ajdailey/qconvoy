@@ -156,6 +156,7 @@ impl SendView for WinSendView {
     fn set_details(&mut self, text: &str) {
         if let Some(app) = self.app() {
             set_text(app.w.details, &text.replace('\n', "\r\n"));
+            controls::fit_scroll_bar(app.w.details);
         }
     }
 

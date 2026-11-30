@@ -16,8 +16,8 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, OBJID_CLIENT, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowPos,
+    CHILDID_SELF, OBJID_CLIENT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPos, WS_HSCROLL, WS_VSCROLL,
 };
 use windows::core::{BSTR, HSTRING, PCWSTR, w};
 
@@ -75,7 +75,9 @@ pub enum ControlTheme {
     DarkItems,
 }
 
-/// Sets the visual theme of `control`.
+/// Sets the visual theme of `control` and its dark-mode allowance, which
+/// turns its scroll bars; one showing a scroll bar also redraws its frame,
+/// where the scroll bars draw.
 pub fn set_control_theme(control: Hwnd, theme: ControlTheme) {
     let name: PCWSTR = match theme {
         ControlTheme::Light => PCWSTR::null(),
@@ -84,8 +86,59 @@ pub fn set_control_theme(control: Hwnd, theme: ControlTheme) {
         ControlTheme::DarkItems => w!("DarkMode_ItemsView"),
     };
     let raw: HWND = control.raw();
+    allow_dark(control, theme != ControlTheme::Light);
+    let scrolls = control.style() & (WS_VSCROLL.0 | WS_HSCROLL.0) != 0;
     // SAFETY: static strings; a null name restores the default theme.
     let _ = unsafe { SetWindowTheme(raw, name, PCWSTR::null()) };
+    if scrolls {
+        // SAFETY: plain handle call; the window keeps its place and size.
+        let _ = unsafe {
+            SetWindowPos(
+                raw,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+        };
+    }
+}
+
+/// The first Windows build with `AllowDarkModeForWindow` at uxtheme
+/// ordinal 133.
+const ALLOW_DARK_BUILD: u32 = 17763;
+
+/// Undocumented: uxtheme's `AllowDarkModeForWindow` (ordinal 133, Windows
+/// 10 1809 and later), loaded from System32 by ordinal. With it, a dark
+/// control theme also turns the window's scroll bars dark; without it
+/// (an older build or a missing ordinal) they stay light and nothing else
+/// changes.
+fn allow_dark(control: Hwnd, dark: bool) {
+    thread_local!(static ALLOW: Option<unsafe extern "system" fn(HWND, i32) -> i32> = {
+        let build = os_version()
+            .rsplit('.')
+            .next()
+            .and_then(|b| b.parse::<u32>().ok())
+            .unwrap_or(0);
+        (build >= ALLOW_DARK_BUILD)
+            .then(|| super::menubar::uxtheme(133))
+            .flatten()
+            // SAFETY: ordinal 133's signature on Windows 10 1809 and later:
+            // `BOOL AllowDarkModeForWindow(HWND, BOOL)`.
+            .map(|f| unsafe {
+                std::mem::transmute::<
+                    unsafe extern "system" fn() -> isize,
+                    unsafe extern "system" fn(HWND, i32) -> i32,
+                >(f)
+            })
+    });
+    if let Some(allow) = ALLOW.with(|a| *a) {
+        // SAFETY: a live window handle of this thread; the call only sets
+        // a window property.
+        unsafe { allow(control.raw(), i32::from(dark)) };
+    }
 }
 
 fn read_dword(

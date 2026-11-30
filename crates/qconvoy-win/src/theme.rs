@@ -4,9 +4,10 @@
 //!
 //! Dark sets the dark title bar through `DwmSetWindowAttribute` with a
 //! frame redraw, the system's dark control themes where Windows has one
-//! (`DarkMode_Explorer` for buttons, lists, scroll bars and tooltips,
-//! `DarkMode_CFD` for edits and combo boxes, `DarkMode_ItemsView` for list
-//! headers), list view colors, the window, label and field colors through
+//! (`DarkMode_Explorer` for buttons, lists, multi-line edits and tooltips,
+//! `DarkMode_CFD` for single-line edits and combo boxes,
+//! `DarkMode_ItemsView` for list headers) with each control's dark-mode
+//! allowance for its scroll bars, list view colors, the window, label and field colors through
 //! `WM_CTLCOLOR*`, the header text through its custom draw and a painted
 //! tab strip, and `sys::menubar`'s menu bar and pop-up menu side. Light
 //! sets every control's default theme again, which also clears a dark theme
@@ -23,13 +24,15 @@ use crate::sys::gdi::{self, Brush, SysColor};
 use crate::sys::menubar::{self, BarColors};
 use crate::sys::theme::{self, ControlTheme};
 use crate::sys::window::{ColorKind, Dc};
-use crate::sys::{Hwnd, controls};
+use crate::sys::{Hwnd, buttons, controls, query};
 
 const DARK_BG: u32 = 0x0020_2020;
 const DARK_FIELD: u32 = 0x002b_2b2b;
 const DARK_TEXT: u32 = 0x00e6_e6e6;
 const DARK_DIM: u32 = 0x00a0_a0a0;
 const DARK_LINE: u32 = 0x0055_5555;
+/// A disabled push button's text under Dark.
+const DARK_DISABLED: u32 = 0x0080_8080;
 
 static DARK_TABS: TabColors = TabColors {
     back: DARK_BG,
@@ -204,6 +207,7 @@ impl Current {
 pub fn apply(window: Hwnd, dark: bool) {
     menubar::set_bar_colors(window, dark.then_some(&DARK_BAR));
     theme::set_dark_title(window, dark);
+    buttons::set_disabled_text(window, dark.then_some(DARK_DISABLED));
     for child in window.children() {
         apply_control(child, dark);
     }
@@ -221,9 +225,14 @@ fn apply_control(control: Hwnd, dark: bool) {
     let class = control.class().to_ascii_lowercase();
     match class.as_str() {
         "button" => theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer)),
-        "edit" | "listbox" => {
-            theme::set_control_theme(control, pick(dark, ControlTheme::DarkFields))
+        // A multi-line edit and a list box scroll, and `DarkMode_CFD` has
+        // no dark scroll bar.
+        "edit" if query::multiline(control) => {
+            dark::set_edit_border(control, dark.then_some(DARK_LINE));
+            theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer));
         }
+        "listbox" => theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer)),
+        "edit" => theme::set_control_theme(control, pick(dark, ControlTheme::DarkFields)),
         "combobox" => {
             theme::set_control_theme(control, pick(dark, ControlTheme::DarkFields));
             let list = dark::combo_list(control);
@@ -231,6 +240,9 @@ fn apply_control(control: Hwnd, dark: bool) {
                 theme::set_control_theme(list, pick(dark, ControlTheme::DarkExplorer));
             }
         }
+        // `DarkMode_Explorer` gives the rows dark scroll bars and draws column
+        // separators in them; `DarkMode_ItemsView` draws no separators and
+        // leaves the scroll bars light (measured on the Windows runners).
         "syslistview32" => {
             theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer));
             theme::set_control_theme(

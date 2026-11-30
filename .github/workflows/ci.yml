@@ -117,9 +117,20 @@ jobs:
           QCONVOY_REPEAT_TARGET: ${{ inputs.repeat_target }}
           QCONVOY_REPEAT_TEST: ${{ inputs.repeat_test }}
         run: scripts/repeat-test.sh
-      # On Linux under xvfb-run, for the GTK display tests.
+      # On Linux under xvfb-run, for the GTK display tests. The Win32 layout
+      # case writes a BMP of every window and dialog to QCONVOY_SHOTS.
       - shell: bash
+        env:
+          QCONVOY_SHOTS: ${{ github.workspace }}/target/layout-shots
         run: scripts/test.sh
+      - name: Layout screenshots
+        if: runner.os == 'Windows' && always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: layout-shots-${{ matrix.os }}
+          path: target/layout-shots/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Slow tests
         shell: bash
         env:

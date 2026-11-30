@@ -154,7 +154,7 @@ pub struct Icons {
     menu_dark: bool,
     side: i32,
     menu: RefCell<HashMap<(Icon, bool), Bitmap>>,
-    buttons: RefCell<HashMap<Icon, HIcon>>,
+    buttons: RefCell<HashMap<(Icon, bool), HIcon>>,
 }
 
 impl Icons {
@@ -192,14 +192,26 @@ impl Icons {
         f(menu.get(&(icon, disabled)))
     }
 
-    /// Calls `f` with the button icon of `icon`.
+    /// Calls `f` with the icon of `icon` for a button with text: half the
+    /// icon's side of transparent space after it keeps the text off it.
     pub fn with_button<T>(&self, icon: Icon, f: impl FnOnce(Option<&HIcon>) -> T) -> T {
+        self.button_icon(icon, true, f)
+    }
+
+    /// Calls `f` with the icon of `icon` for an icon-only button.
+    pub fn with_icon_only<T>(&self, icon: Icon, f: impl FnOnce(Option<&HIcon>) -> T) -> T {
+        self.button_icon(icon, false, f)
+    }
+
+    fn button_icon<T>(&self, icon: Icon, text: bool, f: impl FnOnce(Option<&HIcon>) -> T) -> T {
         let mut buttons = self.buttons.borrow_mut();
-        if !buttons.contains_key(&icon)
-            && let Some(i) = pixels(icon, self.dark, self.side).and_then(|p| HIcon::new(&p))
+        let right = if text { self.side / 2 } else { 0 };
+        if !buttons.contains_key(&(icon, text))
+            && let Some(i) =
+                pixels(icon, self.dark, self.side).and_then(|p| HIcon::padded(&p, right))
         {
-            buttons.insert(icon, i);
+            buttons.insert((icon, text), i);
         }
-        f(buttons.get(&icon))
+        f(buttons.get(&(icon, text)))
     }
 }

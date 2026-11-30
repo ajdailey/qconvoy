@@ -56,7 +56,7 @@ pub fn show_log<C: FrameController>(frame: &Rc<Frame<C>>) {
     });
     l.d.route(l.clone());
     let w = l.d.width(140);
-    let h = l.d.m.text.saturating_mul(28);
+    let h = l.d.height(l.d.m.text.saturating_mul(28));
     l.layout(w, h);
     l.d.show(w, h, close);
     *frame.log_window.borrow_mut() = Some(Rc::downgrade(&l));
@@ -73,10 +73,7 @@ impl LogWindow {
 
     fn layout(&self, w: i32, h: i32) {
         let m = self.d.m;
-        let body = h
-            .saturating_sub(m.line)
-            .saturating_sub(m.pad.saturating_mul(2))
-            .saturating_sub(m.gap);
+        let body = self.d.body(h, 1);
         self.d.lay(
             w,
             &[
@@ -194,7 +191,7 @@ pub fn shortcuts<C: FrameController>(frame: &Rc<Frame<C>>, program: Program) {
     s.d.route(s.clone());
     controls::set_count(table, s.shown.borrow().len());
     let w = s.d.width(80);
-    let h = s.d.m.text.saturating_mul(36);
+    let h = s.d.height(s.d.m.text.saturating_mul(36));
     s.layout(w, h);
     s.d.show(w, h, filter);
     frame.opened(s.d.hwnd);
@@ -203,23 +200,13 @@ pub fn shortcuts<C: FrameController>(frame: &Rc<Frame<C>>, program: Program) {
 impl Shortcuts {
     fn layout(&self, w: i32, h: i32) {
         let m = self.d.m;
-        let table = h
-            .saturating_sub(m.line.saturating_mul(2))
-            .saturating_sub(m.pad.saturating_mul(2))
-            .saturating_sub(m.gap.saturating_mul(2));
+        let table = self.d.body(h, 2);
+        // The label names the field for a screen reader; the cue shows it.
+        self.label.place(crate::sys::Rect::default());
         self.d.lay(
             w,
             &[
-                (
-                    vec![
-                        (
-                            self.label,
-                            Width::Fixed(m.label(self.d.hwnd, &self.d.font, catalog::FILTER)),
-                        ),
-                        (self.filter, Width::Fill),
-                    ],
-                    m.line,
-                ),
+                (vec![(self.filter, Width::Fill)], m.line),
                 (vec![(self.table, Width::Fill)], table),
                 (
                     self.d.buttons(&[

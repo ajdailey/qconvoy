@@ -99,6 +99,28 @@ fn a_late_probe_warns_once_then_reports_its_delay() {
 }
 
 #[test]
+fn a_modal_loop_holds_off_the_probe_warning() {
+    let crumbs = Breadcrumb::default();
+    let probe = Probe::default();
+    let t0 = Instant::now();
+    let at = |ms| t0 + Duration::from_millis(ms);
+    let modal = probe.modal();
+    assert!(probe.post(at(0)));
+    assert_eq!(
+        probe.check(at(500), &crumbs),
+        None,
+        "no WARN inside the loop"
+    );
+    drop(modal);
+    assert_eq!(probe.check(at(600), &crumbs), None, "the probe is cleared");
+    assert!(probe.post(at(610)), "a new probe after the loop");
+    assert!(
+        probe.check(at(800), &crumbs).is_some(),
+        "warns again outside"
+    );
+}
+
+#[test]
 #[allow(clippy::disallowed_methods, reason = "the watchdog thread under test")]
 fn the_watch_loop_posts_probes_until_canceled() {
     let crumbs = Arc::new(Breadcrumb::default());

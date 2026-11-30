@@ -63,7 +63,11 @@ selection report) is queued with `Frame::defer` and runs from `WM_APP + 4`,
 never inside the controller call. Dialog answers reach the controller the
 same way. A file chooser, a popup menu and the menu bar run their own modal
 loops; they run outside the `Runner`, so the time a menu stays open is not a
-stall, and the loop they run still dispatches posted wakes.
+stall, and the loop they run still dispatches posted wakes. A file chooser
+also runs under `Probe::modal`, which logs no late probe while it is open:
+OBERON logged a 126 ms late probe with a chooser open, assumed to be
+`IFileDialog::Show` building the shell view before its loop pumps (not
+measured), while the chooser keeps the program's windows disabled.
 
 Opening a URL or a folder uses `ShellExecuteExW` with `SEE_MASK_ASYNCOK`, and
 Show in Folder `SHOpenFolderAndSelectItems`; each shows the busy cursor for
@@ -164,8 +168,11 @@ it.
 | Part | Dark | Light |
 |---|---|---|
 | Title bar | `DWMWA_USE_IMMERSIVE_DARK_MODE` set, then a `SWP_FRAMECHANGED` redraw | Attribute cleared, same redraw |
-| Buttons, list views with their scroll bars, tooltips, a combo box's list | `DarkMode_Explorer` | Default theme |
-| Edits, combo boxes | `DarkMode_CFD` | Default theme |
+| Buttons, list views, list boxes, multi-line edits, tooltips, a combo box's list | `DarkMode_Explorer`; a list view's rows show column separators, since `DarkMode_ItemsView`, which draws none, leaves the scroll bars light (measured) | Default theme |
+| Single-line edits, combo boxes | `DarkMode_CFD` | Default theme |
+| Disabled push buttons' text | Repainted `#808080` after the theme draws (`sys::buttons`, a custom-draw subclass on the top-level window); `DarkMode_Explorer` draws it `#cccccc`; an icon-only button keeps the theme's drawing | The theme's |
+| Multi-line edit border | `#555555`, drawn over the theme's near-white border after `WM_NCPAINT` (`dark::set_edit_border`) | The theme's |
+| Scroll bars of every themed control | uxtheme `AllowDarkModeForWindow` on, then a `SWP_FRAMECHANGED` redraw where the control shows one | Off, same redraw |
 | List header | `DarkMode_ItemsView`; text `#e6e6e6` set in the header's custom draw, which the list receives | Default theme and text |
 | List colors | `#2b2b2b` with `#e6e6e6` text | `COLOR_WINDOW` and `COLOR_WINDOWTEXT` |
 | Tab strip | Painted by `sys::dark` in place of the control | The control's own drawing |
@@ -183,7 +190,10 @@ box text keeps the light look.
 The menu bar and pop-up menu rows use interfaces Windows does not document:
 the two `WM_UAH*` messages with their structs, and uxtheme's
 `SetPreferredAppMode` (ordinal 135, from build 18362) and `FlushMenuThemes`
-(ordinal 136), loaded from System32 by ordinal. The bar keeps its native
+(ordinal 136), loaded from System32 by ordinal. The scroll bars use a third,
+`AllowDarkModeForWindow` (ordinal 133, from build 17763), loaded the same
+way; without it they stay light. A multi-line edit takes `DarkMode_Explorer`
+rather than `DarkMode_CFD`, which has no dark scroll bar. The bar keeps its native
 `HMENU`, so keys, mnemonics and Narrator are unchanged; each item is drawn
 hot, open or disabled, with the mnemonic underline unless the keyboard cue
 is off, in the DC and font Windows passes at the window's DPI. Where a
@@ -192,7 +202,10 @@ menus keep their first side.
 
 ## Layout
 
-Both programs have GTK's rows, order and alignment. A row is the natural height of a single-line edit: the text
+Both programs follow the layout rules of the GTK frontend: the gap (`u`) is
+half the text height, between controls and between the rows of a group;
+groups and the window and dialog margins are two gaps apart. Form labels
+are right-aligned (`SS_RIGHT`) in one column. A row is the natural height of a single-line edit: the text
 height plus, above and below, the 3D border at the window's DPI
 (`SM_CYEDGE`) and 1 px. An edit draws its text that far below its top at any
 height, and the border does not grow with the zoom, so labels and button
@@ -202,7 +215,18 @@ row. Buttons, edits and drop-down lists (`set_combo_height`) take the
 row's height and the layout's gap. The rows with fields lay out as a grid:
 every field ends at one column edge and the controls after it start there,
 so the Browse buttons line up; Generate Key and Export Key follow the
-fingerprint. The staging reset button is square and ends the staging
+fingerprint, and on Send Show Key and Enter Key follow the fingerprint, so
+Browse sits alone in its column. The port field follows its address field
+after a `:` (`catalog::PORT_SEPARATOR`), named "Port" through
+`IAccPropServices` with a "Port" cue; it and Sessions with its label end at
+the field edge (`layout::inline`), the field before them shortened, and
+Receive at Startup starts the button column. The Received heading takes the
+bold window font (`Frame::add_heading`). Send's Details wraps and shows its
+vertical scroll bar only while the text overflows (`controls::fit_scroll_bar`). A table's name column takes the width the others
+leave; each other column fits its title or its `catalog::SAMPLE_*` cell
+(`layout::fit_columns`), at every layout. The frame's own controls (profile
+switcher, fingerprint, status line, warning marker) take the window font when
+they are created. The staging reset button is square and ends the staging
 field's column. Receive's log row holds Show in Folder, Copy
 Path and Remove from Log at the left and Receive and Stop, one width, at the
 right, with
@@ -211,6 +235,15 @@ two button groups, as at 150 % zoom on a 1024 px screen, Receive and Stop
 take a row of their own below. The status row below holds the message and
 the new-warning marker. A window's minimum size never exceeds its monitor's
 work area.
+
+`form::Dialog::lay` places a dialog's rows: a row with a spacer is the
+button row, two gaps below the content and right-aligned, affirmative button
+first (OK Cancel, Yes No); a label in a one-line row is centered on it and a
+drop-down list takes its height. Prompts and questions are wrapped statics
+measured with `DrawText` (`DT_CALCRECT | DT_WORDBREAK`), so a long question
+never clips. A text button's icon carries half its side of transparent space
+on its right (`Icons::with_button`), which the button draws between the
+icon and the text; an icon-only button takes the icon alone.
 
 ## DPI and zoom
 
@@ -236,8 +269,9 @@ A field's accessible name is the label right before it in z-order; buttons
 and check boxes are named by their text, and the icon-only staging reset
 button by its window text. Each Browse button and each table carries the
 name of its control from `labels` through dynamic annotation
-(`IAccPropServices`), since the text alone reads "Browse..." and the list
-view otherwise reads as its header. The fingerprint is a read-only field, so
+(`IAccPropServices`), since the text alone reads "Browse...". Each table's
+header row is named "<table> column headers" the same way; unnamed, Narrator
+reads it as "Header Control". The fingerprint is a read-only field, so
 Tab reaches it. Tooltips come from `labels::tooltip` with the keys
 in the Windows form and `TTS_NOPREFIX`, so `&` stays literal. Each control has
 a tool on itself and a rectangle tool on its parent, which receives the
@@ -277,8 +311,14 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `the_theme_chosen_at_start_applies` | Dark, Light and System set the title bar and the radio item |
 | `a_live_switch_restyles_both_programs_and_a_dialog` | With both programs and Keyboard Shortcuts open, two switches each way turn the title bars, a field, a button, the tab strip, the tables and their header text, read from `WM_PRINTCLIENT` pixels; windows, text and sizes stay; no thread is left |
 | `a_dark_start_returns_fields_and_buttons_to_light` | After a dark start and a switch to Light, a field holding text, buttons, the Text tab field and the empty table read light |
+| `scroll_bars_follow_every_switch` | From a dark and a light start, the scroll bars of the Received log, the Send table, the Text tab and Keyboard Shortcuts read from `WM_PRINT` pixels at the start and after Dark, Light and Dark |
 | `the_menu_bar_follows_every_switch` | From a dark and a light start, both programs through three switches, then System with a dark, light and dark app mode: the bar's drawing after each step, and the bar and the line under it read from `WM_PRINT` pixels and, where the runner shows the window, from the screen |
 | `receive_rows_share_heights_gaps_and_columns`, `send_rows_share_heights_gaps_and_columns` | At 100 % and 150 % zoom: each button row one top and height, the gap between neighbors, the reset button square, the Browse buttons in one column, the fields ending at one edge, Receive and Stop on the log row with Stop at the right edge, an edit's text within 2 px of its label's |
+| `text_buttons_keep_a_gap_after_the_icon` | A text button's icon is its side plus half wide; the icon-only clear button's is square |
+| `tables_name_their_header_row` | The Received log's header row reads "Received files column headers" through UI Automation |
+| `a_disabled_icon_button_draws_its_icon_and_no_text` | In Light and Dark, the disabled staging clear button draws its icon and no `#808080` text |
+| `buttons_render_the_controllers_enabled_state` | In Light and Dark, every Receive and Send control's enabled state equals the controller's at idle; the profile switcher holds "No saved profile" and Sessions "2" (`WM_PRINT` draws neither, so the BMPs show both empty); under Dark, a disabled button's text is at most 160 of 255 bright |
+| `every_window_and_dialog_keeps_the_layout_rules` | Both programs in Light and Dark at 100 % and 150 % zoom: every control inside the main window at its size and at its least size, and inside Save Profile As, the Delete Profile question, Manage Profiles, Keyboard Shortcuts, the palette, About, Show Log, Command Line Options and Enter Key; each button row in order (OK Cancel, Yes No) ending at the right margin. With `QCONVOY_SHOTS` set, a `WM_PRINT` BMP of each, which CI uploads as `layout-shots-<runner>` |
 | `system_follows_an_app_mode_change` | Under System, a simulated app mode and `WM_SETTINGCHANGE` turn both programs and an open palette each way; Light holds under a dark app mode |
 | `enablement_and_tooltips_render_from_the_controller` | Receive's state and disabled-reason tooltip follow the fields and the key read; the enabled tooltip has Windows keys; the Receive at Startup check box follows the controller |
 | `a_busy_worker_shows_the_busy_cursor` | A held update check shows the busy cursor and the Busy reason, and its end clears both |
@@ -309,5 +349,5 @@ the Windows runners of CI's `test` and `coverage` jobs.
 
 Not covered by a test: real key and pointer input (a real row drag, an
 Explorer drag, edge scroll), the choosers, the dark look on screen
-(tooltips, scroll bars, check boxes, pop-up menus, the file choosers), the
+(tooltips, check boxes, pop-up menus, the file choosers), the
 menu bar while a menu is open, a DPI change, tooltips over disabled controls, and what Narrator reads.

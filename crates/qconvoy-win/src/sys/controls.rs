@@ -15,6 +15,7 @@ use super::window::{Hwnd, Rect};
 // Static control styles (WinUser.h).
 const SS_ICON: u32 = 0x3;
 const SS_NOPREFIX: u32 = 0x80;
+const SS_RIGHT: u32 = 0x2;
 const SS_REALSIZEIMAGE: u32 = 0x800;
 const SS_ENDELLIPSIS: u32 = 0x4000;
 
@@ -23,6 +24,10 @@ const SS_ENDELLIPSIS: u32 = 0x4000;
 pub enum Kind {
     /// A text label; `&` marks a mnemonic.
     Label,
+    /// A form label, right-aligned against its field; `&` marks a mnemonic.
+    FieldLabel,
+    /// A word-wrapped paragraph shown as is, `&` included.
+    Paragraph,
     /// A label whose text is shown as is, `&` included.
     Text,
     /// A single-line edit.
@@ -35,6 +40,8 @@ pub enum Kind {
     Memo,
     /// An editable multi-line edit that wraps, with a vertical scroll bar.
     TextArea,
+    /// A read-only multi-line edit that wraps, with a vertical scroll bar.
+    Note,
     /// A push button.
     Button,
     /// The default push button of a dialog.
@@ -62,6 +69,8 @@ pub fn create(parent: Hwnd, kind: Kind, id: u16, text: &str) -> Hwnd {
     let tab = WS_TABSTOP.0;
     let (class, style, ex): (PCWSTR, u32, u32) = match kind {
         Kind::Label => (w!("STATIC"), 0, 0),
+        Kind::FieldLabel => (w!("STATIC"), SS_RIGHT, 0),
+        Kind::Paragraph => (w!("STATIC"), SS_NOPREFIX, 0),
         Kind::Text => (w!("STATIC"), SS_NOPREFIX | SS_ENDELLIPSIS, 0),
         Kind::Edit => (w!("EDIT"), tab | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE.0),
         Kind::ReadOnly => (
@@ -79,6 +88,11 @@ pub fn create(parent: Hwnd, kind: Kind, id: u16, text: &str) -> Hwnd {
             tab | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32
                 | WS_VSCROLL.0
                 | WS_HSCROLL.0,
+            WS_EX_CLIENTEDGE.0,
+        ),
+        Kind::Note => (
+            w!("EDIT"),
+            tab | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32 | WS_VSCROLL.0,
             WS_EX_CLIENTEDGE.0,
         ),
         Kind::TextArea => (
@@ -150,6 +164,24 @@ pub fn set_default(button: Hwnd, on: bool) {
 pub fn set_button_icon(button: Hwnd, icon: Option<&Icon>) {
     let raw = icon.map_or(0, |i| i.raw() as isize);
     button.send(BM_SETIMAGE, IMAGE_ICON.0 as usize, raw);
+}
+
+/// Shows a multi-line edit's vertical scroll bar only while its lines
+/// overflow its height.
+pub fn fit_scroll_bar(edit: Hwnd) {
+    let mut info = SCROLLINFO {
+        cbSize: u32::try_from(std::mem::size_of::<SCROLLINFO>()).unwrap_or(0),
+        fMask: SIF_RANGE | SIF_PAGE,
+        ..Default::default()
+    };
+    // SAFETY: info is a valid out struct with its size set; the edit keeps
+    // its scroll range while the bar is hidden.
+    unsafe {
+        let _ = GetScrollInfo(edit.raw(), SB_VERT, &mut info);
+        let overflow = info.nPage > 0
+            && i64::from(info.nMax) - i64::from(info.nMin) + 1 > i64::from(info.nPage);
+        let _ = ShowScrollBar(edit.raw(), SB_VERT, overflow);
+    }
 }
 
 /// Shows `icon` in an image static.

@@ -3,8 +3,10 @@
 # pointer input on a private X server (Xvfb) and a private headless sway,
 # reads them through AT-SPI and screenshots, and writes a report.
 #   scripts/gui-check/run.sh [x11|wayland|all] [OUT_DIR]
-# GC_CASES=REGEX runs only the cases whose name matches. QCONVOY_BIN names
-# the directory holding the binaries (default target/debug).
+# GC_CASES=REGEX runs only the cases whose name matches; GC_GROUPS lists the
+# case groups (default "receive send lifecycle long"; "layout" takes the
+# layout screenshots). QCONVOY_BIN names the directory holding the binaries
+# (default target/debug).
 set -uo pipefail
 umask 022
 cd "$(dirname "$0")"
@@ -18,11 +20,14 @@ cd "$(dirname "$0")"
 . ./cases-receive.sh
 # shellcheck source=cases-long.sh
 . ./cases-long.sh
+# shellcheck source=cases-layout.sh
+. ./cases-layout.sh
 
 servers=${1:-all}
 [[ $servers == all ]] && servers="x11 wayland"
 GC_OUT=${2:-$GC_REPO/target/gui-check/$(date +%Y%m%d-%H%M%S)}
 GC_CASES=${GC_CASES:-.}
+GC_GROUPS=${GC_GROUPS:-receive send lifecycle long}
 
 missing=0
 need() {
@@ -41,7 +46,7 @@ for s in $servers; do
     x11)
         need Xvfb xvfb
         need xdotool xdotool
-        need xclip xclip
+        [[ $GC_GROUPS == layout ]] || need xclip xclip
         need import imagemagick
         ;;
     wayland)
@@ -95,10 +100,10 @@ run_server() (
     "$GC_DIR/probe.py" filemanager --out "$GC_LAUNCHED" &
     GC_PIDS+=($!)
     gc_fixtures
-    receive_cases
-    send_cases
-    lifecycle_cases
-    long_cases
+    local g
+    for g in $GC_GROUPS; do
+        "${g}_cases"
+    done
 )
 
 for s in $servers; do

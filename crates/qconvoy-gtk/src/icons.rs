@@ -28,6 +28,7 @@ pub enum Icon {
     Reload,
     Remove,
     Reveal,
+    Save,
     Stop,
 }
 
@@ -41,6 +42,7 @@ fn svg(icon: Icon) -> &'static str {
         Icon::Reload => include_str!("../../../assets/icons/ui/reload.svg"),
         Icon::Remove => include_str!("../../../assets/icons/ui/remove.svg"),
         Icon::Reveal => include_str!("../../../assets/icons/ui/reveal.svg"),
+        Icon::Save => include_str!("../../../assets/icons/ui/save.svg"),
         Icon::Stop => include_str!("../../../assets/icons/ui/stop.svg"),
     }
 }
@@ -110,6 +112,17 @@ pub fn button(icons: &Icons, icon: Option<Icon>, label: &str) -> gtk4::Button {
     b
 }
 
+/// A square button showing only `icon`, named `name` for a screen reader.
+pub fn icon_button(icons: &Icons, icon: Icon, name: &str) -> gtk4::Button {
+    let b = gtk4::Button::new();
+    b.set_child(Some(&icons.image(icon)));
+    b.add_css_class("qconvoy-square");
+    b.update_property(&[gtk4::accessible::Property::Label(name)]);
+    b.connect_map(crate::widgets::square_later);
+    crate::widgets::style();
+    b
+}
+
 const RESOURCES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/qconvoy-gtk.gresource"));
 /// The resource path holding the program icons.
 pub const RESOURCE_PATH: &str = "/io/github/ajdailey/qconvoy/icons";
@@ -148,6 +161,7 @@ mod tests {
             Icon::Reload,
             Icon::Remove,
             Icon::Reveal,
+            Icon::Save,
             Icon::Stop,
         ] {
             for dark in [false, true] {

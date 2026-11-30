@@ -55,6 +55,7 @@ impl WindowView for GtkSendView {
     fn set_zoom(&mut self, percent: u16) {
         if let Some(app) = self.app() {
             app.frame.theme.zoom(percent);
+            crate::table::fit_columns_later(&app.w.table, &super::widgets::COLUMNS);
         }
     }
 
@@ -98,7 +99,10 @@ impl SendView for GtkSendView {
             &w.port,
             &fields.port.map(|p| p.to_string()).unwrap_or_default(),
         );
-        w.sessions.set_value(f64::from(fields.sessions));
+        let at = u32::from(fields.sessions.max(1)) - 1;
+        if w.sessions.selected() != at {
+            w.sessions.set_selected(at);
+        }
         let key = fields
             .key_file
             .as_ref()

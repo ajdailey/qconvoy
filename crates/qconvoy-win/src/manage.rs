@@ -11,6 +11,7 @@ use qconvoy_app::keymap::CommandId;
 
 use crate::form::{self, Dialog};
 use crate::frame::{Frame, FrameController};
+use crate::layout::Width;
 use crate::sys::controls::{self, Kind};
 use crate::sys::{Event, Handler, Hwnd};
 
@@ -27,6 +28,7 @@ pub struct Manage<C: FrameController> {
     frame: std::rc::Weak<Frame<C>>,
     list: Hwnd,
     buttons: Vec<(CommandId, Hwnd)>,
+    close: Hwnd,
     refresh_due: Cell<bool>,
 }
 
@@ -34,6 +36,31 @@ impl<C: FrameController> Manage<C> {
     /// The dialog window.
     pub fn hwnd(&self) -> Hwnd {
         self.d.hwnd
+    }
+
+    /// The list over a button row: Rename, Delete, Export and Import at
+    /// the left, Close at the right.
+    fn layout(&self, w: i32, h: i32) {
+        let m = self.d.m;
+        let mut row: Vec<(Hwnd, Width)> = self
+            .buttons
+            .iter()
+            .zip(BUTTONS)
+            .map(|((_, b), (_, text))| {
+                (
+                    *b,
+                    Width::Fixed(m.button(self.d.hwnd, &self.d.font, text, false)),
+                )
+            })
+            .collect();
+        row.extend(self.d.buttons(&[(self.close, catalog::CLOSE)]));
+        self.d.lay(
+            w,
+            &[
+                (vec![(self.list, Width::Fill)], self.d.body(h, 1)),
+                (row, m.line),
+            ],
+        );
     }
 
     fn index(&self) -> Option<usize> {
@@ -76,8 +103,10 @@ pub fn open<C: FrameController>(frame: &Rc<Frame<C>>) {
         m.d.hwnd.activate();
         return;
     }
-    let d = Dialog::new(frame.window, catalog::MANAGE_TITLE, false, frame.look());
+    let d = Dialog::new(frame.window, catalog::MANAGE_TITLE, true, frame.look());
+    // The label names the list for a screen reader; the title shows it.
     let label = d.add(Kind::Label, 99, catalog::MANAGE_TITLE);
+    label.place(crate::sys::Rect::default());
     let list = d.add(Kind::List, 100, "");
     let buttons: Vec<(CommandId, Hwnd)> = (101u16..)
         .zip(BUTTONS)
@@ -91,50 +120,13 @@ pub fn open<C: FrameController>(frame: &Rc<Frame<C>>) {
         frame: Rc::downgrade(frame),
         list,
         buttons,
+        close,
         refresh_due: Cell::new(false),
     });
     m.d.route(m.clone());
-    let mm = m.d.m;
     let w = m.d.width(70);
-    let bw = BUTTONS
-        .iter()
-        .map(|(_, t)| mm.button(m.d.hwnd, &m.d.font, t, false))
-        .max()
-        .unwrap_or(80);
-    let list_h = mm.line.saturating_mul(6);
-    let x = mm.pad;
-    let lw = w
-        .saturating_sub(bw)
-        .saturating_sub(mm.pad.saturating_mul(2))
-        .saturating_sub(mm.gap);
-    crate::layout::label(label, x, mm.pad, lw, &mm);
-    let top = mm.pad.saturating_add(mm.line);
-    list.place(crate::sys::Rect {
-        x,
-        y: top,
-        w: lw,
-        h: list_h,
-    });
-    let bx = x.saturating_add(lw).saturating_add(mm.gap);
-    for (i, (_, b)) in (0i32..).zip(&m.buttons) {
-        let y = top.saturating_add(i.saturating_mul(mm.line.saturating_add(mm.gap / 2)));
-        b.place(crate::sys::Rect {
-            x: bx,
-            y,
-            w: bw,
-            h: mm.line,
-        });
-    }
-    let y = top.saturating_add(list_h).saturating_add(mm.gap);
-    crate::layout::row(
-        &m.d.buttons(&[(close, catalog::CLOSE)]),
-        x,
-        y,
-        w.saturating_sub(mm.pad.saturating_mul(2)),
-        mm.line,
-        mm.gap,
-    );
-    let h = y.saturating_add(mm.line).saturating_add(mm.pad);
+    let h = m.d.height(m.d.m.line.saturating_mul(10));
+    m.layout(w, h);
     *frame.manage.borrow_mut() = Some(Rc::downgrade(&m));
     m.refresh();
     m.d.show(w, h, list);
@@ -185,8 +177,13 @@ pub fn schedule_refresh<C: FrameController>(frame: &Rc<Frame<C>>) {
 }
 
 impl<C: FrameController> Handler for Manage<C> {
-    fn event(&self, _: Hwnd, event: Event<'_>) -> Option<isize> {
+    fn event(&self, hwnd: Hwnd, event: Event<'_>) -> Option<isize> {
         match event {
+            Event::Size => {
+                let (w, h) = hwnd.client_size();
+                self.layout(w, h);
+                Some(0)
+            }
             Event::Command { control, code, .. } if control == self.list => {
                 if code == controls::LIST_CHANGED {
                     self.refresh();

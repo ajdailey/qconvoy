@@ -8,8 +8,8 @@ export PYTHONDONTWRITEBYTECODE=1
 GC_REPO=$(cd "$GC_DIR/../.." && pwd)
 GC_BIN=${QCONVOY_BIN:-$GC_REPO/target/debug}
 GC_PIDS=()
-GC_W=1280
-GC_H=900
+GC_W=${GC_W:-1280}
+GC_H=${GC_H:-900}
 
 gc_log() {
     printf '%s %s %s\n' "$(date +%T)" "${GC_SERVER:-}" "$*" >&2

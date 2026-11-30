@@ -156,6 +156,9 @@ impl<C: FrameController> Frame<C> {
         for c in self.controls.borrow().iter() {
             controls::set_font(*c, &fresh.font);
         }
+        for c in self.headings.borrow().iter() {
+            controls::set_font(*c, &fresh.bold);
+        }
         self.tips.set_font(&fresh.font);
         let old_ui = std::mem::replace(&mut *self.ui.borrow_mut(), fresh);
         let old = self.current.replace(

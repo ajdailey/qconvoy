@@ -4,6 +4,9 @@
 use crate::sys::gdi::{self, Font};
 use crate::sys::{Hwnd, Rect};
 
+/// Table rows, header included, that a window's least size shows.
+pub const TABLE_ROWS: i32 = 5;
+
 /// Sizes taken from the font.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Metrics {
@@ -31,22 +34,28 @@ impl Metrics {
             text,
             line: text.saturating_add(inset.saturating_mul(2)),
             gap: text / 2,
-            pad: text.saturating_mul(3) / 4,
+            pad: text,
         }
     }
 
     /// The width of a button showing `text` (and an icon when `icon`).
     pub fn button(&self, hwnd: Hwnd, font: &Font, text: &str, icon: bool) -> i32 {
         let (w, _) = gdi::measure(hwnd, font, &qconvoy_app::keymap::display(text));
-        let extra = if icon { self.text.saturating_mul(2) } else { 0 };
+        // The icon and the space after it (`Icons::with_button`).
+        let side = gdi::small_icon(hwnd.dpi());
+        let extra = if icon {
+            side.saturating_add(side / 2)
+        } else {
+            0
+        };
         w.saturating_add(self.text.saturating_mul(2))
             .saturating_add(extra)
             .max(self.text.saturating_mul(5))
     }
 
-    /// The width of a label showing `text`.
+    /// The width of a label showing `text`, with 2 px for rounding.
     pub fn label(&self, hwnd: Hwnd, font: &Font, text: &str) -> i32 {
-        gdi::measure(hwnd, font, text).0.saturating_add(self.gap)
+        gdi::measure(hwnd, font, text).0.saturating_add(2)
     }
 }
 
@@ -100,6 +109,27 @@ pub fn row(items: &[(Hwnd, Width)], x: i32, y: i32, w: i32, h: i32, gap: i32) ->
     out
 }
 
+/// A form row: `field` shortened so it and the inline `pair` (a label and
+/// its narrow field) end `column` px from the row's start, the field
+/// column's edge; `after` starts the button column.
+pub fn inline(
+    field: Hwnd,
+    column: i32,
+    pair: &[(Hwnd, Width)],
+    after: &[(Hwnd, Width)],
+    gap: i32,
+) -> Vec<(Hwnd, Width)> {
+    let field_w = column
+        .saturating_sub(span(pair, gap))
+        .saturating_sub(gap)
+        .max(gap);
+    let mut items = vec![(field, Width::Fixed(field_w))];
+    items.extend_from_slice(pair);
+    items.extend_from_slice(after);
+    items.push((Hwnd::NONE, Width::Fill));
+    items
+}
+
 /// The width of the fixed `items` placed `gap` apart.
 pub fn span(items: &[(Hwnd, Width)], gap: i32) -> i32 {
     items
@@ -111,6 +141,35 @@ pub fn span(items: &[(Hwnd, Width)], gap: i32) -> i32 {
         .sum::<i32>()
         .saturating_sub(gap)
         .max(0)
+}
+
+/// Sizes `table`'s columns, each `(title, sample)`: the one at `fill`
+/// takes the width the others leave; each other fits the wider of its title
+/// and its sample, plus a gap on each side.
+pub fn fit_columns(table: Hwnd, font: &Font, m: &Metrics, columns: &[(&str, &str)], fill: usize) {
+    let widths: Vec<i32> = columns
+        .iter()
+        .map(|(title, sample)| {
+            let (t, _) = gdi::measure(table, font, title);
+            let (s, _) = gdi::measure(table, font, sample);
+            t.max(s).saturating_add(m.gap.saturating_mul(2))
+        })
+        .collect();
+    let others: i32 = widths
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != fill)
+        .map(|(_, w)| *w)
+        .sum();
+    let spare = table.client_size().0.saturating_sub(others);
+    for (i, w) in widths.iter().enumerate() {
+        let w = if i == fill {
+            spare.max(m.text.saturating_mul(6))
+        } else {
+            *w
+        };
+        crate::sys::controls::set_column_width(table, i, w);
+    }
 }
 
 /// Places a label in a row's band, centered on the field height.

@@ -98,7 +98,8 @@ impl<V: ReceiveView> ReceiveController<V> {
         }
     }
 
-    pub(super) fn controls(&self) -> Vec<(ReceiveControl, Enabled)> {
+    /// Every control's enabled state, as the view renders it.
+    pub fn controls(&self) -> Vec<(ReceiveControl, Enabled)> {
         ReceiveControl::ALL
             .iter()
             .map(|c| (*c, self.control_state(*c)))

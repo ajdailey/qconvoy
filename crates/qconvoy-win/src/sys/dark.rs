@@ -10,8 +10,9 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, CreateCompatibleDC, CreateDIBSection,
     CreateSolidBrush, DIB_RGB_COLORS, DT_CENTER, DT_HIDEPREFIX, DT_SINGLELINE, DT_VCENTER,
-    DeleteDC, DeleteObject, DrawFocusRect, DrawTextW, EndPaint, FillRect, FrameRect, HBRUSH, HDC,
-    HGDIOBJ, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    DeleteDC, DeleteObject, DrawFocusRect, DrawTextW, EndPaint, FillRect, FrameRect, GetWindowDC,
+    HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
+    TRANSPARENT,
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Controls::*;
@@ -25,6 +26,65 @@ use super::window::Hwnd;
 
 const HEADER_ID: usize = 0x5144;
 const TABS_ID: usize = 0x5145;
+const EDGE_ID: usize = 0x5147;
+
+/// Draws a multi-line edit's border in `rgb` over the theme's, or leaves the
+/// theme's with none. `DarkMode_Explorer`, which gives the edit dark scroll
+/// bars, draws its border near white.
+pub fn set_edit_border(edit: Hwnd, rgb: Option<u32>) {
+    // SAFETY: the subclass data is a color, not a pointer.
+    unsafe {
+        match rgb {
+            Some(c) => {
+                let _ = SetWindowSubclass(edit.raw(), Some(edge_proc), EDGE_ID, c as usize);
+            }
+            None => {
+                let _ = RemoveWindowSubclass(edit.raw(), Some(edge_proc), EDGE_ID);
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn edge_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    data: usize,
+) -> LRESULT {
+    // SAFETY: the subclass contract.
+    let reply = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    if msg == WM_NCPAINT || (msg == WM_PRINT && lparam.0 & PRF_NONCLIENT as isize != 0) {
+        let rgb = u32::try_from(data & 0x00ff_ffff).unwrap_or(0);
+        let mut r = RECT::default();
+        // SAFETY: the window DC is released below; the brush is deleted.
+        unsafe {
+            let _ = GetWindowRect(hwnd, &mut r);
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            let dc = if msg == WM_PRINT {
+                HDC(wparam.0 as *mut c_void)
+            } else {
+                GetWindowDC(Some(hwnd))
+            };
+            let brush = CreateSolidBrush(COLORREF(rgb));
+            for inset in 0..2 {
+                let edge = RECT {
+                    left: inset,
+                    top: inset,
+                    right: w - inset,
+                    bottom: h - inset,
+                };
+                FrameRect(dc, &edge, brush);
+            }
+            let _ = DeleteObject(brush.into());
+            if msg != WM_PRINT {
+                ReleaseDC(Some(hwnd), dc);
+            }
+        }
+    }
+    reply
+}
 
 /// Gives a list view's header text `rgb`, or the theme's text with none.
 pub fn set_header_text(table: Hwnd, rgb: Option<u32>) {

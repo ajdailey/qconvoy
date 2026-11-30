@@ -31,6 +31,7 @@ use crate::sys::controls;
 use crate::sys::window::{self, Accel};
 use crate::sys::{Event, Handler, Hwnd, Notify, process};
 
+mod layout;
 pub(crate) mod view;
 mod widgets;
 

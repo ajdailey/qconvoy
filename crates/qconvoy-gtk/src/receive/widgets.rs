@@ -11,7 +11,7 @@ use qconvoy_app::receive::{MAX_LOG, ReceiveControl};
 
 use super::row::ReceivedObject;
 use crate::frame::Chrome;
-use crate::icons::{Icon, button};
+use crate::icons::{Icon, button, icon_button};
 use crate::menus::action_name;
 use crate::table::text_column;
 use crate::widgets::{describe, field_label, path_field, row};
@@ -24,6 +24,7 @@ pub struct Widgets {
     pub landing: gtk4::Entry,
     pub browse_landing: gtk4::Button,
     pub staging: gtk4::Entry,
+    pub staging_reset: gtk4::Button,
     pub browse_staging: gtk4::Button,
     pub key: gtk4::Entry,
     pub browse_key: gtk4::Button,
@@ -37,9 +38,19 @@ pub struct Widgets {
     pub show_in_folder: gtk4::Button,
     pub copy_path: gtk4::Button,
     pub remove: gtk4::Button,
+    pub no_open: gtk4::Label,
+    pub log_row: gtk4::FlowBox,
     pub receive: gtk4::Button,
     pub stop: gtk4::Button,
 }
+
+/// The Received log's columns and their samples (`table::fit_columns_later`).
+pub const COLUMNS: [(&str, &str); 4] = [
+    (catalog::COLUMN_TIME, catalog::SAMPLE_TIME),
+    (catalog::COLUMN_LANDED_AS, ""),
+    (catalog::COLUMN_SIZE, catalog::SAMPLE_SIZE),
+    (catalog::COLUMN_FROM, catalog::SAMPLE_FROM),
+];
 
 /// The commands of the Received log's context menu, in order.
 pub const CONTEXT: [CommandId; 3] = [
@@ -62,10 +73,13 @@ impl Widgets {
         let icons = &chrome.icons;
         let bind = gtk4::Entry::new();
         bind.set_hexpand(true);
+        bind.set_width_chars(16);
         let port = gtk4::Entry::new();
         port.set_input_purpose(gtk4::InputPurpose::Digits);
         port.set_width_chars(6);
+        port.set_max_width_chars(6);
         port.set_max_length(5);
+        port.set_halign(gtk4::Align::Start);
         // The check box shows and toggles the menu's stateful action.
         let at_startup = gtk4::CheckButton::with_label(&command_label(CommandId::ReceiveAtStartup));
         at_startup.set_action_name(Some(&format!(
@@ -75,14 +89,7 @@ impl Widgets {
         let landing = path_field();
         let browse_landing = button(icons, Some(Icon::Open), catalog::BROWSE);
         let staging = path_field();
-        staging.set_icon_from_icon_name(
-            gtk4::EntryIconPosition::Secondary,
-            Some("edit-clear-symbolic"),
-        );
-        staging.set_icon_tooltip_text(
-            gtk4::EntryIconPosition::Secondary,
-            Some(catalog::STAGING_RESET_HINT),
-        );
+        let staging_reset = icon_button(icons, Icon::Clear, catalog::STAGING_RESET_HINT);
         let browse_staging = button(icons, Some(Icon::Open), catalog::BROWSE);
         let key = path_field();
         let browse_key = button(icons, Some(Icon::Open), catalog::BROWSE);
@@ -93,13 +100,26 @@ impl Widgets {
         );
         let export_key = button(
             icons,
-            Some(Icon::Copy),
+            Some(Icon::Save),
             &command_label(CommandId::ExportKey),
         );
 
         let grid = gtk4::Grid::new();
-        grid.set_row_spacing(6);
-        grid.set_column_spacing(6);
+        grid.set_row_spacing(crate::widgets::UNIT.unsigned_abs());
+        grid.set_column_spacing(crate::widgets::UNIT.unsigned_abs());
+        // The clear button ends the staging field's column, so its Browse
+        // stays in the Browse column.
+        let staging_cell = row(&[staging.upcast_ref(), staging_reset.upcast_ref()]);
+        // Port and its field end at the field column's edge; the check box
+        // starts the button column.
+        let port_label = crate::widgets::port_separator(&port, name(ReceiveControl::PortField));
+        let bind_cell = row(&[
+            bind.upcast_ref(),
+            port_label.upcast_ref(),
+            port.upcast_ref(),
+        ]);
+        // The check box beside it is taller than a field.
+        bind_cell.set_valign(gtk4::Align::Center);
         let fields: [(&str, &gtk4::Widget, Vec<&gtk4::Widget>); 6] = [
             (
                 name(ReceiveControl::ProfileSwitcher),
@@ -108,8 +128,8 @@ impl Widgets {
             ),
             (
                 name(ReceiveControl::BindField),
-                bind.upcast_ref(),
-                Vec::new(),
+                bind_cell.upcast_ref(),
+                vec![at_startup.upcast_ref()],
             ),
             (
                 name(ReceiveControl::LandingField),
@@ -118,7 +138,7 @@ impl Widgets {
             ),
             (
                 name(ReceiveControl::StagingField),
-                staging.upcast_ref(),
+                staging_cell.upcast_ref(),
                 vec![browse_staging.upcast_ref()],
             ),
             (
@@ -135,22 +155,35 @@ impl Widgets {
             ),
         ];
         for (line, (text, field, after)) in (0..).zip(fields) {
-            grid.attach(&field_label(text, field), 0, line, 1, 1);
+            let named: &gtk4::Widget = if field == staging_cell.upcast_ref::<gtk4::Widget>() {
+                staging.upcast_ref()
+            } else if field == bind_cell.upcast_ref::<gtk4::Widget>() {
+                bind.upcast_ref()
+            } else {
+                field
+            };
+            grid.attach(&field_label(text, named), 0, line, 1, 1);
             grid.attach(field, 1, line, 1, 1);
             if !after.is_empty() {
                 grid.attach(&row(&after), 2, line, 3, 1);
             }
         }
-        grid.attach(
-            &field_label(name(ReceiveControl::PortField), &port),
-            2,
-            1,
-            1,
-            1,
-        );
-        grid.attach(&port, 3, 1, 1, 1);
-        grid.attach(&at_startup, 4, 1, 1, 1);
 
+        crate::widgets::same_height(&[
+            chrome.profiles.upcast_ref(),
+            bind.upcast_ref(),
+            port.upcast_ref(),
+            landing.upcast_ref(),
+            browse_landing.upcast_ref(),
+            staging.upcast_ref(),
+            staging_reset.upcast_ref(),
+            browse_staging.upcast_ref(),
+            key.upcast_ref(),
+            browse_key.upcast_ref(),
+            generate_key.upcast_ref(),
+            export_key.upcast_ref(),
+            chrome.fingerprint.upcast_ref(),
+        ]);
         let store = gio::ListStore::new::<ReceivedObject>();
         let selection = gtk4::MultiSelection::new(Some(store.clone()));
         let table = gtk4::ColumnView::new(Some(selection.clone()));
@@ -164,6 +197,7 @@ impl Widgets {
                 title, property, expand, &selection, None,
             ));
         }
+        crate::table::fit_columns_later(&table, &COLUMNS);
         describe(&table, Control::Part(Part::ReceivedLog));
         let context = crate::table::context_menu(Program::Receive, &CONTEXT, &table);
         // With no row the scrolled window takes the Tab stop in the log's
@@ -175,6 +209,7 @@ impl Widgets {
         describe(&table_scroll, Control::Part(Part::ReceivedLog));
         table_scroll.set_child(Some(&table));
         table_scroll.set_vexpand(true);
+        table_scroll.set_min_content_height(crate::widgets::TABLE_MIN);
         let heading = gtk4::Label::new(Some(catalog::RECEIVED_HEADING));
         heading.add_css_class("heading");
         heading.set_xalign(0.0);
@@ -183,7 +218,7 @@ impl Widgets {
         cap.add_css_class("dim-label");
         let show_in_folder = button(
             icons,
-            Some(Icon::Open),
+            Some(Icon::Reveal),
             &command_label(CommandId::ShowInFolder),
         );
         let copy_path = button(icons, Some(Icon::Copy), &command_label(CommandId::CopyPath));
@@ -195,7 +230,7 @@ impl Widgets {
         let no_open = gtk4::Label::new(Some(catalog::NO_OPEN_HINT));
         no_open.add_css_class("dim-label");
         no_open.set_hexpand(true);
-        no_open.set_xalign(1.0);
+        no_open.set_xalign(0.0);
         let receive = button(
             icons,
             Some(Icon::Reload),
@@ -207,22 +242,27 @@ impl Widgets {
         pair.add_widget(&receive);
         pair.add_widget(&stop);
         // The log buttons at the left, Receive and Stop at the right; the
-        // hint shrinks to an ellipsis rather than push them.
+        // hint shrinks to an ellipsis rather than push them. A window
+        // narrower than both groups puts Receive and Stop on a row of their
+        // own below, right-aligned.
         no_open.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-        let log = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-        log.append(&row(&[heading.upcast_ref(), cap.upcast_ref()]));
-        log.append(&table_scroll);
-        log.append(&row(&[
+        let left = row(&[
             show_in_folder.upcast_ref(),
             copy_path.upcast_ref(),
             remove.upcast_ref(),
             no_open.upcast_ref(),
-            receive.upcast_ref(),
-            stop.upcast_ref(),
-        ]));
+        ]);
+        left.set_hexpand(true);
+        let right = row(&[receive.upcast_ref(), stop.upcast_ref()]);
+        right.set_halign(gtk4::Align::End);
+        let log_row = crate::widgets::wrap_row(&[left.upcast_ref(), right.upcast_ref()]);
+        let log = gtk4::Box::new(gtk4::Orientation::Vertical, crate::widgets::UNIT);
+        log.append(&row(&[heading.upcast_ref(), cap.upcast_ref()]));
+        log.append(&table_scroll);
+        log.append(&log_row);
         log.set_vexpand(true);
 
-        let body = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+        let body = gtk4::Box::new(gtk4::Orientation::Vertical, crate::widgets::GROUP);
         body.append(&grid);
         body.append(&log);
         chrome.set_body(&body);
@@ -234,6 +274,7 @@ impl Widgets {
             landing,
             browse_landing,
             staging,
+            staging_reset,
             browse_staging,
             key,
             browse_key,
@@ -247,6 +288,8 @@ impl Widgets {
             show_in_folder,
             copy_path,
             remove,
+            no_open,
+            log_row,
             receive,
             stop,
         };

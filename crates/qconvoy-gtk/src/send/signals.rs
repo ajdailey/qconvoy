@@ -44,9 +44,9 @@ pub fn connect(app: &Rc<App>) {
         }
     });
     let weak = Rc::downgrade(app);
-    w.sessions.connect_value_changed(move |s| {
+    w.sessions.connect_selected_notify(move |s| {
         if let Some(app) = weak.upgrade() {
-            let n = u8::try_from(s.value_as_int()).unwrap_or(1);
+            let n = u8::try_from(s.selected().saturating_add(1)).unwrap_or(1);
             app.frame
                 .shell
                 .with("sessions-changed", |c| c.set_sessions(n));
@@ -115,6 +115,7 @@ pub fn connect(app: &Rc<App>) {
         w.host.upcast_ref::<gtk4::Widget>(),
         w.port.upcast_ref(),
         w.key.upcast_ref(),
+        app.frame.fingerprint.upcast_ref(),
         w.text.upcast_ref(),
     ] {
         fieldmenu::bind(field);

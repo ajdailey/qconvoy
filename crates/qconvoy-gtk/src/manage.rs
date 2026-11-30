@@ -76,7 +76,8 @@ pub fn open<C: FrameController>(frame: &Rc<Frame<C>>) {
     scroll.set_child(Some(&list));
     scroll.set_vexpand(true);
     body.append(&scroll);
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, crate::widgets::UNIT);
+    row.set_margin_top(crate::widgets::GROUP - crate::widgets::UNIT);
     let mut buttons = Vec::new();
     for (id, text) in BUTTONS {
         let b = button(text);

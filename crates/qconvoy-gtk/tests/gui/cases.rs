@@ -7,7 +7,7 @@ use gtk4::gdk;
 use qconvoy_app::keymap::Program;
 
 use super::harness::TempDir;
-use super::{receive_cases, send_cases};
+use super::{layout_cases, receive_cases, send_cases};
 
 pub fn main() -> ExitCode {
     let display = std::env::var_os("DISPLAY").filter(|v| !v.is_empty());
@@ -29,7 +29,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 22] = [
+    let cases: [(&str, fn()); 24] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -118,6 +118,14 @@ pub fn main() -> ExitCode {
         (
             "sigterm_closes_the_window_through_the_ordered_quit",
             send_cases::sigterm_closes_the_window_through_the_ordered_quit,
+        ),
+        (
+            "receive_rows_share_heights_columns_and_wrap",
+            layout_cases::receive_rows_share_heights_columns_and_wrap,
+        ),
+        (
+            "send_rows_share_heights_columns",
+            layout_cases::send_rows_share_heights_columns,
         ),
     ];
     let mut failed = 0;

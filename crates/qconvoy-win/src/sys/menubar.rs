@@ -259,7 +259,7 @@ unsafe extern "system" fn bar_proc(
     }
 }
 
-fn uxtheme(ordinal: usize) -> FARPROC {
+pub(super) fn uxtheme(ordinal: usize) -> FARPROC {
     // SAFETY: a system DLL from System32 only; an ordinal is passed as the
     // name pointer's low word, as GetProcAddress takes it.
     unsafe {

@@ -30,11 +30,11 @@ pub fn about(
 ) {
     let w = window(owner, &model.title());
     let body = content();
-    let top = gtk4::Box::new(gtk4::Orientation::Horizontal, 18);
+    let top = gtk4::Box::new(gtk4::Orientation::Horizontal, crate::widgets::GROUP);
     let image = crate::icons::app_image(icon, dark);
     image.set_valign(gtk4::Align::Start);
     top.append(&image);
-    let column = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    let column = gtk4::Box::new(gtk4::Orientation::Vertical, crate::widgets::UNIT);
     let title = label(&model.title());
     title.add_css_class("title-3");
     title.set_attributes(Some(&{
@@ -58,7 +58,7 @@ pub fn about(
         }
     }
     let facts = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
-    facts.set_margin_top(12);
+    facts.set_margin_top(crate::widgets::UNIT);
     for fact in model.facts() {
         let l = label(&fact);
         l.add_css_class("caption");
@@ -68,7 +68,8 @@ pub fn about(
     column.append(&facts);
     top.append(&column);
     body.append(&top);
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, crate::widgets::UNIT);
+    row.set_margin_top(crate::widgets::GROUP - crate::widgets::UNIT);
     let licenses = button(catalog::LICENSES);
     let copy = button(catalog::COPY_DETAILS);
     let close = button(catalog::CLOSE);

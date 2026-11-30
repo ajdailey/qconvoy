@@ -17,7 +17,13 @@ scripts/gui-check/run.sh [x11|wayland|all] [OUT_DIR]
 `results.tsv`, `timing.txt` and, per display server, the screenshots, the
 AT-SPI event log `events.jsonl` and the program logs. `GC_CASES=REGEX` runs
 only the matching cases; the receive and send setup steps always run.
-`QCONVOY_BIN` names another binary directory. The exit code is 1 when any
+`QCONVOY_BIN` names another binary directory. `GC_GROUPS` lists the case
+groups to run (default `receive send lifecycle long`); `GC_GROUPS=layout`
+takes the layout screenshots instead, on X11 only: every window and dialog of
+each program at `GDK_SCALE` 1 and 2, at the least window size and at the
+screen size, in Light and Dark, the main window also zoomed in and out, into
+`layout/` as `PROGRAM-WINDOW-THEME-sSCALE-SIZE.png`. `GC_W` and `GC_H` set
+the screen size (default 1280 by 900; 2560 by 1600 fits scale 2). The exit code is 1 when any
 case fails. A full debug-build run took 482 s on X11 and 426 s on Wayland
 (measured 2026-11-29, 314 results).
 
@@ -83,7 +89,7 @@ one, hovering a disabled entry shows its reason, and the program logs no
 stall WARN.
 
 Receive: Generate Key (owner-only file), landing Browse, the staging
-placeholder, clear icon and Backspace, Receive, a file from `qconvoy send`
+placeholder, clear button and Backspace, Receive, a file from `qconvoy send`
 with local time and sender, its announcement, Show in Folder (recorded
 URI), Copy Path, Remove from Log by key, button and menu, the question on a
 profile switch mid-transfer, Stop, and no key text in the accessibility

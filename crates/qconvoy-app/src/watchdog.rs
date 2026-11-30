@@ -272,6 +272,21 @@ pub struct Probe {
     posted: AtomicU64,
     /// The `posted` value of the probe already warned about.
     warned: AtomicU64,
+    /// Open [`Modal`] guards.
+    modal: AtomicU32,
+}
+
+/// A platform modal loop (a native file chooser) owns the UI thread while
+/// this guard lives: the probe does not warn, and dropping the guard clears
+/// the outstanding probe. The loop disables the program's windows, and the
+/// time it spends before it pumps messages is the chooser's own startup.
+pub struct Modal<'a>(&'a Probe);
+
+impl Drop for Modal<'_> {
+    fn drop(&mut self) {
+        self.0.modal.fetch_sub(1, Ordering::AcqRel);
+        self.0.posted.store(0, Ordering::Release);
+    }
 }
 
 impl Default for Probe {
@@ -280,6 +295,7 @@ impl Default for Probe {
             epoch: Instant::now(),
             posted: AtomicU64::new(0),
             warned: AtomicU64::new(0),
+            modal: AtomicU32::new(0),
         }
     }
 }
@@ -289,6 +305,12 @@ impl Probe {
         u64::try_from(at.saturating_duration_since(self.epoch).as_micros())
             .unwrap_or(u64::MAX)
             .max(1)
+    }
+
+    /// Holds off probe warnings while a platform modal loop runs.
+    pub fn modal(&self) -> Modal<'_> {
+        self.modal.fetch_add(1, Ordering::AcqRel);
+        Modal(self)
     }
 
     /// Records a probe posted at `now`; false while one is outstanding.
@@ -303,7 +325,11 @@ impl Probe {
     pub fn check(&self, now: Instant, crumbs: &Breadcrumb) -> Option<Trail> {
         let posted = self.posted.load(Ordering::Acquire);
         let late = Duration::from_micros(self.micros(now).saturating_sub(posted));
-        if posted == 0 || late <= BUDGET || self.warned.swap(posted, Ordering::AcqRel) == posted {
+        if posted == 0
+            || late <= BUDGET
+            || self.modal.load(Ordering::Acquire) > 0
+            || self.warned.swap(posted, Ordering::AcqRel) == posted
+        {
             return None;
         }
         let trail = crumbs.trail();

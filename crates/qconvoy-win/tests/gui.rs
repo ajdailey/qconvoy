@@ -15,8 +15,14 @@ mod harness;
 #[path = "gui/layout_cases.rs"]
 mod layout_cases;
 #[cfg(windows)]
+#[path = "gui/render_cases.rs"]
+mod render_cases;
+#[cfg(windows)]
 #[path = "gui/send_cases.rs"]
 mod send_cases;
+#[cfg(windows)]
+#[path = "gui/shot_cases.rs"]
+mod shot_cases;
 #[cfg(windows)]
 #[path = "gui/theme_cases.rs"]
 mod theme_cases;

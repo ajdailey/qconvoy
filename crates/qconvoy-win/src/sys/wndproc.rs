@@ -182,18 +182,20 @@ unsafe fn decode<'a>(msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Event<'
     })
 }
 
-/// Writes the minimum tracking size into `WM_GETMINMAXINFO`'s struct.
+/// Writes the minimum tracking size into `WM_GETMINMAXINFO`'s struct:
+/// the packed minimum client size plus `frame`, the window's frame, title
+/// and menu bar.
 ///
 /// # Safety
 /// `lparam` must be the message's MINMAXINFO pointer.
-unsafe fn set_min_size(lparam: LPARAM, packed: isize, work: Rect) {
+unsafe fn set_min_size(lparam: LPARAM, packed: isize, frame: (i32, i32), work: Rect) {
     // SAFETY: per the contract.
     let info = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
     let v = packed as usize;
     // Never wider or taller than the work area: the window fits the screen
     // and its layout fits the window.
-    info.ptMinTrackSize.x = i32::from(hiword(v)).min(work.w);
-    info.ptMinTrackSize.y = i32::from(loword(v)).min(work.h);
+    info.ptMinTrackSize.x = i32::from(hiword(v)).saturating_add(frame.0).min(work.w);
+    info.ptMinTrackSize.y = i32::from(loword(v)).saturating_add(frame.1).min(work.h);
 }
 
 unsafe extern "system" fn window_proc(
@@ -227,7 +229,15 @@ unsafe extern "system" fn window_proc(
         });
         match reply {
             Some(v) if msg == WM_GETMINMAXINFO => {
-                set_min_size(lparam, v, Hwnd::of(hwnd).work_area());
+                let w = Hwnd::of(hwnd);
+                let (outer, (cw, ch)) = (w.window_rect(), w.client_size());
+                // A minimized window has no client area to measure.
+                let frame = if cw > 0 && ch > 0 {
+                    (outer.w.saturating_sub(cw), outer.h.saturating_sub(ch))
+                } else {
+                    (0, 0)
+                };
+                set_min_size(lparam, v, frame, w.work_area());
                 LRESULT(0)
             }
             Some(v) => LRESULT(v),

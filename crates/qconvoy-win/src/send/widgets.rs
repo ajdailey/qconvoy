@@ -84,14 +84,14 @@ impl Widgets {
         };
         let mut labels = Vec::new();
         let mut label = |frame: &Frame<C>, text: &'static str, id: u16| {
-            let l = frame.add(Kind::Label, id, text);
+            let l = frame.add(Kind::FieldLabel, id, text);
             labels.push((l, text));
             l
         };
         let l_profile = label(frame, name(SendControl::ProfileSwitcher), next());
         let l_host = label(frame, name(SendControl::HostField), next());
         let host = frame.add(Kind::Edit, next(), "");
-        let l_port = label(frame, name(SendControl::PortField), next());
+        let l_port = label(frame, catalog::PORT_SEPARATOR, next());
         let port = frame.add(Kind::Edit, next(), "");
         controls::limit(port, 5);
         let l_key = label(frame, name(SendControl::KeyField), next());
@@ -121,7 +121,7 @@ impl Widgets {
         controls::limit(text, MAX_TEXT);
         let queue_text = frame.add(Kind::Button, next(), command_label(CommandId::QueueText));
         let details_label = frame.add(Kind::Label, next(), part(Part::Details));
-        let details = frame.add(Kind::Memo, next(), "");
+        let details = frame.add(Kind::Note, next(), "");
         let copy_details = frame.add(Kind::Button, next(), catalog::COPY);
         let test = frame.add(
             Kind::Button,
@@ -166,12 +166,12 @@ impl Widgets {
             l_key,
             key,
             browse,
-            show_key,
-            enter_key,
             l_fp,
             frame.fingerprint,
             l_sessions,
             sessions,
+            show_key,
+            enter_key,
             tabs,
             table,
             add_files,
@@ -202,7 +202,14 @@ impl Widgets {
         frame.tip(details, Control::Part(Part::Details), Ok(()));
         frame.tips.set(hint, catalog::DROP_HINT);
         theme::set_accessible_name(browse, name(SendControl::BrowseKey));
+        // The colon before it is not a name.
+        theme::set_accessible_name(port, name(SendControl::PortField));
+        controls::set_cue(port, name(SendControl::PortField));
         theme::set_accessible_name(table, part(Part::SendTable));
+        theme::set_accessible_name(
+            controls::header(table),
+            &catalog::column_headers(part(Part::SendTable)),
+        );
         w.show_tab(0);
         w
     }
@@ -261,7 +268,7 @@ impl Widgets {
     }
 
     /// The buttons with an icon, and the icon.
-    pub fn icon_buttons(&self) -> [(Hwnd, Icon); 11] {
+    pub fn icon_buttons(&self) -> [(Hwnd, Icon); 12] {
         [
             (self.browse, Icon::Open),
             (self.show_key, Icon::Reveal),
@@ -273,6 +280,7 @@ impl Widgets {
             (self.queue_text, Icon::Add),
             (self.copy_details, Icon::Copy),
             (self.test, Icon::Reload),
+            (self.send, Icon::Reload),
             (self.cancel, Icon::Stop),
         ]
     }

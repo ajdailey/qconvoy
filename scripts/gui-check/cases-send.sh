@@ -12,7 +12,7 @@ cs_row_rect() {
 }
 
 cs_fingerprint() {
-    probe text --app "$GC_APP" --title "$GC_TITLE" --name "Key fingerprint" --role label --index 1
+    probe text --app "$GC_APP" --title "$GC_TITLE" --name "Key fingerprint" --role text
 }
 
 # Test Connection to a listener that accepts and never answers holds the

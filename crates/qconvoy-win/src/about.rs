@@ -98,7 +98,7 @@ pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
             w: inner,
             h,
         });
-        y = y.saturating_add(h).saturating_add(m.gap / 2);
+        y = y.saturating_add(h).saturating_add(m.gap);
     };
     put(title, m.text.saturating_mul(3) / 2);
     for c in &lines {
@@ -186,11 +186,11 @@ struct Update {
 /// Opens the update dialog for `ask`.
 pub fn update<C: FrameController>(frame: &Rc<Frame<C>>, ask: &UpdateAsk, respond: Respond) {
     let d = Dialog::new(frame.owner(), catalog::UPDATE_TITLE, false, frame.look());
-    let message = d.add(Kind::Text, 100, &ask.message());
-    let notes = (!ask.notes().is_empty()).then(|| d.add(Kind::Memo, 101, &crlf(ask.notes())));
+    let message = d.add(Kind::Paragraph, 100, &ask.message());
+    let notes = (!ask.notes().is_empty()).then(|| d.add(Kind::Note, 101, &crlf(ask.notes())));
     let startup = d.add(Kind::Check, 102, catalog::CHECK_AT_STARTUP);
     controls::set_checked(startup, ask.at_startup);
-    let channel_label = d.add(Kind::Label, 103, catalog::UPDATE_CHANNEL);
+    let channel_label = d.add(Kind::FieldLabel, 103, catalog::UPDATE_CHANNEL);
     let channel = d.add(Kind::Combo, 104, "");
     let names: Vec<String> = [Channel::Stable, Channel::Testing]
         .iter()
@@ -226,10 +226,7 @@ pub fn update<C: FrameController>(frame: &Rc<Frame<C>>, ask: &UpdateAsk, respond
     let m = u.d.m;
     let w = u.d.width(80);
     let label_w = m.label(u.d.hwnd, &u.d.font, &display(catalog::UPDATE_CHANNEL));
-    let mut rows = vec![(
-        vec![(message, Width::Fill)],
-        m.text.saturating_mul(2).saturating_add(4),
-    )];
+    let mut rows = vec![(vec![(message, Width::Fill)], u.d.wrapped(w, &ask.message()))];
     if let Some(n) = notes {
         rows.push((vec![(n, Width::Fill)], m.text.saturating_mul(10)));
     }

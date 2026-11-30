@@ -77,6 +77,27 @@ pub const COLUMN_TIME: &str = "Time (local)";
 pub const COLUMN_LANDED_AS: &str = "Landed as";
 /// Received log column: the sender's address.
 pub const COLUMN_FROM: &str = "From";
+/// The widest usual cell of a table column, which sizes the column with
+/// its title; the name column takes the rest. Never shown.
+pub const SAMPLE_TIME: &str = "2026-12-31 23:59:59";
+/// See [`SAMPLE_TIME`].
+pub const SAMPLE_SIZE: &str = "999.9 MB";
+/// See [`SAMPLE_TIME`].
+pub const SAMPLE_FROM: &str = "255.255.255.255";
+/// See [`SAMPLE_TIME`].
+pub const SAMPLE_STATUS: &str = "Awaiting acknowledgement";
+/// See [`SAMPLE_TIME`]: the progress bar's width.
+pub const SAMPLE_PROGRESS: &str = "0000000000000";
+
+/// Between an address field and its port field, in place of a "Port"
+/// label; the port field keeps the name "Port".
+pub const PORT_SEPARATOR: &str = ":";
+
+/// The accessible name of a table's column header row.
+pub fn column_headers(table: &str) -> String {
+    format!("{table} column headers")
+}
+
 /// The heading over the Received log.
 pub const RECEIVED_HEADING: &str = "Received";
 /// The note beside the Received log's buttons.

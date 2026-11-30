@@ -30,7 +30,7 @@ pub struct Chrome {
     /// The switcher's names.
     pub profile_names: gtk4::StringList,
     /// The key fingerprint.
-    pub fingerprint: gtk4::Label,
+    pub fingerprint: gtk4::Entry,
     /// The status line.
     pub status: gtk4::Label,
     /// The new-warning marker.
@@ -61,9 +61,11 @@ impl Chrome {
         let icons = Rc::new(Icons::default());
         let profile_names = gtk4::StringList::new(&[]);
         let profiles = gtk4::DropDown::new(Some(profile_names.clone()), gtk4::Expression::NONE);
-        let fingerprint = gtk4::Label::new(None);
-        fingerprint.set_xalign(0.0);
-        fingerprint.set_selectable(true);
+        // A read-only field, as on Win32: Tab reaches it and its text can be
+        // selected and copied.
+        let fingerprint = gtk4::Entry::new();
+        fingerprint.set_editable(false);
+        fingerprint.set_hexpand(true);
         describe(&fingerprint, Control::Part(Part::Fingerprint));
         // The Label role, with no accessible label of its own: its name is
         // its text, so each change reaches AT-SPI as a name change. GTK 4.14
@@ -104,7 +106,7 @@ impl Chrome {
             gtk4::Widget::set_margin_bottom,
             gtk4::Widget::set_margin_top,
         ] {
-            side(body.upcast_ref(), 10);
+            side(body.upcast_ref(), crate::widgets::GROUP);
         }
         body.append(&self.status_bar);
         let top = gtk4::Box::new(gtk4::Orientation::Vertical, 0);

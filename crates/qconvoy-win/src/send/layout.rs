@@ -50,18 +50,17 @@ impl Widgets {
         let narrow = Width::Fixed(m.text.saturating_mul(4));
         // As a grid: every field ends at one column edge, and each row's
         // controls start there.
-        let after_host = [inline(PORT), (self.port, narrow)];
-        let after_key = [
-            b(self.browse, catalog::BROWSE, true),
+        // An inline label and its field end at the field column's edge.
+        let port_pair = [inline(PORT), (self.port, narrow)];
+        let after_key = [b(self.browse, catalog::BROWSE, true)];
+        // Show Key and Enter Key follow the fingerprint, as Generate Key and
+        // Export Key do on Receive, so Browse stays alone in its column.
+        let after_fingerprint = [
             b(self.show_key, command_label(CommandId::ShowKey), true),
             b(self.enter_key, command_label(CommandId::EnterKey), true),
         ];
-        let after_fingerprint = [inline(SESSIONS), (self.sessions, narrow)];
-        let right = [&after_host[..], &after_key[..], &after_fingerprint[..]]
-            .iter()
-            .map(|a| layout::span(a, m.gap))
-            .max()
-            .unwrap_or(0);
+        let sessions_pair = [inline(SESSIONS), (self.sessions, narrow)];
+        let right = layout::span(&after_key, m.gap).max(layout::span(&after_fingerprint, m.gap));
         let column = field_w
             .saturating_sub(right)
             .saturating_sub(m.gap)
@@ -73,10 +72,20 @@ impl Widgets {
             items
         };
         line(&with(frame.profiles, &[]), PROFILE, &mut y);
-        line(&with(self.host, &after_host), HOST, &mut y);
+        line(
+            &layout::inline(self.host, column, &port_pair, &[], m.gap),
+            HOST,
+            &mut y,
+        );
         line(&with(self.key, &after_key), KEY, &mut y);
         line(
-            &with(frame.fingerprint, &after_fingerprint),
+            &layout::inline(
+                frame.fingerprint,
+                column,
+                &sessions_pair,
+                &after_fingerprint,
+                m.gap,
+            ),
             FINGERPRINT,
             &mut y,
         );
@@ -86,11 +95,14 @@ impl Widgets {
         // From the bottom: status, actions, Details.
         let bottom = h.saturating_sub(m.pad);
         let status_y = bottom.saturating_sub(m.line);
-        let actions_y = status_y.saturating_sub(m.gap).saturating_sub(m.line);
+        // Groups (form, tabs, Details, actions, status) are two gaps apart.
+        let group = m.gap.saturating_mul(2);
+        let actions_y = status_y.saturating_sub(group).saturating_sub(m.line);
         let details_h = m.text.saturating_mul(4);
-        let details_y = actions_y.saturating_sub(m.gap).saturating_sub(details_h);
+        let details_y = actions_y.saturating_sub(group).saturating_sub(details_h);
         let details_label_y = details_y.saturating_sub(m.text).saturating_sub(4);
 
+        y = y.saturating_add(m.gap);
         let tab_h = rows::tab_height(self.tabs).max(m.line);
         self.tabs.place(Rect {
             x,
@@ -99,7 +111,7 @@ impl Widgets {
             h: tab_h,
         });
         y = y.saturating_add(tab_h).saturating_add(m.gap / 2);
-        let page_buttons_y = details_label_y.saturating_sub(m.gap).saturating_sub(m.line);
+        let page_buttons_y = details_label_y.saturating_sub(group).saturating_sub(m.line);
         let page_h = page_buttons_y
             .saturating_sub(m.gap)
             .saturating_sub(y)
@@ -110,6 +122,18 @@ impl Widgets {
             w: inner,
             h: page_h,
         });
+        layout::fit_columns(
+            self.table,
+            font,
+            &m,
+            &[
+                (catalog::COLUMN_NAME, ""),
+                (catalog::COLUMN_SIZE, catalog::SAMPLE_SIZE),
+                (catalog::COLUMN_STATUS, catalog::SAMPLE_STATUS),
+                (catalog::COLUMN_PROGRESS, catalog::SAMPLE_PROGRESS),
+            ],
+            0,
+        );
         layout::row(
             &[
                 b(self.add_files, command_label(CommandId::AddFiles), true),
@@ -173,13 +197,14 @@ impl Widgets {
             details_h,
             m.gap,
         );
+        controls::fit_scroll_bar(self.details);
         let copy = self.copy_details.rect_in(win);
         self.copy_details.place(Rect { h: m.line, ..copy });
         layout::row(
             &[
                 b(self.test, command_label(CommandId::TestConnection), true),
                 (Hwnd::NONE, Width::Fill),
-                b(self.send, command_label(CommandId::Send), false),
+                b(self.send, command_label(CommandId::Send), true),
                 b(self.cancel, command_label(CommandId::Cancel), true),
             ],
             x,
@@ -209,9 +234,33 @@ impl Widgets {
         frame.tips.moved_all();
     }
 
-    /// The minimum client size for the layout.
+    /// The minimum client size for the layout: every row at its height,
+    /// the table [`layout::TABLE_ROWS`] rows high.
     pub fn min_size<C: FrameController>(&self, frame: &Frame<C>) -> (i32, i32) {
         let m = frame.ui.borrow().m;
-        (m.text.saturating_mul(44), m.line.saturating_mul(18))
+        let (line, gap) = (m.line, m.gap);
+        let row = line.saturating_add(gap);
+        let group = gap.saturating_mul(2);
+        let h = [
+            m.pad,
+            row.saturating_mul(4),
+            gap,
+            rows::tab_height(self.tabs).max(line),
+            gap / 2,
+            line.saturating_mul(layout::TABLE_ROWS),
+            group,
+            line,
+            group,
+            m.text.saturating_add(4),
+            m.text.saturating_mul(4),
+            group,
+            line,
+            group,
+            line,
+            m.pad,
+        ]
+        .iter()
+        .fold(0i32, |a, b| a.saturating_add(*b));
+        (m.text.saturating_mul(44), h)
     }
 }
