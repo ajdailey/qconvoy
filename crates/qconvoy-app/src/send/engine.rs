@@ -29,10 +29,17 @@ pub struct Delivery<'a> {
 /// Progress of one delivery.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Progress {
+    /// A session completed the handshake.
+    Connected,
     /// Bytes the receiver holds or was sent in this attempt.
     Done(u64),
     /// The attempt ended and the file is retried after a wait.
-    Retrying(String),
+    Retrying {
+        /// Why, and the wait.
+        why: String,
+        /// True when the session stays established for the next attempt.
+        connected: bool,
+    },
 }
 
 /// Receives [`Progress`] on the delivery's threads.
@@ -62,14 +69,20 @@ impl SendEngine for CoreSend {
             outbox_dir: Some(job.outbox.to_path_buf()),
         };
         let on_event = Arc::new(move |e: SendEvent| match e {
+            SendEvent::Connected { .. } => progress(Progress::Connected),
             SendEvent::Progress { sent, resumed, .. } => {
                 progress(Progress::Done(sent.saturating_add(resumed)));
             }
-            SendEvent::Retrying { reason, wait, .. } => {
-                progress(Progress::Retrying(format!(
-                    "{reason}; retry in {}s",
-                    wait.as_secs()
-                )));
+            SendEvent::Retrying {
+                reason,
+                wait,
+                connected,
+                ..
+            } => {
+                progress(Progress::Retrying {
+                    why: format!("{reason}; retry in {}s", wait.as_secs()),
+                    connected,
+                });
             }
             SendEvent::Finished { .. } => {}
         });

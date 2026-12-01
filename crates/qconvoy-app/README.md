@@ -174,8 +174,8 @@ input (Receive, Stop, Send, Test Connection, Cancel) is not.
 | State | Dot | Send | Receive |
 |---|---|---|---|
 | `Idle` | grey | no test or batch running, and the last one did not fail to connect | stopped or stopping |
-| `Pending` | amber | Test Connection running; a batch whose last delivery progress was a retry, or none yet | starting |
-| `Up` | green | a batch delivery sending bytes | listening |
+| `Pending` | amber | Test Connection running; a batch whose last delivery progress was a retry without a session, or none yet | starting |
+| `Up` | green | a batch delivery connected, sending, or waiting on a retry with its session still established | listening |
 | `Failed` | red | the last test failed, or a batch ended with a failed row and never connected | the last start failed (port in use, unusable folder) |
 
 A batch that connected ends `Idle` even when rows failed; the status line

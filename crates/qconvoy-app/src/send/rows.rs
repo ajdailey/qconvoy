@@ -91,13 +91,18 @@ impl<V: SendView> SendController<V> {
 
     pub(super) fn progress(&mut self, id: RowId, progress: Progress) {
         if let Some(b) = &mut self.batch {
-            b.connected = matches!(progress, Progress::Done(_));
+            b.connected = match &progress {
+                Progress::Connected | Progress::Done(_) => true,
+                Progress::Retrying { connected, .. } => *connected,
+            };
             b.ever_connected |= b.connected;
         }
         let Some((_, row)) = self.table.get_mut(id) else {
             return;
         };
         match progress {
+            // The row stays Connecting until the receiver accepts the offer.
+            Progress::Connected => return,
             Progress::Done(done) if done >= row.size => {
                 row.state = RowState::AwaitingAck;
                 row.note = None;
@@ -106,7 +111,7 @@ impl<V: SendView> SendController<V> {
                 row.state = RowState::Sending { done };
                 row.note = None;
             }
-            Progress::Retrying(why) => {
+            Progress::Retrying { why, .. } => {
                 row.state = RowState::Connecting;
                 row.note = Some(why);
             }

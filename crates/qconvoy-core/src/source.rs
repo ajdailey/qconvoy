@@ -47,6 +47,12 @@ pub fn is_replaced(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|inner| inner.is::<Replaced>())
 }
 
+/// True when `e` came from [`open`] finding no file at the path, or being
+/// denied access to it. A sharing or lock violation is not such an error.
+pub fn is_denied_or_missing(e: &io::Error) -> bool {
+    platform().open_denied_or_missing(e)
+}
+
 fn open_regular(path: &Path) -> io::Result<File> {
     let file = match platform().open_no_follow(path) {
         Ok(f) => f,

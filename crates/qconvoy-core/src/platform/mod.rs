@@ -56,6 +56,11 @@ pub(crate) trait Platform: Sync {
     /// True when `a` and `b` are the same file; `None` when the platform
     /// cannot tell from metadata.
     fn same_file(&self, a: &Metadata, b: &Metadata) -> Option<bool>;
+
+    /// True when an open of a source failed because the path is not found or
+    /// access is denied; false for a sharing or lock violation and any other
+    /// error.
+    fn open_denied_or_missing(&self, e: &io::Error) -> bool;
 }
 
 /// The implementation for this build.

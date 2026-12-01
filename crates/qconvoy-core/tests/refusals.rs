@@ -49,11 +49,19 @@ fn failed(o: &ItemOutcome) -> &str {
 }
 
 fn retries(events: &Events) -> usize {
+    retried_connected(events).len()
+}
+
+/// For each retry, whether its session stayed established.
+fn retried_connected(events: &Events) -> Vec<bool> {
     let events = events.0.lock().unwrap();
     events
         .iter()
-        .filter(|e| matches!(e, SendEvent::Retrying { .. }))
-        .count()
+        .filter_map(|e| match e {
+            SendEvent::Retrying { connected, .. } => Some(*connected),
+            _ => None,
+        })
+        .collect()
 }
 
 fn receiver(dir: &std::path::Path, edit: impl FnOnce(&mut ReceiverSettings)) -> Rx {
@@ -114,7 +122,8 @@ fn a_retryable_refusal_gives_up_at_the_retry_bound() {
         "{text}"
     );
     assert!(text.contains("LANDED_RECORDS_FULL"), "{text}");
-    assert_eq!(retries(&events), 1);
+    // A NAK leaves the session established.
+    assert_eq!(retried_connected(&events), [true]);
     rx.stop();
 }
 
@@ -280,6 +289,8 @@ fn a_cancel_during_the_retry_wait_ends_the_item_as_canceled() {
     std::fs::write(&a, b"a").unwrap();
     let workers = Workers::new();
     let w = workers.clone();
+    let events = Events::default();
+    let ev = events.clone();
     let out = send(
         sender_settings(addr),
         psk(),
@@ -289,30 +300,11 @@ fn a_cancel_during_the_retry_wait_ends_the_item_as_canceled() {
             if matches!(e, SendEvent::Retrying { .. }) {
                 w.token().cancel();
             }
+            ev.0.lock().unwrap().push(e);
         }),
     )
     .unwrap();
     workers.close(Duration::from_secs(10)).unwrap();
     assert_eq!(out, vec![ItemOutcome::Canceled]);
-}
-
-#[test]
-fn a_source_removed_after_it_was_chosen_names_the_open_error() {
-    let _watchdog = watchdog("a_source_removed_after_it_was_chosen_names_the_open_error");
-    let dir = TempDir::new("removed");
-    let rx = receiver(dir.path(), |_| {});
-    let a = dir.path().join("a.txt");
-    std::fs::write(&a, b"a").unwrap();
-    let chosen = item(&a, "a.txt");
-    std::fs::remove_file(&a).unwrap();
-    let mut settings = sender_settings(rx.addr);
-    settings.retry_for = Duration::ZERO;
-    let (out, _) = run(settings, vec![chosen]);
-    let text = failed(&out[0]);
-    let open = format!("open {}: ", qconvoy_core::escape::path(&a));
-    assert!(
-        text.starts_with("gave up after 0ns without progress: ") && text.contains(&open),
-        "{text}"
-    );
-    rx.stop();
+    assert_eq!(retried_connected(&events), [false]);
 }

@@ -282,9 +282,9 @@ impl<V: SendView> SendController<V> {
     }
 
     /// The indicator state: a running batch is Idle once canceled, Up
-    /// while a delivery is sending and Pending while none is; otherwise
-    /// Pending during a test, Failed after a connection failure and Idle
-    /// after any other end.
+    /// while the last delivery progress left a session established and
+    /// Pending otherwise; with no batch, Pending during a test, Failed
+    /// after a connection failure and Idle after any other end.
     pub fn connection(&self) -> Connection {
         match &self.batch {
             Some(b) if b.canceled => Connection::Idle,

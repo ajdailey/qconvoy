@@ -56,4 +56,8 @@ impl Platform for MacOs {
     fn same_file(&self, a: &Metadata, b: &Metadata) -> Option<bool> {
         Unix.same_file(a, b)
     }
+
+    fn open_denied_or_missing(&self, e: &io::Error) -> bool {
+        Unix.open_denied_or_missing(e)
+    }
 }

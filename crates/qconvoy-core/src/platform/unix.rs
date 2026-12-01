@@ -66,4 +66,13 @@ impl super::Platform for Unix {
     fn same_file(&self, a: &Metadata, b: &Metadata) -> Option<bool> {
         Some(a.dev() == b.dev() && a.ino() == b.ino())
     }
+
+    fn open_denied_or_missing(&self, e: &io::Error) -> bool {
+        matches!(
+            e.kind(),
+            io::ErrorKind::NotFound
+                | io::ErrorKind::NotADirectory
+                | io::ErrorKind::PermissionDenied
+        )
+    }
 }

@@ -128,3 +128,37 @@ fn a_batch_that_never_connects_and_fails_is_failed() {
     r.until(|c| c.batch.is_none());
     assert_eq!(shown(&r, from), [(Pending, false), (Failed, true)]);
 }
+
+#[test]
+fn a_retry_on_an_established_session_stays_up() {
+    let mut r = rig_with(|e| e.retries_connected = true);
+    r.add(&["a"]);
+    r.c.command(CommandId::Send);
+    r.until(|c| {
+        c.connection() == Up
+            && c.table
+                .rows()
+                .first()
+                .is_some_and(|row| row.note.as_deref() == Some("source held by another process"))
+    });
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    assert_eq!(r.c.connection(), Idle);
+}
+
+#[test]
+fn a_row_that_fails_after_connecting_and_before_sending_ends_idle() {
+    let mut r = rig_with(|e| {
+        e.sends = false;
+        e.outcome = |_| ItemOutcome::Failed("open a: not found".into());
+    });
+    r.add(&["a"]);
+    let from = r.c.view().rec.connection.len();
+    r.c.command(CommandId::Send);
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    assert_eq!(
+        shown(&r, from),
+        [(Pending, false), (Up, true), (Idle, true)]
+    );
+}

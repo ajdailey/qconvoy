@@ -87,6 +87,11 @@ pub enum ItemOutcome {
 /// Progress and results, reported from the session threads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendEvent {
+    /// A session for the item completed the handshake.
+    Connected {
+        /// Item index.
+        index: usize,
+    },
     /// Bytes sent so far in this attempt, and the bytes the attempt resumed past.
     Progress {
         /// Item index.
@@ -104,6 +109,8 @@ pub enum SendEvent {
         reason: String,
         /// Wait before the next attempt.
         wait: Duration,
+        /// True when the session is still established for the next attempt.
+        connected: bool,
     },
     /// The item has its final outcome.
     Finished {
@@ -262,6 +269,7 @@ fn deliver(
             index,
             reason,
             wait,
+            connected: link.as_ref().is_some_and(Link::alive),
         });
         if token.wait(wait) {
             return if unknown {
@@ -294,7 +302,10 @@ fn attempt(
     if link.as_ref().is_none_or(|l| !l.alive()) {
         *link = None;
         match Link::connect(&shared.settings.peer, &shared.psk, token) {
-            Ok(l) => *link = Some(l),
+            Ok(l) => {
+                *link = Some(l);
+                (shared.on_event)(SendEvent::Connected { index });
+            }
             Err(LinkError { retry: true, text }) => {
                 return Step::Retry {
                     reason: text,
@@ -361,7 +372,7 @@ fn attempt(
             reason: text,
             after_digest: false,
         },
-        Attempt::Replaced(text) => Step::Final(ItemOutcome::Failed(text)),
+        Attempt::Unusable(text) => Step::Final(ItemOutcome::Failed(text)),
     }
 }
 

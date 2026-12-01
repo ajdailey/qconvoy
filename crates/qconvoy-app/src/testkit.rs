@@ -349,6 +349,10 @@ pub struct FakeEngine {
     pub outcome: fn(&Item) -> ItemOutcome,
     pub test_result: Result<String, String>,
     pub connects: bool,
+    /// After connecting, the delivery reports bytes sent.
+    pub sends: bool,
+    /// After connecting, the delivery reports a retry on the open session.
+    pub retries_connected: bool,
 }
 
 impl FakeEngine {
@@ -363,6 +367,8 @@ impl FakeEngine {
             },
             test_result: Ok("127.0.0.1:7655".into()),
             connects: true,
+            sends: true,
+            retries_connected: false,
         })
     }
 
@@ -394,11 +400,23 @@ impl SendEngine for FakeEngine {
     fn deliver(&self, job: &Delivery<'_>, workers: &Workers, progress: OnProgress) -> ItemOutcome {
         self.delivered.lock().unwrap().push(job.item.name.clone());
         self.active.fetch_add(1, Ordering::SeqCst);
-        progress(if self.connects {
-            Progress::Done(0)
+        if self.connects {
+            progress(Progress::Connected);
+            if self.sends {
+                progress(Progress::Done(0));
+            }
         } else {
-            Progress::Retrying("connection refused".into())
-        });
+            progress(Progress::Retrying {
+                why: "connection refused".into(),
+                connected: false,
+            });
+        }
+        if self.retries_connected {
+            progress(Progress::Retrying {
+                why: "source held by another process".into(),
+                connected: true,
+            });
+        }
         let go = self.wait(workers.token());
         self.active.fetch_sub(1, Ordering::SeqCst);
         if go {

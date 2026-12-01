@@ -47,12 +47,13 @@ fn on_event(paths: Arc<Vec<PathBuf>>) -> OnEvent {
             index,
             reason,
             wait,
+            ..
         } => {
             if let Some(p) = paths.get(index) {
                 info!("{}: retrying in {wait:?}: {reason}", escape::path(p));
             }
         }
-        SendEvent::Progress { .. } => {}
+        SendEvent::Connected { .. } | SendEvent::Progress { .. } => {}
     })
 }
 

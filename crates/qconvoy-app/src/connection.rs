@@ -11,7 +11,8 @@ pub enum Connection {
     Idle,
     /// Amber: Send is connecting; Receive is starting.
     Pending,
-    /// Green: a Send delivery is sending; Receive is listening.
+    /// Green: a Send delivery has an established session; Receive is
+    /// listening.
     Up,
     /// Red: the last connection or start failed.
     Failed,

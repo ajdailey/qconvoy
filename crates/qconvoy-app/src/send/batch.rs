@@ -50,9 +50,9 @@ pub(crate) struct Batch {
     pub seq: u64,
     /// Sessions not yet ended.
     pub live: usize,
-    /// The last progress of a delivery was bytes sent, not a retry.
+    /// The last progress of a delivery left its session established.
     pub connected: bool,
-    /// A delivery sent bytes or landed.
+    /// A delivery connected or landed.
     pub ever_connected: bool,
     /// A row failed or ended with its outcome unknown.
     pub failed: bool,
@@ -213,7 +213,7 @@ fn deliver_next(
             &workers,
             Arc::new(move |p: Progress| {
                 let mut l = last.lock().unwrap_or_else(PoisonError::into_inner);
-                let due = matches!(p, Progress::Retrying(_))
+                let due = !matches!(p, Progress::Done(_))
                     || l.0.is_none_or(|t| t.elapsed() >= PROGRESS_GAP);
                 if due {
                     l.0 = Some(Instant::now());

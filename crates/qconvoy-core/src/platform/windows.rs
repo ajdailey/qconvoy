@@ -64,6 +64,14 @@ impl super::Platform for Windows {
     fn same_file(&self, _a: &Metadata, _b: &Metadata) -> Option<bool> {
         None
     }
+
+    // ERROR_FILE_NOT_FOUND (2), ERROR_PATH_NOT_FOUND (3) and
+    // ERROR_ACCESS_DENIED (5), which a pending delete also returns.
+    // ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33) clear when
+    // the holder lets go.
+    fn open_denied_or_missing(&self, e: &io::Error) -> bool {
+        matches!(e.raw_os_error(), Some(2 | 3 | 5))
+    }
 }
 
 /// How long a rename or removal refused because the file is held is retried.

@@ -49,9 +49,10 @@ pub enum Attempt {
     CanceledUnknown,
     /// The file changed size or could not be read during the attempt.
     SourceChanged(String),
-    /// The path names a link, a non-regular file or a file other than the
-    /// one chosen; nothing was offered and the item is not retried.
-    Replaced(String),
+    /// The path names nothing, a link, a non-regular file or a file other
+    /// than the one chosen, or access to it is denied; nothing was offered
+    /// and the item is not retried.
+    Unusable(String),
 }
 
 /// Progress of the message in flight: bytes sent in this attempt, and the
@@ -265,7 +266,10 @@ impl Link {
         let mut file = match source::open(path, item.file) {
             Ok(f) => f,
             Err(e) if source::is_replaced(&e) => {
-                return Attempt::Replaced(format!("{}: {e}", crate::escape::path(path)));
+                return Attempt::Unusable(format!("{}: {e}", crate::escape::path(path)));
+            }
+            Err(e) if source::is_denied_or_missing(&e) => {
+                return Attempt::Unusable(format!("open {}: {e}", crate::escape::path(path)));
             }
             Err(e) => {
                 return Attempt::SourceChanged(format!("open {}: {e}", crate::escape::path(path)));
