@@ -31,6 +31,10 @@ on:
         description: Runs of the Win32 and AppKit display tests, plain and coverage builds, on the Windows and macOS test runners (1 runs nothing)
         type: number
         default: 1
+      gui_load:
+        description: Busy loops beside the repeated Win32 display tests (capped at CPUs - 1)
+        type: number
+        default: 0
 
 permissions:
   contents: read
@@ -127,12 +131,14 @@ jobs:
         shell: bash
         env:
           QCONVOY_GUI_RUNS: ${{ inputs.gui_runs }}
+          QCONVOY_GUI_LOAD: ${{ inputs.gui_load }}
         run: scripts/repeat-gui.sh
       - name: Repeat GUI tests (coverage build)
         if: ${{ !cancelled() }}
         shell: bash
         env:
           QCONVOY_GUI_RUNS: ${{ inputs.gui_runs }}
+          QCONVOY_GUI_LOAD: ${{ inputs.gui_load }}
           QCONVOY_GUI_COVERAGE: "1"
         run: scripts/repeat-gui.sh
       # On Linux under xvfb-run, for the GTK display tests. The Win32 layout

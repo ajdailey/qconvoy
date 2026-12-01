@@ -76,7 +76,7 @@ pub struct Trail {
 }
 
 impl Trail {
-    /// One log line: `open a > b (120 ms); recent c, d`, or `empty`.
+    /// One log line: `open a > b (120 ms); recent c, d`, or `none open`.
     pub fn line(&self) -> String {
         let open = self
             .open
@@ -86,7 +86,7 @@ impl Trail {
             .join(" > ");
         let open = match self.open.last() {
             Some((_, d)) => format!("open {open} ({} ms)", d.as_millis()),
-            None => "empty".to_string(),
+            None => "none open".to_string(),
         };
         if self.recent.is_empty() {
             open

@@ -104,15 +104,18 @@ impl Prompt {
     ) -> Hwnd {
         let d = Dialog::new(owner, title, false, look);
         let label = d.add(Kind::Paragraph, 100, prompt);
+        parts::mark("label");
         let kind = if secret { Kind::Password } else { Kind::Edit };
         let field = d.add(kind, 101, initial);
+        parts::mark("field");
         if secret {
             let l = labels::label(Control::Part(Part::KeyText));
             d.tips.set(field, l.hint);
+            parts::mark("tip");
         }
         let ok = d.add(Kind::DefaultButton, form::OK, catalog::OK);
         let cancel = d.add(Kind::Button, form::CANCEL, catalog::CANCEL);
-        parts::mark("controls");
+        parts::mark("buttons");
         let p = Rc::new(Prompt {
             d,
             label,
@@ -202,6 +205,7 @@ impl Confirm {
         let label = d.add(Kind::Paragraph, 100, text);
         let yes = d.add(Kind::DefaultButton, form::OK, catalog::YES);
         let no = d.add(Kind::Button, form::CANCEL, catalog::NO);
+        parts::mark("controls");
         let c = Rc::new(Confirm {
             d,
             respond: RefCell::new(Some(respond)),

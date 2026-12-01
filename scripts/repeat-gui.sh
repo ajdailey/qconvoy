@@ -5,7 +5,8 @@
 # runs with a task past 100 ms, then each such task's parts. Every run goes
 # on after a failure; the script fails when any run failed.
 # QCONVOY_GUI_COVERAGE=1 builds with -C instrument-coverage, as the coverage
-# job's build is. On Linux it runs nothing.
+# job's build is. QCONVOY_GUI_LOAD=N (default 0) keeps N busy loops running
+# beside the tests. On Linux it runs nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -15,6 +16,18 @@ runs=${QCONVOY_GUI_RUNS:-1}
     echo "repeat-gui: QCONVOY_GUI_RUNS must be a whole number from 1 to 9999" >&2
     exit 2
 }
+load=${QCONVOY_GUI_LOAD:-0}
+[[ "$load" =~ ^[0-9]{1,2}$ ]] || {
+    echo "repeat-gui: QCONVOY_GUI_LOAD must be a whole number from 0 to 99" >&2
+    exit 2
+}
+# The 100 ms bound holds with a CPU to spare; a fully busy runner stalls
+# ShowWindow and SetFocus outside QConvoy's control.
+cpus=${NUMBER_OF_PROCESSORS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}
+if ((load > cpus - 1)); then
+    load=$((cpus - 1))
+    echo "repeat-gui: QCONVOY_GUI_LOAD capped at $load ($cpus CPUs)"
+fi
 if [[ "$runs" == 1 ]]; then
     echo "repeat-gui: off (QCONVOY_GUI_RUNS is 1)"
     exit 0
@@ -38,7 +51,16 @@ fi
 cmd=(cargo test --locked -p "$crate" --test gui)
 "${cmd[@]}" --no-run
 out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
+busy=()
+stop() {
+    for p in "${busy[@]}"; do kill "$p" 2>/dev/null || true; done
+    rm -rf "$out"
+}
+trap stop EXIT
+for ((i = 0; i < load; i++)); do
+    while :; do :; done &
+    busy+=("$!")
+done
 
 failed=0
 for ((i = 1; i <= runs; i++)); do
@@ -49,7 +71,7 @@ for ((i = 1; i <= runs; i++)); do
     fi
 done
 
-echo "repeat-gui: $build build, $runs runs, $failed failed"
+echo "repeat-gui: $build build, $runs runs, $load busy loops, $failed failed"
 echo "Failed cases (case: runs):"
 for ((i = 1; i <= runs; i++)); do
     sed -n "s/^test \([^ ]*\) \.\.\. FAILED.*/\1 $i/p" "$out/$i.log"

@@ -34,7 +34,7 @@ fn a_stall_is_reported_once_under_its_label() {
     let trail = crumbs.trail();
     assert!(trail.open.is_empty());
     assert_eq!(trail.recent, vec!["paint", "quick"]);
-    assert_eq!(trail.line(), "empty; recent paint, quick");
+    assert_eq!(trail.line(), "none open; recent paint, quick");
 }
 
 #[test]
