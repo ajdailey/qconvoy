@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Runs the Win32 display tests (qconvoy-win --test gui) QCONVOY_GUI_RUNS times
-# (default 1, which runs nothing) and prints, per UI task label, the runs with
-# a task past 100 ms, then each such task's parts. Every run goes on after a
-# failure; the script fails when any run failed. QCONVOY_GUI_COVERAGE=1
-# builds with -C instrument-coverage, as the coverage job's build is. Windows
-# only: elsewhere it runs nothing.
+# Runs the display tests (qconvoy-win --test gui on Windows, qconvoy-mac
+# --test gui on macOS) QCONVOY_GUI_RUNS times (default 1, which runs nothing)
+# and prints, per failing case, the runs it failed, and per UI task label the
+# runs with a task past 100 ms, then each such task's parts. Every run goes
+# on after a failure; the script fails when any run failed.
+# QCONVOY_GUI_COVERAGE=1 builds with -C instrument-coverage, as the coverage
+# job's build is. On Linux it runs nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -19,9 +20,10 @@ if [[ "$runs" == 1 ]]; then
     exit 0
 fi
 case "$(uname -s)" in
-MINGW* | MSYS* | CYGWIN*) ;;
+MINGW* | MSYS* | CYGWIN*) crate=qconvoy-win ;;
+Darwin) crate=qconvoy-mac ;;
 *)
-    echo "repeat-gui: the Win32 display tests need Windows; skipped"
+    echo "repeat-gui: the display tests need Windows or macOS; skipped"
     exit 0
     ;;
 esac
@@ -33,7 +35,7 @@ if [[ "${QCONVOY_GUI_COVERAGE:-}" == 1 ]]; then
     export CARGO_TARGET_DIR=target/gui-coverage
     export LLVM_PROFILE_FILE="$PWD/target/gui-coverage/profraw/%p-%m.profraw"
 fi
-cmd=(cargo test --locked -p qconvoy-win --test gui)
+cmd=(cargo test --locked -p "$crate" --test gui)
 "${cmd[@]}" --no-run
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
@@ -48,6 +50,10 @@ for ((i = 1; i <= runs; i++)); do
 done
 
 echo "repeat-gui: $build build, $runs runs, $failed failed"
+echo "Failed cases (case: runs):"
+for ((i = 1; i <= runs; i++)); do
+    sed -n "s/^test \([^ ]*\) \.\.\. FAILED.*/\1 $i/p" "$out/$i.log"
+done | awk '{ r[$1] = r[$1] " " $2 } END { for (c in r) print "  " c ":" r[c]; if (!length(r)) print "  none" }'
 echo "UI tasks past 100 ms (label: runs with one, tasks, longest ms):"
 for ((i = 1; i <= runs; i++)); do
     sed -n 's/^stall: .*UI task \([^ ]*\) took \([0-9]*\) ms.*/\1 \2/p' "$out/$i.log" \

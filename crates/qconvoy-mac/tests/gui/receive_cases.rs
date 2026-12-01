@@ -12,6 +12,7 @@ use qconvoy_app::enablement::Reason;
 use qconvoy_app::keymap::{CommandId, KeyForm, Program};
 use qconvoy_app::labels::{self, Control};
 use qconvoy_app::receive::{MAX_LOG, ReceiveControl, ReceiveMsg};
+use qconvoy_app::view::ReceiveView;
 use qconvoy_core::receiver::Received;
 use qconvoy_core::records::LandedEntry;
 use qconvoy_mac::sys::{self, KeyPress};
@@ -310,4 +311,20 @@ pub fn receive_and_stop_hand_the_focus_to_each_other() {
         on(&w.receive),
         "Receive takes the focus back; it is on {holder}"
     );
+    // A render carries only changed states: one that disables Stop while
+    // Receive stays disabled, and so is not in it, still hands the focus
+    // to Receive once a later render enables it (the start's busy count
+    // falling after Stop was pressed orders the renders this way).
+    sys::fire(&w.receive);
+    assert!(pump_until(Duration::from_secs(5), || on(&w.stop)));
+    f.app.frame.shell.with("test-stop-alone", |c| {
+        c.view_mut()
+            .set_controls(&[(ReceiveControl::Stop, Err(Reason::NotReceiving))]);
+    });
+    assert!(!on(&w.stop), "the focus leaves the disabled Stop");
+    f.app.frame.shell.with("test-receive-alone", |c| {
+        c.view_mut()
+            .set_controls(&[(ReceiveControl::Receive, Ok(()))]);
+    });
+    assert!(on(&w.receive), "Receive takes the focus back");
 }

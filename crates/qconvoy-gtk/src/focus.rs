@@ -24,19 +24,30 @@ fn holds(focus: &gtk4::Widget, w: &gtk4::Widget) -> bool {
 }
 
 impl Handoff {
-    /// Renders each control's enabled state through `render`, enabled ones
-    /// first. When the render disables the control holding the focus, the
-    /// focus first moves to its [`enablement::takeover`] where that is
-    /// enabled, else to the next control in Tab order that stays enabled,
-    /// and on to the takeover at the first later render that enables it
-    /// while the focus has not moved.
+    /// Renders `states`, the changed states of some of the window's
+    /// `controls`, through `render`, enabled ones first. When the render
+    /// disables the control holding the focus, the focus first moves to its
+    /// [`enablement::takeover`] where that is enabled, else to the next
+    /// control in Tab order that stays enabled, and on to the takeover at
+    /// the first later render that enables it while the focus has not
+    /// moved. The takeover is looked up in `controls`: a render carries
+    /// only the states that changed, so an unchanged takeover is not in
+    /// `states`.
     pub fn render(
         &self,
         window: &impl IsA<gtk4::Window>,
-        items: &[(Control, gtk4::Widget, Enabled)],
+        controls: &[(Control, &gtk4::Widget)],
+        states: &[(Control, Enabled)],
         render: impl Fn(&gtk4::Widget, Control, Enabled),
     ) {
         let window = window.upcast_ref::<gtk4::Window>();
+        let items: Vec<(Control, gtk4::Widget, Enabled)> = controls
+            .iter()
+            .filter_map(|(c, w)| {
+                let (_, e) = states.iter().find(|(s, _)| s == c)?;
+                Some((*c, (*w).clone(), *e))
+            })
+            .collect();
         let pending = self.0.take();
         let focus = gtk4::prelude::GtkWindowExt::focus(window);
         let held = focus.as_ref().and_then(|f| {
@@ -49,8 +60,8 @@ impl Handoff {
         }
         if let Some((c, _, _)) = held {
             let takeover = enablement::takeover(*c)
-                .and_then(|t| items.iter().find(|(c, _, _)| *c == t))
-                .map(|(_, w, _)| w.clone());
+                .and_then(|t| controls.iter().find(|(c, _)| *c == t))
+                .map(|(_, w)| (*w).clone());
             match takeover {
                 Some(t) if t.is_sensitive() => {
                     t.grab_focus();

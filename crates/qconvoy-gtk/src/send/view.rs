@@ -211,20 +211,22 @@ impl SendView for GtkSendView {
 
     fn set_controls(&mut self, states: &[(SendControl, Enabled)]) {
         let Some(app) = self.app() else { return };
-        let items: Vec<_> = app
+        let controls: Vec<_> = app
             .w
             .controls(&app.frame.profiles)
             .into_iter()
-            .filter_map(|(control, widget)| {
-                let (_, enabled) = states.iter().find(|(c, _)| *c == control)?;
-                Some((Control::Send(control), widget.clone(), *enabled))
-            })
+            .map(|(c, w)| (Control::Send(c), w))
             .collect();
-        app.frame
-            .handoff
-            .render(&app.frame.window, &items, |w, control, enabled| {
-                crate::widgets::render(w, Program::Send, control, enabled);
-            });
+        let states: Vec<_> = states
+            .iter()
+            .map(|(c, e)| (Control::Send(*c), *e))
+            .collect();
+        app.frame.handoff.render(
+            &app.frame.window,
+            &controls,
+            &states,
+            |w, control, enabled| crate::widgets::render(w, Program::Send, control, enabled),
+        );
     }
 }
 

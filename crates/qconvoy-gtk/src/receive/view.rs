@@ -151,20 +151,22 @@ impl ReceiveView for GtkReceiveView {
 
     fn set_controls(&mut self, states: &[(ReceiveControl, Enabled)]) {
         let Some(app) = self.app() else { return };
-        let items: Vec<_> = app
+        let controls: Vec<_> = app
             .w
             .controls(&app.frame.profiles)
             .into_iter()
-            .filter_map(|(control, widget)| {
-                let (_, enabled) = states.iter().find(|(c, _)| *c == control)?;
-                Some((Control::Receive(control), widget.clone(), *enabled))
-            })
+            .map(|(c, w)| (Control::Receive(c), w))
             .collect();
-        app.frame
-            .handoff
-            .render(&app.frame.window, &items, |w, control, enabled| {
-                crate::widgets::render(w, Program::Receive, control, enabled);
-            });
+        let states: Vec<_> = states
+            .iter()
+            .map(|(c, e)| (Control::Receive(*c), *e))
+            .collect();
+        app.frame.handoff.render(
+            &app.frame.window,
+            &controls,
+            &states,
+            |w, control, enabled| crate::widgets::render(w, Program::Receive, control, enabled),
+        );
         reset_state(&app.frame.window, &app.w);
     }
 }

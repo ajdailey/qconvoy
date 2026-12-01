@@ -186,20 +186,22 @@ impl ReceiveView for MacReceiveView {
 
     fn set_controls(&mut self, states: &[(ReceiveControl, Enabled)]) {
         let Some(app) = self.app() else { return };
-        let items: Vec<_> = app
+        let controls: Vec<_> = app
             .w
             .controls(&app.frame.profiles)
             .into_iter()
-            .filter_map(|(control, view)| {
-                let (_, enabled) = states.iter().find(|(c, _)| *c == control)?;
-                Some((Control::Receive(control), view, *enabled))
-            })
+            .map(|(c, v)| (Control::Receive(c), v))
             .collect();
-        app.frame
-            .handoff
-            .render(&app.frame.window, &items, |v, control, enabled| {
-                widgets::render(v, Program::Receive, control, enabled);
-            });
+        let states: Vec<_> = states
+            .iter()
+            .map(|(c, e)| (Control::Receive(*c), *e))
+            .collect();
+        app.frame.handoff.render(
+            &app.frame.window,
+            &controls,
+            &states,
+            |v, control, enabled| widgets::render(v, Program::Receive, control, enabled),
+        );
         reset_state(&app);
     }
 }

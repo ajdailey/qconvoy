@@ -27,18 +27,29 @@ fn holds(window: &NSWindow, view: &NSView) -> bool {
 }
 
 impl Handoff {
-    /// Renders each control's enabled state through `render`, enabled ones
-    /// first. When the render disables the control holding the focus, the
-    /// focus first moves to its [`enablement::takeover`] where that is
-    /// enabled, else to the next control in Tab order that stays enabled,
-    /// and on to the takeover at the first later render that enables it
-    /// while the focus has not moved.
+    /// Renders `states`, the changed states of some of the window's
+    /// `controls`, through `render`, enabled ones first. When the render
+    /// disables the control holding the focus, the focus first moves to its
+    /// [`enablement::takeover`] where that is enabled, else to the next
+    /// control in Tab order that stays enabled, and on to the takeover at
+    /// the first later render that enables it while the focus has not
+    /// moved. The takeover is looked up in `controls`: a render carries
+    /// only the states that changed, so an unchanged takeover is not in
+    /// `states`.
     pub fn render(
         &self,
         window: &NSWindow,
-        items: &[(Control, Retained<NSControl>, Enabled)],
+        controls: &[(Control, Retained<NSControl>)],
+        states: &[(Control, Enabled)],
         render: impl Fn(&NSControl, Control, Enabled),
     ) {
+        let items: Vec<(Control, &NSControl, Enabled)> = controls
+            .iter()
+            .filter_map(|(c, w)| {
+                let (_, e) = states.iter().find(|(s, _)| s == c)?;
+                Some((*c, w.as_ref(), *e))
+            })
+            .collect();
         let pending = self.0.take();
         let held = items
             .iter()
@@ -48,15 +59,15 @@ impl Handoff {
         }
         if let Some((c, _, _)) = held {
             let takeover = enablement::takeover(*c)
-                .and_then(|t| items.iter().find(|(c, _, _)| *c == t))
-                .map(|(_, w, _)| w.clone());
+                .and_then(|t| controls.iter().find(|(c, _)| *c == t))
+                .map(|(_, w)| w.clone());
             match takeover {
                 Some(t) if t.isEnabled() && window.makeFirstResponder(Some(&t)) => {}
                 _ => {
                     let off: Vec<&NSView> = items
                         .iter()
                         .filter(|(_, _, e)| e.is_err())
-                        .map(|(_, w, _)| w.as_ref())
+                        .map(|(_, w, _)| (*w).as_ref())
                         .collect();
                     move_on(window, &off);
                     if let Some(t) = takeover {

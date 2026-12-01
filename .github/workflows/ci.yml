@@ -28,7 +28,7 @@ on:
         type: string
         default: ""
       gui_runs:
-        description: Runs of the Win32 display tests, plain and coverage builds, on the Windows test runners (1 runs nothing)
+        description: Runs of the Win32 and AppKit display tests, plain and coverage builds, on the Windows and macOS test runners (1 runs nothing)
         type: number
         default: 1
 
@@ -122,7 +122,7 @@ jobs:
           QCONVOY_REPEAT_TEST: ${{ inputs.repeat_test }}
         run: scripts/repeat-test.sh
       # Empty outside workflow_dispatch; repeat-gui.sh validates the value and
-      # runs nothing off Windows.
+      # runs nothing on Linux.
       - name: Repeat GUI tests
         shell: bash
         env:

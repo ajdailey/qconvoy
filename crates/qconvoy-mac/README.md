@@ -146,6 +146,16 @@ from the Dock, a logout or a shutdown runs the same ordered quit from
 `applicationShouldTerminate:`, then AppKit ends the process with exit code 0;
 canceling the termination would cancel the logout.
 
+## Focus handoff
+
+AppKit leaves a disabled control first responder, where Space and Enter press
+nothing, so `focus::Handoff::render` moves the focus before a render disables
+the focused control: to the control `enablement::takeover` names (Receive and
+Stop, Send and Cancel) when that is enabled, else forward as Tab moves it, and
+on to the takeover at the first later render that enables it while the focus
+has not moved. The takeover is found among all the window's controls, since a
+render carries only the changed states.
+
 ## Accessibility
 
 Each control has the accessible name and help of `labels::label` and the
@@ -182,7 +192,7 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | `the_received_log_keeps_its_cap_and_its_menu` | 10,001 landings keep 10,000 rows with local time and sender; one row enables Show in Folder and Copy Path; the keyboard menu's point; Select All's longest turn, failed past 100 ms in a release build; Delete removes a row |
 | `the_receiver_runs_and_the_indicator_follows` | Receive on loopback disables the fields and shows Listening with its tooltip and the dot's color in both themes; Stop returns to Stopped; the quit is clean |
 | `manage_profiles_renders_its_buttons_from_the_controller` | Manage Profiles renders its buttons from `manage_state` and owns the Save As sheet |
-| `receive_and_stop_hand_the_focus_to_each_other` | With Full Keyboard Access on, Receive's focus moves to Stop and back; otherwise prints that it is not checked |
+| `receive_and_stop_hand_the_focus_to_each_other` | With Full Keyboard Access on, Receive's focus moves to Stop and back, also when the render that disables Stop leaves Receive out; otherwise prints that it is not checked |
 | `the_ordered_quit_is_clean_and_idempotent` | Two quits close once and cleanly and hide the window |
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |
 | `receive_rows_share_heights_columns_and_wrap` | At 100 % and 150 % zoom, at 1100 by 760 and at the least size: each form row one top and height, the clear button square, the fields ending at one edge, one button column, Receive and Stop one width with Stop at the right and on their own row exactly when needed, the table at least four rows, every control inside the window |

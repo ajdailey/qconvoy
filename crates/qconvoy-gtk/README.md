@@ -134,7 +134,8 @@ focus before it disables the focused one: to the control
 `enablement::takeover` names (Receive and Stop, Send and Cancel) when that
 is enabled, else forward as Tab moves it past the controls being disabled,
 and on to the takeover at the first later render that enables it while the
-focus has not moved. Manage Profiles and the staging clear button move the
+focus has not moved. The takeover is found among all the window's controls,
+since a render carries only the changed states. Manage Profiles and the staging clear button move the
 focus forward with `focus::leave` before they disable a button.
 
 Plan row "Icons and menus" takes this form on GTK: menu items carry no icon,
