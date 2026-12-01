@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::dispatch::{Dispatcher, ManualDispatcher};
+use crate::enablement::Reason;
 use crate::fields::{ReceiveFields, SendFields};
 use crate::keymap::CommandId;
 use crate::receive::engine::{CoreReceive, ReceiveEngine};
@@ -50,8 +51,10 @@ fn send_rig(hold: bool) -> Send {
         std::fs::write(src.join(n), n.as_bytes()).unwrap();
     }
     c.add_paths(vec![src], None);
+    // The add worker posts its rows before it lowers the busy count, and Send
+    // is refused while busy.
     pump(&d, &mut c, SendController::handle, |c| {
-        c.view().rows.len() == 3
+        c.view().rows.len() == 3 && !c.view().rec.busy
     });
     Send { d, c, engine, dir }
 }
@@ -264,9 +267,10 @@ fn a_real_transfer_between_the_two_controllers() {
     std::fs::write(&file, &body).unwrap();
     c.add_paths(vec![file], None);
     pump(&d, &mut c, SendController::handle, |c| {
-        c.view().rows.len() == 1
+        c.view().rows.len() == 1 && !c.view().rec.busy
     });
     c.command(CommandId::Send);
+    assert_eq!(c.command_state(CommandId::Send), Err(Reason::Sending));
     // Bounded by progress: on a loaded runner the debug build moves 9 MiB
     // in more than 10 s while the row's state keeps changing.
     let mut seen = (String::new(), None);
