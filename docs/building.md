@@ -81,12 +81,13 @@ What the test logs is in
 ## GUI tests
 
 `qconvoy-gui` builds `qconvoy-send` and `qconvoy-receive` over `qconvoy-gtk`
-on Linux and `qconvoy-win` on Windows. On Linux `qconvoy-gtk` needs the GTK 4
+on Linux, `qconvoy-win` on Windows and `qconvoy-mac` on macOS. On Linux `qconvoy-gtk` needs the GTK 4
 headers and `pkg-config` to build, and its display tests need `xvfb-run`;
 `scripts/install-gtk-deps.sh` installs them on Debian or Ubuntu (`libgtk-4-dev
 pkg-config xvfb xauth`). `qconvoy-win` needs nothing beyond the Rust
-toolchain. Each frontend crate is empty on the other platforms, and on macOS
-both programs exit 1 with a message.
+toolchain, and `qconvoy-mac` nothing beyond it and Xcode's command line
+tools. Each frontend crate is empty on the other platforms, and on macOS
+`qconvoy-send` exits 1 with a message until its window.
 
 The Win32 tests (`crates/qconvoy-win/tests/gui.rs`) build hidden windows on the
 test's main thread and run on the Windows runners of the `test` and `coverage`
@@ -104,6 +105,12 @@ CARGO_FEATURE_PURE=1 AR_aarch64_pc_windows_msvc=$PWD/scripts/cross/lib.sh \
   -isystem $x/sdk/include/ucrt -isystem $x/sdk/include/um -isystem $x/sdk/include/shared" \
   cargo clippy --target aarch64-pc-windows-msvc -p qconvoy-win -p qconvoy-gui --all-targets
 ```
+
+The AppKit tests (`crates/qconvoy-mac/tests/gui.rs`) build windows in the
+logged-in session of the macOS runners of the `test` and `coverage` jobs; no
+container runs macOS, so they run only there and on a Mac. With
+`QCONVOY_SHOTS` set, the screenshot case writes a PNG of each window and
+dialog in Light and Dark to `$QCONVOY_SHOTS/macos`.
 
 `scripts/test.sh` runs `cargo test --workspace`, on Linux under `xvfb-run -a`
 with `WAYLAND_DISPLAY` unset, so the display tests run on their own X server

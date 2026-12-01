@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 core_crates=(qconvoy-proto qconvoy-core qconvoy-sys qconvoy-app qconvoy-cli)
-gui='^(gtk4|gdk4|glib|gio|windows|objc2|objc2-app-kit|objc2-foundation) '
+gui='^(gtk4|gdk4|glib|gio|windows|objc2|objc2-[a-z-]+|block2|dispatch2) '
 gui_feature='^windows-sys feature "(Win32_UI|Win32_Graphics)'
 
 status=0

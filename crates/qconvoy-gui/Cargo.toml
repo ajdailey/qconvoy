@@ -22,5 +22,8 @@ qconvoy-gtk.workspace = true
 [target.'cfg(windows)'.dependencies]
 qconvoy-win.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+qconvoy-mac.workspace = true
+
 [lints]
 workspace = true

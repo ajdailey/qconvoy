@@ -1,4 +1,4 @@
-//! A target without a frontend: macOS until its AppKit programs.
+//! A target without a frontend.
 
 use std::process::ExitCode;
 

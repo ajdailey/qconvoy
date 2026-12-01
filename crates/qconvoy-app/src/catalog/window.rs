@@ -147,6 +147,24 @@ pub const MANAGE_EXPORT: &str = "&Export...";
 /// Manage Profiles: Import.
 pub const MANAGE_IMPORT: &str = "&Import...";
 
+/// The macOS application menu's Settings item.
+pub const SETTINGS_MENU: &str = "Settings...";
+/// The macOS Settings window's title.
+pub const SETTINGS_TITLE: &str = "Settings";
+/// The macOS Settings window's theme row.
+pub const SETTINGS_THEME: &str = "Theme";
+/// The macOS application menu's Hide Others item.
+pub const HIDE_OTHERS: &str = "Hide Others";
+/// The macOS application menu's Show All item.
+pub const SHOW_ALL: &str = "Show All";
+/// The macOS busy indicator's accessible name.
+pub const BUSY: &str = "Working";
+
+/// The macOS application menu's Hide item for `program`.
+pub fn hide_app(program: &str) -> String {
+    format!("Hide {program}")
+}
+
 /// Help > Command Line Options: the text for `program`.
 pub fn command_line_help(program: &str) -> String {
     format!(

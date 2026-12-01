@@ -13,20 +13,30 @@ publish = false
 [workspace.dependencies]
 blake2 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
 blake3 = "=1.8.8"
+# AppKit completion handlers and drawing handlers (the AppKit frontend only).
+block2 = "=0.6.2"
 chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
 clatter = { version = "=2.3.0", default-features = false, features = ["getrandom", "use-25519", "use-blake2", "use-chacha20poly1305"] }
 curve25519-dalek = { version = "=5.1.0", default-features = false, features = ["zeroize"] }
+# The main queue the AppKit frontend posts to from a worker.
+dispatch2 = "=0.3.1"
 fs4 = "=1.1.0"
 getrandom = "=0.4.3"
 glib-unix = "=0.22.8"
 # GTK 4.12 is the floor: nothing above it is called unchecked.
 gtk4 = { version = "=0.11.5", features = ["v4_12"] }
 log = "=0.4.35"
+# The AppKit frontend only; scripts/check-mvc.sh keeps the objc2 crates out of
+# the model and controller crates.
+objc2 = "=0.6.5"
+objc2-app-kit = "=0.3.2"
+objc2-foundation = "=0.3.2"
 # Only for its zeroize feature: the MAC state inside chacha20poly1305.
 poly1305 = { version = "=0.9.1", features = ["zeroize"] }
 qconvoy-app = { path = "crates/qconvoy-app", version = "=0.1.0" }
 qconvoy-core = { path = "crates/qconvoy-core", version = "=0.1.0" }
 qconvoy-gtk = { path = "crates/qconvoy-gtk", version = "=0.1.0" }
+qconvoy-mac = { path = "crates/qconvoy-mac", version = "=0.1.0" }
 qconvoy-proto = { path = "crates/qconvoy-proto", version = "=0.1.0" }
 qconvoy-sys = { path = "crates/qconvoy-sys", version = "=0.1.0" }
 qconvoy-win = { path = "crates/qconvoy-win", version = "=0.1.0" }

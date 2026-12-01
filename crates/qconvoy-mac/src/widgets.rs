@@ -1,0 +1,231 @@
+//! Control builders and helpers every window uses: the zoomed fonts and
+//! spacing, accessible names from `labels`, enabled-state rendering and
+//! frame placement in a flipped parent.
+
+use std::cell::{Cell, RefCell};
+
+use objc2::Message;
+use objc2::rc::Retained;
+use objc2_app_kit::{
+    NSAccessibility, NSBezelStyle, NSButton, NSButtonType, NSCellImagePosition, NSControl, NSFont,
+    NSLineBreakMode, NSPopUpButton, NSTextField, NSView,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use qconvoy_app::catalog;
+use qconvoy_app::enablement::Enabled;
+use qconvoy_app::keymap::{KeyForm, Program, display};
+use qconvoy_app::labels::{self, Control};
+
+use crate::icons::{self, Icon};
+use crate::sys::mtm;
+
+/// The spacing unit at 100 % zoom (`layout.md` "Layout rules"), points.
+pub const UNIT: f64 = 8.0;
+/// The body font size at 100 % zoom, points: AppKit's system size.
+pub const BODY: f64 = 13.0;
+/// The least height of a table's rows area: about four rows.
+pub const TABLE_MIN: f64 = 96.0;
+
+/// A control's font.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Weight {
+    /// The body font.
+    Body,
+    /// Bold body.
+    Bold,
+    /// The smaller font of About's runtime facts.
+    Small,
+}
+
+thread_local! {
+    static ZOOM: Cell<u16> = const { Cell::new(100) };
+    static ZOOMED: RefCell<Vec<(Retained<NSControl>, Weight)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The zoom in percent.
+pub fn zoom() -> u16 {
+    ZOOM.with(Cell::get)
+}
+
+/// `points` at the zoom.
+pub fn scaled(points: f64) -> f64 {
+    points * f64::from(zoom()) / 100.0
+}
+
+/// The spacing unit at the zoom.
+pub fn unit() -> f64 {
+    scaled(UNIT)
+}
+
+/// The font of `weight` at the zoom.
+pub fn font(weight: Weight) -> Retained<NSFont> {
+    match weight {
+        Weight::Body => NSFont::systemFontOfSize(scaled(BODY)),
+        Weight::Bold => NSFont::boldSystemFontOfSize(scaled(BODY)),
+        Weight::Small => NSFont::systemFontOfSize(scaled(BODY - 2.0)),
+    }
+}
+
+/// Sets `control`'s font for `weight` and refreshes it at each zoom while
+/// the control lives.
+pub fn zoomed(control: &NSControl, weight: Weight) {
+    control.setFont(Some(&font(weight)));
+    ZOOMED.with(|z| z.borrow_mut().push((control.retain(), weight)));
+}
+
+/// Sets the zoom and every zoomed control's font; controls no window shows
+/// any more are dropped from the list.
+pub fn set_zoom(percent: u16) {
+    ZOOM.with(|z| z.set(percent));
+    ZOOMED.with(|z| {
+        let mut list = z.borrow_mut();
+        list.retain(|(c, _)| crate::sys::attached(c));
+        for (c, w) in list.iter() {
+            c.setFont(Some(&font(*w)));
+        }
+    });
+}
+
+fn ns(text: &str) -> Retained<NSString> {
+    NSString::from_str(text)
+}
+
+/// A label showing `text`.
+pub fn label(text: &str) -> Retained<NSTextField> {
+    let l = NSTextField::labelWithString(&ns(text), mtm());
+    zoomed(&l, Weight::Body);
+    l
+}
+
+/// A one-line label that cuts its text with an ellipsis.
+pub fn cut_label(text: &str) -> Retained<NSTextField> {
+    let l = label(text);
+    l.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    l.setUsesSingleLineMode(true);
+    l
+}
+
+/// An editable one-line text field.
+pub fn field() -> Retained<NSTextField> {
+    let f = NSTextField::new(mtm());
+    f.setUsesSingleLineMode(true);
+    f.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    zoomed(&f, Weight::Body);
+    f
+}
+
+/// A read-only field: its text can be selected and copied, and Tab reaches
+/// it; Browse, a drop or a command sets it.
+pub fn read_only() -> Retained<NSTextField> {
+    let f = field();
+    f.setEditable(false);
+    f.setSelectable(true);
+    f
+}
+
+/// A push button with `text` (its `&` dropped) and `icon` before it.
+pub fn button(text: &str, icon: Option<Icon>) -> Retained<NSButton> {
+    let b = NSButton::new(mtm());
+    b.setButtonType(NSButtonType::MomentaryPushIn);
+    b.setBezelStyle(NSBezelStyle::Push);
+    b.setTitle(&ns(&display(text)));
+    if let Some(img) = icon.and_then(icons::ui) {
+        b.setImage(Some(&img));
+        b.setImagePosition(NSCellImagePosition::ImageLeading);
+    }
+    zoomed(&b, Weight::Body);
+    b
+}
+
+/// A square button showing `icon` only, named `name`.
+pub fn icon_button(icon: Icon, name: &str) -> Retained<NSButton> {
+    let b = NSButton::new(mtm());
+    b.setButtonType(NSButtonType::MomentaryPushIn);
+    b.setBezelStyle(NSBezelStyle::FlexiblePush);
+    b.setTitle(&ns(""));
+    if let Some(img) = icons::ui(icon) {
+        b.setImage(Some(&img));
+        b.setImagePosition(NSCellImagePosition::ImageOnly);
+    }
+    b.setAccessibilityLabel(Some(&ns(name)));
+    b
+}
+
+/// A check box with `text`.
+pub fn check(text: &str) -> Retained<NSButton> {
+    let b = NSButton::new(mtm());
+    b.setButtonType(NSButtonType::Switch);
+    b.setTitle(&ns(&display(text)));
+    zoomed(&b, Weight::Body);
+    b
+}
+
+/// A drop-down list.
+pub fn popup() -> Retained<NSPopUpButton> {
+    let p = NSPopUpButton::new(mtm());
+    p.setPullsDown(false);
+    zoomed(&p, Weight::Body);
+    p
+}
+
+/// Gives `view` the accessible name and help of `control`.
+pub fn describe(view: &NSView, control: Control) {
+    let l = labels::label(control);
+    view.setAccessibilityLabel(Some(&ns(l.name)));
+    view.setAccessibilityHelp(Some(&ns(l.hint)));
+}
+
+/// Sets `field`'s text unless it shows it already.
+pub fn set_text(field: &NSTextField, text: &str) {
+    if field.stringValue().to_string() != text {
+        field.setStringValue(&ns(text));
+    }
+}
+
+/// Sets `view`'s tooltip.
+pub fn tip(view: &NSView, text: &str) {
+    view.setToolTip(Some(&ns(text)));
+}
+
+/// Renders `control`'s enabled state on `view`: enabled or not, the
+/// tooltip of `labels::tooltip` in the macOS key form (the disabled reason,
+/// or the hint with keys) and the accessible help (the reason or the hint).
+pub fn render(view: &NSControl, program: Program, control: Control, enabled: Enabled) {
+    view.setEnabled(enabled.is_ok());
+    let text = labels::tooltip(program, control, KeyForm::Mac, enabled);
+    if view.toolTip().map(|t| t.to_string()).as_deref() != Some(text.as_str()) {
+        view.setToolTip(Some(&ns(&text)));
+        let help = match enabled {
+            Ok(()) => labels::label(control).hint,
+            Err(reason) => catalog::reason(reason),
+        };
+        view.setAccessibilityHelp(Some(&ns(help)));
+    }
+}
+
+/// The size `view` asks for, as its alignment rectangle: the part AppKit
+/// draws, without a push button's shadow margin.
+pub fn fit(view: &NSView) -> NSSize {
+    let f = view.fittingSize();
+    view.alignmentRectForFrame(NSRect::new(NSPoint::new(0.0, 0.0), f))
+        .size
+}
+
+/// Places `view`'s alignment rectangle at `x`, `y` (top left, in a flipped
+/// parent), `w` by `h`.
+pub fn place(view: &NSView, x: f64, y: f64, w: f64, h: f64) {
+    let r = NSRect::new(
+        NSPoint::new(x.round(), y.round()),
+        NSSize::new(w.max(0.0).round(), h.max(0.0).round()),
+    );
+    let frame = view.frameForAlignmentRect(r);
+    if view.frame() != frame {
+        view.setFrame(frame);
+    }
+}
+
+/// `view`'s alignment rectangle as x, y, width, height.
+pub fn frame(view: &NSView) -> (f64, f64, f64, f64) {
+    let f = view.alignmentRectForFrame(view.frame());
+    (f.origin.x, f.origin.y, f.size.width, f.size.height)
+}

@@ -10,7 +10,7 @@ rules:
       include:
         - "crates/qconvoy-gtk/**"
         - "crates/qconvoy-win/**"
-        - "crates/qconvoy-macos/**"
+        - "crates/qconvoy-mac/**"
         # The rule's own test file.
         - "gui-no-io.rs"
       exclude:

@@ -7,7 +7,7 @@ selects the frontend once, by target:
 |---|---|---|
 | Linux | `qconvoy_gtk::send::run` | `qconvoy_gtk::receive::run` |
 | Windows | `qconvoy_win::send::run` | `qconvoy_win::receive::run` |
-| macOS | exits 1 | exits 1 |
+| macOS | exits 1 | `qconvoy_mac::receive::run` |
 
 A program without a frontend prints `<program>: the desktop program is not
 yet available on this platform` to stderr. `cfg` appears only in `lib.rs`,

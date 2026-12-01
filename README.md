@@ -23,9 +23,9 @@ interrupted transfer resumes from the last confirmed chunk. It needs no account
 and has no telemetry; it connects only to the peer the operator configures,
 plus an update check that is off by default.
 
-QConvoy is written in Rust. The desktop programs are native GTK 4 and Win32
-programs, and the macOS AppKit programs are not built yet; today both run on
-Linux and Windows ([Targets](#targets)). QConvoy is a file mover, not a
+QConvoy is written in Rust. The desktop programs are native GTK 4, Win32 and
+AppKit programs; on macOS only `qconvoy-receive` is built so far
+([Targets](#targets)). QConvoy is a file mover, not a
 pipeline: the receiver writes files into a directory and does not validate,
 inspect or execute their content. The desktop programs check for updates on
 Help > Check for Updates, and at each start once "Check for updates at startup"
@@ -72,9 +72,10 @@ releases and dependency checks.
 QConvoy targets Linux, Windows and macOS, each on x86_64 and aarch64. Each
 target's portable archive holds the `qconvoy` CLI
 ([Archives](docs/building.md#archives)), on Linux a static musl binary. The
-desktop programs run on Linux with GTK 4 (`crates/qconvoy-gtk`) and on
-Windows with Win32 (`crates/qconvoy-win`); on macOS both exit 1 with a
-message. No archive holds a desktop program.
+desktop programs run on Linux with GTK 4 (`crates/qconvoy-gtk`), on Windows
+with Win32 (`crates/qconvoy-win`) and on macOS with AppKit
+(`crates/qconvoy-mac`), where `qconvoy-send` exits 1 with a message until its
+window. No archive holds a desktop program.
 
 ### GTK 4 floor
 
@@ -191,6 +192,7 @@ what GTK still writes outside.
 | `crates/qconvoy-gui` | The `qconvoy-send` and `qconvoy-receive` binaries, which start the platform's frontend |
 | `crates/qconvoy-gtk` | The GTK 4 frontend, Linux only |
 | `crates/qconvoy-win` | The Win32 frontend, Windows only |
+| `crates/qconvoy-mac` | The AppKit frontend, macOS only |
 | `vectors/` | Golden vectors for `PROTOCOL.md`, byte-exact |
 | `fuzz/` | cargo-fuzz harnesses and kept crash inputs (`regressions/`) |
 | `.semgrep/` | Semgrep project rules, each with its test cases |
