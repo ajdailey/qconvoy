@@ -4,56 +4,13 @@
 use std::rc::Rc;
 
 use objc2::rc::Retained;
-use objc2_foundation::NSPoint;
-use qconvoy_app::keymap::CommandId;
+use qconvoy_app::keymap::Program;
 use qconvoy_app::receive::ReceiveControl;
 
 use super::App;
 use super::widgets::tag;
-use crate::sys::{self, FieldDelegate, KeyPress, Table};
-use crate::table;
-
-/// How far above the requested point AppKit shows a pop-up menu's top
-/// (6 pt, measured on the macOS 15 runners by QLogg); a keyboard menu asks
-/// for a point this much lower, so its top lands on the row's bottom.
-pub const POPUP_RISE: f64 = 6.0;
-
-/// The Delete key (backspace) and forward delete.
-const DELETE: [char; 2] = ['\u{7f}', '\u{F728}'];
-/// F10 and AppKit's Menu key.
-const F10: char = '\u{F70D}';
-const MENU: char = '\u{F735}';
-
-/// Opens the row menu of `table` at [`menu_point`].
-pub fn keyboard_menu(table: &Table) {
-    if let Some(menu) = table.menu() {
-        sys::popup(&menu, menu_point(table), table);
-    }
-}
-
-/// Where a keyboard-opened row menu is requested: below the first selected
-/// row at the left edge of its first cell, or at the table's top left
-/// without a selection, lowered by [`POPUP_RISE`].
-pub fn menu_point(table: &Table) -> NSPoint {
-    match table::selected(table)
-        .first()
-        .and_then(|r| isize::try_from(*r).ok())
-    {
-        Some(row) => {
-            let cell = table.frameOfCellAtColumn_row(0, row);
-            NSPoint::new(cell.origin.x, cell.origin.y + cell.size.height + POPUP_RISE)
-        }
-        None => {
-            let v = table.visibleRect();
-            NSPoint::new(v.origin.x, v.origin.y + POPUP_RISE)
-        }
-    }
-}
-
-/// True for a press that opens the row menu: Shift+F10 or the Menu key.
-pub fn opens_menu(k: KeyPress) -> bool {
-    (k.key == F10 && k.shift && !k.command && !k.option && !k.control) || k.key == MENU
-}
+use crate::sys::{self, FieldDelegate};
+use crate::table::{keyboard_menu, opens_menu};
 
 fn reset_staging(app: &App) {
     app.frame
@@ -146,11 +103,13 @@ pub fn connect(app: &Rc<App>) {
                 keyboard_menu(&app.w.table);
                 return true;
             }
-            if DELETE.contains(&k.key) && !k.shift && !k.command && !k.option && !k.control {
-                (app.frame.run)(CommandId::RemoveFromLog);
-                return true;
+            match crate::menus::table_command(Program::Receive, k) {
+                Some(id) => {
+                    (app.frame.run)(id);
+                    true
+                }
+                None => false,
             }
-            false
         }));
         h.menu = Some(Box::new(move || {
             if let Some(app) = menu.upgrade() {

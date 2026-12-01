@@ -5,6 +5,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[cfg(target_os = "macos")]
+#[path = "gui/cap_cases.rs"]
+mod cap_cases;
+#[cfg(target_os = "macos")]
 #[path = "gui/cases.rs"]
 mod cases;
 #[cfg(target_os = "macos")]
@@ -19,6 +22,9 @@ mod plumbing_cases;
 #[cfg(target_os = "macos")]
 #[path = "gui/receive_cases.rs"]
 mod receive_cases;
+#[cfg(target_os = "macos")]
+#[path = "gui/send_cases.rs"]
+mod send_cases;
 #[cfg(target_os = "macos")]
 #[path = "gui/shot_cases.rs"]
 mod shot_cases;

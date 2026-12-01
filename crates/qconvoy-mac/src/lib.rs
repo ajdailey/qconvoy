@@ -33,6 +33,8 @@ pub mod palette;
 #[cfg(target_os = "macos")]
 pub mod receive;
 #[cfg(target_os = "macos")]
+pub mod send;
+#[cfg(target_os = "macos")]
 pub mod settings;
 #[cfg(target_os = "macos")]
 pub mod shell;

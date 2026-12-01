@@ -15,7 +15,7 @@ check (`scripts/check-mvc.sh`) and the tests. Fix formatting with
 cargo build --release
 scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run -a
 scripts/check.sh       # the gate
-scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows) the Win32 row cap
+scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows, macOS) the Send row cap
 scripts/repeat-test.sh # one test QCONVOY_REPEAT_RUNS times (Repeating a test)
 scripts/repeat-gui.sh  # (Windows, macOS) the display tests QCONVOY_GUI_RUNS times, with failure and stall rates
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
@@ -36,10 +36,10 @@ no network connection.
 A fuzz input that crashed a target is kept in `fuzz/regressions/<target>/` and
 replayed by `cargo test`.
 
-On Windows, `scripts/slow-tests.sh` also runs the Win32 case
-`the_send_table_at_its_row_cap_keeps_the_task_bound` in a release build, where
-it fails when any UI task at 100,000 rows takes 100 ms or more; elsewhere the
-script skips it, since the Win32 cases need Windows.
+On Windows and macOS, `scripts/slow-tests.sh` also runs the Win32 or AppKit
+case `the_send_table_at_its_row_cap_keeps_the_task_bound` in a release build,
+where it fails when any UI task at 100,000 rows takes 100 ms or more; on Linux
+the script skips it.
 
 ### Repeating a test
 
@@ -103,8 +103,7 @@ headers and `pkg-config` to build, and its display tests need `xvfb-run`;
 `scripts/install-gtk-deps.sh` installs them on Debian or Ubuntu (`libgtk-4-dev
 pkg-config xvfb xauth`). `qconvoy-win` needs nothing beyond the Rust
 toolchain, and `qconvoy-mac` nothing beyond it and Xcode's command line
-tools. Each frontend crate is empty on the other platforms, and on macOS
-`qconvoy-send` exits 1 with a message until its window.
+tools. Each frontend crate is empty on the other platforms.
 
 The Win32 tests (`crates/qconvoy-win/tests/gui.rs`) build hidden windows on the
 test's main thread and run on the Windows runners of the `test` and `coverage`

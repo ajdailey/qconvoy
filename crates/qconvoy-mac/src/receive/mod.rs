@@ -29,7 +29,6 @@ mod input;
 mod view;
 mod widgets;
 
-pub use input::{POPUP_RISE, keyboard_menu, menu_point, opens_menu};
 pub use widgets::{COLUMNS, CONTEXT, Shown, tag};
 
 use view::MacReceiveView;

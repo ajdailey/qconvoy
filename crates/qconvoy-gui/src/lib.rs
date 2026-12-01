@@ -1,8 +1,7 @@
 //! Starts `qconvoy-send` and `qconvoy-receive` on the frontend of the
 //! target, chosen once here: GTK 4 (`qconvoy-gtk`) on Linux, Win32
-//! (`qconvoy-win`) on Windows, AppKit (`qconvoy-mac`) on macOS. A program
-//! without a frontend on the target (`qconvoy-send` on macOS until its
-//! AppKit window) prints that it is not available and exits 1.
+//! (`qconvoy-win`) on Windows, AppKit (`qconvoy-mac`) on macOS. On any
+//! other target a program prints that it is not available and exits 1.
 
 #![forbid(unsafe_code)]
 
@@ -29,7 +28,7 @@ mod frontend;
 
 /// Prints that `program` has no frontend on this target; exit code 1.
 #[cfg_attr(
-    any(target_os = "linux", windows),
+    any(target_os = "linux", windows, target_os = "macos"),
     allow(dead_code, reason = "every program has a frontend")
 )]
 fn unavailable(program: &str) -> ExitCode {

@@ -16,7 +16,7 @@ use qconvoy_app::view::ReceiveView;
 use qconvoy_core::receiver::Received;
 use qconvoy_core::records::LandedEntry;
 use qconvoy_mac::sys::{self, KeyPress};
-use qconvoy_mac::{receive, table};
+use qconvoy_mac::table;
 use qconvoy_proto::id::MessageId;
 
 use super::harness::*;
@@ -157,13 +157,13 @@ pub fn the_received_log_keeps_its_cap_and_its_menu() {
     pump(Duration::from_millis(20));
     assert!(w.copy_path.isEnabled() && w.show_in_folder.isEnabled());
     // Shift+F10 and the Menu key open the row menu below the row.
-    assert!(receive::opens_menu(key('\u{F70D}', true)));
-    assert!(receive::opens_menu(key('\u{F735}', false)));
-    assert!(!receive::opens_menu(key('\u{F70D}', false)));
-    let at = receive::menu_point(&w.table);
+    assert!(table::opens_menu(key('\u{F70D}', true)));
+    assert!(table::opens_menu(key('\u{F735}', false)));
+    assert!(!table::opens_menu(key('\u{F70D}', false)));
+    let at = table::menu_point(&w.table);
     let cell = w.table.frameOfCellAtColumn_row(0, 0);
     assert_eq!(at.x, cell.origin.x);
-    assert_eq!(at.y, cell.origin.y + cell.size.height + receive::POPUP_RISE);
+    assert_eq!(at.y, cell.origin.y + cell.size.height + table::POPUP_RISE);
     // Select All of a full log reaches the controller; the task bound holds
     // in a release build.
     assert!(
@@ -293,11 +293,11 @@ pub fn receive_and_stop_hand_the_focus_to_each_other() {
         );
         return;
     }
-    sys::fire(&w.receive);
-    assert!(pump_until(Duration::from_secs(5), || w.stop.isEnabled()));
     let on = |v: &objc2_app_kit::NSView| {
         sys::first_responder(&f.app.frame.window).is_some_and(|r| &*r == v)
     };
+    sys::fire(&w.receive);
+    assert!(pump_until(Duration::from_secs(5), || w.stop.isEnabled()));
     assert!(on(&w.stop), "Stop takes the focus from Receive");
     sys::fire(&w.stop);
     assert!(pump_until(Duration::from_secs(10), || w

@@ -1,5 +1,5 @@
-//! Screenshots of every Receive window and dialog in Light and Dark, written
-//! to `QCONVOY_SHOTS/macos` for the CI artifact. Each one must draw.
+//! Screenshots of both main windows and every dialog in Light and Dark,
+//! written to `QCONVOY_SHOTS/macos` for the CI artifact. Each one must draw.
 
 use std::time::Duration;
 
@@ -44,10 +44,34 @@ pub fn every_window_in_both_themes() {
             end_sheets(&f.app.frame.window);
         }
         qconvoy_mac::settings::open(&f.app.frame);
-        let s = sheet(&f.app.frame.window).expect("Settings opens");
+        let s = sheet(&f.app.frame.window).expect("Preferences opens");
         pump(Duration::from_millis(200));
-        shoot(&s, &format!("settings-{tag}"));
+        shoot(&s, &format!("preferences-{tag}"));
         end_sheets(&f.app.frame.window);
     }
+    (f.app.frame.run)(CommandId::ThemeSystem);
+}
+
+pub fn the_send_window_in_both_themes() {
+    let f = send_fixture("send-shots");
+    f.add_rows(&["report-q3.pdf", "notes.txt"]);
+    for (theme, tag) in [
+        (CommandId::ThemeLight, "light"),
+        (CommandId::ThemeDark, "dark"),
+    ] {
+        (f.app.frame.run)(theme);
+        f.app.w.tabs.selectTabViewItemAtIndex(0);
+        pump(Duration::from_millis(200));
+        shoot(&f.app.frame.window, &format!("send-{tag}"));
+        f.app.w.tabs.selectTabViewItemAtIndex(1);
+        pump(Duration::from_millis(200));
+        shoot(&f.app.frame.window, &format!("send-text-{tag}"));
+        (f.app.frame.run)(CommandId::EnterKey);
+        let s = sheet(&f.app.frame.window).expect("Enter Key opens");
+        pump(Duration::from_millis(200));
+        shoot(&s, &format!("enter-key-{tag}"));
+        end_sheets(&f.app.frame.window);
+    }
+    f.app.w.tabs.selectTabViewItemAtIndex(0);
     (f.app.frame.run)(CommandId::ThemeSystem);
 }

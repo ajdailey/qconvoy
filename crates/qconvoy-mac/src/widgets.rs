@@ -117,10 +117,18 @@ pub fn field() -> Retained<NSTextField> {
 /// A read-only field: its text can be selected and copied, and Tab reaches
 /// it; Browse, a drop or a command sets it.
 pub fn read_only() -> Retained<NSTextField> {
-    let f = field();
+    let f = NSTextField::new(mtm());
+    read_only_field(&f);
+    f
+}
+
+/// Makes `f` a one-line read-only field, as [`read_only`] builds one.
+pub fn read_only_field(f: &NSTextField) {
+    f.setUsesSingleLineMode(true);
+    f.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    zoomed(f, Weight::Body);
     f.setEditable(false);
     f.setSelectable(true);
-    f
 }
 
 /// A push button with `text` (its `&` dropped) and `icon` before it.

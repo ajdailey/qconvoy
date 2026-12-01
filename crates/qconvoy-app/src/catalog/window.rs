@@ -147,12 +147,10 @@ pub const MANAGE_EXPORT: &str = "&Export...";
 /// Manage Profiles: Import.
 pub const MANAGE_IMPORT: &str = "&Import...";
 
-/// The macOS application menu's Settings item.
-pub const SETTINGS_MENU: &str = "Settings...";
-/// The macOS Settings window's title.
-pub const SETTINGS_TITLE: &str = "Settings";
-/// The macOS Settings window's theme row.
-pub const SETTINGS_THEME: &str = "Theme";
+/// The macOS application menu's Preferences item.
+pub const PREFERENCES_MENU: &str = "Preferences...";
+/// The macOS Preferences sheet's title.
+pub const PREFERENCES_TITLE: &str = "Preferences";
 /// The macOS application menu's Hide Others item.
 pub const HIDE_OTHERS: &str = "Hide Others";
 /// The macOS application menu's Show All item.

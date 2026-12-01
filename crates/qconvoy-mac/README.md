@@ -2,8 +2,8 @@
 
 `qconvoy-mac` holds the AppKit views of the QConvoy desktop programs on
 macOS, through `objc2`, `objc2-app-kit` and `objc2-foundation`;
-`qconvoy-gui`'s `qconvoy-receive` calls `receive::run`, and `qconvoy-send`
-exits 1 until its window. The views implement `qconvoy-app`'s view traits and
+`qconvoy-gui`'s `qconvoy-send` and `qconvoy-receive` call `send::run` and
+`receive::run`. The views implement `qconvoy-app`'s view traits and
 forward every input to its controllers; they decide no enabled state and hold
 no domain state. On Linux and Windows the crate holds only `svg`.
 
@@ -11,19 +11,20 @@ no domain state. On Linux and Windows the crate holds only `svg`.
 
 | Module | Responsibility |
 |---|---|
-| `sys` | Every Objective-C class the crate defines and every `unsafe` call: the action target, the delegates, the flipped content view, the dialog window, the table, announcements, the pasteboard, the test pump |
+| `sys` | Every Objective-C class the crate defines and every `unsafe` call: the action target and delegates (`delegates`), the flipped content view and dialog window (`views`), the table with its row drag and file drops (`table`), the key field's drop (`drop`), announcements, the pasteboard, the test pump |
 | `frame` | `Frame`: the window with its menu bar, profile switcher, fingerprint and status row, every `WindowView` call, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command; the palette's entries |
 | `frame::startup` | The dispatcher, the controller's install, the watchdog start, `run` |
+| `send` | `qconvoy-send`: `App` over `SendController`, its controls, layout, `MacSendView` and input |
 | `receive` | `qconvoy-receive`: `App` over `ReceiveController`, `MacTime`, its controls and layout, `MacReceiveView`, its input |
 | `shell` | `Shell`: the controller slot and the watchdog `Runner` every callback goes through |
 | `wake` | `Waker`, `MacDispatcher`, `later` and `after`: the path to the main thread |
-| `menus` | The menu bar with the application menu, context menus, key equivalents |
+| `menus` | The menu bar with the application menu, context menus, key equivalents, the table-scope keys |
 | `dialogs` | `Sheet`, the helper every dialog is built on; the `Ask` dialogs, Show Key, text windows |
-| `about`, `help`, `palette`, `manage`, `settings` | About and the update dialog; Show Log and Keyboard Shortcuts; the command palette; Manage Profiles; Settings |
-| `table` | Cell-based text tables: the Received log and the dialog lists |
+| `about`, `help`, `palette`, `manage`, `settings` | About and the update dialog; Show Log and Keyboard Shortcuts; the command palette; Manage Profiles; Preferences |
+| `table` | Cell-based tables: the Send table, the Received log and the dialog lists; the keyboard-opened row menu |
 | `widgets` | Control builders, the zoomed fonts, accessible names, enabled-state rendering, frame placement |
-| `icons`, `svg` | Images drawn from `assets/icons/`; the SVG subset reader |
+| `icons`, `svg` | Images drawn from `assets/icons/`; the SVG subset reader, with the element outlines in `svg::outline` |
 | `indicator`, `focus`, `theme`, `open`, `lifecycle` | The connection indicator; the focus handoff; Light, Dark and System; opening URLs and folders; stop signals, exit code, About's runtime facts |
 
 ## Platform module
@@ -32,7 +33,7 @@ Every `unsafe` block is in `sys`, each with a `// SAFETY:` comment; the crate
 denies `unsafe_code` elsewhere through the workspace lints. AppKit keeps
 targets, delegates and data sources unretained, so each object holding a
 callback is owned by the frame, the sheet, the table or `run`, or kept for
-the process (`sys::keep`: the main window's field delegate).
+the process (`sys::keep`: the main window's field and text delegates).
 
 ## Threading
 
@@ -58,19 +59,21 @@ controller call that caused them. No dialog runs a nested run loop (see
 
 ## Menus and keys
 
-The application menu holds About, Settings (`Cmd+,`), Hide, Hide Others, Show
-All and Quit, as macOS places them; File, Edit, View and Help follow the keymap
-without About and Quit. A command item's tag is its position in
-`keymap::commands` plus 1000, and its key equivalent is its window-scope keys
-in the macOS form. Table-scope keys (Delete) carry no key equivalent: AppKit
-matches a menu's keys before the focused control sees them, so Delete would
-leave text fields. The table handles them. Cut, Copy, Paste and Select All send
-AppKit's standard actions to the first responder, so a field or the Received
-log runs them. Every item has an icon from `assets/icons/ui/`; check and radio
+The application menu holds About, Preferences (`Cmd+,`, Receive only), Hide,
+Hide Others, Show All and Quit, as macOS places them; File, Edit, View and Help
+follow the keymap without About and Quit. AppKit retitles the Preferences item
+Settings on macOS 13 and later (measured on the macOS 15 runners). A command
+item's tag is its position in `keymap::commands` plus 1000, and its key
+equivalent is its window-scope keys in the macOS form. Table-scope keys
+(Delete, Shift+Delete and the moves) carry no key equivalent: AppKit matches a
+menu's keys before the focused control sees them, so Delete would leave text
+fields. The table matches them against the keymap (`menus::table_command`).
+Cut, Copy, Paste and Select All send AppKit's standard actions to the first
+responder, so a field, the Text tab or a table runs them. Every item has an icon from `assets/icons/ui/`; check and radio
 items show the checked and unchecked icons in place of the check mark.
 
 Shift+F10, AppKit's Menu key and VoiceOver's show-menu action
-(`AXShowMenu`) open the Received log's menu below the first selected row at
+(`AXShowMenu`) open a table's row menu below the first selected row at
 the left edge of its first cell, or at the table's top left without a
 selection. AppKit shows a pop-up menu's top 6 pt above the requested point
 (measured by QLogg on the macOS 15 runners), so the request is 6 pt lower
@@ -88,18 +91,19 @@ row, since a sheet has no title bar, runs its last button on Enter and closes on
 Escape: in a field through the field's `cancelOperation:` command, elsewhere
 through the window's. Text prompts and questions are `NSAlert` sheets with the
 default button last, and the choosers `NSOpenPanel` and `NSSavePanel` sheets,
-which confirm a replacement; they carry no file-type filter. Settings holds
-the commands that are settings: Theme, Receive at Startup and Debug Log File,
-each run through its menu command and shown in its last check state.
+which confirm a replacement; they carry no file-type filter. Preferences
+holds the one setting no menu holds, Receive at Startup, run through its menu
+command and shown in its last check state; Theme is in View and Debug Log File
+in Help, so Send has no Preferences item.
 
 ## Layout
 
 The window follows the "Layout rules" of the layout sketches with `u` = 8 pt at
 100 % zoom. Frames are set on each control's alignment rectangle, the part
 AppKit draws, so a push button's shadow margin does not count toward a row's
-height or a column's edge. The content view is flipped (y down) and
-`receive::widgets::Widgets::layout` sets every frame at each size change and
-zoom: labels right-aligned in one column; fields from one edge to the button
+height or a column's edge. The content view is flipped (y down) and each
+program's `Widgets::layout` sets every frame at each size change and zoom. On
+Receive: labels right-aligned in one column; fields from one edge to the button
 column, the port field after a `:` and the square staging clear button inside
 the field column; Browse, Receive at Startup and Generate Key starting the
 button column; the table taking the rest of the height; Receive and Stop one
@@ -108,9 +112,34 @@ groups do not fit; the status row last. The window's least size keeps every
 control inside it and the table four rows high. Zoom sets the system font at
 13 pt times the zoom on every control and scales `u`.
 
+On Send the form ends with the port field and Sessions at the field column's
+edge and Show Key and Enter Key in the button column; Details, the action row
+(Send and Cancel one width at the right) and the status row are laid from the
+bottom, and the tabs take the rest. Each tab page is a flipped view that lays
+out its own controls when the tab view sizes it.
+
 AppKit has no public wait cursor, so the busy display is a small spinning
 indicator in the status row while the busy count is above zero or an open ran
 in the last second.
+
+## Send table
+
+The Send table is a cell-based `NSTableView` over the view's copy of the rows
+in send order. An insert or a removal goes through `insertRowsAtIndexes:` and
+`removeRowsAtIndexes:`, which keep the selection; a move reorders the copy and
+reloads only the span that moved, so a change at the 100,000-row cap costs the
+rows on screen. A sending row's Progress cell is an `NSLevelIndicatorCell`
+(the delegate's `tableView:dataCellForTableColumn:row:`); the other cells are
+text, cut ones showing their full text on hover.
+
+Rows drag within the table only: the drag source allows Move inside the
+program and nothing outside, and the drag carries a private pasteboard type.
+Every drop lands between rows (`setDropRow:dropOperation:` with Above), where
+AppKit draws the drop line and scrolls near the edges. A drop of the table's
+own rows moves them through the controller's `drag`; files and folders from
+Finder queue at the drop position through `add_paths`. The key field
+(`sys::DropField`) takes the first file dropped on it as the key file while it
+is enabled.
 
 ## Received log
 
@@ -187,7 +216,7 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | `about_opens_with_the_program_icon` | About opens as a sheet with its title and the 48 pt icon; Copy Details fills the pasteboard; Escape closes it |
 | `every_command_has_a_handler` | Every keymap command has its item; the frame's commands open their sheet or the status line; Copy reaches the focused field |
 | `the_palette_filters_and_runs_a_command` | Typing in the filter and Enter run Keyboard Shortcuts from the palette |
-| `settings_run_their_commands` | Settings' theme drop-down applies Dark; Debug Log File shows the command's state |
+| `preferences_run_their_commands` | Preferences holds Receive at Startup, shared with the check box and the menu item, and no theme; Debug Log File is in Help |
 | `receive_fields_and_enablement_render_from_the_controller` | Fields, the staging placeholder and clear button, the disabled reasons, an edit through the field delegate, the key read enabling Receive, Receive at Startup shared by check box and menu item |
 | `the_received_log_keeps_its_cap_and_its_menu` | 10,001 landings keep 10,000 rows with local time and sender; one row enables Show in Folder and Copy Path; the keyboard menu's point; Select All's longest turn, failed past 100 ms in a release build; Delete removes a row |
 | `the_receiver_runs_and_the_indicator_follows` | Receive on loopback disables the fields and shows Listening with its tooltip and the dot's color in both themes; Stop returns to Stopped; the quit is clean |
@@ -196,4 +225,13 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | `the_ordered_quit_is_clean_and_idempotent` | Two quits close once and cleanly and hide the window |
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |
 | `receive_rows_share_heights_columns_and_wrap` | At 100 % and 150 % zoom, at 1100 by 760 and at the least size: each form row one top and height, the clear button square, the fields ending at one edge, one button column, Receive and Stop one width with Stop at the right and on their own row exactly when needed, the table at least four rows, every control inside the window |
-| `every_window_in_both_themes` | The main window and each dialog draw in Light and Dark |
+| `every_window_in_both_themes` | The Receive window and each dialog draw in Light and Dark |
+| `send_fields_and_enablement_render_from_the_controller` | Send's disabled reasons, a host edit through the field delegate, Sessions, a key file dropped on the key field, a row enabling Send and filling Details |
+| `menus_cover_the_send_keymap` | Every Send command has its item; no Preferences item; each table-scope command runs from its macOS keys |
+| `rows_move_drop_and_remove_through_the_controller` | Cmd+Option+Down moves a row and announces it, a row drop and a file drop land at their position, the row menu and its keyboard point, a sending row's bar, Delete removes |
+| `the_text_tab_queues_its_text_as_a_row` | Typing enables Queue Text, which adds one row |
+| `the_indicator_follows_test_connection` | Test Connection to a closed port shows Failed; to a silent listener Connecting, then Cancel returns to Not connected |
+| `send_and_cancel_hand_the_focus_to_each_other` | With Full Keyboard Access on, Send's focus moves to Cancel and back once a new row enables Send |
+| `send_rows_share_heights_columns` | The Send form rows, field edge, button column, Send and Cancel, the table's least height and every control inside, at 100 % and 150 % zoom, at 1100 by 760 and at the least size |
+| `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows: add, select, moves, a drag, theme switches and removals, each timed, and failed past 100 ms in the release build `scripts/slow-tests.sh` runs; of a selection change only the window's task is held to the bound, and AppKit's own part is printed |
+| `the_send_window_in_both_themes` | The Send window's Files and Text tabs and Enter Key draw in Light and Dark |

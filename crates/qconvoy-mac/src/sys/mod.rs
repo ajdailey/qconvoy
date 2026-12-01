@@ -5,7 +5,10 @@
 
 #![allow(unsafe_code)]
 
-mod classes;
+mod delegates;
+mod drop;
+mod table;
+mod views;
 
 use std::cell::RefCell;
 
@@ -21,9 +24,19 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 
-pub use classes::{
-    AppDelegate, FieldDelegate, Flipped, KeyPress, Panel, Table, TableHooks, Target, WindowDelegate,
-};
+pub use delegates::{AppDelegate, FieldDelegate, Target, TextDelegate, WindowDelegate};
+pub use drop::{DropField, files};
+pub use table::{Dropped, KeyPress, Table, TableHooks, indexes};
+pub use views::{Flipped, Panel};
+
+/// A class's optional callback.
+type Hook = RefCell<Option<Box<dyn Fn()>>>;
+
+fn call(hook: &Hook) {
+    if let Some(f) = hook.borrow().as_ref() {
+        f();
+    }
+}
 
 /// The main thread marker.
 #[allow(
@@ -322,7 +335,7 @@ pub fn pump_once(wait: std::time::Duration) {
 
 /// Types `text` into `field` through its editor, as a keyboard does, so
 /// its delegate sees the edit; the display tests' input.
-pub fn type_text(window: &NSWindow, field: &NSTextField, text: &str) -> bool {
+pub fn type_text(window: &NSWindow, field: &NSView, text: &str) -> bool {
     if !window.makeFirstResponder(Some(field)) {
         return false;
     }

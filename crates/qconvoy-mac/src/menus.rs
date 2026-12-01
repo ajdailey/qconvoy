@@ -1,15 +1,16 @@
 //! The menu bar, the row context menus and key equivalents, from the
 //! keymap.
 //!
-//! The application menu holds About, Settings, the Hide items and Quit, as
-//! macOS places them; the rest follows the keymap's File, Edit, View and
-//! Help menus without About and Quit. A command item carries its icon, its
-//! window-scope keys as a key equivalent and the tag [`tag`]; check and
-//! radio items show their state through the checked and unchecked icons.
-//! Cut, Copy, Paste and Select All send AppKit's standard actions to the
-//! first responder, so a text field or the table runs them. Table-scope
-//! keys (Delete) have no key equivalent, since AppKit matches a menu's keys
-//! before the focused field sees them; the table handles them.
+//! The application menu holds About, Preferences (Receive), the Hide items
+//! and Quit, as macOS places them; the rest follows the keymap's File,
+//! Edit, View and Help menus without About and Quit. A command item carries
+//! its icon, its window-scope keys as a key equivalent and the tag
+//! [`tag`]; check and radio items show their state through the checked and
+//! unchecked icons. Cut, Copy, Paste and Select All send AppKit's standard
+//! actions to the first responder, so a text field or the table runs them.
+//! Table-scope keys (Delete, the moves) have no key equivalent, since
+//! AppKit matches a menu's keys before the focused field sees them; the
+//! table matches them ([`table_command`]).
 
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
@@ -24,9 +25,9 @@ use qconvoy_app::keymap::{
 };
 
 use crate::icons::{self, Icon};
-use crate::sys::{self, Target, mtm};
+use crate::sys::{self, KeyPress, Target, mtm};
 
-/// The tag of Settings in the application menu.
+/// The tag of Preferences in the application menu.
 pub const SETTINGS: isize = 1;
 const TAG_BASE: isize = 1000;
 
@@ -160,13 +161,15 @@ pub fn menubar(
         items.push((CommandId::About, about));
     }
     app_menu.addItem(&NSMenuItem::separatorItem(mtm()));
-    let settings = NSMenuItem::new(mtm());
-    settings.setTitle(&ns(catalog::SETTINGS_MENU));
-    sys::bind_item(&settings, target, SETTINGS);
-    settings.setKeyEquivalent(&ns(","));
-    settings.setImage(icons::ui(Icon::Preferences).as_deref());
-    app_menu.addItem(&settings);
-    app_menu.addItem(&NSMenuItem::separatorItem(mtm()));
+    if !crate::settings::commands(program).is_empty() {
+        let prefs = NSMenuItem::new(mtm());
+        prefs.setTitle(&ns(catalog::PREFERENCES_MENU));
+        sys::bind_item(&prefs, target, SETTINGS);
+        prefs.setKeyEquivalent(&ns(","));
+        prefs.setImage(icons::ui(Icon::Preferences).as_deref());
+        app_menu.addItem(&prefs);
+        app_menu.addItem(&NSMenuItem::separatorItem(mtm()));
+    }
     for (title, action, key, mask) in [
         (
             catalog::hide_app(name),
@@ -256,6 +259,31 @@ pub fn context(
         }
     }
     (menu, items)
+}
+
+/// The Delete key (backspace) and forward delete.
+const DELETE: [char; 2] = ['\u{7f}', '\u{F728}'];
+
+/// The table-scope command of `program` whose macOS keys `k` presses:
+/// Delete matches either delete key.
+pub fn table_command(program: Program, k: KeyPress) -> Option<CommandId> {
+    keymap::commands(program)
+        .iter()
+        .filter(|c| c.scope == Scope::Table)
+        .find(|c| {
+            c.keys_for(KeyForm::Mac).is_some_and(|keys| {
+                let (key, mask) = key_equivalent(keys);
+                let hit = match keys.key {
+                    Key::Delete => DELETE.contains(&k.key),
+                    _ => key.starts_with(k.key),
+                };
+                hit && !k.control
+                    && k.command == mask.contains(NSEventModifierFlags::Command)
+                    && k.shift == mask.contains(NSEventModifierFlags::Shift)
+                    && k.option == mask.contains(NSEventModifierFlags::Option)
+            })
+        })
+        .map(|c| c.id)
 }
 
 /// Renders the enabled and check states of `states` on `items`.

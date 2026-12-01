@@ -8,7 +8,7 @@ use qconvoy_app::keymap::Program;
 use qconvoy_mac::sys;
 
 use super::harness::TempDir;
-use super::{layout_cases, plumbing_cases, receive_cases, shot_cases};
+use super::{cap_cases, layout_cases, plumbing_cases, receive_cases, send_cases, shot_cases};
 
 pub fn main() -> ExitCode {
     // The logger's ring holds the watchdog's lines for the watchdog case;
@@ -20,7 +20,7 @@ pub fn main() -> ExitCode {
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 17] = [
+    let cases: [(&str, fn()); 26] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
@@ -51,8 +51,8 @@ pub fn main() -> ExitCode {
             plumbing_cases::the_palette_filters_and_runs_a_command,
         ),
         (
-            "settings_run_their_commands",
-            plumbing_cases::settings_run_their_commands,
+            "preferences_run_their_commands",
+            plumbing_cases::preferences_run_their_commands,
         ),
         (
             "receive_fields_and_enablement_render_from_the_controller",
@@ -89,6 +89,42 @@ pub fn main() -> ExitCode {
         (
             "every_window_in_both_themes",
             shot_cases::every_window_in_both_themes,
+        ),
+        (
+            "send_fields_and_enablement_render_from_the_controller",
+            send_cases::send_fields_and_enablement_render_from_the_controller,
+        ),
+        (
+            "menus_cover_the_send_keymap",
+            send_cases::menus_cover_the_send_keymap,
+        ),
+        (
+            "rows_move_drop_and_remove_through_the_controller",
+            send_cases::rows_move_drop_and_remove_through_the_controller,
+        ),
+        (
+            "the_text_tab_queues_its_text_as_a_row",
+            send_cases::the_text_tab_queues_its_text_as_a_row,
+        ),
+        (
+            "the_indicator_follows_test_connection",
+            send_cases::the_indicator_follows_test_connection,
+        ),
+        (
+            "send_and_cancel_hand_the_focus_to_each_other",
+            send_cases::send_and_cancel_hand_the_focus_to_each_other,
+        ),
+        (
+            "send_rows_share_heights_columns",
+            layout_cases::send_rows_share_heights_columns,
+        ),
+        (
+            "the_send_table_at_its_row_cap_keeps_the_task_bound",
+            cap_cases::the_send_table_at_its_row_cap_keeps_the_task_bound,
+        ),
+        (
+            "the_send_window_in_both_themes",
+            shot_cases::the_send_window_in_both_themes,
         ),
     ];
     // A name filter, as libtest takes one: the first argument that is not

@@ -24,8 +24,7 @@ and has no telemetry; it connects only to the peer the operator configures,
 plus an update check that is off by default.
 
 QConvoy is written in Rust. The desktop programs are native GTK 4, Win32 and
-AppKit programs; on macOS only `qconvoy-receive` is built so far
-([Targets](#targets)). QConvoy is a file mover, not a
+AppKit programs ([Targets](#targets)). QConvoy is a file mover, not a
 pipeline: the receiver writes files into a directory and does not validate,
 inspect or execute their content. The desktop programs check for updates on
 Help > Check for Updates, and at each start once "Check for updates at startup"
@@ -74,8 +73,7 @@ target's portable archive holds the `qconvoy` CLI
 ([Archives](docs/building.md#archives)), on Linux a static musl binary. The
 desktop programs run on Linux with GTK 4 (`crates/qconvoy-gtk`), on Windows
 with Win32 (`crates/qconvoy-win`) and on macOS with AppKit
-(`crates/qconvoy-mac`), where `qconvoy-send` exits 1 with a message until its
-window. No archive holds a desktop program.
+(`crates/qconvoy-mac`). No archive holds a desktop program.
 
 ### GTK 4 floor
 

@@ -1,9 +1,9 @@
-//! macOS: the AppKit programs; `qconvoy-send` until its window.
+//! macOS: the AppKit programs.
 
 use std::process::ExitCode;
 
 pub fn send() -> ExitCode {
-    super::unavailable("qconvoy-send")
+    qconvoy_mac::send::run()
 }
 
 pub fn receive() -> ExitCode {

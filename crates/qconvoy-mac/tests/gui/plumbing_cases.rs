@@ -1,5 +1,5 @@
 //! Display cases of the shared plumbing: watchdog, menus, theme, busy
-//! display, About, the frame's commands, the palette, Settings, the
+//! display, About, the frame's commands, the palette, Preferences, the
 //! ordered quit.
 
 use std::rc::Rc;
@@ -40,6 +40,13 @@ pub fn find<T: objc2::Message + objc2::DowncastTarget>(
     all.into_iter()
         .filter_map(|v| v.downcast::<T>().ok())
         .collect()
+}
+
+/// True for the Preferences item's title: AppKit shows an item titled
+/// "Preferences..." with `Cmd+,` as "Settings" plus its ellipsis on macOS
+/// 13 and later (measured on the macOS 15 runners).
+pub fn is_preferences(title: &str) -> bool {
+    title == catalog::PREFERENCES_MENU || title == "Settings\u{2026}"
 }
 
 /// The button titled `title` under `window`.
@@ -91,7 +98,7 @@ pub fn menus_cover_the_keymap() {
             c.id
         );
     }
-    // The application menu holds About, Settings and Quit.
+    // The application menu holds About, Preferences and Quit.
     let bar = sys::app().mainMenu().unwrap();
     let app_menu = bar.itemAtIndex(0).unwrap().submenu().unwrap();
     let titles: Vec<String> = app_menu
@@ -101,11 +108,14 @@ pub fn menus_cover_the_keymap() {
         .collect();
     for want in [
         display(catalog::command(CommandId::About)),
-        catalog::SETTINGS_MENU.to_string(),
         display(catalog::command(CommandId::Quit)),
     ] {
         assert!(titles.contains(&want), "{want} in {titles:?}");
     }
+    assert!(
+        titles.iter().any(|t| is_preferences(t)),
+        "Preferences in {titles:?}"
+    );
     let tops: Vec<String> = bar
         .itemArray()
         .iter()
@@ -252,29 +262,40 @@ pub fn the_palette_filters_and_runs_a_command() {
     }));
 }
 
-pub fn settings_run_their_commands() {
+pub fn preferences_run_their_commands() {
     let f = fixture("settings");
     qconvoy_mac::settings::open(&f.app.frame);
-    let s = sheet(&f.app.frame.window).expect("Settings");
-    assert_eq!(sheet_title(&s), catalog::SETTINGS_TITLE);
-    let theme = find::<NSPopUpButton>(&s)
-        .into_iter()
-        .next()
-        .expect("the theme drop-down");
-    theme.selectItemAtIndex(1);
-    sys::fire(&theme);
-    assert!(pump_until(Duration::from_secs(2), || sys::is_dark(
-        &f.app.frame.content
-    )));
-    let debug = button(&s, catalog::command(CommandId::DebugLogFile));
-    sys::fire(&debug);
+    let s = sheet(&f.app.frame.window).expect("Preferences");
+    assert_eq!(sheet_title(&s), catalog::PREFERENCES_TITLE);
+    assert!(
+        find::<NSPopUpButton>(&s).is_empty(),
+        "Theme is in View only"
+    );
+    let at_startup = button(&s, catalog::command(CommandId::ReceiveAtStartup));
+    sys::fire(&at_startup);
     assert!(pump_until(Duration::from_secs(2), || {
-        f.app.frame.checks.borrow().get(&CommandId::DebugLogFile) == Some(&true)
-            && debug.state() == NSControlStateValueOn
+        f.app
+            .frame
+            .checks
+            .borrow()
+            .get(&CommandId::ReceiveAtStartup)
+            == Some(&true)
+            && at_startup.state() == NSControlStateValueOn
+            && f.app.w.at_startup.state() == NSControlStateValueOn
     }));
-    sys::fire(&debug);
-    (f.app.frame.run)(CommandId::ThemeSystem);
-    pump(Duration::from_millis(100));
+    sys::fire(&at_startup);
+    end_sheets(&f.app.frame.window);
+    // Debug Log File is a checkable Help item.
+    let help = sys::app().mainMenu().unwrap().itemAtIndex(4).unwrap();
+    let titles: Vec<String> = help
+        .submenu()
+        .unwrap()
+        .itemArray()
+        .iter()
+        .map(|i| i.title().to_string())
+        .collect();
+    let debug = display(catalog::command(CommandId::DebugLogFile));
+    assert!(titles.contains(&debug), "{debug} in {titles:?}");
 }
 
 pub fn the_ordered_quit_is_clean_and_idempotent() {

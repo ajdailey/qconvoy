@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
 use objc2_app_kit::NSWindow;
-use qconvoy_app::fields::ReceiveFields;
+use qconvoy_app::fields::{ReceiveFields, SendFields};
 use qconvoy_app::keymap::Program;
 use qconvoy_app::launch::{Mode, Settings};
 use qconvoy_mac::receive::{self, App};
@@ -151,6 +151,75 @@ pub fn fixture_with(
 }
 
 impl Drop for Fixture {
+    fn drop(&mut self) {
+        end_sheets(&self.app.frame.window);
+        self.app.frame.quit();
+        self.app.frame.window.orderOut(None);
+        pump(Duration::from_millis(20));
+    }
+}
+
+/// A shown Send window over settings in a temp directory.
+pub struct SendFixture {
+    pub dir: TempDir,
+    pub app: Rc<qconvoy_mac::send::App>,
+}
+
+pub fn send_fixture(tag: &str) -> SendFixture {
+    send_fixture_with(tag, |_| {})
+}
+
+/// A shown Send window over settings `edit` changes first.
+pub fn send_fixture_with(
+    tag: &str,
+    edit: impl FnOnce(&mut qconvoy_app::Startup<SendFields>),
+) -> SendFixture {
+    let dir = TempDir::new(tag);
+    let mut startup = qconvoy_app::load::<SendFields>(Program::Send, dir.settings());
+    startup.runtime = qconvoy_mac::lifecycle::runtime();
+    edit(&mut startup);
+    let app = qconvoy_mac::send::build(startup);
+    pump(Duration::from_millis(100));
+    SendFixture { dir, app }
+}
+
+impl SendFixture {
+    /// Queues files named `names` and waits for their rows.
+    pub fn add_rows(&self, names: &[&str]) {
+        let files: Vec<PathBuf> = names
+            .iter()
+            .map(|n| {
+                let p = self.dir.path().join(n);
+                std::fs::write(&p, n.as_bytes()).unwrap();
+                p
+            })
+            .collect();
+        let want = self.rows() + files.len();
+        self.app
+            .frame
+            .shell
+            .with("test-add", |c| c.add_paths(files, None));
+        assert!(pump_until(Duration::from_secs(5), || self.rows() == want));
+    }
+
+    /// The rows the view shows.
+    pub fn rows(&self) -> usize {
+        usize::try_from(self.app.w.table.numberOfRows()).unwrap_or(0)
+    }
+
+    /// The names of the rows, in order.
+    pub fn names(&self) -> Vec<String> {
+        self.app
+            .w
+            .rows
+            .borrow()
+            .iter()
+            .map(|r| r.name.clone())
+            .collect()
+    }
+}
+
+impl Drop for SendFixture {
     fn drop(&mut self) {
         end_sheets(&self.app.frame.window);
         self.app.frame.quit();

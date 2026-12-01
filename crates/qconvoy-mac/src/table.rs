@@ -9,9 +9,10 @@ use objc2::sel;
 use objc2_app_kit::{
     NSBorderType, NSScrollView, NSTableColumn, NSTableColumnResizingOptions, NSTableViewStyle,
 };
+use objc2_foundation::NSPoint;
 use objc2_foundation::{NSIndexSet, NSObjectProtocol, NSString};
 
-use crate::sys::{self, Table, mtm};
+use crate::sys::{self, KeyPress, Table, mtm};
 use crate::widgets::{self, Weight};
 
 /// The space a cell adds to its text's width.
@@ -96,14 +97,7 @@ pub fn borrowed(columns: &[(String, String)]) -> Vec<(&str, &str)> {
 
 /// The selected rows, ascending.
 pub fn selected(table: &Table) -> Vec<usize> {
-    let set = table.selectedRowIndexes();
-    let mut out = Vec::with_capacity(set.count());
-    let mut i = set.firstIndex();
-    while i != objc2_foundation::NSNotFound as usize && out.len() < set.count() {
-        out.push(i);
-        i = set.indexGreaterThanIndex(i);
-    }
-    out
+    sys::indexes(&table.selectedRowIndexes())
 }
 
 /// Selects row `row` alone and shows it.
@@ -112,4 +106,44 @@ pub fn select(table: &Table, row: usize) {
     if let Ok(r) = isize::try_from(row) {
         table.scrollRowToVisible(r);
     }
+}
+
+/// How far above the requested point AppKit shows a pop-up menu's top
+/// (6 pt, measured on the macOS 15 runners by QLogg); a keyboard menu asks
+/// for a point this much lower, so its top lands on the row's bottom.
+pub const POPUP_RISE: f64 = 6.0;
+
+/// F10 and AppKit's Menu key.
+const F10: char = '\u{F70D}';
+const MENU: char = '\u{F735}';
+
+/// Opens the row menu of `table` at [`menu_point`].
+pub fn keyboard_menu(table: &Table) {
+    if let Some(menu) = table.menu() {
+        sys::popup(&menu, menu_point(table), table);
+    }
+}
+
+/// Where a keyboard-opened row menu is requested: below the first selected
+/// row at the left edge of its first cell, or at the table's top left
+/// without a selection, lowered by [`POPUP_RISE`].
+pub fn menu_point(table: &Table) -> NSPoint {
+    match selected(table)
+        .first()
+        .and_then(|r| isize::try_from(*r).ok())
+    {
+        Some(row) => {
+            let cell = table.frameOfCellAtColumn_row(0, row);
+            NSPoint::new(cell.origin.x, cell.origin.y + cell.size.height + POPUP_RISE)
+        }
+        None => {
+            let v = table.visibleRect();
+            NSPoint::new(v.origin.x, v.origin.y + POPUP_RISE)
+        }
+    }
+}
+
+/// True for a press that opens the row menu: Shift+F10 or the Menu key.
+pub fn opens_menu(k: KeyPress) -> bool {
+    (k.key == F10 && k.shift && !k.command && !k.option && !k.control) || k.key == MENU
 }

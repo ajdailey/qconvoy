@@ -1,4 +1,4 @@
-//! The Receive window against the layout rules of `layout.md`.
+//! The Receive and Send windows against the layout rules of `layout.md`.
 
 use std::time::Duration;
 
@@ -91,7 +91,13 @@ fn check(f: &Fixture, what: &str) {
         frame(&w.scroll).3 >= widgets::scaled(widgets::TABLE_MIN) - SLACK,
         "{what}: the table keeps its least height"
     );
-    for v in fr.content.subviews().iter() {
+    inside(&fr.content, what);
+}
+
+/// Every shown subview of `parent` lies inside it.
+fn inside(parent: &NSView, what: &str) {
+    let size = parent.frame().size;
+    for v in parent.subviews().iter() {
         if v.isHidden() {
             continue;
         }
@@ -101,9 +107,59 @@ fn check(f: &Fixture, what: &str) {
                 && y >= -SLACK
                 && x + vw <= size.width + SLACK
                 && y + vh <= size.height + SLACK,
-            "{what}: a control outside the window at {x},{y} {vw}x{vh}"
+            "{what}: a control outside its parent at {x},{y} {vw}x{vh}"
         );
     }
+}
+
+/// Checks the Send window's rules at its current size and zoom.
+fn check_send(f: &SendFixture, what: &str) {
+    let w = &f.app.w;
+    let fr = &f.app.frame;
+    let size = fr.content.frame().size;
+    let u = widgets::unit();
+    let rows: [Vec<&NSView>; 4] = [
+        vec![&fr.profiles],
+        vec![&w.host, &w.port],
+        vec![&w.key, &w.browse],
+        vec![&fr.fingerprint, &w.sessions, &w.show_key, &w.enter_key],
+    ];
+    for (i, row) in rows.iter().enumerate() {
+        let (_, y0, _, h0) = frame(row[0]);
+        for v in row {
+            let (_, y, _, h) = frame(v);
+            assert!(
+                close(y, y0) && close(h, h0),
+                "{what}: row {i} one top and height"
+            );
+        }
+    }
+    let edge = right(&w.port);
+    for v in [&fr.profiles as &NSView, &w.key, &w.sessions] {
+        assert!(close(right(v), edge), "{what}: fields end at one edge");
+    }
+    assert!(
+        close(frame(&w.port).2, frame(&w.sessions).2),
+        "{what}: Sessions as wide as the port field"
+    );
+    assert!(
+        close(frame(&w.browse).0, frame(&w.show_key).0),
+        "{what}: one button column"
+    );
+    assert!(
+        close(frame(&w.send).2, frame(&w.cancel).2),
+        "{what}: Send and Cancel one width"
+    );
+    assert!(
+        close(right(&w.cancel), size.width - 2.0 * u),
+        "{what}: Cancel at the right"
+    );
+    assert!(
+        frame(&w.scroll).3 >= widgets::scaled(widgets::TABLE_MIN) - SLACK,
+        "{what}: the table keeps its least height"
+    );
+    inside(&fr.content, what);
+    inside(&w.files_page, what);
 }
 
 pub fn receive_rows_share_heights_columns_and_wrap() {
@@ -126,6 +182,30 @@ pub fn receive_rows_share_heights_columns_and_wrap() {
         f.app.frame.window.setContentSize(least);
         pump(Duration::from_millis(50));
         check(&f, &format!("{zoom} % at the least size {least:?}"));
+    }
+    (f.app.frame.run)(CommandId::ZoomReset);
+}
+
+pub fn send_rows_share_heights_columns() {
+    let f = send_fixture("send-layout");
+    for zoom in [100, 150] {
+        if zoom == 150 {
+            for _ in 0..3 {
+                (f.app.frame.run)(CommandId::ZoomIn);
+            }
+            pump(Duration::from_millis(50));
+        }
+        assert_eq!(widgets::zoom(), zoom);
+        f.app
+            .frame
+            .window
+            .setContentSize(NSSize::new(1100.0, 760.0));
+        pump(Duration::from_millis(50));
+        check_send(&f, &format!("Send {zoom} % at 1100 by 760"));
+        let least = f.app.frame.window.contentMinSize();
+        f.app.frame.window.setContentSize(least);
+        pump(Duration::from_millis(50));
+        check_send(&f, &format!("Send {zoom} % at the least size {least:?}"));
     }
     (f.app.frame.run)(CommandId::ZoomReset);
 }
