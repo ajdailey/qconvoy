@@ -29,14 +29,14 @@ fn rig_with(edit: impl FnOnce(&mut FakeEngine)) -> Rig {
 }
 
 #[test]
-fn the_indicator_starts_idle_and_a_test_shows_its_result() {
+fn the_indicator_starts_idle_and_a_test_ends_idle_or_failed() {
     let mut r = rig(true);
     assert_eq!(shown(&r, 0), [(Idle, false)]);
     r.c.command(CommandId::TestConnection);
     assert_eq!(shown(&r, 1), [(Pending, false)]);
     r.engine.release();
     r.settle();
-    assert_eq!(shown(&r, 2), [(Up, true)]);
+    assert_eq!(shown(&r, 2), [(Idle, true)]);
 
     let mut r = rig_with(|e| e.test_result = Err("connection refused".into()));
     r.c.command(CommandId::TestConnection);
@@ -55,7 +55,7 @@ fn cancel_of_a_test_is_idle() {
 }
 
 #[test]
-fn a_batch_is_pending_then_up_and_keeps_up_after_it_ends() {
+fn a_batch_is_pending_then_up_and_idle_after_it_ends() {
     let mut r = rig(true);
     r.c.set_sessions(1);
     r.add(&["a", "b"]);
@@ -66,7 +66,38 @@ fn a_batch_is_pending_then_up_and_keeps_up_after_it_ends() {
     r.engine.release();
     r.until(|c| c.batch.is_none());
     r.settle();
-    assert_eq!(shown(&r, from), [(Pending, false), (Up, true)]);
+    assert_eq!(
+        shown(&r, from),
+        [(Pending, false), (Up, true), (Idle, true)]
+    );
+}
+
+#[test]
+fn a_batch_that_connects_and_has_failed_rows_ends_idle() {
+    let mut r = rig_with(|e| e.outcome = |_| ItemOutcome::Failed("disk full".into()));
+    r.add(&["a"]);
+    let from = r.c.view().rec.connection.len();
+    r.c.command(CommandId::Send);
+    r.until(|c| c.connection() == Up);
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    assert_eq!(
+        shown(&r, from),
+        [(Pending, false), (Up, true), (Idle, true)]
+    );
+}
+
+#[test]
+fn a_failure_stays_until_the_next_attempt() {
+    let mut r = rig_with(|e| e.test_result = Err("connection refused".into()));
+    r.c.command(CommandId::TestConnection);
+    r.engine.release();
+    r.settle();
+    r.c.set_host("other.example.test");
+    r.settle();
+    assert_eq!(r.c.connection(), Failed);
+    r.c.command(CommandId::TestConnection);
+    assert_eq!(r.c.connection(), Pending);
 }
 
 #[test]

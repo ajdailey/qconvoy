@@ -165,8 +165,8 @@ pub struct SendController<V: SendView> {
     table: Table,
     batch: Option<Batch>,
     batch_gen: u64,
-    /// The indicator state between batches: the last batch's or Test
-    /// Connection's result, Pending while a test runs.
+    /// The indicator state between batches: Pending while a test runs,
+    /// Failed after a batch or test that failed to connect, else Idle.
     last_link: Connection,
     /// The cancelable operation in flight (an add or a test) and its
     /// generation; Cancel bumps the generation so its result is dropped.
@@ -249,7 +249,7 @@ impl<V: SendView> SendController<V> {
                 self.op = None;
                 let text = match result {
                     Ok(peer) => {
-                        self.last_link = Connection::Up;
+                        self.last_link = Connection::Idle;
                         catalog::connected(&peer)
                     }
                     Err(e) => {
@@ -282,8 +282,9 @@ impl<V: SendView> SendController<V> {
     }
 
     /// The indicator state: a running batch is Idle once canceled, Up
-    /// while a delivery is sending and Pending while none is; otherwise the
-    /// last result.
+    /// while a delivery is sending and Pending while none is; otherwise
+    /// Pending during a test, Failed after a connection failure and Idle
+    /// after any other end.
     pub fn connection(&self) -> Connection {
         match &self.batch {
             Some(b) if b.canceled => Connection::Idle,

@@ -152,14 +152,10 @@ impl Batch {
         }
     }
 
-    /// The indicator state once the batch ended: Idle after Cancel, Up when
-    /// a delivery connected, Failed when none did and a row failed.
+    /// The indicator state once the batch ended: Failed when no delivery
+    /// connected and a row failed, otherwise Idle.
     pub fn result(&self) -> Connection {
-        if self.canceled {
-            Connection::Idle
-        } else if self.ever_connected {
-            Connection::Up
-        } else if self.failed {
+        if !self.canceled && !self.ever_connected && self.failed {
             Connection::Failed
         } else {
             Connection::Idle

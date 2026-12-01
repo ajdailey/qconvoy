@@ -6,12 +6,12 @@
 /// The indicator's state; each has one dot color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Connection {
-    /// Grey: Send has not connected or was canceled; Receive is stopped.
+    /// Grey: Send has no batch or test running and the last one did not
+    /// fail to connect; Receive is stopped.
     Idle,
     /// Amber: Send is connecting; Receive is starting.
     Pending,
-    /// Green: Send is connected or its last batch or test connected;
-    /// Receive is listening.
+    /// Green: a Send delivery is sending; Receive is listening.
     Up,
     /// Red: the last connection or start failed.
     Failed,

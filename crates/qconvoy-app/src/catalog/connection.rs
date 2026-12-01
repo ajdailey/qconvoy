@@ -29,9 +29,9 @@ pub fn connection_name(program: Program, c: Connection) -> String {
 /// The indicator's tooltip.
 pub fn connection_hint(program: Program, c: Connection) -> &'static str {
     match (program, c) {
-        (Program::Send, Connection::Idle) => "No connection to the receiver yet",
+        (Program::Send, Connection::Idle) => "No connection to the receiver is open",
         (Program::Send, Connection::Pending) => "Connecting to the receiver",
-        (Program::Send, Connection::Up) => "The receiver accepted the key",
+        (Program::Send, Connection::Up) => "Sending to the receiver",
         (Program::Send, Connection::Failed) => {
             "The last connection failed; the status message says why"
         }

@@ -173,13 +173,13 @@ input (Receive, Stop, Send, Test Connection, Cancel) is not.
 
 | State | Dot | Send | Receive |
 |---|---|---|---|
-| `Idle` | grey | nothing tried yet, or the last test or batch canceled | stopped or stopping |
+| `Idle` | grey | no test or batch running, and the last one did not fail to connect | stopped or stopping |
 | `Pending` | amber | Test Connection running; a batch whose last delivery progress was a retry, or none yet | starting |
-| `Up` | green | a batch delivery sending bytes; afterwards a test that connected, or a batch that sent bytes or landed a row | listening |
+| `Up` | green | a batch delivery sending bytes | listening |
 | `Failed` | red | the last test failed, or a batch ended with a failed row and never connected | the last start failed (port in use, unusable folder) |
 
-A batch that connected stays `Up` after it ends even when rows failed; the
-status line carries the counts. `Connection::rgb` gives each dot color for
+A batch that connected ends `Idle` even when rows failed; the status line
+carries the counts. `Connection::rgb` gives each dot color for
 Light and Dark, at least 3:1 against both frontends' window backgrounds
 (unit test). The word, accessible name and tooltip come from
 `catalog::connection_word`, `connection_name` and `connection_hint`.
