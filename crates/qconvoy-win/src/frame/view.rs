@@ -387,9 +387,11 @@ impl<C: FrameController> Frame<C> {
                 systheme::announce(self.status, &text);
             }
             Request::CloseWindow => {
-                // The close runs the ordered quit, which takes the controller.
-                let window = self.window;
-                self.defer("close-window", Box::new(move || window.close()));
+                // WM_CLOSE runs the ordered quit from the loop, as the close
+                // box does: outside this controller call, which the quit
+                // takes, and outside any timed task, since the quit waits up
+                // to BOUND for the workers with the window hidden.
+                self.window.post_close();
             }
         }
     }

@@ -50,7 +50,8 @@ fn about_opens_inside_the_task_bound() {
         pump(Duration::from_millis(20));
         let before = stalls().len();
         timed(&format!("{run}: About"), || {
-            qconvoy_win::about::about(frame, &model)
+            let _parts = qconvoy_app::parts::begin("about-case");
+            qconvoy_win::about::about(frame, &model);
         });
         let opened: Vec<_> = frame
             .dialogs

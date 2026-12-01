@@ -35,6 +35,7 @@ pub mod labels;
 pub mod launch;
 pub mod logs;
 pub mod palette;
+pub mod parts;
 pub mod prefs;
 pub mod profiles;
 pub mod receive;

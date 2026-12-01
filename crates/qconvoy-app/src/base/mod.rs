@@ -430,10 +430,12 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         if let Err(e) = published {
             warn!("{e}");
         }
+        crate::parts::mark("publish");
         let still_running = match self.tasks.close(bound) {
             Ok(()) => Vec::new(),
             Err(StillRunning(names)) => names,
         };
+        crate::parts::mark("join");
         let panicked = self.tasks.take_panicked();
         still_running
             .iter()

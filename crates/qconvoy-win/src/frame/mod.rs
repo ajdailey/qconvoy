@@ -6,9 +6,9 @@
 //!
 //! Each program's window implements [`Handler`], handles its own controls'
 //! messages and passes the rest to [`Frame::event`]. Work a controller call
-//! starts on the window (a dialog, the window's close) is deferred to a
-//! later loop turn through [`Frame::defer`], so it never runs inside the
-//! controller call that caused it.
+//! starts on the window (a dialog) is deferred to a later loop turn through
+//! [`Frame::defer`], so it never runs inside the controller call that caused
+//! it; the window's close posts `WM_CLOSE`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

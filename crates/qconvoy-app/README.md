@@ -26,6 +26,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `tasks` | `Tasks`, the one start path for workers, the busy count and `Site`, the start-site table |
 | `dispatch` | `Dispatcher`, the path from a worker to the UI thread; `ManualDispatcher` for tests |
 | `watchdog` | `Runner` (task timing, caught panics), `Breadcrumb`, `Probe` and the watchdog thread |
+| `parts` | Part timing inside a UI task: `begin`, `mark`, `recent` |
 | `flush` | `Flush`, the coalesced writer of one settings file |
 | `enablement` | `Reason` a control is disabled; `takeover`, the control that takes the focus when a render disables the focused one |
 | `prefs` | The program settings file |
@@ -93,6 +94,13 @@ its post logs a WARN with the innermost open label, or names an empty
 breadcrumb (time in the toolkit or the OS), and its total delay at INFO once
 it runs. The breadcrumb's slots are atomics, so the watchdog thread reads them
 while the UI thread runs.
+
+`parts::begin` opens a part record for a task on the UI thread, and
+`parts::mark` inside the task ends one part (dialog creation, layout, theme,
+show, the close's worker join). The record's line names each part's time; it
+is logged at INFO beside the stall WARN when the task passed 100 ms, else at
+DEBUG, and kept in `parts::recent`. The Win32 `Shell::run` opens one for
+every view task.
 
 ## Send
 

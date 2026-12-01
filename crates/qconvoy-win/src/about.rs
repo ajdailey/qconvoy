@@ -11,6 +11,7 @@ use std::rc::Rc;
 use qconvoy_app::about::{self, About, PROJECT_URL};
 use qconvoy_app::catalog;
 use qconvoy_app::keymap::display;
+use qconvoy_app::parts;
 use qconvoy_app::prefs::Channel;
 use qconvoy_app::view::{Answer, UpdateAsk};
 
@@ -45,6 +46,7 @@ pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
     if let Some(i) = &icon {
         controls::set_image(image, i);
     }
+    parts::mark("app-icon");
     let title = d.add(Kind::Text, 101, &model.title());
     let bold = Font::message(d.hwnd.dpi(), look.zoom, true);
     controls::set_font(title, &bold);
@@ -63,6 +65,7 @@ pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
     let licenses = d.add(Kind::Button, 111, catalog::LICENSES);
     let copy = d.add(Kind::Button, 112, catalog::COPY_DETAILS);
     let close = d.add(Kind::DefaultButton, form::OK, catalog::CLOSE);
+    parts::mark("controls");
     let weak = Rc::downgrade(frame);
     let a = Rc::new(AboutWindow {
         d,

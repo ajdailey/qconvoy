@@ -60,10 +60,10 @@ watchdog's probe posts `WM_APP + 2`, a log line `WM_APP + 3`. The watchdog
 starts from a 1 ms timer set after the window is built: `WM_TIMER` comes after
 the first `WM_PAINT`.
 
-Work a controller call starts on the window (a dialog, the window's close, a
-selection report) is queued with `Frame::defer` and runs from `WM_APP + 4`,
-never inside the controller call. Dialog answers reach the controller the
-same way. A file chooser, a popup menu and the menu bar run their own modal
+Work a controller call starts on the window (a dialog, a selection report) is
+queued with `Frame::defer` and runs from `WM_APP + 4`, never inside the
+controller call. Dialog answers reach the controller the same way; File >
+Quit posts `WM_CLOSE` instead (Ordered quit). A file chooser, a popup menu and the menu bar run their own modal
 loops; they run outside the `Runner`, so the time a menu stays open is not a
 stall, and the loop they run still dispatches posted wakes. A file chooser
 also runs under `Probe::modal`, which logs no late probe while it is open:
@@ -314,8 +314,9 @@ The window's close, File > Quit, `WM_ENDSESSION` (logoff and shutdown) and a
 console close all run `Frame::quit` once: it publishes the window size in
 logical pixels, destroys the open dialogs, hides the window, calls the
 controller's `close(10 s)`, which stops a running receiver, and disposes the
-dispatcher and the log listener. A console event posts `WM_CLOSE`; for a
-close, logoff or shutdown its handler then waits until `run` has written its
+dispatcher and the log listener. File > Quit posts `WM_CLOSE`, so its quit
+runs as the close box's does, outside every `Runner` task: the wait for the
+workers is not a UI task. A console event posts `WM_CLOSE`; for a close, logoff or shutdown its handler then waits until `run` has written its
 last log line and called `process::stop_finished`, since Windows ends the
 process when the handler returns. A program built for the `windows`
 subsystem has no console and gets `WM_QUERYENDSESSION` and `WM_ENDSESSION`

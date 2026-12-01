@@ -11,6 +11,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
+use qconvoy_app::parts;
 use qconvoy_app::watchdog::{Breadcrumb, Ran, Runner};
 
 /// What stopped the program, for its exit code.
@@ -123,13 +124,16 @@ impl<C> Shell<C> {
         slot.as_ref().map(f)
     }
 
-    /// Runs a view-only task under `label`, timed and with its panic
-    /// caught. Inside another task it runs at once as part of that task,
+    /// Runs a view-only task under `label`, timed, with its panic caught
+    /// and its [`parts`] recorded. Inside another task it runs at once as part of that task,
     /// which is already timed.
     pub fn run(&self, label: &'static str, f: impl FnOnce()) {
         match self.runner.try_borrow_mut() {
             Ok(mut runner) => {
-                let ran = runner.run(label, f);
+                let ran = {
+                    let _parts = parts::begin(label);
+                    runner.run(label, f)
+                };
                 drop(runner);
                 self.ran(ran);
             }

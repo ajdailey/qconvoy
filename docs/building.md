@@ -17,6 +17,7 @@ scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run -a
 scripts/check.sh       # the gate
 scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows) the Win32 row cap
 scripts/repeat-test.sh # one test QCONVOY_REPEAT_RUNS times (Repeating a test)
+scripts/repeat-gui.sh  # (Windows) the Win32 display tests QCONVOY_GUI_RUNS times, with stall rates
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
 scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
 scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
@@ -56,20 +57,30 @@ QCONVOY_REPEAT_RUNS=200 QCONVOY_REPEAT_PACKAGE=qconvoy-core QCONVOY_REPEAT_TARGE
   scripts/repeat-test.sh
 ```
 
+`scripts/repeat-gui.sh` runs the Win32 display tests `QCONVOY_GUI_RUNS` times
+(default 1 runs nothing), on through failures, and prints per UI task label the
+runs with a task past 100 ms and each such task's parts (`qconvoy_app::parts`),
+then the median and longest About, Enter Key and close task. It fails when any
+run failed. `QCONVOY_GUI_COVERAGE=1` builds with `-C instrument-coverage`. Off
+Windows it runs nothing, so neither this host nor the container runs it.
+
 `QCONVOY_MULTI_GB_RUNS=N` makes `scripts/slow-tests.sh` run the multi-GB test
 up to N times, with the same stop, pass count and range. `compose.yaml` passes
 these variables from the caller's environment into the container, where
 `scripts/container.sh repeat` runs `repeat-test.sh`.
 
-A manual CI run (`workflow_dispatch`) takes `repeat_runs` and `multi_gb_runs`
-(default 1 each), and `repeat_package`, `repeat_target` and `repeat_test`. The
-`Repeat test` and `Slow tests` steps of `gate` and every `test` runner pass
-them to the scripts; `Repeat test` runs before the test suite. A manual run
+A manual CI run (`workflow_dispatch`) takes `repeat_runs`, `multi_gb_runs` and
+`gui_runs` (default 1 each), and `repeat_package`, `repeat_target` and
+`repeat_test`. The `Repeat test` and `Slow tests` steps of `gate` and every
+`test` runner pass them to the scripts; `Repeat test` runs before the test
+suite, and on the Windows `test` runners `gui_runs` runs `repeat-gui.sh` in the
+test build, then the coverage build. A manual run
 publishes nothing, and its concurrency group is separate from the push runs on
 the same ref:
 
 ```sh
 gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f multi_gb_runs=20
+gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f gui_runs=20
 gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f repeat_runs=200 \
   -f repeat_package=qconvoy-core -f repeat_target=refusals \
   -f repeat_test=a_corrupt_resume_record_is_discarded_and_the_file_sent_from_the_start

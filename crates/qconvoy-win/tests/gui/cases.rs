@@ -107,6 +107,13 @@ pub fn main() -> ExitCode {
             }
         }
     }
+    // Read by scripts/repeat-gui.sh.
+    for line in qconvoy_app::parts::recent() {
+        println!("{line}");
+    }
+    for line in stalls() {
+        println!("stall: {line}");
+    }
     println!("{failed} failed");
     if failed == 0 {
         ExitCode::SUCCESS
@@ -477,6 +484,13 @@ fn the_receiver_runs_and_the_ordered_quit_leaves_no_thread() {
 
 fn quit_from_the_menu_is_ordered_and_idempotent() {
     let f = fixture("quit");
+    let joins = || {
+        qconvoy_app::parts::recent()
+            .iter()
+            .filter(|l| l.contains(", join "))
+            .count()
+    };
+    let before = joins();
     f.app.run_command(CommandId::Quit);
     assert!(pump_until(Duration::from_secs(5), || !f
         .app
@@ -484,6 +498,7 @@ fn quit_from_the_menu_is_ordered_and_idempotent() {
         .window
         .exists()));
     assert!(f.app.frame.quitting());
+    assert_eq!(joins(), before, "the worker join ran inside a timed task");
     f.app.quit();
     assert_eq!(f.app.frame.shell.stop(), Stop::Clean);
     assert!(

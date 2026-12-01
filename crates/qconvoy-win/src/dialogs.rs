@@ -8,6 +8,7 @@ use std::rc::Rc;
 use qconvoy_app::catalog;
 use qconvoy_app::keymap::display;
 use qconvoy_app::labels::{self, Control, Part};
+use qconvoy_app::parts;
 use qconvoy_app::view::{Answer, Ask, AskId, FileKind, Secret};
 
 use crate::form::{self, Dialog};
@@ -111,6 +112,7 @@ impl Prompt {
         }
         let ok = d.add(Kind::DefaultButton, form::OK, catalog::OK);
         let cancel = d.add(Kind::Button, form::CANCEL, catalog::CANCEL);
+        parts::mark("controls");
         let p = Rc::new(Prompt {
             d,
             label,

@@ -6,6 +6,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use qconvoy_app::parts;
+
 use crate::layout::{self, Metrics, Width};
 use crate::sys::controls::{self, Kind, Tips};
 use crate::sys::gdi::Font;
@@ -77,11 +79,15 @@ impl Dialog {
             200,
             handler,
         );
+        parts::mark("create");
         let font = Font::message(hwnd.dpi(), look.zoom, false);
         let m = Metrics::of(hwnd, &font);
+        parts::mark("font");
         crate::sys::gdi::copy_window_icons(owner, hwnd);
+        parts::mark("window-icons");
         let tips = Tips::new(hwnd);
         tips.set_font(&font);
+        parts::mark("tips");
         Dialog {
             hwnd,
             owner,
@@ -116,6 +122,7 @@ impl Dialog {
     /// owner within the monitor's work area, applies the theme, disables the owner and shows the dialog
     /// with the focus on `focus`.
     pub fn show(&self, w: i32, h: i32, focus: Hwnd) {
+        parts::mark("layout");
         let outer = self.hwnd.window_rect();
         let (cw, ch) = self.hwnd.client_size();
         self.hwnd.resize(
@@ -124,11 +131,15 @@ impl Dialog {
         );
         self.hwnd.center_over(self.owner);
         self.hwnd.fit_to_work_area();
+        parts::mark("place");
         theme::apply(self.hwnd, self.current.dark());
+        parts::mark("theme");
         self.owner.enable(false);
         self.hwnd.show(true);
+        parts::mark("show");
         self.hwnd.activate();
         focus.focus();
+        parts::mark("focus");
     }
 
     /// Places `rows` top down in a band `w` wide at the margin, each row

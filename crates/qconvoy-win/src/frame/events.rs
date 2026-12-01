@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use log::warn;
+use qconvoy_app::parts;
 use qconvoy_app::prefs::WindowSize;
 use qconvoy_app::watchdog::Probe;
 use qconvoy_app::{CloseReport, logs};
@@ -83,6 +84,7 @@ impl<C: FrameController> Frame<C> {
             Event::Close => {
                 self.quit();
                 hwnd.destroy();
+                parts::mark("destroy");
                 Some(0)
             }
             Event::Destroy => {
@@ -198,13 +200,16 @@ impl<C: FrameController> Frame<C> {
         if size.width > 0 && size.height > 0 {
             self.shell.with("resized", |c| c.resized(size));
         }
+        parts::mark("resized");
         for d in self.dialogs.borrow_mut().drain(..) {
             if d.exists() {
                 d.destroy();
             }
         }
+        parts::mark("dialogs");
         self.window.enable(true);
         self.window.show(false);
+        parts::mark("hide");
         if let Some(l) = logs::get() {
             l.set_listener(None);
         }
@@ -217,6 +222,7 @@ impl<C: FrameController> Frame<C> {
         if let Some(d) = self.dispatcher.borrow_mut().take() {
             d.dispose();
         }
+        parts::mark("dispose");
     }
 
     /// True once the ordered quit ran.

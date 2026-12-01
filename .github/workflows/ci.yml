@@ -27,6 +27,10 @@ on:
         description: Exact name of the repeat test
         type: string
         default: ""
+      gui_runs:
+        description: Runs of the Win32 display tests, plain and coverage builds, on the Windows test runners (1 runs nothing)
+        type: number
+        default: 1
 
 permissions:
   contents: read
@@ -117,6 +121,20 @@ jobs:
           QCONVOY_REPEAT_TARGET: ${{ inputs.repeat_target }}
           QCONVOY_REPEAT_TEST: ${{ inputs.repeat_test }}
         run: scripts/repeat-test.sh
+      # Empty outside workflow_dispatch; repeat-gui.sh validates the value and
+      # runs nothing off Windows.
+      - name: Repeat GUI tests
+        shell: bash
+        env:
+          QCONVOY_GUI_RUNS: ${{ inputs.gui_runs }}
+        run: scripts/repeat-gui.sh
+      - name: Repeat GUI tests (coverage build)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          QCONVOY_GUI_RUNS: ${{ inputs.gui_runs }}
+          QCONVOY_GUI_COVERAGE: "1"
+        run: scripts/repeat-gui.sh
       # On Linux under xvfb-run, for the GTK display tests. The Win32 layout
       # case writes a BMP of every window and dialog to QCONVOY_SHOTS, the
       # AppKit screenshot case a PNG of each in Light and Dark.
