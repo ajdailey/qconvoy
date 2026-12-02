@@ -140,9 +140,15 @@ impl Table {
                 *r = true;
             }
         }
+        let count = removing.iter().filter(|r| **r).count();
+        if count == self.rows.len() {
+            self.selected.clear();
+            let gone = std::mem::take(&mut self.rows);
+            return (gone, change::runs(&selected_of(&removing)));
+        }
         let flags = self.flags();
-        let mut gone = Vec::new();
-        let mut kept = Vec::with_capacity(self.rows.len());
+        let mut gone = Vec::with_capacity(count);
+        let mut kept = Vec::with_capacity(self.rows.len().saturating_sub(count));
         self.selected.clear();
         for ((row, out), on) in std::mem::take(&mut self.rows)
             .into_iter()

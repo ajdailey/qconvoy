@@ -19,7 +19,7 @@ use objc2::Message;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSImageView, NSMenuItem, NSPopUpButton, NSProgressIndicator,
-    NSProgressIndicatorStyle, NSTextField, NSWindow,
+    NSProgressIndicatorStyle, NSTextField, NSWindow, NSWindowTabbingMode,
 };
 use objc2_foundation::NSString;
 use qconvoy_app::catalog::{self, Text};
@@ -42,6 +42,7 @@ use crate::{about, dialogs, focus, help, manage, menus, open, settings, theme};
 
 mod commands;
 mod startup;
+mod window;
 
 pub use commands::{Handler, handler};
 pub use startup::{MainWindow, run};
@@ -165,7 +166,10 @@ impl<C: FrameController> Frame<C> {
             });
             let (bar, items) = menus::menubar(program, &target);
             sys::app().setMainMenu(Some(&bar));
+            // No Show Tab Bar or Show All Tabs in View: one window each.
+            NSWindow::setAllowsAutomaticWindowTabbing(false, sys::mtm());
             let window = sys::main_window(900.0, 640.0);
+            window.setTabbingMode(NSWindowTabbingMode::Disallowed);
             window.setTitle(&NSString::from_str(title(program)));
             window.setAutorecalculatesKeyViewLoop(true);
             let content = Flipped::new();
@@ -263,12 +267,14 @@ impl<C: FrameController> Frame<C> {
         self.content.on_layout(move || f());
     }
 
-    /// Lays the window out again.
+    /// Lays the window out again, growing it to its least size when it is
+    /// smaller (after a zoom).
     pub fn layout(&self) {
         let f = self.relayout.borrow().clone();
         if let Some(f) = f {
             f();
         }
+        self.grow_to_least();
     }
 
     fn on_tag(self: &Rc<Self>, tag: isize) {
@@ -627,21 +633,6 @@ impl<C: FrameController> Frame<C> {
     /// True once the ordered quit ran.
     pub fn quitting(&self) -> bool {
         self.quitting.get()
-    }
-
-    /// The window as the main window of `program`, sized `size` when the
-    /// settings hold one, centered and shown.
-    pub fn show(&self, size: Option<WindowSize>) {
-        if let Some(s) = size {
-            let s = s.clamped();
-            self.window.setContentSize(objc2_foundation::NSSize::new(
-                f64::from(s.width),
-                f64::from(s.height),
-            ));
-        }
-        self.window.center();
-        self.window.makeKeyAndOrderFront(None);
-        self.indicator.redraw(sys::app_is_dark());
     }
 
     /// The program icon as the Dock icon.

@@ -84,6 +84,7 @@ impl<V: SendView> SendController<V> {
                     .collect();
                 self.removed(&free);
                 self.removal_status(before);
+                crate::parts::mark("status");
             }
             CommandId::DeleteRows => {
                 let before = self.table.rows().len();
@@ -126,6 +127,7 @@ impl<V: SendView> SendController<V> {
             }
         }
         self.refresh();
+        crate::parts::mark("refresh");
     }
 
     /// Adds files and walked folders at the drop position `at`, or at the
@@ -354,16 +356,20 @@ impl<V: SendView> SendController<V> {
     }
 
     fn send(&mut self) {
-        let (Some(peer), Some(key)) = (self.base.fields.peer(), &self.base.key) else {
+        let (Some(peer), Some(psk)) = (
+            self.base.fields.peer(),
+            self.base.key.as_ref().map(|k| k.psk.clone()),
+        ) else {
             return;
         };
         let outbox = sender::default_outbox(&self.base.settings.dir, &peer);
+        self.requeue_canceled();
         self.batch_gen = self.batch_gen.wrapping_add(1);
         let started = Batch::start(
             &self.base.tasks,
             &self.engine,
             self.batch_gen,
-            (peer, key.psk.clone(), outbox),
+            (peer, psk, outbox),
             usize::from(self.base.fields.sessions),
             self.queued_items(),
         );

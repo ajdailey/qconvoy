@@ -115,7 +115,7 @@ while a batch runs.
 
 | Row state | Set when |
 |---|---|
-| Queued | added, or left unclaimed by a canceled batch |
+| Queued | added, left unclaimed by a canceled batch, or Canceled when Send starts |
 | Connecting | a session takes the row, or a retry waits |
 | Sending | progress arrives below the file size |
 | Awaiting acknowledgement | progress reaches the file size |
@@ -123,7 +123,10 @@ while a batch runs.
 
 Each row is delivered by `qconvoy_core::sender::send` with one session, so a
 row opens its own connection; the outbox is `default_outbox` per peer, shared
-with the CLI. Progress is posted at most every 100 ms per row.
+with the CLI. Progress is posted at most every 100 ms per row. Send is enabled
+while a row is Queued or Canceled; it returns Canceled rows to Queued, and
+the outbox's message id resumes each from its last confirmed chunk. Failed,
+Outcome unknown and Landed rows are not sent again.
 
 File > Export CLI Configuration writes the host and port, sessions and key
 file as a `qconvoy.toml` `[send]` section the CLI reads with `--config`. The

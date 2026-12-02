@@ -8,7 +8,9 @@ use qconvoy_app::keymap::Program;
 use qconvoy_mac::sys;
 
 use super::harness::TempDir;
-use super::{cap_cases, layout_cases, plumbing_cases, receive_cases, send_cases, shot_cases};
+use super::{
+    cap_cases, layout_cases, plumbing_cases, receive_cases, send_cases, shot_cases, zoom_cases,
+};
 
 pub fn main() -> ExitCode {
     // The logger's ring holds the watchdog's lines for the watchdog case;
@@ -20,11 +22,15 @@ pub fn main() -> ExitCode {
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 26] = [
+    let cases: [(&str, fn()); 34] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
             plumbing_cases::the_watchdog_starts_after_the_first_display,
+        ),
+        (
+            "the_first_display_is_laid_out",
+            layout_cases::the_first_display_is_laid_out,
         ),
         (
             "menus_cover_the_keymap",
@@ -125,6 +131,34 @@ pub fn main() -> ExitCode {
         (
             "the_send_window_in_both_themes",
             shot_cases::the_send_window_in_both_themes,
+        ),
+        (
+            "a_zoom_grows_the_window_to_its_least_size",
+            layout_cases::a_zoom_grows_the_window_to_its_least_size,
+        ),
+        (
+            "button_bezels_span_their_row_at_each_zoom",
+            zoom_cases::button_bezels_span_their_row_at_each_zoom,
+        ),
+        (
+            "table_rows_and_headers_follow_the_zoom",
+            zoom_cases::table_rows_and_headers_follow_the_zoom,
+        ),
+        (
+            "return_closes_show_log_from_its_text",
+            plumbing_cases::return_closes_show_log_from_its_text,
+        ),
+        (
+            "window_tabbing_is_off",
+            plumbing_cases::window_tabbing_is_off,
+        ),
+        (
+            "a_disabled_button_shows_its_reason_on_hover",
+            send_cases::a_disabled_button_shows_its_reason_on_hover,
+        ),
+        (
+            "an_idle_window_runs_every_probe",
+            plumbing_cases::an_idle_window_runs_every_probe,
         ),
     ];
     // A name filter, as libtest takes one: the first argument that is not

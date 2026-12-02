@@ -87,22 +87,18 @@ fn send_and_cancel_hand_the_focus_to_each_other() {
     add(&["one.txt"]);
     assert!(pump_until(Duration::from_secs(5), || w.send.enabled()));
     press_and_expect(w.send, w.cancel, "Send");
-    // The canceled row leaves nothing queued, so Send stays disabled and
-    // the focus waits on a Tab stop until a new row enables it.
+    // The canceled row stays sendable: Send takes the focus back and
+    // resends the row.
     window::post_space(w.cancel);
     assert!(
         pump_until(Duration::from_secs(10), || !w.cancel.enabled()
-            && !Hwnd::focused().is_none()),
-        "Cancel: the focus is on no control"
-    );
-    let waiting = Hwnd::focused();
-    assert!(waiting.enabled() && waiting.root() == f.app.frame.window);
-    add(&["two.txt"]);
-    assert!(
-        pump_until(Duration::from_secs(5), || Hwnd::focused() == w.send),
-        "Cancel: focus on {} after Send was enabled",
+            && Hwnd::focused() == w.send),
+        "Cancel: focus on {}, not Send",
         Hwnd::focused().text()
     );
+    press_and_expect(w.send, w.cancel, "Send again");
+    window::post_space(w.cancel);
+    assert!(pump_until(Duration::from_secs(10), || !w.cancel.enabled()));
     f.app.frame.window.close();
     assert_eq!(f.app.frame.shell.stop(), Stop::Clean);
     drop(silent);

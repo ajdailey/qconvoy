@@ -4,11 +4,12 @@
 
 use std::cell::{Cell, RefCell};
 
-use objc2::Message;
 use objc2::rc::Retained;
+use objc2::{MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSAccessibility, NSBezelStyle, NSButton, NSButtonType, NSCellImagePosition, NSControl, NSFont,
-    NSLineBreakMode, NSPopUpButton, NSTextField, NSView,
+    NSAccessibility, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSButtonType,
+    NSCellImagePosition, NSControl, NSFont, NSLineBreakMode, NSPopUpButton, NSTextField,
+    NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use qconvoy_app::catalog;
@@ -37,9 +38,13 @@ pub enum Weight {
     Small,
 }
 
+/// A button icon's side at 100 % zoom, points.
+pub const ICON: f64 = 16.0;
+
 thread_local! {
     static ZOOM: Cell<u16> = const { Cell::new(100) };
     static ZOOMED: RefCell<Vec<(Retained<NSControl>, Weight)>> = const { RefCell::new(Vec::new()) };
+    static ICONS: RefCell<Vec<(Retained<NSButton>, Icon)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The zoom in percent.
@@ -73,8 +78,15 @@ pub fn zoomed(control: &NSControl, weight: Weight) {
     ZOOMED.with(|z| z.borrow_mut().push((control.retain(), weight)));
 }
 
-/// Sets the zoom and every zoomed control's font; controls no window shows
-/// any more are dropped from the list.
+/// Shows `icon` on `button` at the zoom, and again at each zoom while the
+/// button lives.
+fn zoomed_icon(button: &NSButton, icon: Icon) {
+    button.setImage(icons::ui_at(icon, scaled(ICON)).as_deref());
+    ICONS.with(|i| i.borrow_mut().push((button.retain(), icon)));
+}
+
+/// Sets the zoom and every zoomed control's font and button icon; controls
+/// no window shows any more are dropped from the lists.
 pub fn set_zoom(percent: u16) {
     ZOOM.with(|z| z.set(percent));
     ZOOMED.with(|z| {
@@ -82,6 +94,13 @@ pub fn set_zoom(percent: u16) {
         list.retain(|(c, _)| crate::sys::attached(c));
         for (c, w) in list.iter() {
             c.setFont(Some(&font(*w)));
+        }
+    });
+    ICONS.with(|i| {
+        let mut list = i.borrow_mut();
+        list.retain(|(b, _)| crate::sys::attached(b));
+        for (b, icon) in list.iter() {
+            b.setImage(icons::ui_at(*icon, scaled(ICON)).as_deref());
         }
     });
 }
@@ -131,14 +150,17 @@ pub fn read_only_field(f: &NSTextField) {
     f.setSelectable(true);
 }
 
-/// A push button with `text` (its `&` dropped) and `icon` before it.
+/// A push button with `text` (its `&` dropped) and `icon` before it. Its
+/// bezel is the flexible push bezel, which spans the frame the layout gives
+/// it: the push bezel keeps AppKit's fixed control height inside a taller
+/// frame, so at 150 % zoom the text overflows it.
 pub fn button(text: &str, icon: Option<Icon>) -> Retained<NSButton> {
     let b = NSButton::new(mtm());
     b.setButtonType(NSButtonType::MomentaryPushIn);
-    b.setBezelStyle(NSBezelStyle::Push);
+    b.setBezelStyle(NSBezelStyle::FlexiblePush);
     b.setTitle(&ns(&display(text)));
-    if let Some(img) = icon.and_then(icons::ui) {
-        b.setImage(Some(&img));
+    if let Some(icon) = icon {
+        zoomed_icon(&b, icon);
         b.setImagePosition(NSCellImagePosition::ImageLeading);
     }
     zoomed(&b, Weight::Body);
@@ -151,10 +173,8 @@ pub fn icon_button(icon: Icon, name: &str) -> Retained<NSButton> {
     b.setButtonType(NSButtonType::MomentaryPushIn);
     b.setBezelStyle(NSBezelStyle::FlexiblePush);
     b.setTitle(&ns(""));
-    if let Some(img) = icons::ui(icon) {
-        b.setImage(Some(&img));
-        b.setImagePosition(NSCellImagePosition::ImageOnly);
-    }
+    zoomed_icon(&b, icon);
+    b.setImagePosition(NSCellImagePosition::ImageOnly);
     b.setAccessibilityLabel(Some(&ns(name)));
     b
 }
@@ -208,6 +228,42 @@ pub fn render(view: &NSControl, program: Program, control: Control, enabled: Ena
             Err(reason) => catalog::reason(reason),
         };
         view.setAccessibilityHelp(Some(&ns(help)));
+    }
+    cover(view, enabled.is_err().then_some(text.as_str()));
+}
+
+/// The identifier of a disabled control's tooltip cover.
+const COVER: &str = "qconvoy.disabled-tip";
+
+/// Shows `tip` over `control` through a plain subview covering it, or hides
+/// that cover for `None`. AppKit shows no tooltip over a disabled control;
+/// the cover is not a control, so it shows the reason.
+fn cover(control: &NSControl, tip: Option<&str>) {
+    let id = ns(COVER);
+    let found = control
+        .subviews()
+        .iter()
+        .find(|v| v.identifier().is_some_and(|i| *i == *id));
+    match (found, tip) {
+        (Some(c), Some(t)) => {
+            if c.toolTip().map(|s| s.to_string()).as_deref() != Some(t) {
+                c.setToolTip(Some(&ns(t)));
+            }
+            c.setHidden(false);
+        }
+        (Some(c), None) => c.setHidden(true),
+        (None, Some(t)) => {
+            let c = NSView::initWithFrame(NSView::alloc(mtm()), control.bounds());
+            c.setAutoresizingMask(
+                NSAutoresizingMaskOptions::ViewWidthSizable
+                    | NSAutoresizingMaskOptions::ViewHeightSizable,
+            );
+            c.setIdentifier(Some(&id));
+            c.setToolTip(Some(&ns(t)));
+            c.setAccessibilityElement(false);
+            control.addSubview(&c);
+        }
+        (None, None) => {}
     }
 }
 

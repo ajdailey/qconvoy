@@ -3,7 +3,7 @@
 //! Every AppKit callback and every drained worker message reaches the
 //! controller through [`Shell::with`], which runs it under a static label on
 //! the event-loop watchdog's `Runner`: the task is timed, its label is on the
-//! breadcrumb, and a panic is caught and logged. A view method that changes
+//! breadcrumb, its `parts` are recorded, and a panic is caught and logged. A view method that changes
 //! a control can call back (a selection change) while the controller is
 //! borrowed; that call is skipped, since the change came from the
 //! controller.
@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use qconvoy_app::parts;
 use qconvoy_app::watchdog::{Breadcrumb, Ran, Runner};
 
 /// How long one drain applies messages before it yields the run loop.
@@ -97,7 +98,10 @@ impl<C> Shell<C> {
         let Ok(mut runner) = self.runner.try_borrow_mut() else {
             return false;
         };
-        let ran = runner.run(label, || f(controller));
+        let ran = {
+            let _parts = parts::begin(label);
+            runner.run(label, || f(controller))
+        };
         drop(runner);
         drop(slot);
         if ran == Ran::Quit {
@@ -112,7 +116,10 @@ impl<C> Shell<C> {
     /// Runs a view-only task under `label`, timed and with its panic caught.
     pub fn run(&self, label: &'static str, f: impl FnOnce()) {
         if let Ok(mut runner) = self.runner.try_borrow_mut() {
-            let ran = runner.run(label, f);
+            let ran = {
+                let _parts = parts::begin(label);
+                runner.run(label, f)
+            };
             drop(runner);
             if ran == Ran::Quit {
                 self.set_stop(Stop::Forced);

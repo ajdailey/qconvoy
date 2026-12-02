@@ -22,7 +22,7 @@ use objc2::Message;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAccessibility, NSAlert, NSButton, NSControl, NSModalResponse, NSModalResponseOK, NSOpenPanel,
-    NSSavePanel, NSScrollView, NSSecureTextField, NSTextField, NSTextView, NSView, NSWindow,
+    NSSavePanel, NSSecureTextField, NSTextField, NSView, NSWindow,
 };
 use objc2_foundation::{NSSize, NSString};
 use qconvoy_app::catalog;
@@ -32,8 +32,12 @@ use qconvoy_app::view::{Answer, Ask, AskId, FileKind, Secret};
 use zeroize::Zeroizing;
 
 use crate::icons::Icon;
-use crate::sys::{self, FieldDelegate, Flipped, Panel, Target, mtm};
+use crate::sys::{self, FieldDelegate, Flipped, Panel, Target, TextDelegate, mtm};
+
+mod text;
+
 use crate::widgets::{self, Weight};
+pub use text::{text_area, text_window};
 
 /// Where a dialog's answer goes.
 pub type Respond = Rc<dyn Fn(AskId, Answer)>;
@@ -82,6 +86,7 @@ pub struct Sheet {
     on_end: Rc<RefCell<Vec<Action>>>,
     width: Cell<f64>,
     fields: RefCell<Vec<Retained<FieldDelegate>>>,
+    texts: RefCell<Vec<Retained<TextDelegate>>>,
     ended: Rc<Cell<bool>>,
 }
 
@@ -111,6 +116,7 @@ impl Sheet {
             on_end: Rc::default(),
             width: Cell::new(widgets::scaled(width)),
             fields: RefCell::new(Vec::new()),
+            texts: RefCell::new(Vec::new()),
             ended: Rc::default(),
         });
         let heading = widgets::label(title);
@@ -368,24 +374,6 @@ pub fn message(text: &str, width: f64) -> Retained<NSTextField> {
     l
 }
 
-/// A read-only text area in a scroll view with a vertical scroll bar that
-/// shows only while the text overflows.
-pub fn text_area(text: &str) -> (Retained<NSScrollView>, Option<Retained<NSTextView>>) {
-    let scroll = NSTextView::scrollableTextView(mtm());
-    scroll.setHasVerticalScroller(true);
-    scroll.setAutohidesScrollers(true);
-    let view = scroll
-        .documentView()
-        .and_then(|v| v.downcast::<NSTextView>().ok());
-    if let Some(v) = &view {
-        v.setEditable(false);
-        v.setSelectable(true);
-        v.setString(&ns(text));
-        v.setFont(Some(&widgets::font(Weight::Body)));
-    }
-    (scroll, view)
-}
-
 /// Answers once: the first call wins, later ones do nothing.
 pub fn once(respond: Respond, id: AskId) -> Rc<dyn Fn(Answer)> {
     let done = Rc::new(Cell::new(false));
@@ -578,29 +566,6 @@ pub fn show_key(owner: &NSWindow, key: Secret) {
         right: vec![close.clone()],
     });
     s.present(Some(&close));
-}
-
-/// A resizable text window over `owner`: the text, Copy and Close.
-pub fn text_window(owner: &NSWindow, title: &str, text: &str) -> Rc<Sheet> {
-    let s = Sheet::new(owner, title, 560.0, true);
-    let (scroll, area) = text_area(text);
-    s.add(Row::View {
-        view: view(&scroll),
-        height: Some(320.0),
-        fill: true,
-    });
-    let copy = s.button(catalog::DIALOG_COPY, Some(Icon::Copy), move || {
-        if let Some(a) = &area {
-            sys::copy_text(&a.string().to_string());
-        }
-    });
-    let close = s.close_button();
-    s.add(Row::Buttons {
-        left: vec![copy],
-        right: vec![close.clone()],
-    });
-    s.present(Some(&scroll));
-    s
 }
 
 /// The sheet showing on `owner`, if any.

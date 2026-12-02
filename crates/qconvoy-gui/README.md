@@ -7,7 +7,7 @@ selects the frontend once, by target:
 |---|---|---|
 | Linux | `qconvoy_gtk::send::run` | `qconvoy_gtk::receive::run` |
 | Windows | `qconvoy_win::send::run` | `qconvoy_win::receive::run` |
-| macOS | exits 1 | `qconvoy_mac::receive::run` |
+| macOS | `qconvoy_mac::send::run` | `qconvoy_mac::receive::run` |
 
 A program without a frontend prints `<program>: the desktop program is not
 yet available on this platform` to stderr. `cfg` appears only in `lib.rs`,
@@ -20,5 +20,6 @@ draws the controls with the system theme. `link.exe` and `rust-lld` both write
 the manifest resource, so the Linux cross-build and the Windows runners embed
 the same one.
 
-The crate has no tests of its own; the frontends' tests cover what the
-binaries run.
+On macOS `tests/launch.rs` starts each binary as a terminal does and
+checks, through `lsappinfo`, that it becomes the frontmost application
+within 10 s; the frontends' tests cover the rest of what the binaries run.

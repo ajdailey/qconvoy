@@ -4,10 +4,10 @@
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use dispatch2::DispatchQueue;
-use log::{info, warn};
+use log::{debug, info, warn};
 use objc2_app_kit::NSApplicationActivationPolicy;
 use qconvoy_app::fields::Fields;
 use qconvoy_app::keymap::Program;
@@ -18,6 +18,9 @@ use super::{Frame, FrameController};
 use crate::lifecycle::{self, Stop};
 use crate::sys::{self, AppDelegate};
 use crate::wake::{self, MacDispatcher, Waker};
+
+/// How long an activation request takes before it is checked.
+const ACTIVATION: Duration = Duration::from_millis(150);
 
 impl<C: FrameController> Frame<C> {
     /// The dispatcher worker messages reach the controller through; each
@@ -71,6 +74,26 @@ impl<C: FrameController> Frame<C> {
         });
     }
 
+    /// Activates the program with the window in front. A program a
+    /// terminal started is not activated while the terminal is active
+    /// (macOS 14 and later); it is then activated again after the Dock.
+    pub fn launched(self: &Rc<Self>) {
+        self.bring_forward();
+        let weak = Rc::downgrade(self);
+        wake::after(ACTIVATION, move || {
+            if weak.upgrade().is_none() || sys::app().isActive() {
+                return;
+            }
+            debug!("not active at launch; activating after the Dock");
+            sys::activate_dock();
+            wake::after(ACTIVATION, move || {
+                if let Some(f) = weak.upgrade() {
+                    f.bring_forward();
+                }
+            });
+        });
+    }
+
     fn start_watchdog(&self) {
         let probe = Arc::new(Probe::default());
         let ran = Arc::clone(&probe);
@@ -88,6 +111,9 @@ impl<C: FrameController> Frame<C> {
 
 /// A program window [`run`] starts.
 pub trait MainWindow: 'static {
+    /// The run loop started: activates the program with the window in
+    /// front.
+    fn launched(&self);
     /// Closes the window through the ordered quit and ends the run loop.
     fn close_window(&self);
     /// How the program stopped.
@@ -134,16 +160,21 @@ pub fn run<F: Fields, W: MainWindow>(program: Program, build: fn(Startup<F>) -> 
     let weak = Rc::downgrade(&window);
     // A Dock Quit, a logout or a shutdown: the ordered quit runs, then
     // AppKit ends the process.
-    let delegate = AppDelegate::new(move || {
-        if let Some(w) = weak.upgrade() {
-            w.close_window();
-        }
-    });
+    let started = Rc::downgrade(&window);
+    let delegate = AppDelegate::new(
+        move || {
+            if let Some(w) = weak.upgrade() {
+                w.close_window();
+            }
+        },
+        move || {
+            if let Some(w) = started.upgrade() {
+                w.launched();
+            }
+        },
+    );
     sys::set_app_delegate(&delegate);
     lifecycle::watch_signals(Rc::downgrade(&window), W::close_window);
-    // `activate` needs macOS 14; the targets start at 10.12 and 11.
-    #[allow(deprecated)]
-    app.activateIgnoringOtherApps(true);
     app.run();
     let code = lifecycle::exit_code(Some(window.stop()));
     drop(window);

@@ -69,7 +69,8 @@ equivalent is its window-scope keys in the macOS form. Table-scope keys
 menu's keys before the focused control sees them, so Delete would leave text
 fields. The table matches them against the keymap (`menus::table_command`).
 Cut, Copy, Paste and Select All send AppKit's standard actions to the first
-responder, so a field, the Text tab or a table runs them. Every item has an icon from `assets/icons/ui/`; check and radio
+responder, so a field, the Text tab or a table runs them. Automatic window
+tabbing is off, so View holds no Show Tab Bar or Show All Tabs. Every item has an icon from `assets/icons/ui/`; check and radio
 items show the checked and unchecked icons in place of the check mark.
 
 Shift+F10, AppKit's Menu key and VoiceOver's show-menu action
@@ -89,7 +90,8 @@ Profiles, Licenses from About) is a sheet on that sheet. `dialogs::Sheet` lays
 out rows top to bottom with the dialog margins, puts the title in a bold first
 row, since a sheet has no title bar, runs its last button on Enter and closes on
 Escape: in a field through the field's `cancelOperation:` command, elsewhere
-through the window's. Text prompts and questions are `NSAlert` sheets with the
+through the window's. A text view takes Return as `insertNewline:` before the
+key equivalent, so a text window's delegate runs the default button for it. Text prompts and questions are `NSAlert` sheets with the
 default button last, and the choosers `NSOpenPanel` and `NSSavePanel` sheets,
 which confirm a replacement; they carry no file-type filter. Preferences
 holds the one setting no menu holds, Receive at Startup, run through its menu
@@ -110,7 +112,13 @@ button column; the table taking the rest of the height; Receive and Stop one
 width at the right of the log buttons, on a row of their own below once both
 groups do not fit; the status row last. The window's least size keeps every
 control inside it and the table four rows high. Zoom sets the system font at
-13 pt times the zoom on every control and scales `u`.
+13 pt times the zoom on every control and scales `u`, the button icons (16 pt
+at 100 %), the table rows and the table headers (AppKit's header height and
+font at 100 %); the window then grows to its least size, keeping its top
+left. Text buttons draw the flexible push bezel, which spans the row height:
+the push bezel keeps AppKit's fixed height inside a taller frame. The layout
+runs once when the window shows, since at the default size no resize reaches
+the content view after the program installs its layout.
 
 On Send the form ends with the port field and Sessions at the field column's
 edge and Show Key and Enter Key in the button column; Details, the action row
@@ -126,9 +134,11 @@ in the last second.
 
 The Send table is a cell-based `NSTableView` over the view's copy of the rows
 in send order. An insert or a removal goes through `insertRowsAtIndexes:` and
-`removeRowsAtIndexes:`, which keep the selection; a move reorders the copy and
-reloads only the span that moved, so a change at the 100,000-row cap costs the
-rows on screen. A sending row's Progress cell is an `NSLevelIndicatorCell`
+`removeRowsAtIndexes:`, which keep the selection; a removal of more than
+1,000 rows reloads the table instead, since `removeRowsAtIndexes:` also
+unwinds the selection of each removed row, and the controller renders the
+selection next. A move reorders the copy and reloads only the span that
+moved, so a change at the 100,000-row cap costs the rows on screen. A sending row's Progress cell is an `NSLevelIndicatorCell`
 (the delegate's `tableView:dataCellForTableColumn:row:`); the other cells are
 text, cut ones showing their full text on hover.
 
@@ -165,7 +175,11 @@ appearance changes.
 
 `frame::run` turns off core dumps, resolves the settings directory, installs
 the logger, loads the settings and profiles, builds and shows the window and
-runs `NSApplication`. The window's close button, Quit (`Cmd+Q`, a command like
+runs `NSApplication`. `applicationDidFinishLaunching:` activates the program
+and makes the window key: an activation before the run loop starts leaves a
+program a terminal started behind the terminal. When the program is still
+not active 150 ms later (macOS 14 and later refuse it while the terminal is
+active), it activates the Dock, then itself again. The window's close button, Quit (`Cmd+Q`, a command like
 any other) and SIGINT, SIGTERM and SIGHUP (flags the main thread reads every
 100 ms) run `Frame::close_window`: the ordered quit (publish the window size,
 end the sheets, hide the window, `close(10 s)` on the controller, dispose the
@@ -189,7 +203,10 @@ render carries only the changed states.
 
 Each control has the accessible name and help of `labels::label` and the
 tooltip of `labels::tooltip` in the macOS key form; a disabled control's help
-is its reason, as its tooltip. A field is titled by its visible label
+is its reason, as its tooltip. AppKit shows no tooltip over a disabled
+control, so a disabled control holds a plain subview covering it that carries
+the reason, hidden while the control is enabled; it is not an accessibility
+element. A field is titled by its visible label
 (`accessibilityTitleUIElement`). An announcement (a new Received row) sets
 the status line and posts `NSAccessibilityAnnouncementRequestedNotification`
 at medium priority. The connection indicator's word has the name
@@ -231,7 +248,15 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | `rows_move_drop_and_remove_through_the_controller` | Cmd+Option+Down moves a row and announces it, a row drop and a file drop land at their position, the row menu and its keyboard point, a sending row's bar, Delete removes |
 | `the_text_tab_queues_its_text_as_a_row` | Typing enables Queue Text, which adds one row |
 | `the_indicator_follows_test_connection` | Test Connection to a closed port shows Failed; to a silent listener Connecting, then Cancel returns to Not connected |
-| `send_and_cancel_hand_the_focus_to_each_other` | With Full Keyboard Access on, Send's focus moves to Cancel and back once a new row enables Send |
+| `send_and_cancel_hand_the_focus_to_each_other` | With Full Keyboard Access on, Send's focus moves to Cancel, back to Send once Cancel leaves the row Canceled, and to Cancel again on the resend |
 | `send_rows_share_heights_columns` | The Send form rows, field edge, button column, Send and Cancel, the table's least height and every control inside, at 100 % and 150 % zoom, at 1100 by 760 and at the least size |
 | `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows: add, select, moves, a drag, theme switches and removals, each timed, and failed past 100 ms in the release build `scripts/slow-tests.sh` runs; of a selection change only the window's task is held to the bound, and AppKit's own part is printed |
 | `the_send_window_in_both_themes` | The Send window's Files and Text tabs and Enter Key draw in Light and Dark |
+| `the_first_display_is_laid_out` | Each window passes the layout checks at its default size, with no resize |
+| `a_zoom_grows_the_window_to_its_least_size` | Zoom to 150 % at the default size grows each window to its least size, every control inside |
+| `button_bezels_span_their_row_at_each_zoom` | At 100 % and 150 %, in Light, each Browse and Generate Key bezel spans its field's row within 1.5 pt (read from the button's pixels); button icons follow the zoom |
+| `table_rows_and_headers_follow_the_zoom` | At 150 % a Send row's cell font and row height, the header title's drawn height (read from its pixels in Light) and the header height scale |
+| `return_closes_show_log_from_its_text` | `insertNewline:` in Show Log's text closes it |
+| `window_tabbing_is_off` | Automatic window tabbing is off and View holds no tab item |
+| `a_disabled_button_shows_its_reason_on_hover` | The view under the pointer at the disabled Queue Text carries its reason and is not a control; where the runner shows a tooltip over Browse, a pointer move over Queue Text shows one too, otherwise prints that it is not checked |
+| `an_idle_window_runs_every_probe` | Prints the watchdog lines of an idle window, 5 s shown, then 15 s hidden |

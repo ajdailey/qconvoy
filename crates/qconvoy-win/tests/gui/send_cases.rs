@@ -113,7 +113,7 @@ fn the_send_view_renders_the_controller() {
     assert!(!w.send.enabled(), "Send needs a peer, a key and a row");
     let tip = frame.tips.text(w.send);
     assert!(
-        [Reason::NoHost, Reason::NoKey, Reason::NothingQueued]
+        [Reason::NoHost, Reason::NoKey, Reason::NothingToSend]
             .iter()
             .any(|r| tip == catalog::reason(*r)),
         "{tip}"

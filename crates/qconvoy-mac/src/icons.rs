@@ -189,7 +189,12 @@ fn image(text: &str, side: f64, ink: u32) -> Option<Retained<NSImage>> {
 
 /// The 16 point template image of `icon`.
 pub fn ui(icon: Icon) -> Option<Retained<NSImage>> {
-    let img = image(source(icon), 16.0, 0)?;
+    ui_at(icon, 16.0)
+}
+
+/// The template image of `icon` at `side` points.
+pub fn ui_at(icon: Icon, side: f64) -> Option<Retained<NSImage>> {
+    let img = image(source(icon), side, 0)?;
     img.setTemplate(true);
     Some(img)
 }

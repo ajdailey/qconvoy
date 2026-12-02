@@ -97,6 +97,13 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     sys::select_all(table);
     pump(Duration::from_millis(50));
     timed("remove all", || command(&f, CommandId::RemoveSelected));
+    if let Some(line) = qconvoy_app::parts::recent()
+        .iter()
+        .rev()
+        .find(|l| l.starts_with("parts of test-command"))
+    {
+        println!("gui: remove all: {line}");
+    }
     assert_eq!(f.rows(), 0);
     command(&f, CommandId::ThemeSystem);
 }

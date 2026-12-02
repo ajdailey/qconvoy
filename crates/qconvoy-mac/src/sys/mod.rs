@@ -52,6 +52,25 @@ pub fn app() -> Retained<NSApplication> {
     NSApplication::sharedApplication(mtm())
 }
 
+/// Activates the application.
+pub fn activate() {
+    // `activate` needs macOS 14; the targets start at 10.12 and 11.
+    #[allow(deprecated)]
+    app().activateIgnoringOtherApps(true);
+}
+
+/// Activates the Dock. From the Dock, the system lets an application a
+/// terminal started activate, which it refuses while the terminal is
+/// active (macOS 14 and later).
+pub fn activate_dock() {
+    let dock = objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(
+        &NSString::from_str("com.apple.dock"),
+    );
+    if let Some(d) = dock.firstObject() {
+        d.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
+    }
+}
+
 /// Sends `act:` with the control's tag to `target` on click.
 pub fn bind(control: &NSControl, target: &Target, tag: isize) {
     control.setTag(tag);
@@ -365,6 +384,54 @@ pub fn do_command(window: &NSWindow, command: &str) {
     }
 }
 
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventCreateMouseEvent(
+        source: *const std::ffi::c_void,
+        kind: u32,
+        at: objc2_foundation::NSPoint,
+        button: u32,
+    ) -> *mut std::ffi::c_void;
+    fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFRelease(object: *const std::ffi::c_void);
+}
+
+/// Moves the pointer to `at` in `view`, y down, through the window
+/// server as a mouse does; the display tests' hover.
+pub fn hover(view: &NSView, at: objc2_foundation::NSPoint) {
+    let Some(window) = view.window() else { return };
+    let in_window = view.convertPoint_toView(at, None);
+    let on_screen = window.convertPointToScreen(in_window);
+    let top = objc2_app_kit::NSScreen::screens(mtm())
+        .firstObject()
+        .map_or(0.0, |s| s.frame().size.height);
+    let global = objc2_foundation::NSPoint::new(on_screen.x, top - on_screen.y);
+    // SAFETY: a null source, kCGEventMouseMoved (5) with the left button
+    // (0), posted at kCGHIDEventTap (0); the event is released once posted.
+    unsafe {
+        let event = CGEventCreateMouseEvent(std::ptr::null(), 5, global, 0);
+        if !event.is_null() {
+            CGEventPost(0, event);
+            CFRelease(event);
+        }
+    }
+}
+
+/// True while AppKit shows a tooltip window of the application.
+pub fn tooltip_shown() -> bool {
+    app().windows().iter().any(|w| {
+        w.isVisible()
+            && w.class()
+                .name()
+                .to_str()
+                .is_ok_and(|n| n.contains("ToolTip"))
+    })
+}
+
 /// Sends `control`'s action to its target, as a click does.
 pub fn fire(control: &NSControl) {
     let target = control.target();
@@ -395,6 +462,26 @@ pub fn center_rgb(image: &objc2_app_kit::NSImage) -> Option<u32> {
         .colorUsingColorSpace(&objc2_app_kit::NSColorSpace::sRGBColorSpace())?;
     let ch = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
     Some((ch(c.redComponent()) << 16) | (ch(c.greenComponent()) << 8) | ch(c.blueComponent()))
+}
+
+/// Shows `column`'s title in its header in `font`, as its attributed title:
+/// after `setFont:` alone the header cell's font still reads AppKit's 11 pt
+/// (measured on the macOS 15 runners).
+pub fn set_header_font(column: &objc2_app_kit::NSTableColumn, font: &objc2_app_kit::NSFont) {
+    let cell = column.headerCell();
+    cell.setFont(Some(font));
+    // SAFETY: NSFontAttributeName is AppKit's constant key, and its value
+    // is an NSFont, the type the key takes.
+    let title = unsafe {
+        let attrs: Retained<NSDictionary<_, AnyObject>> =
+            NSDictionary::from_slices(&[objc2_app_kit::NSFontAttributeName], &[font.as_ref()]);
+        objc2_foundation::NSAttributedString::initWithString_attributes(
+            <objc2_foundation::NSAttributedString as objc2::AnyThread>::alloc(),
+            &column.title(),
+            Some(&attrs),
+        )
+    };
+    cell.setAttributedStringValue(&title);
 }
 
 /// Sets the font of `column`'s cells.

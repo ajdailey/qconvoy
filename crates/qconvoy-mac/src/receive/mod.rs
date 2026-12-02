@@ -87,6 +87,10 @@ pub struct App {
 }
 
 impl MainWindow for App {
+    fn launched(&self) {
+        self.frame.launched();
+    }
+
     fn close_window(&self) {
         self.frame.close_window();
     }

@@ -12,6 +12,7 @@ use qconvoy_app::enablement::Enabled;
 use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::{CommandId, Program};
 use qconvoy_app::labels::Control;
+use qconvoy_app::parts;
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::send::{RowView, SendControl, change};
 use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
@@ -19,6 +20,10 @@ use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
 use super::App;
 use crate::menus;
 use crate::widgets::{self, Weight, set_text};
+
+/// Removals of more rows than this reload the table: AppKit's
+/// `removeRowsAtIndexes:` also unwinds the selection of every removed row.
+const BULK_REMOVE: usize = 1000;
 
 /// The view of the Send window.
 pub struct MacSendView {
@@ -159,13 +164,21 @@ impl SendView for MacSendView {
     fn rows_removed(&mut self, ranges: &[Range<usize>]) {
         let Some(app) = self.app() else { return };
         change::remove(&mut app.w.rows.borrow_mut(), ranges);
+        parts::mark("view-model");
         let t = &app.w.table;
-        t.beginUpdates();
-        t.removeRowsAtIndexes_withAnimation(
-            &index_set(ranges.iter().cloned()),
-            NSTableViewAnimationOptions::empty(),
-        );
-        t.endUpdates();
+        let count: usize = ranges.iter().map(ExactSizeIterator::len).sum();
+        if count > BULK_REMOVE {
+            // The controller renders the selection next.
+            t.reloadData();
+        } else {
+            t.beginUpdates();
+            t.removeRowsAtIndexes_withAnimation(
+                &index_set(ranges.iter().cloned()),
+                NSTableViewAnimationOptions::empty(),
+            );
+            t.endUpdates();
+        }
+        parts::mark("appkit-remove");
     }
 
     fn rows_moved(&mut self, order: &[Range<usize>]) {

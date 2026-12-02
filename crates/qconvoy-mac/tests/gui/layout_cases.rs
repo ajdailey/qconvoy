@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use objc2_app_kit::NSView;
+use objc2_app_kit::{NSView, NSWindow};
 use objc2_foundation::NSSize;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_mac::widgets::{self, frame};
@@ -207,5 +207,45 @@ pub fn send_rows_share_heights_columns() {
         pump(Duration::from_millis(50));
         check_send(&f, &format!("Send {zoom} % at the least size {least:?}"));
     }
+    (f.app.frame.run)(CommandId::ZoomReset);
+}
+
+pub fn the_first_display_is_laid_out() {
+    let f = fixture("first-layout");
+    check(&f, "Receive at its first display");
+    drop(f);
+    let f = send_fixture("send-first-layout");
+    check_send(&f, "Send at its first display");
+}
+
+/// The content is at least the window's least size.
+fn fits_least(window: &NSWindow, content: &NSView, what: &str) {
+    let size = content.frame().size;
+    let least = window.contentMinSize();
+    assert!(
+        size.width + SLACK >= least.width && size.height + SLACK >= least.height,
+        "{what}: {size:?} below the least size {least:?}"
+    );
+}
+
+fn zoom_to_150(run: &dyn Fn(CommandId)) {
+    for _ in 0..3 {
+        run(CommandId::ZoomIn);
+    }
+    pump(Duration::from_millis(50));
+    assert_eq!(widgets::zoom(), 150);
+}
+
+pub fn a_zoom_grows_the_window_to_its_least_size() {
+    let f = fixture("zoom-grow");
+    zoom_to_150(&*f.app.frame.run);
+    fits_least(&f.app.frame.window, &f.app.frame.content, "Receive 150 %");
+    check(&f, "Receive 150 % after the zoom");
+    (f.app.frame.run)(CommandId::ZoomReset);
+    drop(f);
+    let f = send_fixture("send-zoom-grow");
+    zoom_to_150(&*f.app.frame.run);
+    fits_least(&f.app.frame.window, &f.app.frame.content, "Send 150 %");
+    check_send(&f, "Send 150 % after the zoom");
     (f.app.frame.run)(CommandId::ZoomReset);
 }

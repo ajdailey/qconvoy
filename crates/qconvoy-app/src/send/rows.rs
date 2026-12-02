@@ -185,6 +185,22 @@ impl<V: SendView> SendController<V> {
         }
     }
 
+    /// Returns every Canceled row to Queued. The outbox keeps a canceled
+    /// file's message id, so its next delivery resumes from the last
+    /// confirmed chunk.
+    pub(super) fn requeue_canceled(&mut self) {
+        let canceled: Vec<RowId> = self
+            .table
+            .rows()
+            .iter()
+            .filter(|r| r.state == RowState::Canceled)
+            .map(|r| r.id)
+            .collect();
+        canceled
+            .into_iter()
+            .for_each(|id| self.set_state(id, RowState::Queued, None));
+    }
+
     pub(super) fn batch_status(&mut self) {
         if self.batch.is_some() {
             let text = catalog::batch_running(&self.counts());
@@ -262,6 +278,7 @@ impl<V: SendView> SendController<V> {
     /// Removes the rows at `indices` and renders the removal.
     pub(super) fn removed(&mut self, indices: &[usize]) {
         let (gone, ranges) = self.table.remove(indices);
+        crate::parts::mark("table");
         let texts = gone
             .into_iter()
             .filter_map(|r| match r.source {
@@ -269,12 +286,16 @@ impl<V: SendView> SendController<V> {
                 Source::File => None,
             })
             .collect();
+        crate::parts::mark("drop-rows");
         self.remove_texts(texts);
         self.sync_queue();
+        crate::parts::mark("queue");
         if !ranges.is_empty() {
             self.view.rows_removed(&ranges);
         }
+        crate::parts::mark("view-rows");
         self.render_selection();
+        crate::parts::mark("selection");
     }
 }
 

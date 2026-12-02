@@ -90,7 +90,7 @@ pub fn send_fields_and_enablement_render_from_the_controller() {
     assert_eq!(text(&w.key), key.to_string_lossy());
     assert_eq!(
         tooltip(&w.send),
-        reason_tip(SendControl::Send, Reason::NothingQueued)
+        reason_tip(SendControl::Send, Reason::NothingToSend)
     );
     // A row enables Send; selecting it fills Details.
     f.add_rows(&["a.txt"]);
@@ -217,6 +217,56 @@ pub fn the_text_tab_queues_its_text_as_a_row() {
     w.tabs.selectTabViewItemAtIndex(0);
 }
 
+/// True once AppKit shows a tooltip with the pointer at `v`'s center,
+/// after it left `away` and the last tooltip closed.
+fn tip_on_hover(v: &NSView, away: &NSView) -> bool {
+    let b = away.bounds();
+    sys::hover(
+        away,
+        objc2_foundation::NSPoint::new(b.size.width - 2.0, 2.0),
+    );
+    pump_until(Duration::from_secs(3), || !sys::tooltip_shown());
+    let b = v.bounds();
+    sys::hover(
+        v,
+        objc2_foundation::NSPoint::new(b.size.width / 2.0, b.size.height / 2.0),
+    );
+    pump_until(Duration::from_secs(5), sys::tooltip_shown)
+}
+
+pub fn a_disabled_button_shows_its_reason_on_hover() {
+    let f = send_fixture("disabled-tip");
+    let w = &f.app.w;
+    #[allow(deprecated, reason = "the runners start at macOS 15; one call")]
+    sys::app().activateIgnoringOtherApps(true);
+    f.app.frame.window.makeKeyAndOrderFront(None);
+    w.tabs.selectTabViewItemAtIndex(1);
+    pump(Duration::from_millis(200));
+    let content = &f.app.frame.content;
+    // The view under the pointer carries the disabled reason.
+    assert!(!w.queue_text.isEnabled());
+    let b = w.queue_text.bounds();
+    let center = objc2_foundation::NSPoint::new(b.size.width / 2.0, b.size.height / 2.0);
+    let hit = content
+        .hitTest(w.queue_text.convertPoint_toView(center, None))
+        .expect("a view under the pointer");
+    assert_eq!(
+        tooltip(&hit),
+        reason_tip(SendControl::QueueText, Reason::NoText)
+    );
+    assert!(hit.downcast_ref::<objc2_app_kit::NSControl>().is_none());
+    if !tip_on_hover(&w.browse, content) {
+        println!("gui: no tooltip over the enabled Browse; the disabled tooltip is not checked");
+        w.tabs.selectTabViewItemAtIndex(0);
+        return;
+    }
+    assert!(
+        tip_on_hover(&w.queue_text, content),
+        "the disabled Queue Text shows its reason"
+    );
+    w.tabs.selectTabViewItemAtIndex(0);
+}
+
 pub fn the_indicator_follows_test_connection() {
     let f = send_fixture("send-indicator");
     let ind = &f.app.frame.indicator;
@@ -274,14 +324,12 @@ pub fn send_and_cancel_hand_the_focus_to_each_other() {
     sys::fire(&w.send);
     assert!(pump_until(Duration::from_secs(5), || w.cancel.isEnabled()));
     assert!(on(&w.cancel), "Cancel takes the focus from Send");
-    // The canceled row leaves nothing queued, so Send stays disabled and
-    // the focus waits on an enabled control until a new row enables it.
+    // The canceled row stays sendable: Send takes the focus back and
+    // resends the row.
     sys::fire(&w.cancel);
     assert!(pump_until(Duration::from_secs(10), || !w
         .cancel
         .isEnabled()));
-    assert!(!on(&w.cancel), "the focus leaves the disabled Cancel");
-    f.add_rows(&["two.txt"]);
     let holder = || {
         sys::first_responder(window)
             .map(|r| format!("{:?}", r.class()))
@@ -292,5 +340,12 @@ pub fn send_and_cancel_hand_the_focus_to_each_other() {
         "Send takes the focus back; it is on {}",
         holder()
     );
+    sys::fire(&w.send);
+    assert!(pump_until(Duration::from_secs(5), || w.cancel.isEnabled()));
+    assert!(on(&w.cancel), "Cancel takes the focus from the resend");
+    sys::fire(&w.cancel);
+    assert!(pump_until(Duration::from_secs(10), || !w
+        .cancel
+        .isEnabled()));
     drop(silent);
 }

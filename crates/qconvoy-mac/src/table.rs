@@ -3,11 +3,15 @@
 //! nothing until it shows, and a cut cell shows its full text on hover
 //! through AppKit's cell expansion.
 
+use std::cell::Cell;
+
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::sel;
+
 use objc2_app_kit::{
-    NSBorderType, NSScrollView, NSTableColumn, NSTableColumnResizingOptions, NSTableViewStyle,
+    NSBorderType, NSFont, NSScrollView, NSTableColumn, NSTableColumnResizingOptions,
+    NSTableViewRowSizeStyle, NSTableViewStyle,
 };
 use objc2_foundation::NSPoint;
 use objc2_foundation::{NSIndexSet, NSObjectProtocol, NSString};
@@ -38,6 +42,10 @@ pub fn new(columns: &[(&str, &str)]) -> (Retained<NSScrollView>, Retained<Table>
     }
     table.setUsesAlternatingRowBackgroundColors(true);
     table.setAllowsColumnReordering(false);
+    header_base(&table);
+    // Only the custom style keeps `rowHeight` and the cell font; the others
+    // take the system's row size.
+    table.setRowSizeStyle(NSTableViewRowSizeStyle::Custom);
     let scroll = NSScrollView::new(mtm());
     scroll.setDocumentView(Some(&table));
     scroll.setHasVerticalScroller(true);
@@ -47,15 +55,58 @@ pub fn new(columns: &[(&str, &str)]) -> (Retained<NSScrollView>, Retained<Table>
     (scroll, table)
 }
 
-/// Sets the cell font and row height for the zoom.
+thread_local! {
+    /// AppKit's header height and header font size, read from the first
+    /// table before any zoom: the 100 % values the header scales from.
+    static HEADER: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
+}
+
+/// The header height and font size at 100 % zoom.
+fn header_base(table: &Table) -> Option<(f64, f64)> {
+    HEADER.with(|base| {
+        if base.get().is_none() {
+            let height = table.headerView().map(|h| h.frame().size.height);
+            let size = table
+                .tableColumns()
+                .firstObject()
+                .and_then(|c| c.headerCell().font())
+                .map(|f| f.pointSize());
+            if let (Some(h), Some(s)) = (height, size) {
+                base.set(Some((h, s)));
+            }
+        }
+        base.get()
+    })
+}
+
+/// Sets the cell font, row height, header font and header height for the
+/// zoom.
 pub fn zoom(table: &Table) {
     let font = widgets::font(Weight::Body);
+    let base = header_base(table);
     for c in table.tableColumns().iter() {
         sys::set_cell_font(&c, &font);
+        if let Some((_, size)) = base
+            && let Some(f) = c.headerCell().font()
+            && let Some(scaled) =
+                NSFont::fontWithDescriptor_size(&f.fontDescriptor(), widgets::scaled(size))
+        {
+            sys::set_header_font(&c, &scaled);
+        }
     }
     table.setRowHeight(
         (font.ascender() - font.descender() + font.leading()).ceil() + widgets::scaled(4.0),
     );
+    if let (Some((height, _)), Some(view)) = (base, table.headerView()) {
+        let mut frame = view.frame();
+        frame.size.height = widgets::scaled(height).round();
+        if view.frame() != frame {
+            view.setFrame(frame);
+            if let Some(scroll) = table.enclosingScrollView() {
+                scroll.tile();
+            }
+        }
+    }
 }
 
 /// The width of `text` in the body font, plus the cell padding.

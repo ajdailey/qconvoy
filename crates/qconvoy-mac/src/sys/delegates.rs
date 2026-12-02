@@ -54,9 +54,10 @@ impl Target {
     }
 }
 
-/// The application delegate's callback.
+/// The application delegate's callbacks.
 pub struct AppIvars {
     terminate: Hook,
+    launched: Hook,
 }
 
 define_class!(
@@ -82,6 +83,13 @@ define_class!(
             NSApplicationTerminateReply::TerminateNow
         }
 
+        /// The run loop started; activation before this point does not
+        /// bring a program a terminal started forward.
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn launched(&self, _note: &NSNotification) {
+            call(&self.ivars().launched);
+        }
+
         #[unsafe(method(applicationSupportsSecureRestorableState:))]
         fn secure_restore(&self, _app: &NSApplication) -> bool {
             true
@@ -90,10 +98,15 @@ define_class!(
 );
 
 impl AppDelegate {
-    /// A delegate running `terminate` when AppKit asks to terminate.
-    pub fn new(terminate: impl Fn() + 'static) -> Retained<AppDelegate> {
+    /// A delegate running `terminate` when AppKit asks to terminate and
+    /// `launched` once the application finished launching.
+    pub fn new(
+        terminate: impl Fn() + 'static,
+        launched: impl Fn() + 'static,
+    ) -> Retained<AppDelegate> {
         let this = AppDelegate::alloc(mtm()).set_ivars(AppIvars {
             terminate: RefCell::new(Some(Box::new(terminate))),
+            launched: RefCell::new(Some(Box::new(launched))),
         });
         // SAFETY: NSObject's `init`.
         unsafe { msg_send![super(this), init] }
@@ -198,9 +211,12 @@ impl FieldDelegate {
     }
 }
 
-/// A text view delegate's callback.
+/// A text view delegate's callbacks: an edit, and a command the view is
+/// about to run (`insertNewline:`), which the callback takes by returning
+/// true.
 pub struct TextIvars {
     changed: Box<dyn Fn()>,
+    command: Box<dyn Fn(&str) -> bool>,
 }
 
 define_class!(
@@ -223,15 +239,30 @@ define_class!(
         }
     }
 
-    // SAFETY: no requirements beyond the text delegate's.
-    unsafe impl NSTextViewDelegate for TextDelegate {}
+    // SAFETY: the signature matches the protocol.
+    unsafe impl NSTextViewDelegate for TextDelegate {
+        #[unsafe(method(textView:doCommandBySelector:))]
+        fn command(&self, _view: &NSTextView, sel: Sel) -> bool {
+            (self.ivars().command)(sel.name().to_str().unwrap_or(""))
+        }
+    }
 );
 
 impl TextDelegate {
     /// A delegate calling `changed` after each edit.
     pub fn new(changed: impl Fn() + 'static) -> Retained<TextDelegate> {
+        TextDelegate::with_command(changed, |_| false)
+    }
+
+    /// A delegate calling `changed` after each edit and `command` with the
+    /// name of each command the view is about to run.
+    pub fn with_command(
+        changed: impl Fn() + 'static,
+        command: impl Fn(&str) -> bool + 'static,
+    ) -> Retained<TextDelegate> {
         let this = TextDelegate::alloc(mtm()).set_ivars(TextIvars {
             changed: Box::new(changed),
+            command: Box::new(command),
         });
         // SAFETY: NSObject's `init`.
         unsafe { msg_send![super(this), init] }

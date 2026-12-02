@@ -70,7 +70,8 @@ pub(super) struct Facts {
     some_free: bool,
     at_top: bool,
     at_bottom: bool,
-    queued: bool,
+    /// A row is Queued or Canceled: Send has a row to send.
+    sendable: bool,
 }
 
 impl<V: SendView> SendController<V> {
@@ -81,11 +82,11 @@ impl<V: SendView> SendController<V> {
             some_free: self.table.selected_rows().any(|r| !r.state.in_transfer()),
             at_top: self.table.at_top(),
             at_bottom: self.table.at_bottom(),
-            queued: self
+            sendable: self
                 .table
                 .rows()
                 .iter()
-                .any(|r| r.state == RowState::Queued),
+                .any(|r| matches!(r.state, RowState::Queued | RowState::Canceled)),
         }
     }
 
@@ -146,7 +147,7 @@ impl<V: SendView> SendController<V> {
                 host,
                 port,
                 key,
-                (facts.queued, Reason::NothingQueued),
+                (facts.sendable, Reason::NothingToSend),
             ]),
             // `checking` outlasts the busy count: the worker lowers the count
             // after it posts the result, before the controller handles it.

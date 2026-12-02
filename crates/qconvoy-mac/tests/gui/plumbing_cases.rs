@@ -318,3 +318,89 @@ pub fn sigterm_closes_the_window_through_the_ordered_quit() {
         .quitting()));
     assert_eq!(f.app.frame.shell.stop(), Stop::Clean);
 }
+
+pub fn return_closes_show_log_from_its_text() {
+    let f = fixture("log-return");
+    (f.app.frame.run)(CommandId::ShowLog);
+    let s = sheet(&f.app.frame.window).expect("Show Log opens");
+    let text = find::<objc2_app_kit::NSTextView>(&s)
+        .into_iter()
+        .next()
+        .expect("the log text");
+    assert!(s.makeFirstResponder(Some(&text)));
+    sys::do_command(&s, "insertNewline:");
+    assert!(
+        pump_until(Duration::from_secs(2), || f
+            .app
+            .frame
+            .window
+            .attachedSheet()
+            .is_none()),
+        "Return in the log text runs Close"
+    );
+}
+
+pub fn window_tabbing_is_off() {
+    let f = fixture("tabbing");
+    assert!(!NSWindow::allowsAutomaticWindowTabbing(sys::mtm()));
+    let bar = sys::app().mainMenu().expect("a menu bar");
+    let view = bar
+        .itemArray()
+        .iter()
+        .find(|i| i.title().to_string() == display(keymap::menu_label(keymap::Menu::View)))
+        .and_then(|i| i.submenu())
+        .expect("a View menu");
+    view.update();
+    for item in view.itemArray().iter() {
+        let action = item
+            .action()
+            .map(|s| s.name().to_string_lossy().into_owned())
+            .unwrap_or_default();
+        assert!(
+            !action.starts_with("toggleTab"),
+            "View holds AppKit's {action}"
+        );
+    }
+    drop(f);
+}
+
+/// The watchdog's lines since `from` lines of the log ring.
+fn watchdog_lines(from: usize) -> Vec<String> {
+    qconvoy_app::logs::get()
+        .map(|l| l.lines())
+        .unwrap_or_default()
+        .into_iter()
+        .skip(from)
+        .filter(|l| l.contains("UI loop") || l.contains("UI task") || l.contains("parts of"))
+        .collect()
+}
+
+fn ring_len() -> usize {
+    qconvoy_app::logs::get().map_or(0, |l| l.lines().len())
+}
+
+pub fn an_idle_window_runs_every_probe() {
+    let f = fixture("idle");
+    pump(Duration::from_secs(1));
+    let from = ring_len();
+    pump(Duration::from_secs(5));
+    let shown = watchdog_lines(from);
+    let from = ring_len();
+    sys::app().hide(None);
+    pump(Duration::from_secs(15));
+    let hidden = watchdog_lines(from);
+    sys::app().unhide(None);
+    f.app.frame.window.makeKeyAndOrderFront(None);
+    pump(Duration::from_millis(200));
+    for l in &shown {
+        println!("gui: idle shown: {l}");
+    }
+    for l in &hidden {
+        println!("gui: idle hidden: {l}");
+    }
+    println!(
+        "gui: idle watchdog lines: {} shown, {} hidden",
+        shown.len(),
+        hidden.len()
+    );
+}

@@ -105,7 +105,7 @@ fn send_is_enabled_by_peer_key_and_queued_rows() {
     let (key, _) = key_file(r.dir.path());
     r.c.set_key_file(Some(key));
     r.settle();
-    assert_eq!(r.state(SendControl::Send), Err(Reason::NothingQueued));
+    assert_eq!(r.state(SendControl::Send), Err(Reason::NothingToSend));
     r.add(&["a"]);
     assert_eq!(r.state(SendControl::Send), Ok(()));
     assert_eq!(r.state(SendControl::Cancel), Err(Reason::NothingToCancel));
@@ -246,6 +246,43 @@ fn cancel_stops_the_batch_and_leaves_unclaimed_rows_queued() {
     r.until(|c| c.batch.is_none());
     assert_eq!(r.c.view().statuses(), ["Canceled", "Queued"]);
     assert_eq!(r.state(SendControl::Send), Ok(()));
+}
+
+#[test]
+fn send_resends_a_canceled_row_and_nothing_once_it_lands() {
+    let mut r = rig(true);
+    r.c.set_sessions(1);
+    r.add(&["a"]);
+    r.c.command(CommandId::Send);
+    r.until(|c| c.table.rows()[0].state.in_transfer());
+    r.c.command(CommandId::Cancel);
+    r.until(|c| c.batch.is_none());
+    assert_eq!(r.c.view().statuses(), ["Canceled"]);
+    assert_eq!(r.state(SendControl::Send), Ok(()));
+    r.engine.release();
+    r.c.command(CommandId::Send);
+    r.until(|c| c.batch.is_none());
+    assert_eq!(*r.engine.delivered.lock().unwrap(), ["a", "a"]);
+    assert_eq!(r.c.view().statuses(), ["Landed"]);
+    assert_eq!(r.state(SendControl::Send), Err(Reason::NothingToSend));
+}
+
+#[test]
+fn a_failed_row_does_not_enable_send() {
+    let mut engine = Arc::try_unwrap(FakeEngine::new(false))
+        .ok()
+        .expect("one owner");
+    engine.outcome = |_| qconvoy_core::sender::ItemOutcome::Failed("refused".into());
+    let mut r = bare_with(Arc::new(engine), |_| {});
+    let (key, _) = key_file(r.dir.path());
+    r.c.set_host("receiver.example.test");
+    r.c.set_key_file(Some(key));
+    r.settle();
+    r.add(&["a"]);
+    r.c.command(CommandId::Send);
+    r.until(|c| c.batch.is_none());
+    assert!(r.c.view().statuses()[0].starts_with("Failed"));
+    assert_eq!(r.state(SendControl::Send), Err(Reason::NothingToSend));
 }
 
 #[test]

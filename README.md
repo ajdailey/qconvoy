@@ -126,6 +126,11 @@ Defender Firewall with Advanced Security, under Inbound Rules, limit the TCP
 rules to the `--listen` port and the senders' addresses and delete the UDP
 rules, or delete every `qconvoy.exe` rule to block the receiver.
 
+On macOS, `qconvoy` and the desktop programs started from a terminal app
+reach other hosts on the local network only while that app has Local Network
+permission (System Settings > Privacy & Security > Local Network); without
+it a connection to a LAN address fails with "No route to host".
+
 The key is read from `--key-file` or the configuration file, then from the
 `QCONVOY_KEY` environment variable, then from a prompt with echo off. It is
 never read from the command line. A key file other users can read is warned
