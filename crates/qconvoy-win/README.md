@@ -203,8 +203,9 @@ the open chooser's windows took `DarkMode_Explorer` and the dark title bar.
 The default theme is `SetWindowTheme` with no name, which also clears the
 dark theme of a control created dark, so a field built at a dark start draws
 light after Dark to Light. A light list gets the system colors explicitly:
-with `CLR_DEFAULT` an empty list drew black. Every menu item and button icon
-is inked again. About keeps the program icon variant it opened with; check
+with `CLR_DEFAULT` an empty list drew black. Every menu item and button
+takes its icon in the new ink from the window's icon cache (see Icons). About
+keeps the program icon variant it opened with; check
 box text keeps the light look.
 
 The menu bar and pop-up menu rows use interfaces Windows does not document:
@@ -287,6 +288,19 @@ bitmap (Windows 10 1703 or later) at the system's small icon size for the
 DPI, inked `#303030` or `#e6e6e6`. The window icons are the program SVG at the
 small and large icon sizes; About shows the variant of the theme.
 
+Each main window keeps one cache of UI icons at its icon size
+(`icons::Icons`), shared by its dialogs: each icon's pixels per ink, rendered
+once, and the menu bitmaps and button icons made from them on first use.
+After the first paint, and after a DPI change, a worker (`Site::ViewRender`)
+renders every icon the cache lacks in both inks and posts the pixels back; a
+render for a replaced cache is dropped. A switch then only makes handles from
+cached pixels, and a switch to a theme already shown renders nothing and
+creates no handle. A DPI change that gives another icon size replaces the
+cache after every item holds the new handles; a zoom keeps it. With every icon in both inks and every
+variant, the cache holds about 1,160 bytes per square pixel of icon side:
+0.3 MB at 16 px (100 %), 7.4 MB at 80 px (500 %). The handles are released
+when the cache drops.
+
 ## Accessibility
 
 A field's accessible name is the label right before it in z-order; buttons
@@ -342,6 +356,8 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `a_live_switch_restyles_both_programs_and_a_dialog` | With both programs and Keyboard Shortcuts open, two switches each way turn the title bars, a field, a button, the tab strip, the tables and their header text, read from `WM_PRINTCLIENT` pixels; windows, text and sizes stay; no thread is left |
 | `a_dark_start_returns_fields_and_buttons_to_light` | After a dark start and a switch to Light, a field holding text, buttons, the Text tab field and the empty table read light |
 | `scroll_bars_follow_every_switch` | From a dark and a light start, the scroll bars of the Received log, the Send table, the Text tab, Keyboard Shortcuts and both of Show Log's read from `WM_PRINT` pixels at the start and after Dark, Light and Dark |
+| `a_switch_back_reuses_both_programs_icons` | After Dark and Light, a second Dark and Light leaves both programs' icon caches the same size, so the switch back renders nothing; prints each cache's bytes |
+| `the_first_switch_renders_no_icon_on_the_ui_thread` | Once the worker's render arrives, the first switch to Dark renders no icon on the UI thread |
 | `dialog_title_bars_follow_every_app_mode_change` | Under System, with each modal dialog of both programs open and shown, 20 app-mode changes each: the dialog's title attribute, its title bar on the screen where the runner shows it, and the active window unchanged |
 | `a_switch_closes_an_open_pop_up_menu` | An app-mode change arriving while the File menu is open closes it and reaches the window; skipped where the menu does not open (windows-11-arm) |
 | `move_commands_draw_the_arrow_icons` | The move commands map to the arrow icons, which render with ink in both inks |

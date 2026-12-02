@@ -6,10 +6,12 @@
 //! window's DPI. A disabled menu item shows its icon faded. Check and radio
 //! items show the checked or unchecked icon for their state.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use qconvoy_app::keymap::{CommandId, Program};
+use qconvoy_app::tasks::CancelToken;
 
 use crate::sys::gdi::{self, Bitmap, Icon as HIcon, Pixels};
 use crate::sys::svg;
@@ -44,6 +46,38 @@ pub enum Icon {
     Unchecked,
     ZoomIn,
     ZoomOut,
+}
+
+impl Icon {
+    /// Every UI icon.
+    pub const ALL: [Icon; 26] = [
+        Icon::About,
+        Icon::Add,
+        Icon::Checked,
+        Icon::Clear,
+        Icon::Close,
+        Icon::Copy,
+        Icon::Cut,
+        Icon::Help,
+        Icon::MoveBottom,
+        Icon::MoveDown,
+        Icon::MoveTop,
+        Icon::MoveUp,
+        Icon::Open,
+        Icon::Paste,
+        Icon::Preferences,
+        Icon::Quit,
+        Icon::Reload,
+        Icon::Remove,
+        Icon::Reveal,
+        Icon::Save,
+        Icon::SelectAll,
+        Icon::Send,
+        Icon::Stop,
+        Icon::Unchecked,
+        Icon::ZoomIn,
+        Icon::ZoomOut,
+    ];
 }
 
 fn svg_text(icon: Icon) -> &'static str {
@@ -157,34 +191,183 @@ pub fn app_icon(program: Program, light: bool, side: i32) -> Option<HIcon> {
     app_pixels(program, light, side).and_then(|p| HIcon::new(&p))
 }
 
-/// Rendered UI icons for one window, by theme and DPI. Menus and buttons
-/// hold the handles, so a set lives as long as its window. Menu icons take
-/// the ink of the menus' own side, which stays light where Windows cannot
-/// draw dark menus.
-#[derive(Default)]
+/// A window's rendered UI icons at one size, in both inks. Each icon is
+/// rendered from its SVG once per ink; its menu bitmaps and button icons are
+/// made from those pixels on first use and kept, so a theme switch after the
+/// first reuses them. Menus and buttons hold the handles, so the cache lives
+/// as long as its window, or until a DPI change replaces it and every item
+/// holds the new handles.
+struct Cache {
+    generation: u64,
+    side: i32,
+    /// Icons rendered on the UI thread.
+    ui_renders: Cell<usize>,
+    pixels: RefCell<HashMap<(Icon, bool), Option<Pixels>>>,
+    menu: RefCell<HashMap<(Icon, bool, bool), Bitmap>>,
+    buttons: RefCell<HashMap<(Icon, bool, bool), HIcon>>,
+}
+
+impl Cache {
+    /// `f` of the pixels of `icon` in the dark or the light ink; `None`
+    /// when the icon did not render, which is not retried.
+    fn with_pixels<T>(&self, icon: Icon, dark: bool, f: impl FnOnce(&Pixels) -> T) -> Option<T> {
+        self.pixels
+            .borrow_mut()
+            .entry((icon, dark))
+            .or_insert_with(|| {
+                self.ui_renders.set(self.ui_renders.get().saturating_add(1));
+                pixels(icon, dark, self.side)
+            })
+            .as_ref()
+            .map(f)
+    }
+}
+
+thread_local!(static GENERATION: Cell<u64> = const { Cell::new(0) });
+
+/// Icons a worker renders for one cache.
+pub struct Render {
+    generation: u64,
+    side: i32,
+    icons: Vec<(Icon, bool)>,
+}
+
+impl Render {
+    /// Renders every icon, checking `token` before each; `None` once it is
+    /// canceled.
+    pub fn run(self, token: &CancelToken) -> Option<Rendered> {
+        svg::on_worker(|| {
+            let mut out = Vec::with_capacity(self.icons.len());
+            for (icon, dark) in self.icons {
+                if token.is_canceled() {
+                    return None;
+                }
+                out.push(((icon, dark), pixels(icon, dark, self.side)));
+            }
+            Some(Rendered {
+                generation: self.generation,
+                pixels: out,
+            })
+        })
+    }
+}
+
+/// A worker's render, for [`Icons::fill`].
+pub struct Rendered {
+    generation: u64,
+    pixels: Vec<((Icon, bool), Option<Pixels>)>,
+}
+
+/// The UI icons of one theme, from a window's cache of both inks. Menu
+/// icons take the ink of the menus' own side, which stays light where
+/// Windows cannot draw dark menus.
 pub struct Icons {
     dark: bool,
     menu_dark: bool,
-    side: i32,
-    menu: RefCell<HashMap<(Icon, bool), Bitmap>>,
-    buttons: RefCell<HashMap<(Icon, bool), HIcon>>,
+    cache: Rc<Cache>,
 }
 
 impl Icons {
-    /// An empty set for the theme, the menus' side and the small icon size
-    /// at `dpi`.
+    /// The icons of the theme and the menus' side at the small icon size
+    /// for `dpi`, in a new, empty cache.
     pub fn new(dark: bool, menu_dark: bool, dpi: u32) -> Icons {
         Icons {
             dark,
             menu_dark,
-            side: gdi::small_icon(dpi),
-            ..Icons::default()
+            cache: Rc::new(Cache {
+                generation: GENERATION.with(|g| {
+                    g.set(g.get().wrapping_add(1));
+                    g.get()
+                }),
+                side: gdi::small_icon(dpi),
+                ui_renders: Cell::new(0),
+                pixels: RefCell::default(),
+                menu: RefCell::default(),
+                buttons: RefCell::default(),
+            }),
         }
     }
 
-    /// The theme the set is inked for.
+    /// The icons of a theme from this cache, or from a new one when `dpi`
+    /// gives another icon size.
+    pub fn follow(&self, dark: bool, menu_dark: bool, dpi: u32) -> Icons {
+        if gdi::small_icon(dpi) != self.cache.side {
+            return Icons::new(dark, menu_dark, dpi);
+        }
+        Icons {
+            dark,
+            menu_dark,
+            cache: Rc::clone(&self.cache),
+        }
+    }
+
+    /// The theme the icons are inked for.
     pub fn dark(&self) -> bool {
         self.dark
+    }
+
+    /// The icons of both inks the cache has not rendered, for a worker;
+    /// `None` when it holds them all.
+    pub fn render(&self) -> Option<Render> {
+        let pixels = self.cache.pixels.borrow();
+        let icons: Vec<(Icon, bool)> = Icon::ALL
+            .iter()
+            .flat_map(|i| [(*i, false), (*i, true)])
+            .filter(|k| !pixels.contains_key(k))
+            .collect();
+        (!icons.is_empty()).then(|| Render {
+            generation: self.cache.generation,
+            side: self.cache.side,
+            icons,
+        })
+    }
+
+    /// Puts a worker's pixels into the cache where it has none; a render
+    /// made for a replaced cache is dropped.
+    pub fn fill(&self, rendered: Rendered) {
+        if rendered.generation != self.cache.generation {
+            return;
+        }
+        let mut pixels = self.cache.pixels.borrow_mut();
+        for (key, px) in rendered.pixels {
+            pixels.entry(key).or_insert(px);
+        }
+    }
+
+    /// The icons the cache has rendered on the UI thread.
+    pub fn ui_renders(&self) -> usize {
+        self.cache.ui_renders.get()
+    }
+
+    /// The icon side in pixels.
+    pub fn side(&self) -> i32 {
+        self.cache.side
+    }
+
+    /// The pixel bytes the cache holds: its rendered pixels, menu bitmaps,
+    /// and button icons with their one-bit masks.
+    pub fn bytes(&self) -> usize {
+        let c = &self.cache;
+        let side = usize::try_from(c.side).unwrap_or(0);
+        let square = side.saturating_mul(side).saturating_mul(4);
+        let pixels = c.pixels.borrow().values().flatten().count();
+        let menu = c.menu.borrow().len();
+        let buttons: usize = c
+            .buttons
+            .borrow()
+            .keys()
+            .map(|&(_, _, text)| {
+                let w = if text {
+                    side.saturating_mul(3) / 2
+                } else {
+                    side
+                };
+                w.saturating_mul(side).saturating_mul(33) / 8
+            })
+            .sum();
+        square
+            .saturating_mul(pixels.saturating_add(menu))
+            .saturating_add(buttons)
     }
 
     /// Calls `f` with the menu bitmap of `icon`, faded when `disabled`.
@@ -194,15 +377,23 @@ impl Icons {
         disabled: bool,
         f: impl FnOnce(Option<&Bitmap>) -> T,
     ) -> T {
-        let mut menu = self.menu.borrow_mut();
-        if let std::collections::hash_map::Entry::Vacant(slot) = menu.entry((icon, disabled)) {
-            let px = pixels(icon, self.menu_dark, self.side)
-                .map(|p| if disabled { p.faded(40) } else { p });
-            if let Some(b) = px.as_ref().and_then(Bitmap::new) {
-                slot.insert(b);
-            }
+        let key = (icon, self.menu_dark, disabled);
+        let mut menu = self.cache.menu.borrow_mut();
+        if !menu.contains_key(&key)
+            && let Some(b) = self
+                .cache
+                .with_pixels(icon, self.menu_dark, |p| {
+                    if disabled {
+                        Bitmap::new(&p.faded(40))
+                    } else {
+                        Bitmap::new(p)
+                    }
+                })
+                .flatten()
+        {
+            menu.insert(key, b);
         }
-        f(menu.get(&(icon, disabled)))
+        f(menu.get(&key))
     }
 
     /// Calls `f` with the icon of `icon` for a button with text: half the
@@ -217,14 +408,17 @@ impl Icons {
     }
 
     fn button_icon<T>(&self, icon: Icon, text: bool, f: impl FnOnce(Option<&HIcon>) -> T) -> T {
-        let mut buttons = self.buttons.borrow_mut();
-        let right = if text { self.side / 2 } else { 0 };
-        if !buttons.contains_key(&(icon, text))
-            && let Some(i) =
-                pixels(icon, self.dark, self.side).and_then(|p| HIcon::padded(&p, right))
+        let key = (icon, self.dark, text);
+        let right = if text { self.cache.side / 2 } else { 0 };
+        let mut buttons = self.cache.buttons.borrow_mut();
+        if !buttons.contains_key(&key)
+            && let Some(i) = self
+                .cache
+                .with_pixels(icon, self.dark, |p| HIcon::padded(p, right))
+                .flatten()
         {
-            buttons.insert((icon, text), i);
+            buttons.insert(key, i);
         }
-        f(buttons.get(&(icon, text)))
+        f(buttons.get(&key))
     }
 }

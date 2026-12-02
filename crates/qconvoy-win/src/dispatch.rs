@@ -32,14 +32,22 @@ pub enum Wake {
     Log = 3,
     /// UI work deferred from a controller call is queued.
     Deferred = 4,
+    /// A worker rendered UI icons.
+    Icons = 5,
 }
 
 impl Wake {
     /// The wake of `WM_APP + code`.
     pub fn of(code: u32) -> Option<Wake> {
-        [Wake::Drain, Wake::Probe, Wake::Log, Wake::Deferred]
-            .into_iter()
-            .find(|w| *w as u32 == code)
+        [
+            Wake::Drain,
+            Wake::Probe,
+            Wake::Log,
+            Wake::Deferred,
+            Wake::Icons,
+        ]
+        .into_iter()
+        .find(|w| *w as u32 == code)
     }
 
     /// Posts this wake to `hwnd`; false when the window is gone.

@@ -65,7 +65,7 @@ creation inside `Workers`.
 |---|---|
 | Busy | add files and folders, queue text, key reads and writes, Test Connection, receiver start and stop, Generate and Export Key, Export and Import Profile, Export CLI Configuration, Check for Updates |
 | Progress | each session of a send batch (rows show progress) |
-| Upkeep | removing Text tab files, settings and profile writes, the check at startup, the watchdog thread, opening or stopping the debug log file, creating the log folder for Open Log Folder |
+| Upkeep | removing Text tab files, settings and profile writes, the check at startup, the watchdog thread, opening or stopping the debug log file, creating the log folder for Open Log Folder, work a view hands over after its window shows (Win32: the UI icons of both inks) |
 
 A running batch or receiver is not counted busy. Work stopped on its own runs
 on a `Run`, a child `Workers` owner: the batch, each row's delivery, the

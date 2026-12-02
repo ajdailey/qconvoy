@@ -11,10 +11,9 @@ use qconvoy_app::enablement::Enabled;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::view::{Answer, Ask, AskId, Request};
-use qconvoy_app::{catalog, logs};
+use qconvoy_app::{catalog, logs, parts};
 
 use super::{Frame, FrameController, Ui};
-use crate::icons::Icons;
 use crate::layout::{self, Width};
 use crate::menus;
 use crate::sys::{Hwnd, Rect, controls, menu, shell, theme as systheme};
@@ -150,12 +149,14 @@ impl<C: FrameController> Frame<C> {
         theme::menus_follow(dark);
         let old = self.current.replace(
             Palette::new(dark),
-            Icons::new(dark, theme::menus_dark(), self.window.dpi()),
+            self.current
+                .icons()
+                .follow(dark, theme::menus_dark(), self.window.dpi()),
         );
         theme::apply(self.window, dark);
         // Every title bar changes in this task; the icons and the rest of
-        // each dialog follow in later tasks, each timed on its own. The old
-        // icons live until every item holds the new.
+        // each dialog follow in later tasks, each timed on its own. The
+        // icons come from the window's cache of both inks.
         for d in self.dialogs.borrow().iter().filter(|d| d.exists()) {
             systheme::set_dark_title(*d, dark);
         }
@@ -167,6 +168,7 @@ impl<C: FrameController> Frame<C> {
                     f.reapply_icons();
                 }
                 drop(old);
+                parts::mark("release");
             }),
         );
         let weak = Rc::downgrade(self);
@@ -187,12 +189,15 @@ impl<C: FrameController> Frame<C> {
     fn reapply_icons(&self) {
         let side = self.ui.borrow().m.text;
         self.indicator.redraw(self.current.dark(), side);
+        parts::mark("indicator");
         let states = self.states.borrow().clone();
         menus::render(self.window, &self.commands, &states, &self.current.icons());
+        parts::mark("menus");
         let hook = self.on_rebuild.borrow().clone();
         if let Some(hook) = hook {
             hook();
         }
+        parts::mark("buttons");
     }
 
     /// `WindowView::set_zoom`.
@@ -203,8 +208,9 @@ impl<C: FrameController> Frame<C> {
         }
     }
 
-    /// Rebuilds fonts and icons for the window's DPI and zoom, then
-    /// reapplies them and lays the window out again.
+    /// Rebuilds fonts for the window's DPI and zoom, and the icon cache
+    /// when the DPI changes the icon size, then reapplies them and lays the
+    /// window out again.
     pub fn rebuild_ui(self: &Rc<Self>) {
         let dark = self.dark();
         let zoom = self.ui.borrow().zoom;
@@ -219,7 +225,9 @@ impl<C: FrameController> Frame<C> {
         let old_ui = std::mem::replace(&mut *self.ui.borrow_mut(), fresh);
         let old = self.current.replace(
             Palette::new(dark),
-            Icons::new(dark, theme::menus_dark(), self.window.dpi()),
+            self.current
+                .icons()
+                .follow(dark, theme::menus_dark(), self.window.dpi()),
         );
         self.reapply_icons();
         theme::apply(self.window, dark);
@@ -227,6 +235,7 @@ impl<C: FrameController> Frame<C> {
         crate::sys::window::relayout(self.window);
         drop(old);
         drop(old_ui);
+        self.render_icons();
     }
 
     /// `WindowView::set_profiles`. With no profile the one placeholder row

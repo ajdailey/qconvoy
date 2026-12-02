@@ -14,7 +14,7 @@ use qconvoy_win::sys::{Hwnd, dark, menubar, theme};
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 5] = [
+pub const CASES: [(&str, fn()); 7] = [
     (
         "a_live_switch_restyles_both_programs_and_a_dialog",
         a_live_switch_restyles_both_programs_and_a_dialog,
@@ -34,6 +34,14 @@ pub const CASES: [(&str, fn()); 5] = [
     (
         "scroll_bars_follow_every_switch",
         scroll_bars_follow_every_switch,
+    ),
+    (
+        "a_switch_back_reuses_both_programs_icons",
+        a_switch_back_reuses_both_programs_icons,
+    ),
+    (
+        "the_first_switch_renders_no_icon_on_the_ui_thread",
+        the_first_switch_renders_no_icon_on_the_ui_thread,
     ),
 ];
 
@@ -386,4 +394,55 @@ fn scroll_bars_follow_every_switch() {
         log.post_close();
         pump(Duration::from_millis(20));
     }
+}
+
+fn a_switch_back_reuses_both_programs_icons() {
+    let r = fixture("icons-receive");
+    let s = send_fixture("icons-send");
+    let switch = |id| {
+        r.app.run_command(id);
+        s.app.run_command(id);
+        pump(Duration::from_millis(20));
+    };
+    let held = || {
+        (
+            r.app.frame.current.icons().bytes(),
+            s.app.frame.current.icons().bytes(),
+        )
+    };
+    // The worker's render of both inks lands first, so only handles grow.
+    assert!(pump_until(Duration::from_secs(10), || {
+        r.app.frame.current.icons().render().is_none()
+            && s.app.frame.current.icons().render().is_none()
+    }));
+    switch(CommandId::ThemeDark);
+    switch(CommandId::ThemeLight);
+    let both = held();
+    switch(CommandId::ThemeDark);
+    switch(CommandId::ThemeLight);
+    assert_eq!(held(), both, "a switch back renders nothing new");
+    let side = r.app.frame.current.icons().side();
+    println!(
+        "icon cache at {side} px: Receive {} bytes, Send {} bytes",
+        both.0, both.1
+    );
+    assert!(both.0 > 0 && both.1 > 0);
+}
+
+fn the_first_switch_renders_no_icon_on_the_ui_thread() {
+    let f = fixture("icons-worker");
+    let icons = || f.app.frame.current.icons();
+    assert!(
+        pump_until(Duration::from_secs(10), || icons().render().is_none()),
+        "the worker's render did not arrive"
+    );
+    let before = icons().ui_renders();
+    f.app.run_command(CommandId::ThemeDark);
+    pump(Duration::from_millis(20));
+    assert!(icons().dark());
+    assert_eq!(
+        icons().ui_renders(),
+        before,
+        "icons rendered on the UI thread"
+    );
 }

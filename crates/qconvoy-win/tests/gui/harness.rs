@@ -174,6 +174,7 @@ pub fn worker_thread_names() -> Vec<String> {
         "test-conn",
         "send-session",
         "remove-text",
+        "view-render",
     ];
     let mut found: Vec<String> = process::thread_names()
         .into_iter()

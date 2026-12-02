@@ -14,8 +14,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use log::warn;
@@ -32,7 +32,7 @@ use qconvoy_app::watchdog::{Breadcrumb, Probe};
 
 use crate::dispatch::{Wake, WinDispatcher};
 use crate::form::Look;
-use crate::icons::{self, Icons};
+use crate::icons::{self, Icons, Rendered};
 use crate::indicator::Indicator;
 use crate::layout::Metrics;
 use crate::menus::{self, Commands};
@@ -42,9 +42,11 @@ use crate::sys::controls::{self, Kind, Tips};
 use crate::sys::gdi::{self, Font, Icon as HIcon};
 use crate::sys::window::{self, Accel};
 use crate::theme::{self, Current, Palette};
+use qconvoy_app::tasks::CancelToken;
 
 mod commands;
 mod events;
+mod prerender;
 mod run;
 mod view;
 
@@ -84,6 +86,8 @@ pub trait FrameController: 'static {
         crumbs: Arc<Breadcrumb>,
         post: Arc<dyn Fn() + Send + Sync>,
     );
+    /// Runs the view's `work` on a worker.
+    fn start_view_render(&mut self, work: Box<dyn FnOnce(&CancelToken) + Send>);
     /// Stops every worker within `bound`.
     fn close(self, bound: Duration) -> CloseReport;
 }
@@ -203,6 +207,7 @@ pub struct Frame<C: FrameController> {
     deferred: RefCell<VecDeque<Task>>,
     probe: RefCell<Option<Arc<Probe>>>,
     log_pending: Arc<AtomicBool>,
+    rendered: Arc<Mutex<Option<Rendered>>>,
     last_focus: Cell<Hwnd>,
     handoff: crate::focus::Handoff,
     quitting: Cell<bool>,
@@ -280,6 +285,7 @@ impl<C: FrameController> Frame<C> {
             deferred: RefCell::new(VecDeque::new()),
             probe: RefCell::new(None),
             log_pending: Arc::new(AtomicBool::new(false)),
+            rendered: Arc::default(),
             // The first control in reading order has the focus at start.
             last_focus: Cell::new(profiles),
             handoff: crate::focus::Handoff::default(),

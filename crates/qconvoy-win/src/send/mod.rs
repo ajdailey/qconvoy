@@ -8,6 +8,8 @@ use std::cell::{Cell, Ref, RefCell};
 use std::process::ExitCode;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+
+use qconvoy_app::tasks::CancelToken;
 use std::time::Duration;
 
 use qconvoy_app::enablement::Enabled;
@@ -119,6 +121,10 @@ impl FrameController for Controller {
         post: Arc<dyn Fn() + Send + Sync>,
     ) {
         SendController::start_watchdog(self, probe, crumbs, post);
+    }
+
+    fn start_view_render(&mut self, work: Box<dyn FnOnce(&CancelToken) + Send>) {
+        SendController::start_view_render(self, work);
     }
 
     fn close(self, bound: Duration) -> CloseReport {

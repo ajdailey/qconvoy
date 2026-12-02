@@ -2,7 +2,8 @@
 # Runs the display tests (qconvoy-win --test gui on Windows, qconvoy-mac
 # --test gui on macOS) QCONVOY_GUI_RUNS times (default 1, which runs nothing)
 # and prints, per failing case, the runs it failed, and per UI task label the
-# runs with a task past 100 ms, then each such task's parts. Every run goes
+# runs with a task past 100 ms, then each such task's parts, then the median
+# and longest of a few tasks and of each part of theme-icons. Every run goes
 # on after a failure; the script fails when any run failed.
 # QCONVOY_GUI_COVERAGE=1 builds with -C instrument-coverage, as the coverage
 # job's build is. QCONVOY_GUI_LOAD=N (default 0) keeps N busy loops running
@@ -92,10 +93,17 @@ for ((i = 1; i <= runs; i++)); do
     sed -n "s/^\(parts of .*\)/$i: \1/p" "$out/$i.log"
 done | awk '{ t = $NF == "ms" ? $(NF - 1) : 0; if (t + 0 > 100) print "  " $0 }'
 echo "Totals (label: tasks, median ms, longest ms) and the longest task's parts:"
-for label in about-case about ask close-window; do
+for label in about-case about ask close-window theme-icons; do
     { grep -h "^parts of $label: " "$out"/*.log || true; } | awk '{ print $(NF - 1) "\t" $0 }' \
         | sort -n | awk -F '\t' -v l="$label" '
             { t[NR] = $1; line = $2 }
             END { if (NR) printf "  %s: %d, %s, %s\n    %s\n", l, NR, t[int((NR + 1) / 2)], t[NR], line }'
 done
+echo "Each part of the theme-icons task (part: tasks, median ms, longest ms):"
+{ grep -h "^parts of theme-icons: " "$out"/*.log || true; } \
+    | sed 's/^parts of theme-icons: //; s/; total \([0-9.]*\) ms$/, total \1/' | tr ',' '\n' \
+    | awk 'NF == 2 { print $1, $2 }' | sort -k1,1 -k2,2n | awk '
+        $1 != p { if (n) printf "  %s: %d, %s, %s\n", p, n, v[int((n + 1) / 2)], v[n]; p = $1; n = 0 }
+        { v[++n] = $2 }
+        END { if (n) printf "  %s: %d, %s, %s\n", p, n, v[int((n + 1) / 2)], v[n] }'
 [[ "$failed" == 0 ]]

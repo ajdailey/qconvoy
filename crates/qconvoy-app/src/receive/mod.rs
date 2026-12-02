@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::escape;
 use qconvoy_core::receiver::Received;
 use qconvoy_core::workers::StillRunning;
@@ -450,6 +451,12 @@ impl<V: ReceiveView> ReceiveController<V> {
     ) {
         self.base
             .start_watchdog(&mut self.view, probe, crumbs, post);
+    }
+
+    /// Runs the view's `work` on a worker; see
+    /// [`crate::base::Base::start_view_render`].
+    pub fn start_view_render(&mut self, work: Box<dyn FnOnce(&CancelToken) + Send>) {
+        self.base.start_view_render(&mut self.view, work);
     }
 
     /// The main window was resized.

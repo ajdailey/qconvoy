@@ -12,6 +12,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::sender::{Item, ItemOutcome};
 use qconvoy_proto::key::Psk;
 
@@ -350,6 +351,12 @@ impl<V: SendView> SendController<V> {
     ) {
         self.base
             .start_watchdog(&mut self.view, probe, crumbs, post);
+    }
+
+    /// Runs the view's `work` on a worker; see
+    /// [`crate::base::Base::start_view_render`].
+    pub fn start_view_render(&mut self, work: Box<dyn FnOnce(&CancelToken) + Send>) {
+        self.base.start_view_render(&mut self.view, work);
     }
 
     /// The main window was resized.

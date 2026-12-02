@@ -105,6 +105,7 @@ impl<C: FrameController> Frame<C> {
                     }
                     Some(Wake::Log) => self.log_changed(),
                     Some(Wake::Deferred) => self.run_deferred(),
+                    Some(Wake::Icons) => self.shell.run("icons-rendered", || self.icons_rendered()),
                     None => {}
                 }
                 Some(0)
@@ -118,6 +119,7 @@ impl<C: FrameController> Frame<C> {
             Event::Timer(WATCHDOG_TIMER) => {
                 self.window.kill_timer(WATCHDOG_TIMER);
                 self.start_watchdog();
+                self.render_icons();
                 Some(0)
             }
             Event::DpiChanged(r) => {

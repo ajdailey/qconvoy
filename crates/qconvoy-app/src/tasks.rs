@@ -14,7 +14,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use qconvoy_core::cancel::CancelToken;
+pub use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::workers::{BusyGuard, SpawnError, StillRunning, Workers};
 
 use crate::dispatch::Dispatcher;
@@ -81,11 +81,14 @@ pub enum Site {
     LogFile,
     /// Help > Open Log Folder: create the log folder before it opens.
     LogFolder,
+    /// Work a view hands over after its window shows: on Win32, rendering
+    /// the UI icons of the theme not in use.
+    ViewRender,
 }
 
 impl Site {
     /// Every site.
-    pub const ALL: [Site; 23] = [
+    pub const ALL: [Site; 24] = [
         Site::SendAddPaths,
         Site::SendQueueText,
         Site::SendReadKey,
@@ -109,6 +112,7 @@ impl Site {
         Site::Watchdog,
         Site::LogFile,
         Site::LogFolder,
+        Site::ViewRender,
     ];
 
     /// What the operator sees while the site's work runs.
@@ -121,7 +125,8 @@ impl Site {
             | Site::UpdateCheckStartup
             | Site::Watchdog
             | Site::LogFile
-            | Site::LogFolder => Shows::Upkeep,
+            | Site::LogFolder
+            | Site::ViewRender => Shows::Upkeep,
             Site::SendAddPaths
             | Site::SendQueueText
             | Site::SendReadKey
@@ -165,6 +170,7 @@ impl Site {
             Site::Watchdog => "watchdog",
             Site::LogFile => "log-file",
             Site::LogFolder => "log-folder",
+            Site::ViewRender => "view-render",
         }
     }
 }

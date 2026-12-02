@@ -61,8 +61,8 @@ QCONVOY_REPEAT_RUNS=200 QCONVOY_REPEAT_PACKAGE=qconvoy-core QCONVOY_REPEAT_TARGE
 (default 1 runs nothing), the Win32 ones on Windows and the AppKit ones on
 macOS, on through failures. It prints the runs each failing case failed in,
 per UI task label the runs with a task past 100 ms and each such task's parts
-(`qconvoy_app::parts`, Win32), then the median and longest About, Enter Key and
-close task. It fails when any run failed. `QCONVOY_GUI_COVERAGE=1` builds with
+(`qconvoy_app::parts`, Win32), then the median and longest About, Enter Key,
+close and theme icon task, and of each part of the theme icon task. It fails when any run failed. `QCONVOY_GUI_COVERAGE=1` builds with
 `-C instrument-coverage`, and `QCONVOY_GUI_LOAD=N` (default 0) keeps N busy
 loops running beside the tests, at most one less than the CPU count: the
 100 ms bound holds with a CPU to spare, and a fully busy runner stalls

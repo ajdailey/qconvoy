@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use log::{info, warn};
+use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::{escape, logfile};
 
 use super::{Base, Purpose};
@@ -185,6 +186,20 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
     ) {
         let started = self.tasks.start(Site::Watchdog, None, move |token| {
             watchdog::watch(&probe, &crumbs, &*post, token);
+            None
+        });
+        self.started(view, started);
+    }
+
+    /// Runs the view's `work` on a worker; it receives the owner's token,
+    /// which the close cancels.
+    pub fn start_view_render(
+        &mut self,
+        view: &mut dyn WindowView,
+        work: Box<dyn FnOnce(&CancelToken) + Send>,
+    ) {
+        let started = self.tasks.start(Site::ViewRender, None, move |token| {
+            work(token);
             None
         });
         self.started(view, started);

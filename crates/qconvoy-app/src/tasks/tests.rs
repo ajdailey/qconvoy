@@ -7,7 +7,7 @@ use crate::dispatch::ManualDispatcher;
 /// The start-site table: every site and what it shows. A site added to
 /// [`Site`], a changed display or a site no code starts fails
 /// `every_site_is_listed_and_started`.
-const TABLE: [(Site, Shows); 23] = [
+const TABLE: [(Site, Shows); 24] = [
     (Site::SendAddPaths, Shows::Busy),
     (Site::SendQueueText, Shows::Busy),
     (Site::SendReadKey, Shows::Busy),
@@ -31,6 +31,7 @@ const TABLE: [(Site, Shows); 23] = [
     (Site::Watchdog, Shows::Upkeep),
     (Site::LogFile, Shows::Upkeep),
     (Site::LogFolder, Shows::Upkeep),
+    (Site::ViewRender, Shows::Upkeep),
 ];
 
 fn sources(dir: &Path, out: &mut Vec<(String, String)>) {

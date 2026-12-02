@@ -15,7 +15,9 @@ use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
     WICBitmapCacheOnLoad, WICRect,
 };
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::Interface;
 use windows_numerics::Matrix3x2;
@@ -34,7 +36,8 @@ fn factories() -> windows::core::Result<(ID2D1Factory, IWICImagingFactory)> {
         if let Some(f) = f.borrow().as_ref() {
             return Ok((f.d2d.clone(), f.wic.clone()));
         }
-        // SAFETY: COM is initialized on this thread by process::init.
+        // SAFETY: COM is initialized on this thread by process::init or
+        // on_worker.
         let made = unsafe {
             Factories {
                 d2d: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
@@ -45,6 +48,28 @@ fn factories() -> windows::core::Result<(ID2D1Factory, IWICImagingFactory)> {
         *f.borrow_mut() = Some(made);
         Ok(out)
     })
+}
+
+/// Runs `f`, which renders, on a worker thread: COM is initialized for the
+/// call, and the thread's factories are released before COM is
+/// uninitialized, on a panic too.
+pub fn on_worker<T>(f: impl FnOnce() -> T) -> T {
+    struct Scope(bool);
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            let _ = FACTORIES.try_with(|f| f.borrow_mut().take());
+            if self.0 {
+                // SAFETY: pairs the successful CoInitializeEx of this scope,
+                // on the same thread, after every COM object it made is
+                // released.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+    // SAFETY: plain call; a failure leaves COM as it was and skips the
+    // pairing uninitialize.
+    let _scope = Scope(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok());
+    f()
 }
 
 /// Renders `svg`, whose root is `native` px square, at `side` px.
