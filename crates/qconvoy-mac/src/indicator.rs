@@ -1,7 +1,7 @@
 //! The connection indicator at the left of the status row: a dot in the
 //! state's color and a label showing the state word, both with
 //! [`catalog::connection_hint`] as tooltip. The word's accessible name is
-//! [`catalog::connection_name`]; a change the operator did not start is
+//! [`catalog::connection_name`]; a change the controller announces is
 //! announced to VoiceOver. The dot is hidden from accessibility.
 
 use std::cell::Cell;

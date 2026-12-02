@@ -210,6 +210,7 @@ pub struct Frame<C: FrameController> {
     rendered: Arc<Mutex<Option<Rendered>>>,
     last_focus: Cell<Hwnd>,
     handoff: crate::focus::Handoff,
+    announcing: crate::announce::Queue,
     quitting: Cell<bool>,
 }
 
@@ -289,6 +290,7 @@ impl<C: FrameController> Frame<C> {
             // The first control in reading order has the focus at start.
             last_focus: Cell::new(profiles),
             handoff: crate::focus::Handoff::default(),
+            announcing: crate::announce::Queue::default(),
             quitting: Cell::new(false),
         });
         let parts = [

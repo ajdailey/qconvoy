@@ -12,7 +12,7 @@ module, and add only their own controls.
 
 | Module | Responsibility |
 |---|---|
-| `sys` | Every Win32 call and every `unsafe` block: windows, the window procedure, controls, menus, GDI objects, SVG rendering, choosers and the shell, theme and announcements, process setup |
+| `sys` | Every Win32 call and every `unsafe` block: windows, the window procedure, controls, menus, GDI objects, SVG rendering, choosers and the shell, theme, live regions and notifications, process setup |
 | `sys::droptarget`, `sys::rows` | The OLE drop target for files from other programs; list view row geometry, the mouse capture, the tab control |
 | `sys::dark` | Dark header text and tab strip; owned tooltips and combo lists; the pixel read of the tests |
 | `sys::menubar` | The dark menu bar and the pop-up menu side, through undocumented Windows interfaces |
@@ -29,6 +29,7 @@ module, and add only their own controls.
 | `theme` | Light, Dark and System: colors, control themes, the live switch |
 | `layout` | Row layout sized from the font |
 | `focus` | The focus handoff when a render disables the focused control |
+| `announce` | The screen reader announcements waiting for the next loop turn |
 | `form` | `Dialog`, the helper every dialog is built on |
 | `dialogs`, `about`, `help`, `palette`, `manage`, `fieldmenu` | The `Ask` dialogs, Show Key and text windows; About and the update dialog; Show Log and Keyboard Shortcuts; the command palette; Manage Profiles; a text field's menu |
 
@@ -316,11 +317,18 @@ a tool on itself and a rectangle tool on its parent, which receives the
 pointer over a disabled control; every layout moves every rectangle tool,
 since a stale one shows a neighbor's tip over a disabled control. The
 staging reset button's tip is the hint, the staging field's disabled reason
-or "The default staging folder is in use". An announcement sets the status line and
-raises `UiaRaiseNotificationEvent` on it. The indicator's word is named
-`catalog::connection_name` ("Receiver: Listening") through
-`IAccPropServices`, and a change the controller announces raises the same
-notification with that name on the word, leaving the status line as it is.
+or "The default staging folder is in use".
+
+Announcements (`announce`) wait in a queue raised from the next loop turn,
+after the focus move the same render makes, so the focus change does not
+cut the announcement off. A request (`Request::Announce`, "Moved to 3 of 12")
+sets the status line and raises `UiaRaiseNotificationEvent` with its text on
+it. The indicator's word is named `catalog::connection_name` ("Receiver:
+Listening") through `IAccPropServices` and annotated as a polite live
+region; a change the controller announces raises
+`EVENT_OBJECT_LIVEREGIONCHANGED` on it, and Narrator reads the word's name
+at that turn. Requests made before the turn raise each announcement once, so
+a state that lasts one turn is replaced by the state after it.
 
 ## Ordered quit
 
@@ -397,7 +405,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `receive_and_stop_hand_the_focus_to_each_other`, `send_and_cancel_hand_the_focus_to_each_other` | Space on a focused Receive, Stop, Send or Cancel, posted through the loop: the focus ends on the other button; Cancel leaves the row Canceled, so the focus returns to Send, and the resend moves it to Cancel again |
 | `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add (first chunk, then the rest), Select All, the selection report, Move to Bottom, Move to Top, Move Down, a drag, cell text, a switch each way, Remove and Remove of every row each print their time, then every UI task past 100 ms; a release build fails on either. `scripts/slow-tests.sh` runs it in release on Windows |
 | `add_folder_at_the_row_cap_keeps_the_loop_answering` | Release build only (`scripts/slow-tests.sh`): Add Folder of 100,000 files from the chooser's answer on, while one thread times the window's answer to `WM_NULL` and another samples the breadcrumb every 2 ms; prints the five longest answers and each task's longest sampled time, and fails on a stall or an answer at 100 ms or more |
-| `the_indicator_shows_the_controller_state` | Receive stopped, listening in Light and Dark, and stopped again; Send failing Test Connection to a closed port: the word, its UI Automation name and the dot's color at its center in `WM_PRINT` pixels |
+| `the_indicator_shows_the_controller_state` | Receive stopped, listening in Light and Dark, and stopped again; Send failing Test Connection to a closed port: the word, its UI Automation name and live setting (Polite), and the dot's color at its center in `WM_PRINT` pixels |
 
 Not covered by a test: real key and pointer input (a real row drag, an
 Explorer drag, edge scroll), the choosers, the dark look on screen

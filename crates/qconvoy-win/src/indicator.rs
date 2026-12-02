@@ -2,6 +2,7 @@
 //! showing `assets/icons/ui/dot.svg` in the state's color and a label
 //! showing the state word. The label's accessible name is
 //! [`catalog::connection_name`]; both show [`catalog::connection_hint`].
+//! The label is a polite live region ([`live::set_live`]).
 
 use std::cell::{Cell, RefCell};
 
@@ -11,7 +12,7 @@ use qconvoy_app::keymap::Program;
 
 use crate::sys::controls::{self, Kind, Tips};
 use crate::sys::gdi::{Font, Icon as HIcon};
-use crate::sys::{Hwnd, svg, theme};
+use crate::sys::{Hwnd, live, svg, theme};
 
 /// The dot SVG; `currentColor` takes the state's color.
 const DOT: &str = include_str!("../../../assets/icons/ui/dot.svg");
@@ -31,9 +32,11 @@ pub struct Indicator {
 impl Indicator {
     /// Creates the dot `dot_id` and the word `word_id` in `window`.
     pub fn new(window: Hwnd, program: Program, (dot_id, word_id): (u16, u16)) -> Indicator {
+        let word = controls::create(window, Kind::Text, word_id, "");
+        live::set_live(word);
         Indicator {
             dot: controls::create(window, Kind::Image, dot_id, ""),
-            word: controls::create(window, Kind::Text, word_id, ""),
+            word,
             program,
             state: Cell::new(None),
             icon: RefCell::new(None),
@@ -45,9 +48,8 @@ impl Indicator {
         self.state.get()
     }
 
-    /// Shows `state` with a dot `side` px square for the theme; with
-    /// `announce`, a screen reader speaks the new name.
-    pub fn set(&self, state: Connection, dark: bool, side: i32, tips: &Tips, announce: bool) {
+    /// Shows `state` with a dot `side` px square for the theme.
+    pub fn set(&self, state: Connection, dark: bool, side: i32, tips: &Tips) {
         self.state.set(Some(state));
         self.word
             .set_text(catalog::connection_word(self.program, state));
@@ -57,9 +59,6 @@ impl Indicator {
         tips.set(self.dot, hint);
         tips.set(self.word, hint);
         self.redraw(dark, side);
-        if announce {
-            theme::announce(self.word, &name);
-        }
     }
 
     /// Draws the dot again for the theme and `side`, after a switch, a

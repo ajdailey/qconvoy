@@ -8,6 +8,7 @@ pub mod dark;
 pub mod droptarget;
 mod event;
 pub mod gdi;
+pub mod live;
 pub mod menu;
 pub mod menubar;
 mod msgloop;

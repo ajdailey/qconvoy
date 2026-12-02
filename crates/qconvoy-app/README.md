@@ -178,9 +178,10 @@ existing file, even after a chooser confirmed the replacement.
 ## Connection indicator
 
 Each controller computes a `Connection` after every change and passes it to
-`WindowView::set_connection` when it differs from the one shown. A change
-applied from a worker result is announced; a change from the operator's own
-input (Receive, Stop, Send, Test Connection, Cancel) is not.
+`WindowView::set_connection` when it differs from the one shown. Every
+change after the first state shown is announced, the operator's own
+commands (Receive, Stop, Send, Test Connection, Cancel) included, since
+Narrator speaks the focus move a command makes and not the state.
 
 | State | Dot | Send | Receive |
 |---|---|---|---|

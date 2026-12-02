@@ -280,14 +280,14 @@ fn the_indicator_follows_start_stop_and_a_failed_start() {
     r.settle();
     assert_eq!(
         r.c.view().rec.connection[1..],
-        [(Pending, false), (Up, true), (Idle, false)]
+        [(Pending, true), (Up, true), (Idle, true)]
     );
     r.engine.fail.store(true, Ordering::SeqCst);
     r.c.command(CommandId::Receive);
     r.settle();
     assert_eq!(
         r.c.view().rec.connection[4..],
-        [(Pending, false), (Failed, true)]
+        [(Pending, true), (Failed, true)]
     );
     assert_eq!(r.c.view().rec.status, "bind failed");
     r.engine.fail.store(false, Ordering::SeqCst);
@@ -299,7 +299,7 @@ fn the_indicator_follows_start_stop_and_a_failed_start() {
     r.settle();
     assert_eq!(
         r.c.view().rec.connection[6..],
-        [(Pending, false), (Up, true)]
+        [(Pending, true), (Up, true)]
     );
 }
 

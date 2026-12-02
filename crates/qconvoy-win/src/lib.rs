@@ -9,6 +9,7 @@
 #![cfg(windows)]
 
 pub mod about;
+pub mod announce;
 pub mod dialogs;
 pub mod dispatch;
 pub mod fieldmenu;

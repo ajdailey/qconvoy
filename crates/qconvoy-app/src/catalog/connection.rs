@@ -16,8 +16,7 @@ pub fn connection_word(program: Program, c: Connection) -> &'static str {
     }
 }
 
-/// The indicator's accessible name, also the text announced for a change
-/// the operator did not start.
+/// The indicator's accessible name, also the text announced for a change.
 pub fn connection_name(program: Program, c: Connection) -> String {
     let what = match program {
         Program::Send => "Connection",

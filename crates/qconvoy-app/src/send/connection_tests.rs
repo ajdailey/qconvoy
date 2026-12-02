@@ -29,20 +29,23 @@ fn rig_with(edit: impl FnOnce(&mut FakeEngine)) -> Rig {
 }
 
 #[test]
-fn the_indicator_starts_idle_and_a_test_ends_idle_or_failed() {
+fn a_test_that_succeeds_announces_connecting_and_its_end() {
     let mut r = rig(true);
     assert_eq!(shown(&r, 0), [(Idle, false)]);
     r.c.command(CommandId::TestConnection);
-    assert_eq!(shown(&r, 1), [(Pending, false)]);
+    assert_eq!(shown(&r, 1), [(Pending, true)]);
     r.engine.release();
     r.settle();
     assert_eq!(shown(&r, 2), [(Idle, true)]);
+}
 
+#[test]
+fn a_failed_test_announces_connecting_and_failed() {
     let mut r = rig_with(|e| e.test_result = Err("connection refused".into()));
     r.c.command(CommandId::TestConnection);
     r.engine.release();
     r.settle();
-    assert_eq!(shown(&r, 1), [(Pending, false), (Failed, true)]);
+    assert_eq!(shown(&r, 1), [(Pending, true), (Failed, true)]);
 }
 
 #[test]
@@ -51,7 +54,7 @@ fn cancel_of_a_test_is_idle() {
     r.c.command(CommandId::TestConnection);
     r.c.command(CommandId::Cancel);
     r.settle();
-    assert_eq!(shown(&r, 1), [(Pending, false), (Idle, false)]);
+    assert_eq!(shown(&r, 1), [(Pending, true), (Idle, true)]);
 }
 
 #[test]
@@ -66,10 +69,7 @@ fn a_batch_is_pending_then_up_and_idle_after_it_ends() {
     r.engine.release();
     r.until(|c| c.batch.is_none());
     r.settle();
-    assert_eq!(
-        shown(&r, from),
-        [(Pending, false), (Up, true), (Idle, true)]
-    );
+    assert_eq!(shown(&r, from), [(Pending, true), (Up, true), (Idle, true)]);
 }
 
 #[test]
@@ -81,10 +81,7 @@ fn a_batch_that_connects_and_has_failed_rows_ends_idle() {
     r.until(|c| c.connection() == Up);
     r.engine.release();
     r.until(|c| c.batch.is_none());
-    assert_eq!(
-        shown(&r, from),
-        [(Pending, false), (Up, true), (Idle, true)]
-    );
+    assert_eq!(shown(&r, from), [(Pending, true), (Up, true), (Idle, true)]);
 }
 
 #[test]
@@ -109,10 +106,7 @@ fn a_canceled_batch_is_idle() {
     r.until(|c| c.connection() == Up);
     r.c.command(CommandId::Cancel);
     r.until(|c| c.batch.is_none());
-    assert_eq!(
-        shown(&r, from),
-        [(Pending, false), (Up, true), (Idle, false)]
-    );
+    assert_eq!(shown(&r, from), [(Pending, true), (Up, true), (Idle, true)]);
 }
 
 #[test]
@@ -126,7 +120,7 @@ fn a_batch_that_never_connects_and_fails_is_failed() {
     r.c.command(CommandId::Send);
     r.engine.release();
     r.until(|c| c.batch.is_none());
-    assert_eq!(shown(&r, from), [(Pending, false), (Failed, true)]);
+    assert_eq!(shown(&r, from), [(Pending, true), (Failed, true)]);
 }
 
 #[test]
@@ -157,8 +151,5 @@ fn a_row_that_fails_after_connecting_and_before_sending_ends_idle() {
     r.c.command(CommandId::Send);
     r.engine.release();
     r.until(|c| c.batch.is_none());
-    assert_eq!(
-        shown(&r, from),
-        [(Pending, false), (Up, true), (Idle, true)]
-    );
+    assert_eq!(shown(&r, from), [(Pending, true), (Up, true), (Idle, true)]);
 }

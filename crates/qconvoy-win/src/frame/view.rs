@@ -14,6 +14,7 @@ use qconvoy_app::view::{Answer, Ask, AskId, Request};
 use qconvoy_app::{catalog, logs, parts};
 
 use super::{Frame, FrameController, Ui};
+use crate::announce::Announcement;
 use crate::layout::{self, Width};
 use crate::menus;
 use crate::sys::{Hwnd, Rect, controls, menu, shell, theme as systheme};
@@ -69,10 +70,28 @@ impl<C: FrameController> Frame<C> {
     }
 
     /// `WindowView::set_connection`.
-    pub fn set_connection(&self, state: Connection, announce: bool) {
+    pub fn set_connection(self: &Rc<Self>, state: Connection, announce: bool) {
         let side = self.ui.borrow().m.text;
         self.indicator
-            .set(state, self.current.dark(), side, &self.tips, announce);
+            .set(state, self.current.dark(), side, &self.tips);
+        if announce {
+            self.announce(Announcement::Live(self.indicator.word));
+        }
+    }
+
+    /// Raises `a` from the next loop turn ([`crate::announce`]).
+    pub fn announce(self: &Rc<Self>, a: Announcement) {
+        if self.announcing.push(a) {
+            let weak = Rc::downgrade(self);
+            self.defer(
+                "announce",
+                Box::new(move || {
+                    if let Some(f) = weak.upgrade() {
+                        f.announcing.raise();
+                    }
+                }),
+            );
+        }
     }
 
     /// Places the status row in the band `x..x + w` at `y`, `h` high: the
@@ -393,7 +412,7 @@ impl<C: FrameController> Frame<C> {
             }
             Request::Announce(text) => {
                 self.status.set_text(&text);
-                systheme::announce(self.status, &text);
+                self.announce(Announcement::Text(self.status, text));
             }
             Request::CloseWindow => {
                 // WM_CLOSE runs the ordered quit from the loop, as the close

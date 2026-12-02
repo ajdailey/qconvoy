@@ -277,8 +277,6 @@ impl<V: SendView> SendController<V> {
             | SendMsg::SessionEnded { .. } => {}
             SendMsg::CliExported(r) => self.cli_exported(r),
         }
-        let c = self.connection();
-        self.base.set_connection(&mut self.view, c, true);
         self.refresh();
     }
 

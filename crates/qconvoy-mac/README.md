@@ -210,8 +210,8 @@ element. A field is titled by its visible label
 (`accessibilityTitleUIElement`). An announcement (a new Received row) sets
 the status line and posts `NSAccessibilityAnnouncementRequestedNotification`
 at medium priority. The connection indicator's word has the name
-`catalog::connection_name` ("Receiver: Listening"); a change the operator did
-not start is announced the same way. The dot is not an accessibility element.
+`catalog::connection_name` ("Receiver: Listening"); a change the controller
+announces is announced the same way. The dot is not an accessibility element.
 
 ## Testing
 

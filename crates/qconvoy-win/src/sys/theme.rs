@@ -1,5 +1,5 @@
 //! The dark title bar, the system's dark control themes, the app-mode
-//! setting, screen reader announcements and accessible names.
+//! setting and accessible names.
 
 use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, POINT};
 use windows::Win32::Graphics::Dwm::{
@@ -14,16 +14,14 @@ use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows::Win32::UI::Accessibility::{
-    CLSID_AccPropServices, CUIAutomation, IAccPropServices, IUIAutomation, NotificationKind_Other,
-    NotificationProcessing_MostRecent, PROPID_ACC_NAME, UiaHostProviderFromHwnd,
-    UiaRaiseNotificationEvent,
+    CLSID_AccPropServices, CUIAutomation, IAccPropServices, IUIAutomation, PROPID_ACC_NAME,
 };
 use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, GA_ROOT, GetAncestor, OBJID_CLIENT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WS_HSCROLL, WS_VSCROLL, WindowFromPoint,
 };
-use windows::core::{BSTR, HSTRING, PCWSTR, w};
+use windows::core::{HSTRING, PCWSTR, w};
 
 use super::window::Hwnd;
 
@@ -258,23 +256,6 @@ pub fn os_version() -> String {
     match (major, minor) {
         (Some(a), Some(b)) if !build.is_empty() => format!("{a}.{b}.{build}"),
         _ => build,
-    }
-}
-
-/// Raises a UI Automation notification with `text` on `control`, which a
-/// screen reader speaks politely.
-pub fn announce(control: Hwnd, text: &str) {
-    // SAFETY: the provider and strings live for the call.
-    unsafe {
-        if let Ok(provider) = UiaHostProviderFromHwnd(control.raw()) {
-            let _ = UiaRaiseNotificationEvent(
-                &provider,
-                NotificationKind_Other,
-                NotificationProcessing_MostRecent,
-                &BSTR::from(text),
-                &BSTR::from("qconvoy-status"),
-            );
-        }
     }
 }
 

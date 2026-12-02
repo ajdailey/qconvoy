@@ -69,7 +69,7 @@ impl<V: SendView> SendController<V> {
     /// command.
     pub(super) fn refresh(&mut self) {
         let c = self.connection();
-        self.base.set_connection(&mut self.view, c, false);
+        self.base.set_connection(&mut self.view, c);
         self.view.set_busy(self.base.busy());
         let controls = self.shown_controls.changes(self.controls());
         if !controls.is_empty() {

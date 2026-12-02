@@ -286,11 +286,11 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         self.status = text;
     }
 
-    /// Shows `state` on the indicator when it changed; `announce` for a
-    /// change the operator did not start.
-    pub fn set_connection(&mut self, view: &mut dyn WindowView, state: Connection, announce: bool) {
+    /// Shows `state` on the indicator when it changed, announced unless it
+    /// is the first state shown.
+    pub fn set_connection(&mut self, view: &mut dyn WindowView, state: Connection) {
         if self.shown_connection != Some(state) {
-            view.set_connection(state, announce && self.shown_connection.is_some());
+            view.set_connection(state, self.shown_connection.is_some());
             self.shown_connection = Some(state);
         }
     }
