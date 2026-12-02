@@ -9,7 +9,8 @@ use qconvoy_mac::sys;
 
 use super::harness::TempDir;
 use super::{
-    cap_cases, layout_cases, plumbing_cases, receive_cases, send_cases, shot_cases, zoom_cases,
+    about_cases, cap_cases, layout_cases, plumbing_cases, receive_cases, send_cases, shot_cases,
+    zoom_cases,
 };
 
 pub fn main() -> ExitCode {
@@ -22,7 +23,7 @@ pub fn main() -> ExitCode {
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 34] = [
+    let cases: [(&str, fn()); 36] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
@@ -47,6 +48,10 @@ pub fn main() -> ExitCode {
         (
             "about_opens_with_the_program_icon",
             plumbing_cases::about_opens_with_the_program_icon,
+        ),
+        (
+            "about_lays_out_the_icon_beside_its_column",
+            about_cases::about_lays_out_the_icon_beside_its_column,
         ),
         (
             "every_command_has_a_handler",
@@ -139,6 +144,10 @@ pub fn main() -> ExitCode {
         (
             "button_bezels_span_their_row_at_each_zoom",
             zoom_cases::button_bezels_span_their_row_at_each_zoom,
+        ),
+        (
+            "popup_text_centers_in_its_bezel",
+            zoom_cases::popup_text_centers_in_its_bezel,
         ),
         (
             "table_rows_and_headers_follow_the_zoom",

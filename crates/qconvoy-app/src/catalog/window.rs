@@ -88,6 +88,9 @@ pub const SAMPLE_FROM: &str = "255.255.255.255";
 pub const SAMPLE_STATUS: &str = "Awaiting acknowledgement";
 /// See [`SAMPLE_TIME`]: the progress bar's width.
 pub const SAMPLE_PROGRESS: &str = "0000000000000";
+/// The widest key fingerprint, which sizes the least width of its field.
+/// Never shown.
+pub const SAMPLE_FINGERPRINT: &str = "DDDD-DDDD-DDDD-DDDD";
 
 /// Between an address field and its port field, in place of a "Port"
 /// label; the port field keeps the name "Port".

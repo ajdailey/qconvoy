@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
-use objc2_app_kit::{NSView, NSWindow};
+use objc2_app_kit::{NSTextField, NSView, NSWindow};
 use objc2_foundation::NSSize;
+use qconvoy_app::catalog;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_mac::widgets::{self, frame};
 
@@ -91,7 +92,21 @@ fn check(f: &Fixture, what: &str) {
         frame(&w.scroll).3 >= widgets::scaled(widgets::TABLE_MIN) - SLACK,
         "{what}: the table keeps its least height"
     );
+    shows_fingerprint(&fr.fingerprint, what);
     inside(&fr.content, what);
+}
+
+/// `field` shows the widest fingerprint whole.
+fn shows_fingerprint(field: &NSTextField, what: &str) {
+    let shown = text(field);
+    widgets::set_text(field, catalog::SAMPLE_FINGERPRINT);
+    let need = field.cell().map_or(f64::MAX, |c| c.cellSize().width);
+    widgets::set_text(field, &shown);
+    let have = field.frame().size.width;
+    assert!(
+        need <= have + SLACK,
+        "{what}: the fingerprint field is {have} pt, a fingerprint needs {need}"
+    );
 }
 
 /// Every shown subview of `parent` lies inside it.
@@ -158,6 +173,7 @@ fn check_send(f: &SendFixture, what: &str) {
         frame(&w.scroll).3 >= widgets::scaled(widgets::TABLE_MIN) - SLACK,
         "{what}: the table keeps its least height"
     );
+    shows_fingerprint(&fr.fingerprint, what);
     inside(&fr.content, what);
     inside(&w.files_page, what);
 }

@@ -5,6 +5,7 @@
 
 use objc2_app_kit::NSView;
 use objc2_foundation::NSSize;
+use qconvoy_app::catalog;
 
 use super::Controller;
 use super::widgets::{COLUMNS, Widgets};
@@ -117,8 +118,14 @@ impl Widgets {
             }
         }
 
+        let fingerprint_row = widgets::field_width(&frame.fingerprint, catalog::SAMPLE_FINGERPRINT)
+            + u
+            + fit_w(&self.sessions_label)
+            + u
+            + narrow;
+        let fields_w = widgets::scaled(FIELD_MIN).max(fingerprint_row);
         let min_w = [
-            4.0 * u + label_w + u + widgets::scaled(FIELD_MIN) + u + trailing,
+            4.0 * u + label_w + u + fields_w + u + trailing,
             4.0 * u + self.page_buttons_w() + 2.0 * u,
             4.0 * u + fit_w(&self.test) + 3.0 * u + 2.0 * pair_w,
         ]

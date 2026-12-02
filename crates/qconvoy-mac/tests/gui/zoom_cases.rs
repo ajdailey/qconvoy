@@ -1,5 +1,5 @@
 //! What the zoom scales besides fonts and spacing: button bezels, button
-//! icons, table rows and headers.
+//! icons, pop-up text, table rows and headers.
 
 use std::time::Duration;
 
@@ -79,6 +79,73 @@ pub fn button_bezels_span_their_row_at_each_zoom() {
                 b.title()
             );
         }
+    }
+    (f.app.frame.run)(CommandId::ZoomReset);
+    (f.app.frame.run)(CommandId::ThemeSystem);
+}
+
+/// The top and bottom of the ink (pixels darker than the bezel's fill) in
+/// `b`'s middle, inside its bezel and left of a pop-up's arrows, in its
+/// parent, y down.
+fn ink(b: &NSButton) -> (f64, f64) {
+    let (top, bottom) = bezel(b);
+    let bounds = b.bounds();
+    let rep = b
+        .bitmapImageRepForCachingDisplayInRect(bounds)
+        .expect("a bitmap of the button");
+    b.cacheDisplayInRect_toBitmapImageRep(bounds, &rep);
+    let scale = rep.pixelsHigh() as f64 / bounds.size.height;
+    let fr = b.frame();
+    let px = |v: f64| (v * scale) as isize;
+    let (x0, x1) = (px(8.0), px(bounds.size.width * 0.6));
+    let (y0, y1) = (px(top - fr.origin.y + 2.0), px(bottom - fr.origin.y - 2.0));
+    let dark = |x: isize, y: isize| {
+        rep.colorAtX_y(x, y).is_some_and(|c| {
+            c.colorUsingColorSpace(&objc2_app_kit::NSColorSpace::sRGBColorSpace())
+                .is_some_and(|c| {
+                    c.alphaComponent() > 0.5
+                        && c.redComponent() + c.greenComponent() + c.blueComponent() < 2.4
+                })
+        })
+    };
+    let rows: Vec<isize> = (y0..y1).filter(|y| (x0..x1).any(|x| dark(x, *y))).collect();
+    let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+        panic!("no text drawn on {}", b.title());
+    };
+    (
+        fr.origin.y + *first as f64 / scale,
+        fr.origin.y + (*last + 1) as f64 / scale,
+    )
+}
+
+pub fn popup_text_centers_in_its_bezel() {
+    let f = fixture("popup-center");
+    (f.app.frame.run)(CommandId::ThemeLight);
+    f.app
+        .frame
+        .window
+        .setContentSize(objc2_foundation::NSSize::new(1100.0, 760.0));
+    for zoom in [100, 150] {
+        if zoom == 150 {
+            for _ in 0..3 {
+                (f.app.frame.run)(CommandId::ZoomIn);
+            }
+        }
+        pump(Duration::from_millis(100));
+        assert_eq!(widgets::zoom(), zoom);
+        let p = &f.app.frame.profiles;
+        let (top, bottom) = bezel(p);
+        let (t, b) = ink(p);
+        let (_, y, _, h) = frame(p);
+        println!(
+            "gui: {zoom} % Profile row {y}..{}, bezel {top}..{bottom}, text {t}..{b}",
+            y + h
+        );
+        let off = (t + b) / 2.0 - (top + bottom) / 2.0;
+        assert!(
+            off.abs() <= widgets::scaled(2.0),
+            "{zoom} %: the Profile text center {off} pt from its bezel's"
+        );
     }
     (f.app.frame.run)(CommandId::ZoomReset);
     (f.app.frame.run)(CommandId::ThemeSystem);

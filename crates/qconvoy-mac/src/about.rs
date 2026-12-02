@@ -10,23 +10,20 @@ use qconvoy_app::catalog;
 use qconvoy_app::prefs::Channel;
 use qconvoy_app::view::{Answer, UpdateAsk};
 
-use crate::dialogs::{self, Row, Sheet, message, view};
+use crate::dialogs::{self, Beside, Row, Sheet, message, view};
 use crate::frame::{Frame, FrameController};
 use crate::icons::Icon;
 use crate::widgets::{self, Weight};
 
-/// Opens About over the main window: the program icon for the appearance,
-/// the title, the fixed lines with the project link, the runtime facts
-/// (selectable), Licenses, Copy Details and Close.
+/// Opens About over the main window: the program icon for the appearance
+/// in a left column; beside it the bold title, the fixed lines with the
+/// project link and the runtime facts (selectable); Licenses, Copy Details
+/// and Close.
 pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
-    let s = Sheet::new(&frame.window, &model.title(), 420.0, false);
-    s.add(Row::View {
-        view: view(&frame.app_image()),
-        height: Some(48.0),
-        fill: false,
-    });
+    let s = Sheet::untitled(&frame.window, &model.title(), 420.0);
+    let mut column = vec![(view(&widgets::label_in(&model.title(), Weight::Title)), 0.0)];
     for line in model.lines() {
-        if line == PROJECT_URL {
+        let v = if line == PROJECT_URL {
             let weak = Rc::downgrade(frame);
             let link = s.button(PROJECT_URL, None, move || {
                 if let Some(f) = weak.upgrade() {
@@ -35,25 +32,22 @@ pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
             });
             link.setBordered(false);
             link.setContentTintColor(Some(&objc2_app_kit::NSColor::linkColor()));
-            s.add(Row::Line(vec![view(&link)]));
+            view(&link)
         } else {
-            s.add(Row::View {
-                view: view(&message(line, 420.0)),
-                height: None,
-                fill: false,
-            });
-        }
+            view(&widgets::label(line))
+        };
+        column.push((v, 1.0));
     }
-    for fact in model.facts() {
-        let l = widgets::label(&fact);
+    for (i, fact) in model.facts().iter().enumerate() {
+        let l = widgets::label_in(fact, Weight::Small);
         l.setSelectable(true);
-        l.setFont(Some(&widgets::font(Weight::Small)));
-        s.add(Row::View {
-            view: view(&l),
-            height: None,
-            fill: false,
-        });
+        column.push((view(&l), if i == 0 { 2.0 } else { 0.25 }));
     }
+    s.add(Row::Beside(Beside {
+        lead: view(&frame.app_image()),
+        side: 48.0,
+        column,
+    }));
     let window = frame.window.clone();
     let licenses = s.button(catalog::LICENSES, None, move || {
         if let Some(sheet) = window.attachedSheet() {

@@ -455,7 +455,11 @@ impl Widgets {
         place(&self.scroll, left, y, right - left, table_h);
         table::fit_columns(&self.table, &COLUMNS, 1, self.scroll.contentSize().width);
 
-        let min_w = 4.0 * u + label_w + u + widgets::scaled(160.0) + u + trailing;
+        let fields_w = widgets::scaled(160.0).max(widgets::field_width(
+            &frame.fingerprint,
+            catalog::SAMPLE_FINGERPRINT,
+        ));
+        let min_w = 4.0 * u + label_w + u + fields_w + u + trailing;
         let min_h =
             y + widgets::scaled(widgets::TABLE_MIN) + u + 2.0 * (h + u) + 2.0 * u + sh + 2.0 * u;
         frame

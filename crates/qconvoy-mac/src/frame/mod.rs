@@ -645,7 +645,14 @@ impl<C: FrameController> Frame<C> {
     /// An image view of the program icon at 48 points for the appearance.
     pub fn app_image(&self) -> Retained<NSImageView> {
         let v = NSImageView::new(sys::mtm());
-        v.setImage(crate::icons::app(self.program, sys::app_is_dark(), 48.0).as_deref());
+        v.setImage(
+            crate::icons::app(
+                self.program,
+                sys::app_is_dark(),
+                crate::widgets::scaled(48.0),
+            )
+            .as_deref(),
+        );
         v.setAccessibilityElement(false);
         v
     }

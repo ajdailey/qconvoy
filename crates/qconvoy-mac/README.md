@@ -88,7 +88,7 @@ Every dialog is a sheet on the window that opened it: modal to that window,
 with no nested run loop. A dialog opened from a sheet (a Rename from Manage
 Profiles, Licenses from About) is a sheet on that sheet. `dialogs::Sheet` lays
 out rows top to bottom with the dialog margins, puts the title in a bold first
-row, since a sheet has no title bar, runs its last button on Enter and closes on
+row, since a sheet has no title bar (About draws its own beside the icon), runs its last button on Enter and closes on
 Escape: in a field through the field's `cancelOperation:` command, elsewhere
 through the window's. A text view takes Return as `insertNewline:` before the
 key equivalent, so a text window's delegate runs the default button for it. Text prompts and questions are `NSAlert` sheets with the
@@ -111,12 +111,15 @@ the field column; Browse, Receive at Startup and Generate Key starting the
 button column; the table taking the rest of the height; Receive and Stop one
 width at the right of the log buttons, on a row of their own below once both
 groups do not fit; the status row last. The window's least size keeps every
-control inside it and the table four rows high. Zoom sets the system font at
+control inside it, the table four rows high and the Key fingerprint field wide
+enough for a whole fingerprint (`catalog::SAMPLE_FINGERPRINT`). Zoom sets the system font at
 13 pt times the zoom on every control and scales `u`, the button icons (16 pt
 at 100 %), the table rows and the table headers (AppKit's header height and
 font at 100 %); the window then grows to its least size, keeping its top
-left. Text buttons draw the flexible push bezel, which spans the row height:
-the push bezel keeps AppKit's fixed height inside a taller frame. The layout
+left. Text buttons and drop-downs draw the flexible push bezel, which spans
+the row height: the push bezel keeps AppKit's fixed height inside a taller
+frame. A button's icon stays beside its text when the button is wider than
+the text (Receive and Stop, Send and Cancel are one width). The layout
 runs once when the window shows, since at the default size no resize reaches
 the content view after the program installs its layout.
 
@@ -231,6 +234,7 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | `theme_switches_at_run_time` | Dark and Light set the appearance and the radio state; System clears it |
 | `a_busy_worker_shows_busy_with_receive_disabled` | A held update check shows the busy display and the Busy reason on Generate Key; the release ends it and opens the update dialog |
 | `about_opens_with_the_program_icon` | About opens as a sheet with its title and the 48 pt icon; Copy Details fills the pasteboard; Escape closes it |
+| `about_lays_out_the_icon_beside_its_column` | In Receive at 100 % and 150 % and in Send at 100 %: the icon at the content margin, the title top aligned with it, every text and the link at the title's left edge right of the icon, the title bold and 3 pt over the body |
 | `every_command_has_a_handler` | Every keymap command has its item; the frame's commands open their sheet or the status line; Copy reaches the focused field |
 | `the_palette_filters_and_runs_a_command` | Typing in the filter and Enter run Keyboard Shortcuts from the palette |
 | `preferences_run_their_commands` | Preferences holds Receive at Startup, shared with the check box and the menu item, and no theme; Debug Log File is in Help |
@@ -241,7 +245,7 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | `receive_and_stop_hand_the_focus_to_each_other` | With Full Keyboard Access on, Receive's focus moves to Stop and back, also when the render that disables Stop leaves Receive out; otherwise prints that it is not checked |
 | `the_ordered_quit_is_clean_and_idempotent` | Two quits close once and cleanly and hide the window |
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |
-| `receive_rows_share_heights_columns_and_wrap` | At 100 % and 150 % zoom, at 1100 by 760 and at the least size: each form row one top and height, the clear button square, the fields ending at one edge, one button column, Receive and Stop one width with Stop at the right and on their own row exactly when needed, the table at least four rows, every control inside the window |
+| `receive_rows_share_heights_columns_and_wrap` | At 100 % and 150 % zoom, at 1100 by 760 and at the least size: each form row one top and height, the clear button square, the fields ending at one edge, one button column, Receive and Stop one width with Stop at the right and on their own row exactly when needed, the table at least four rows, every control inside the window, the fingerprint field showing a whole fingerprint |
 | `every_window_in_both_themes` | The Receive window and each dialog draw in Light and Dark |
 | `send_fields_and_enablement_render_from_the_controller` | Send's disabled reasons, a host edit through the field delegate, Sessions, a key file dropped on the key field, a row enabling Send and filling Details |
 | `menus_cover_the_send_keymap` | Every Send command has its item; no Preferences item; each table-scope command runs from its macOS keys |
@@ -249,12 +253,13 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | `the_text_tab_queues_its_text_as_a_row` | Typing enables Queue Text, which adds one row |
 | `the_indicator_follows_test_connection` | Test Connection to a closed port shows Failed; to a silent listener Connecting, then Cancel returns to Not connected |
 | `send_and_cancel_hand_the_focus_to_each_other` | With Full Keyboard Access on, Send's focus moves to Cancel, back to Send once Cancel leaves the row Canceled, and to Cancel again on the resend |
-| `send_rows_share_heights_columns` | The Send form rows, field edge, button column, Send and Cancel, the table's least height and every control inside, at 100 % and 150 % zoom, at 1100 by 760 and at the least size |
+| `send_rows_share_heights_columns` | The Send form rows, field edge, button column, Send and Cancel, the table's least height, a whole fingerprint shown and every control inside, at 100 % and 150 % zoom, at 1100 by 760 and at the least size |
 | `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows: add, select, moves, a drag, theme switches and removals, each timed, and failed past 100 ms in the release build `scripts/slow-tests.sh` runs; of a selection change only the window's task is held to the bound, and AppKit's own part is printed |
 | `the_send_window_in_both_themes` | The Send window's Files and Text tabs and Enter Key draw in Light and Dark |
 | `the_first_display_is_laid_out` | Each window passes the layout checks at its default size, with no resize |
 | `a_zoom_grows_the_window_to_its_least_size` | Zoom to 150 % at the default size grows each window to its least size, every control inside |
 | `button_bezels_span_their_row_at_each_zoom` | At 100 % and 150 %, in Light, each Browse and Generate Key bezel spans its field's row within 1.5 pt (read from the button's pixels); button icons follow the zoom |
+| `popup_text_centers_in_its_bezel` | At 100 % and 150 %, in Light, the Profile drop-down's text is centered in its bezel within 2 pt times the zoom (read from its pixels) |
 | `table_rows_and_headers_follow_the_zoom` | At 150 % a Send row's cell font and row height, the header title's drawn height (read from its pixels in Light) and the header height scale |
 | `return_closes_show_log_from_its_text` | `insertNewline:` in Show Log's text closes it |
 | `window_tabbing_is_off` | Automatic window tabbing is off and View holds no tab item |

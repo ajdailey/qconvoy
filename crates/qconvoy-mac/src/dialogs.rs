@@ -34,9 +34,11 @@ use zeroize::Zeroizing;
 use crate::icons::Icon;
 use crate::sys::{self, FieldDelegate, Flipped, Panel, Target, TextDelegate, mtm};
 
+mod beside;
 mod text;
 
 use crate::widgets::{self, Weight};
+pub use beside::Beside;
 pub use text::{text_area, text_window};
 
 /// Where a dialog's answer goes.
@@ -58,9 +60,11 @@ pub enum Row {
         /// Takes the extra height.
         fill: bool,
     },
-    /// Views left to right at their own widths, a unit apart, centered on
-    /// the row.
+    /// Views left to right from the left margin at their own widths, a unit
+    /// apart, each centered on the row's height.
     Line(Vec<Retained<NSView>>),
+    /// A square view with a column of views beside it (About).
+    Beside(Beside),
     /// The button row: `left` at the left, `right` at the right, the last
     /// of `right` the default.
     Buttons {
@@ -91,9 +95,25 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    /// A sheet titled `title` over `owner`, at least `width` points wide;
-    /// `resizable` adds a resize edge.
+    /// A sheet titled `title` over `owner`, at least `width` points wide,
+    /// with the title as its bold first row; `resizable` adds a resize edge.
     pub fn new(owner: &NSWindow, title: &str, width: f64, resizable: bool) -> Rc<Sheet> {
+        Sheet::build(owner, title, width, resizable, true)
+    }
+
+    /// As [`Sheet::new`] without the bold first row, for a dialog that
+    /// draws its own title (About).
+    pub fn untitled(owner: &NSWindow, title: &str, width: f64) -> Rc<Sheet> {
+        Sheet::build(owner, title, width, false, false)
+    }
+
+    fn build(
+        owner: &NSWindow,
+        title: &str,
+        width: f64,
+        resizable: bool,
+        heading: bool,
+    ) -> Rc<Sheet> {
         let panel = Panel::new(resizable);
         panel.setTitle(&ns(title));
         let content = Flipped::new();
@@ -119,13 +139,14 @@ impl Sheet {
             texts: RefCell::new(Vec::new()),
             ended: Rc::default(),
         });
-        let heading = widgets::label(title);
-        heading.setFont(Some(&widgets::font(Weight::Bold)));
-        sheet.add(Row::View {
-            view: Retained::into_super(Retained::into_super(heading)),
-            height: None,
-            fill: false,
-        });
+        if heading {
+            let heading = widgets::label_in(title, Weight::Bold);
+            sheet.add(Row::View {
+                view: Retained::into_super(Retained::into_super(heading)),
+                height: None,
+                fill: false,
+            });
+        }
         let weak = Rc::downgrade(&sheet);
         sheet.panel.on_cancel(move || {
             if let Some(s) = weak.upgrade() {
@@ -146,6 +167,7 @@ impl Sheet {
         match &row {
             Row::View { view, .. } => self.content.addSubview(view),
             Row::Line(views) => views.iter().for_each(|v| self.content.addSubview(v)),
+            Row::Beside(b) => b.views().for_each(|v| self.content.addSubview(v)),
             Row::Buttons { left, right } => {
                 left.iter()
                     .chain(right)
@@ -281,6 +303,10 @@ impl Sheet {
                     }
                     y += rh;
                 }
+                Row::Beside(b) => {
+                    b.place(x, y);
+                    y += rh;
+                }
                 Row::Buttons { left, right } => {
                     let mut at = x;
                     for b in left {
@@ -353,6 +379,7 @@ fn row_size(row: &Row) -> (f64, f64) {
                 + u * sizes.len().saturating_sub(1) as f64;
             (w, sizes.iter().map(|s| s.height).fold(0.0, f64::max))
         }
+        Row::Beside(b) => b.size(),
         Row::Buttons { left, right } => {
             let sizes: Vec<NSSize> = left.iter().chain(right).map(|b| widgets::fit(b)).collect();
             let w = sizes.iter().map(|s| s.width).sum::<f64>() + u * (sizes.len() + 1) as f64;

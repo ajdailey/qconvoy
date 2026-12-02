@@ -36,6 +36,8 @@ pub enum Weight {
     Bold,
     /// The smaller font of About's runtime facts.
     Small,
+    /// About's title: bold, 3 pt over the body.
+    Title,
 }
 
 /// A button icon's side at 100 % zoom, points.
@@ -68,6 +70,7 @@ pub fn font(weight: Weight) -> Retained<NSFont> {
         Weight::Body => NSFont::systemFontOfSize(scaled(BODY)),
         Weight::Bold => NSFont::boldSystemFontOfSize(scaled(BODY)),
         Weight::Small => NSFont::systemFontOfSize(scaled(BODY - 2.0)),
+        Weight::Title => NSFont::boldSystemFontOfSize(scaled(BODY + 3.0)),
     }
 }
 
@@ -111,8 +114,13 @@ fn ns(text: &str) -> Retained<NSString> {
 
 /// A label showing `text`.
 pub fn label(text: &str) -> Retained<NSTextField> {
+    label_in(text, Weight::Body)
+}
+
+/// A label showing `text` in the font of `weight`.
+pub fn label_in(text: &str, weight: Weight) -> Retained<NSTextField> {
     let l = NSTextField::labelWithString(&ns(text), mtm());
-    zoomed(&l, Weight::Body);
+    zoomed(&l, weight);
     l
 }
 
@@ -131,6 +139,14 @@ pub fn field() -> Retained<NSTextField> {
     f.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     zoomed(&f, Weight::Body);
     f
+}
+
+/// The width a field in `field`'s font needs to show `sample` whole.
+pub fn field_width(field: &NSTextField, sample: &str) -> f64 {
+    let probe = NSTextField::new(mtm());
+    probe.setFont(field.font().as_deref());
+    probe.setStringValue(&ns(sample));
+    probe.cell().map_or(0.0, |c| c.cellSize().width)
 }
 
 /// A read-only field: its text can be selected and copied, and Tab reaches
@@ -162,6 +178,8 @@ pub fn button(text: &str, icon: Option<Icon>) -> Retained<NSButton> {
     if let Some(icon) = icon {
         zoomed_icon(&b, icon);
         b.setImagePosition(NSCellImagePosition::ImageLeading);
+        // Keeps the icon beside the text in a button wider than its text.
+        b.setImageHugsTitle(true);
     }
     zoomed(&b, Weight::Body);
     b
@@ -188,10 +206,13 @@ pub fn check(text: &str) -> Retained<NSButton> {
     b
 }
 
-/// A drop-down list.
+/// A drop-down list. Its bezel is the flexible push bezel, as a text
+/// button's, so its text stays centered in a row taller than AppKit's fixed
+/// control height.
 pub fn popup() -> Retained<NSPopUpButton> {
     let p = NSPopUpButton::new(mtm());
     p.setPullsDown(false);
+    p.setBezelStyle(NSBezelStyle::FlexiblePush);
     zoomed(&p, Weight::Body);
     p
 }
