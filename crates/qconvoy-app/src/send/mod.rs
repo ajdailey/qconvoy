@@ -262,6 +262,11 @@ impl<V: SendView> SendController<V> {
             }
             SendMsg::Tested { .. } => {}
             SendMsg::Claimed { seq, id } if self.is_batch(seq) => {
+                if let Some(b) = &mut self.batch
+                    && b.waiting.take().is_some()
+                {
+                    self.batch_status();
+                }
                 self.set_state(id, RowState::Connecting, None);
             }
             SendMsg::Progress { seq, id, progress } if self.is_batch(seq) => {
@@ -280,13 +285,15 @@ impl<V: SendView> SendController<V> {
         self.refresh();
     }
 
-    /// The indicator state: a running batch is Idle once canceled, Up
-    /// while the last delivery progress left a session established and
-    /// Pending otherwise; with no batch, Pending during a test, Failed
+    /// The indicator state: a running batch is Idle once canceled, Failed
+    /// while a delivery that lost its connection waits to retry, Up while
+    /// the last delivery progress left a session established and Pending
+    /// otherwise; with no batch, Pending during a test, Failed
     /// after a connection failure and Idle after any other end.
     pub fn connection(&self) -> Connection {
         match &self.batch {
             Some(b) if b.canceled => Connection::Idle,
+            Some(b) if b.waiting.is_some() => Connection::Failed,
             Some(b) if b.connected => Connection::Up,
             Some(_) => Connection::Pending,
             None => self.last_link,

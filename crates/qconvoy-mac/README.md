@@ -235,6 +235,7 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | `a_busy_worker_shows_busy_with_receive_disabled` | A held update check shows the busy display and the Busy reason on Generate Key; the release ends it and opens the update dialog |
 | `about_opens_with_the_program_icon` | About opens as a sheet with its title and the 48 pt icon; Copy Details fills the pasteboard; Escape closes it |
 | `about_lays_out_the_icon_beside_its_column` | In Receive at 100 % and 150 % and in Send at 100 %: the icon at the content margin, the title top aligned with it, every text and the link at the title's left edge right of the icon, the title bold and 3 pt over the body |
+| `licenses_open_inside_the_task_bound` | Opens Licenses, with the full `THIRD-PARTY.txt`, twice; prints the open time and the longest loop turn after it, each under 100 ms in a release build |
 | `every_command_has_a_handler` | Every keymap command has its item; the frame's commands open their sheet or the status line; Copy reaches the focused field |
 | `the_palette_filters_and_runs_a_command` | Typing in the filter and Enter run Keyboard Shortcuts from the palette |
 | `preferences_run_their_commands` | Preferences holds Receive at Startup, shared with the check box and the menu item, and no theme; Debug Log File is in Help |

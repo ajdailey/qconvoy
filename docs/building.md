@@ -3,8 +3,8 @@
 QConvoy builds with the Rust toolchain that `rust-toolchain.toml` pins,
 installed through `rustup`. `scripts/check.sh` is the gate CI runs: rustfmt,
 TOML, shell and YAML formatting, Clippy with `-D warnings`, the Semgrep project
-rules and their test cases, `cargo deny check`, the toolkit-free dependency
-check (`scripts/check-mvc.sh`) and the tests. Fix formatting with
+rules and their test cases, `cargo deny check`, the `THIRD-PARTY.txt` check,
+the toolkit-free dependency check (`scripts/check-mvc.sh`) and the tests. Fix formatting with
 `cargo fmt --all`, `taplo fmt`, `shfmt -w scripts` and
 `yamlfmt .github/workflows compose.yaml`. CI jobs, signing and releases are in
 [ci.md](ci.md).
@@ -23,15 +23,44 @@ scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/cover
 scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
 ```
 
-`scripts/check.sh` needs `cargo-deny`, `taplo`, `shfmt`, `yamlfmt` and
-`semgrep` on `PATH` and fails when one is missing. `scripts/tools.env` pins
-their versions and those of `cargo-fuzz`, the fuzz nightly, `cargo-llvm-cov`,
-`cargo-cyclonedx` and the cross toolchain. On Linux x86_64,
-`scripts/install-tools.sh DIR` installs the tools into `DIR`, and Semgrep into
+`scripts/check.sh` needs `cargo-deny`, `cargo-about`, `taplo`, `shfmt`,
+`yamlfmt`, `semgrep` and `python3` on `PATH` and fails when one is missing.
+`scripts/tools.env` pins all but `python3`, and `cargo-fuzz`, the fuzz
+nightly, `cargo-llvm-cov`, `cargo-cyclonedx` and the cross toolchain. On Linux
+x86_64, `scripts/install-tools.sh DIR` installs the tools into `DIR`, and Semgrep into
 a Python virtual environment in `DIR/../lib/qconvoy-semgrep`;
 `scripts/install-nightly.sh` installs the nightly. Semgrep runs with metrics
 and the version check off; traced under `strace`, its scan and test runs made
 no network connection.
+
+### Third-party licenses
+
+`THIRD-PARTY.txt` lists each crate compiled into a shipped program, with its
+license, its crates.io source and the programs and platforms it ships in,
+then each distinct license text once; `about::licenses` embeds it under Help >
+Licenses and `package.sh` puts it in every archive. `scripts/third-party.sh`
+writes it from `Cargo.lock`: `cargo tree -e normal,no-proc-macro` per program
+and target in `scripts/third-party-targets` lists the crates, which leaves out
+dev, build and proc-macro dependencies, and `cargo-about`
+(`scripts/about.toml`) reads the license texts from the crate sources with
+`--frozen`, so no text depends on a repository fetch. `scripts/third-party.py`
+formats the result and adds the Rust standard library and, for the Linux CLI,
+the toolchain's musl libc.
+
+A crate whose package carries no license file, as the objc2 crates, gets its
+upstream text committed in `scripts/licenses/` and a `clarify` entry in
+`about.toml` pointing at it; musl's `COPYRIGHT` is there too, and `SOURCES`
+names each file's upstream URL and commit. The musl version is set in `third-party.py`; check it against
+`musl-toolchain.sh` in rust-lang/rust when `rust-toolchain.toml` changes. The
+Windows programs link the static C runtime under Microsoft's redistribution
+terms and get no entry (assumed, not reviewed by counsel).
+
+The gate runs `scripts/third-party.sh --check`. It fails with
+`THIRD-PARTY.txt does not match Cargo.lock; run scripts/third-party.sh and
+commit the result` when the output differs, as after a dependency or toolchain
+change, and with `the MIT License text for <crates> holds the template
+placeholder <year>; ...` when cargo-about falls back to an SPDX template, as
+for a new crate packaged without its license file.
 
 A fuzz input that crashed a target is kept in `fuzz/regressions/<target>/` and
 replayed by `cargo test`.
@@ -182,7 +211,8 @@ archive to `dist/`:
 | `aarch64-apple-darwin` | `macos-15` | `qconvoy-<version>-macos-aarch64-portable.zip` |
 
 Each holds `qconvoy/` with the CLI binary, `portable.txt` (CRLF on Windows),
-`LICENSE` and `NOTICE`; `portable.txt` puts the binary in portable mode.
+`LICENSE`, `NOTICE` and `THIRD-PARTY.txt`; `portable.txt` puts the binary in
+portable mode.
 
 A Windows target also builds `qconvoy-send.exe` and `qconvoy-receive.exe` into
 `dist-preview/windows-<arch>/`, which the `package` job uploads as the

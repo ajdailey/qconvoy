@@ -1,0 +1,266 @@
+# cargo-about configuration for scripts/third-party.sh, which passes the
+# targets from scripts/third-party-targets and replaces @LICENSES@ with the
+# absolute path of scripts/licenses. Where a crate offers a choice, the first
+# license in this list that it offers is the one shipped.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }
+
+# Without this, cargo-about reads the ISC header of every ring source file as
+# a separate license text.
+[ring.clarify]
+license = "Apache-2.0 AND ISC"
+
+[[ring.clarify.files]]
+path = "LICENSE-other-bits"
+license = "ISC"
+checksum = "f025ccfb7dfb6bdfedc75ca0f67acc69e6fb4998143d834f7c2f38a29989680f"
+
+[[ring.clarify.files]]
+path = "LICENSE-BoringSSL"
+license = "Apache-2.0"
+checksum = "005fc765ddc5115da796cca915baa9557abae13ff35e0a47c47affc56f6c414d"
+
+[[ring.clarify.files]]
+path = "src/polyfill/once_cell/LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+
+# The windows-rs crates name their MIT file license-mit, which cargo-about
+# does not read; without these it ships the MIT template with no copyright line.
+[windows.clarify]
+license = "MIT"
+
+[[windows.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-collections.clarify]
+license = "MIT"
+
+[[windows-collections.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-core.clarify]
+license = "MIT"
+
+[[windows-core.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-future.clarify]
+license = "MIT"
+
+[[windows-future.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-implement.clarify]
+license = "MIT"
+
+[[windows-implement.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-interface.clarify]
+license = "MIT"
+
+[[windows-interface.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-link.clarify]
+license = "MIT"
+
+[[windows-link.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-numerics.clarify]
+license = "MIT"
+
+[[windows-numerics.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-result.clarify]
+license = "MIT"
+
+[[windows-result.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-strings.clarify]
+license = "MIT"
+
+[[windows-strings.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-sys.clarify]
+license = "MIT"
+
+[[windows-sys.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-targets.clarify]
+license = "MIT"
+
+[[windows-targets.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-threading.clarify]
+license = "MIT"
+
+[[windows-threading.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows_aarch64_msvc.clarify]
+license = "MIT"
+
+[[windows_aarch64_msvc.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows_x86_64_gnu.clarify]
+license = "MIT"
+
+[[windows_x86_64_gnu.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows_x86_64_msvc.clarify]
+license = "MIT"
+
+[[windows_x86_64_msvc.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+# The objc2 crates ship no license file. Their text is the repository's
+# LICENSE.md, committed in scripts/licenses with its source in SOURCES.
+
+[block2.clarify]
+license = "MIT"
+
+[[block2.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[dispatch2.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[dispatch2.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2.clarify]
+license = "MIT"
+
+[[objc2.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-app-kit.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[objc2-app-kit.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-cloud-kit.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[objc2-cloud-kit.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-core-data.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[objc2-core-data.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-core-foundation.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[objc2-core-foundation.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-core-graphics.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[objc2-core-graphics.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-core-image.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[objc2-core-image.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-core-text.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[objc2-core-text.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-core-video.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[objc2-core-video.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-encode.clarify]
+license = "MIT"
+
+[[objc2-encode.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-foundation.clarify]
+license = "MIT"
+
+[[objc2-foundation.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"
+
+[objc2-quartz-core.clarify]
+license = "Zlib OR Apache-2.0 OR MIT"
+
+[[objc2-quartz-core.clarify.files]]
+path = '@LICENSES@/objc2-LICENSE'
+license = "MIT"
+checksum = "751579421aecb90418d3b672b65f1163dd64a67cd0625f12c4a41cb64d90cf8c"

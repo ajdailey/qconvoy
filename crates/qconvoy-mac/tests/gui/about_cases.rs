@@ -1,11 +1,12 @@
-//! About against `layout.md` "About (both programs)".
+//! About against `layout.md` "About (both programs)", and the Licenses
+//! open.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use objc2_app_kit::{NSFontDescriptorSymbolicTraits, NSImageView, NSTextField, NSWindow};
-use qconvoy_app::about::PROJECT_URL;
+use qconvoy_app::about::{self, PROJECT_URL};
 use qconvoy_app::catalog;
-use qconvoy_app::keymap::CommandId;
+use qconvoy_app::keymap::{self, CommandId};
 use qconvoy_mac::widgets::{self, BODY, frame};
 
 use super::harness::*;
@@ -104,4 +105,25 @@ pub fn about_lays_out_the_icon_beside_its_column() {
     drop(f);
     let f = send_fixture("send-about-layout");
     open(&*f.app.frame.run, &f.app.frame.window, "Send 100 %");
+}
+
+/// The open and the run loop turns after it, with the full third-party
+/// text; the bound is asserted in a release build.
+pub fn licenses_open_inside_the_task_bound() {
+    let f = fixture("licenses");
+    let window = &f.app.frame.window;
+    let title = keymap::display(catalog::LICENSES);
+    for run in ["first", "second"] {
+        let t = Instant::now();
+        let _sheet = qconvoy_mac::dialogs::text_window(window, &title, &about::licenses());
+        let open = t.elapsed();
+        let turn = slowest_turn(Duration::from_millis(400));
+        assert!(sheet(window).is_some(), "{run}: Licenses opens");
+        println!("gui: {run} Licenses open {open:?}, longest turn after it {turn:?}");
+        if !cfg!(debug_assertions) {
+            let took = open.max(turn);
+            assert!(took < TASK_BOUND, "Licenses took {took:?}");
+        }
+        end_sheets(window);
+    }
 }

@@ -52,6 +52,9 @@ pub(crate) struct Batch {
     pub live: usize,
     /// The last progress of a delivery left its session established.
     pub connected: bool,
+    /// The row and note of a delivery that lost its connection and waits to
+    /// retry; cleared when an attempt starts or that row is canceled.
+    pub waiting: Option<(RowId, String)>,
     /// A delivery connected or landed.
     pub ever_connected: bool,
     /// A row failed or ended with its outcome unknown.
@@ -107,6 +110,7 @@ impl Batch {
             seq,
             live: 0,
             connected: false,
+            waiting: None,
             ever_connected: false,
             failed: false,
             canceled: false,

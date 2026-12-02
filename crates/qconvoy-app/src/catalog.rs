@@ -206,6 +206,12 @@ pub fn batch_running(c: &Counts) -> String {
     )
 }
 
+/// The status line while a delivery waits to retry after its connection
+/// failed: `why` is the row note, the error and the wait.
+pub fn send_retry_wait(why: &str) -> String {
+    format!("Connection failed: {why}")
+}
+
 /// The status line when a batch ends.
 pub fn batch_done(c: &Counts) -> String {
     format!(

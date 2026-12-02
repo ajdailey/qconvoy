@@ -307,6 +307,20 @@ fn content_changed_before_a_resume_is_hash_mismatch_then_restarts() {
         reasons.iter().any(|r| r.contains("HASH_MISMATCH")),
         "{reasons:?}"
     );
+    // Each wait ends with RetryStarted before the next attempt reports.
+    let events = events.0.lock().unwrap();
+    for (i, e) in events.iter().enumerate() {
+        if matches!(e, SendEvent::Retrying { .. }) {
+            assert!(
+                matches!(
+                    events.get(i + 1),
+                    Some(SendEvent::RetryStarted { index: 0 })
+                ),
+                "{events:?}"
+            );
+        }
+    }
+    drop(events);
     rx.stop();
 }
 

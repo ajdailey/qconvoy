@@ -1,5 +1,6 @@
 //! Linux, and the Unix operations macOS shares.
 
+use std::ffi::OsString;
 use std::fs::{DirBuilder, File, Metadata, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -56,11 +57,10 @@ impl super::Platform for Unix {
     }
 
     fn user_settings_dir(&self) -> Option<PathBuf> {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(base.join("qconvoy"))
+        config_dir(
+            std::env::var_os("XDG_CONFIG_HOME"),
+            std::env::var_os("HOME"),
+        )
     }
 
     fn same_file(&self, a: &Metadata, b: &Metadata) -> Option<bool> {
@@ -74,5 +74,38 @@ impl super::Platform for Unix {
                 | io::ErrorKind::NotADirectory
                 | io::ErrorKind::PermissionDenied
         )
+    }
+}
+
+/// `qconvoy` under `XDG_CONFIG_HOME`, or under `HOME/.config` when that is
+/// unset, empty or relative, as the XDG Base Directory specification requires.
+fn config_dir(xdg: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    let base = xdg
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| home.map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("qconvoy"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_relative_or_empty_xdg_config_home_falls_back_to_home() {
+        let home = Some(OsString::from("/home/u"));
+        let fallback = Some(PathBuf::from("/home/u/.config/qconvoy"));
+        assert_eq!(
+            config_dir(Some("/xdg".into()), home.clone()),
+            Some(PathBuf::from("/xdg/qconvoy"))
+        );
+        for xdg in [None, Some(""), Some("conf"), Some("./conf")] {
+            assert_eq!(
+                config_dir(xdg.map(OsString::from), home.clone()),
+                fallback,
+                "{xdg:?}"
+            );
+        }
+        assert_eq!(config_dir(Some("conf".into()), None), None);
     }
 }

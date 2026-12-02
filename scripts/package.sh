@@ -2,9 +2,10 @@
 # Builds the qconvoy CLI for TARGET in release mode and writes its portable
 # archive to dist/: qconvoy-<version>-<os>-<arch>-portable.tar.gz for Linux,
 # .zip for Windows and macOS, holding qconvoy/ with the binary, portable.txt,
-# LICENSE and NOTICE; <version> from scripts/version.sh. Linux x86_64 builds
-# the Linux and Windows targets, aarch64 musl and Windows through the cross
-# toolchain in QCONVOY_CROSS (scripts/install-cross.sh); macOS builds on macOS.
+# LICENSE, NOTICE and THIRD-PARTY.txt; <version> from scripts/version.sh.
+# Linux x86_64 builds the Linux and Windows targets, aarch64 musl and Windows
+# through the cross toolchain in QCONVOY_CROSS (scripts/install-cross.sh);
+# macOS builds on macOS.
 # A Windows target also builds the desktop programs into
 # dist-preview/<os>-<arch>/, unsigned and outside every archive, for manual
 # checks until packaging ships them.
@@ -110,7 +111,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/qconvoy"
 install -m 755 "$target_dir/$triple/release/$bin" "$stage/qconvoy/$bin"
-install -m 644 LICENSE NOTICE "$stage/qconvoy/"
+install -m 644 LICENSE NOTICE THIRD-PARTY.txt "$stage/qconvoy/"
 text='While this file is here, QConvoy keeps its settings, logs and outbox in this folder.'
 if [[ "$triple" == *-windows-* ]]; then
     printf '%s\r\n' "$text" >"$stage/qconvoy/portable.txt"

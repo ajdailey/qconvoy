@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The gate CI runs: format, lints, Semgrep rules, dependency policy,
-# toolkit-free core, tests (the GTK display tests under Xvfb).
+# THIRD-PARTY.txt against Cargo.lock, toolkit-free core, tests (the GTK
+# display tests under Xvfb).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -11,7 +12,7 @@ fail() {
 }
 
 # A missing tool fails the gate rather than skipping its check.
-for tool in taplo shfmt yamlfmt semgrep; do
+for tool in taplo shfmt yamlfmt semgrep cargo-about python3; do
     command -v "$tool" >/dev/null \
         || fail "$tool not found; install the pinned tools with scripts/install-tools.sh DIR"
 done
@@ -39,5 +40,6 @@ tested=$(cd .semgrep && semgrep --test --metrics=off --quiet . 2>&1) \
 semgrep scan --metrics=off --config .semgrep --error --quiet crates fuzz \
     || fail "Semgrep project rules found a violation"
 cargo deny check
+scripts/third-party.sh --check
 scripts/check-mvc.sh
 scripts/test.sh

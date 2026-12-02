@@ -353,6 +353,9 @@ pub struct FakeEngine {
     pub sends: bool,
     /// After connecting, the delivery reports a retry on the open session.
     pub retries_connected: bool,
+    /// Without `connects`: once released, the delivery starts its retry,
+    /// connects and reports bytes sent.
+    pub reconnects: bool,
 }
 
 impl FakeEngine {
@@ -369,6 +372,7 @@ impl FakeEngine {
             connects: true,
             sends: true,
             retries_connected: false,
+            reconnects: false,
         })
     }
 
@@ -407,9 +411,14 @@ impl SendEngine for FakeEngine {
             }
         } else {
             progress(Progress::Retrying {
-                why: "connection refused".into(),
+                why: "connection refused; retry in 1s".into(),
                 connected: false,
             });
+            if self.reconnects && self.wait(workers.token()) {
+                progress(Progress::RetryStarted);
+                progress(Progress::Connected);
+                progress(Progress::Done(0));
+            }
         }
         if self.retries_connected {
             progress(Progress::Retrying {

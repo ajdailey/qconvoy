@@ -7,7 +7,9 @@ use gtk4::gdk;
 use qconvoy_app::keymap::Program;
 
 use super::harness::TempDir;
-use super::{cap_cases, focus_cases, indicator_cases, layout_cases, receive_cases, send_cases};
+use super::{
+    about_cases, cap_cases, focus_cases, indicator_cases, layout_cases, receive_cases, send_cases,
+};
 
 pub fn main() -> ExitCode {
     let display = std::env::var_os("DISPLAY").filter(|v| !v.is_empty());
@@ -29,7 +31,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 29] = [
+    let cases: [(&str, fn()); 30] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -66,6 +68,10 @@ pub fn main() -> ExitCode {
         (
             "about_opens_with_the_program_icon",
             send_cases::about_opens_with_the_program_icon,
+        ),
+        (
+            "licenses_open_inside_the_task_bound",
+            about_cases::licenses_open_inside_the_task_bound,
         ),
         (
             "row_drag_moves_rows_through_the_controller",

@@ -357,6 +357,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | Case | Checks |
 |---|---|
 | `about_opens_inside_the_task_bound` | Runs first, twice: renders the program icon, opens a dialog with a link, memo and button, and opens About, printing the time of each |
+| `licenses_open_inside_the_task_bound` | Opens Licenses, with the full `THIRD-PARTY.txt`, twice; prints the open time and the longest loop turn after it, each under 100 ms in a release build |
 | `no_button_mnemonic_matches_a_menu_bar_mnemonic` | In both programs no button or check box has the mnemonic of File, Edit, View or Help, which Alt and the letter would otherwise press, or of another button; `every_window_and_dialog_keeps_the_layout_rules` checks the same among each dialog's buttons |
 | `menus_and_accelerators_cover_the_keymap` | Every keymap command has its menu item, text and id; every window-scope key is one accelerator, clipboard and table keys are not; table keys resolve to their commands; mnemonics are unique per menu |
 | `icons_render_on_menus_and_buttons` | Every menu item has a bitmap; a UI icon and the program icon render with ink |

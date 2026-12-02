@@ -4,7 +4,7 @@
 //!
 //! | Mode | Chosen when | Directory |
 //! |---|---|---|
-//! | [`Mode::Explicit`] | `--settings <dir>` is given | that directory |
+//! | [`Mode::Explicit`] | `--settings <dir>` is given | that directory, a relative one against the working directory |
 //! | [`Mode::Portable`] | the binary's directory holds `portable.txt` or `qconvoy.toml` | the binary's directory |
 //! | [`Mode::PerUser`] | otherwise | the per-user directory of the platform |
 //!
@@ -45,11 +45,16 @@ pub struct Settings {
 }
 
 /// Resolves the settings directory from `--settings` and the binary's
-/// directory. `None` when per-user mode applies and the platform's
-/// environment names no home directory.
+/// directory; a relative `--settings` resolves against the working
+/// directory now, and stays relative only when that cannot be read. `None`
+/// when per-user mode applies and the platform's environment names no home
+/// directory.
 pub fn resolve(explicit: Option<&Path>, install_dir: &Path) -> Option<Settings> {
     let (mode, dir) = if let Some(dir) = explicit {
-        (Mode::Explicit, absolute_under(install_dir, dir))
+        (
+            Mode::Explicit,
+            std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf()),
+        )
     } else if install_dir.join(PORTABLE_MARKER).is_file() || install_dir.join(CONFIG_FILE).is_file()
     {
         (Mode::Portable, install_dir.to_path_buf())
@@ -171,6 +176,15 @@ mod tests {
         let other = dir.path().join("elsewhere");
         let s = resolve(Some(&other), &install).unwrap();
         assert_eq!((s.mode, s.dir), (Mode::Explicit, other));
+    }
+
+    #[test]
+    fn a_relative_settings_folder_is_under_the_working_directory() {
+        let dir = TempDir::new("set");
+        let install = dir.path().join("app");
+        let s = resolve(Some(Path::new("conf")), &install).unwrap();
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!((s.mode, s.dir), (Mode::Explicit, cwd.join("conf")));
     }
 
     #[test]

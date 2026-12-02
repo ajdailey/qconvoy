@@ -254,9 +254,13 @@ pub fn manage_profiles_renders_its_buttons_from_the_controller() {
     (f.app.frame.run)(CommandId::ManageProfiles);
     let s = sheet(&f.app.frame.window).expect("Manage Profiles");
     assert_eq!(sheet_title(&s), catalog::MANAGE_TITLE);
-    pump(Duration::from_millis(50));
-    // No profile: Rename has no row, Import has room.
-    assert!(!button(&s, catalog::MANAGE_RENAME).isEnabled());
+    // No profile: Rename has no row, Import has room. The sheet renders the
+    // controller's states from a later run-loop turn.
+    assert!(pump_until(Duration::from_secs(2), || !button(
+        &s,
+        catalog::MANAGE_RENAME
+    )
+    .isEnabled()));
     assert!(button(&s, catalog::MANAGE_IMPORT).isEnabled());
     // Save As over the sheet's owner adds a row and enables Rename.
     f.app.frame.shell.with("test-save", |c| {

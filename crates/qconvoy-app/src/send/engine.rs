@@ -40,6 +40,9 @@ pub enum Progress {
         /// True when the session stays established for the next attempt.
         connected: bool,
     },
+    /// The wait after [`Progress::Retrying`] ended and the next attempt
+    /// starts.
+    RetryStarted,
 }
 
 /// Receives [`Progress`] on the delivery's threads.
@@ -84,6 +87,7 @@ impl SendEngine for CoreSend {
                     connected,
                 });
             }
+            SendEvent::RetryStarted { .. } => progress(Progress::RetryStarted),
             SendEvent::Finished { .. } => {}
         });
         match sender::send(

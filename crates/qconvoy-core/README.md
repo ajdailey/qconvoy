@@ -244,9 +244,9 @@ already synced.
 
 | Mode | Chosen when | Directory |
 |---|---|---|
-| `Explicit` | `--settings <dir>` is given | that directory |
+| `Explicit` | `--settings <dir>` is given | that directory, a relative one against the working directory at startup |
 | `Portable` | the binary's directory holds `portable.txt` or `qconvoy.toml` | the binary's directory |
-| `PerUser` | otherwise | Linux `$XDG_CONFIG_HOME/qconvoy` or `~/.config/qconvoy`; macOS `~/Library/Application Support/QConvoy`; Windows `%APPDATA%\QConvoy` |
+| `PerUser` | otherwise | Linux `$XDG_CONFIG_HOME/qconvoy`, or `~/.config/qconvoy` when that is unset, empty or relative; macOS `~/Library/Application Support/QConvoy`; Windows `%APPDATA%\QConvoy` |
 
 A portable copy reads and writes nothing per user. `Settings::base` is the
 settings directory in explicit mode and the binary's directory otherwise.

@@ -94,8 +94,19 @@ impl<V: SendView> SendController<V> {
             b.connected = match &progress {
                 Progress::Connected | Progress::Done(_) => true,
                 Progress::Retrying { connected, .. } => *connected,
+                Progress::RetryStarted => b.connected,
             };
             b.ever_connected |= b.connected;
+            b.waiting = match &progress {
+                Progress::Retrying {
+                    why,
+                    connected: false,
+                } => Some((id, why.clone())),
+                _ => None,
+            };
+        }
+        if matches!(progress, Progress::Retrying { .. } | Progress::RetryStarted) {
+            self.batch_status();
         }
         let Some((_, row)) = self.table.get_mut(id) else {
             return;
@@ -115,6 +126,7 @@ impl<V: SendView> SendController<V> {
                 row.state = RowState::Connecting;
                 row.note = Some(why);
             }
+            Progress::RetryStarted => {}
         }
         self.render_row(id);
     }
@@ -130,6 +142,11 @@ impl<V: SendView> SendController<V> {
                 ItemOutcome::Landed { .. } => b.ever_connected = true,
                 ItemOutcome::Failed(_) | ItemOutcome::Unknown(_) => b.failed = true,
                 ItemOutcome::Canceled => {}
+            }
+            if matches!(outcome, ItemOutcome::Canceled)
+                && b.waiting.as_ref().is_some_and(|(w, _)| *w == id)
+            {
+                b.waiting = None;
             }
         }
         let (state, announce) = match outcome {
@@ -201,11 +218,17 @@ impl<V: SendView> SendController<V> {
             .for_each(|id| self.set_state(id, RowState::Queued, None));
     }
 
+    /// The status line while a batch runs: the last connection error while
+    /// a delivery waits to retry, else the counts.
     pub(super) fn batch_status(&mut self) {
-        if self.batch.is_some() {
-            let text = catalog::batch_running(&self.counts());
-            self.base.set_status(&mut self.view, text);
-        }
+        let text = match &self.batch {
+            Some(b) => match &b.waiting {
+                Some((_, why)) => catalog::send_retry_wait(why),
+                None => catalog::batch_running(&self.counts()),
+            },
+            None => return,
+        };
+        self.base.set_status(&mut self.view, text);
     }
 
     pub(super) fn counts(&self) -> catalog::Counts {

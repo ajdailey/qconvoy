@@ -23,7 +23,7 @@ pub fn main() -> ExitCode {
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 36] = [
+    let cases: [(&str, fn()); 37] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
@@ -52,6 +52,10 @@ pub fn main() -> ExitCode {
         (
             "about_lays_out_the_icon_beside_its_column",
             about_cases::about_lays_out_the_icon_beside_its_column,
+        ),
+        (
+            "licenses_open_inside_the_task_bound",
+            about_cases::licenses_open_inside_the_task_bound,
         ),
         (
             "every_command_has_a_handler",

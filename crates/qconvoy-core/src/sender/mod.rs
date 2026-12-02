@@ -112,6 +112,12 @@ pub enum SendEvent {
         /// True when the session is still established for the next attempt.
         connected: bool,
     },
+    /// The wait after [`SendEvent::Retrying`] ended and the next attempt
+    /// starts.
+    RetryStarted {
+        /// Item index.
+        index: usize,
+    },
     /// The item has its final outcome.
     Finished {
         /// Item index.
@@ -279,6 +285,7 @@ fn deliver(
             };
         }
         wait = wait.saturating_mul(2).min(MAX_BACKOFF);
+        (shared.on_event)(SendEvent::RetryStarted { index });
     }
 }
 

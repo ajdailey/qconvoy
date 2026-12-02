@@ -1,10 +1,11 @@
-//! The About open, timed by part. Runs first, so the parts that pay a
-//! one-time cost in the process pay it here.
+//! The About open, timed by part, and the Licenses open. Runs first, so the
+//! parts that pay a one-time cost in the process pay it here.
 
 use std::time::{Duration, Instant};
 
-use qconvoy_app::about::About;
-use qconvoy_app::keymap::Program;
+use qconvoy_app::about::{self, About};
+use qconvoy_app::catalog;
+use qconvoy_app::keymap::{self, Program};
 use qconvoy_core::settings::{Mode, Settings};
 use qconvoy_win::form::Dialog;
 use qconvoy_win::icons;
@@ -12,10 +13,16 @@ use qconvoy_win::sys::controls::Kind;
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 1] = [(
-    "about_opens_inside_the_task_bound",
-    about_opens_inside_the_task_bound,
-)];
+pub const CASES: [(&str, fn()); 2] = [
+    (
+        "about_opens_inside_the_task_bound",
+        about_opens_inside_the_task_bound,
+    ),
+    (
+        "licenses_open_inside_the_task_bound",
+        licenses_open_inside_the_task_bound,
+    ),
+];
 
 fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
     let t = Instant::now();
@@ -67,5 +74,40 @@ fn about_opens_inside_the_task_bound() {
         pump(Duration::from_millis(20));
         let s: Vec<String> = stalls().into_iter().skip(before).collect();
         println!("  {run}: UI tasks past the bound: {s:#?}");
+    }
+}
+
+/// The longest single loop pump over `d`.
+fn slowest_turn(d: Duration) -> Duration {
+    let start = Instant::now();
+    let mut slowest = Duration::ZERO;
+    while start.elapsed() < d {
+        let t = Instant::now();
+        qconvoy_win::sys::window::pump(qconvoy_win::sys::Hwnd::NONE, None);
+        slowest = slowest.max(t.elapsed());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    slowest
+}
+
+/// The open and the loop turns after it, with the full third-party text; the
+/// bound is asserted in a release build.
+fn licenses_open_inside_the_task_bound() {
+    let f = fixture("licenses");
+    let frame = &f.app.frame;
+    let title = keymap::display(catalog::LICENSES);
+    for run in ["first", "second"] {
+        let t = Instant::now();
+        let w =
+            qconvoy_win::dialogs::open_text(frame.window, frame.look(), &title, &about::licenses());
+        let open = t.elapsed();
+        let turn = slowest_turn(Duration::from_millis(400));
+        println!("  {run}: Licenses open {open:?}, longest turn after it {turn:?}");
+        if !cfg!(debug_assertions) {
+            let took = open.max(turn);
+            assert!(took < Duration::from_millis(100), "Licenses took {took:?}");
+        }
+        w.close();
+        pump(Duration::from_millis(20));
     }
 }

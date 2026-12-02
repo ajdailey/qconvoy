@@ -186,11 +186,13 @@ Narrator speaks the focus move a command makes and not the state.
 | State | Dot | Send | Receive |
 |---|---|---|---|
 | `Idle` | grey | no test or batch running, and the last one did not fail to connect | stopped or stopping |
-| `Pending` | amber | Test Connection running; a batch whose last delivery progress was a retry without a session, or none yet | starting |
+| `Pending` | amber | Test Connection running; a batch delivery connecting, before its first connect or once a retry starts | starting |
 | `Up` | green | a batch delivery connected, sending, or waiting on a retry with its session still established | listening |
-| `Failed` | red | the last test failed, or a batch ended with a failed row and never connected | the last start failed (port in use, unusable folder) |
+| `Failed` | red | the last test failed; a batch delivery lost its connection and waits to retry; a batch ended with a failed row and never connected | the last start failed (port in use, unusable folder) |
 
-A batch that connected ends `Idle` even when rows failed; the status line
+While a delivery waits to retry without a session, the status line shows
+its error and wait (`catalog::send_retry_wait`) in place of the counts. A
+batch that connected ends `Idle` even when rows failed; the status line
 carries the counts. `Connection::rgb` gives each dot color for
 Light and Dark, at least 3:1 against both frontends' window backgrounds
 (unit test). The word, accessible name and tooltip come from

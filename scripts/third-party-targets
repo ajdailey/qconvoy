@@ -1,0 +1,14 @@
+# Each shipped program's package and the targets it ships for, in platform
+# order; read by scripts/third-party.sh and scripts/third-party.py.
+qconvoy-cli x86_64-unknown-linux-musl
+qconvoy-cli aarch64-unknown-linux-musl
+qconvoy-cli x86_64-pc-windows-msvc
+qconvoy-cli aarch64-pc-windows-msvc
+qconvoy-cli x86_64-apple-darwin
+qconvoy-cli aarch64-apple-darwin
+qconvoy-gui x86_64-unknown-linux-gnu
+qconvoy-gui aarch64-unknown-linux-gnu
+qconvoy-gui x86_64-pc-windows-msvc
+qconvoy-gui aarch64-pc-windows-msvc
+qconvoy-gui x86_64-apple-darwin
+qconvoy-gui aarch64-apple-darwin

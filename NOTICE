@@ -3,6 +3,9 @@ Copyright 2026 Adam Dailey
 
 This product is licensed under the Apache License, Version 2.0 (LICENSE).
 
+THIRD-PARTY.txt lists the third-party crates, the Rust standard library and
+musl libc compiled into each QConvoy program, with their license texts.
+
 crates/qconvoy-proto/tests/data/cacophony_xxpsk3.json is one test vector from
 cacophony (https://github.com/haskell-cryptography/cacophony,
 vectors/cacophony.txt at commit 8ee9d41e34a1a596cfa3ab12aa4069ff87dc1247),

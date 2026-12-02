@@ -1,5 +1,5 @@
 //! Controller tests of the Send connection indicator: Test Connection, a
-//! batch and Cancel, each transition with its announce flag.
+//! batch, a retry wait and Cancel, each transition with its announce flag.
 
 use std::sync::Arc;
 
@@ -152,4 +152,42 @@ fn a_row_that_fails_after_connecting_and_before_sending_ends_idle() {
     r.engine.release();
     r.until(|c| c.batch.is_none());
     assert_eq!(shown(&r, from), [(Pending, true), (Up, true), (Idle, true)]);
+}
+
+#[test]
+fn a_failed_connect_is_failed_with_its_error_until_the_retry_starts() {
+    let mut r = rig_with(|e| {
+        e.connects = false;
+        e.reconnects = true;
+    });
+    r.add(&["a"]);
+    let from = r.c.view().rec.connection.len();
+    r.c.command(CommandId::Send);
+    // Fail, then the wait: the engine holds after reporting the retry.
+    r.until(|c| c.connection() == Failed);
+    r.settle();
+    assert_eq!(r.c.connection(), Failed);
+    assert_eq!(
+        r.c.view().rec.status,
+        "Connection failed: connection refused; retry in 1s"
+    );
+    assert!(r.c.batch.is_some(), "the batch still runs");
+    // The retry starts, connects and lands.
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    assert_eq!(
+        shown(&r, from),
+        [
+            (Pending, true),
+            (Failed, true),
+            (Pending, true),
+            (Up, true),
+            (Idle, true)
+        ]
+    );
+    assert!(
+        r.c.view().rec.status.contains("1 landed"),
+        "{}",
+        r.c.view().rec.status
+    );
 }

@@ -8,10 +8,12 @@
 *.rs text diff=rust
 *.md text diff=markdown
 
-# Golden vectors, fixtures and fuzz inputs are byte-exact.
+# Golden vectors, fixtures, fuzz inputs and upstream license texts are
+# byte-exact.
 **/tests/data/** -text
 /vectors/** -text
 /fuzz/regressions/** -text
+/scripts/licenses/** -text
 
 # Binaries.
 *.png   binary

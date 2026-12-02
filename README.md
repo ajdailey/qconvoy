@@ -159,9 +159,9 @@ The settings directory holds `qconvoy.toml`, `logs/` and the sender's
 
 | Chosen when | Directory |
 |---|---|
-| `--settings <dir>` is given | that directory |
+| `--settings <dir>` is given | that directory, a relative one against the working directory |
 | the binary's directory holds `portable.txt` or `qconvoy.toml` | the binary's directory (portable mode) |
-| otherwise | Linux `~/.config/qconvoy`, macOS `~/Library/Application Support/QConvoy`, Windows `%APPDATA%\QConvoy` |
+| otherwise | Linux `$XDG_CONFIG_HOME/qconvoy`, or `~/.config/qconvoy` when that is unset or relative; macOS `~/Library/Application Support/QConvoy`; Windows `%APPDATA%\QConvoy` |
 
 `--config <file>` names another configuration file. Its `[send]`, `[receive]`
 and `[log]` keys match the long options; a relative path in it resolves
@@ -201,7 +201,7 @@ what GTK still writes outside.
 | `.semgrep/` | Semgrep project rules, each with its test cases |
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
 | `packaging/` | The systemd unit |
-| `scripts/` | The build gate, the pinned tool versions, coverage, packaging, the container build and the GTK input harness (`gui-check/`) |
+| `scripts/` | The build gate, the pinned tool versions, `THIRD-PARTY.txt` generation, coverage, packaging, the container build and the GTK input harness (`gui-check/`) |
 | `.github/` | The CI and CodeQL workflows, their scripts and the CodeQL configuration |
 | `docs/` | `building.md`, `ci.md` |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |
@@ -215,4 +215,5 @@ what GTK still writes outside.
 | `docs/building.md` | Build commands, GUI tests, coverage, archives, container build |
 | `docs/ci.md` | CI jobs, signing, releases, code scanning, dependency checks |
 | `scripts/gui-check/README.md` | The GTK input harness |
-| `LICENSE`, `NOTICE` | The Apache License 2.0 and third-party notices |
+| `LICENSE` | The Apache License 2.0 |
+| `NOTICE`, `THIRD-PARTY.txt` | Licenses of shipped components |

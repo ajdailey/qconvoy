@@ -53,7 +53,9 @@ fn on_event(paths: Arc<Vec<PathBuf>>) -> OnEvent {
                 info!("{}: retrying in {wait:?}: {reason}", escape::path(p));
             }
         }
-        SendEvent::Connected { .. } | SendEvent::Progress { .. } => {}
+        SendEvent::Connected { .. }
+        | SendEvent::Progress { .. }
+        | SendEvent::RetryStarted { .. } => {}
     })
 }
 

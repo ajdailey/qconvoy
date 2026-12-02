@@ -17,6 +17,7 @@ pub const ISSUES_URL: &str = "https://github.com/ajdailey/qconvoy/issues";
 
 const LICENSE: &str = include_str!("../../../LICENSE");
 const NOTICE: &str = include_str!("../../../NOTICE");
+const THIRD_PARTY: &str = include_str!("../../../THIRD-PARTY.txt");
 
 /// Facts the frontend reads from its toolkit and the operating system.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -109,13 +110,18 @@ impl About {
     }
 }
 
-/// The Licenses text: `LICENSE` and `NOTICE`, each under a heading.
+/// The Licenses text: `LICENSE`, `NOTICE` and `THIRD-PARTY.txt`, each under
+/// a heading.
 pub fn licenses() -> String {
-    [("LICENSE", LICENSE), ("NOTICE", NOTICE)]
-        .iter()
-        .map(|(name, text)| format!("{}\n\n{text}", catalog::licenses_heading(name)))
-        .collect::<Vec<_>>()
-        .join("\n\n")
+    [
+        ("LICENSE", LICENSE),
+        ("NOTICE", NOTICE),
+        ("THIRD-PARTY.txt", THIRD_PARTY),
+    ]
+    .iter()
+    .map(|(name, text)| format!("{}\n\n{text}", catalog::licenses_heading(name)))
+    .collect::<Vec<_>>()
+    .join("\n\n")
 }
 
 #[cfg(test)]
@@ -141,5 +147,14 @@ mod tests {
         assert!(!details.contains("qconvoy-key-v1"));
         let text = licenses();
         assert!(text.contains("Apache License") && text.contains("Copyright 2026 Adam Dailey"));
+        let order = [
+            "==== LICENSE ====",
+            "==== NOTICE ====",
+            "==== THIRD-PARTY.txt ====",
+        ]
+        .map(|h| text.find(h));
+        assert!(order.iter().all(Option::is_some), "{order:?}");
+        assert!(order.is_sorted(), "{order:?}");
+        assert!(text.contains("Third-party software in QConvoy distributions"));
     }
 }
