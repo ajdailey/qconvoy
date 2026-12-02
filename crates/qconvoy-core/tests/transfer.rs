@@ -211,6 +211,7 @@ fn a_file_replaced_after_it_was_chosen_fails_and_sends_nothing() {
 #[test]
 fn a_cut_connection_resumes_from_the_confirmed_chunk() {
     let _watchdog = watchdog("a_cut_connection_resumes_from_the_confirmed_chunk");
+    log_to_stderr();
     let dir = TempDir::new("resume");
     let rx = start_receiver(dir.path(), psk());
     let src = dir.path().join("big.bin");
@@ -224,8 +225,13 @@ fn a_cut_connection_resumes_from_the_confirmed_chunk() {
         &events,
     );
     assert_eq!(landed_name(&outcomes[0]), "big.bin");
-    assert_eq!(hash_of(&src), hash_of(&rx.landing.join("big.bin")));
     let resumed = events.resumed();
+    eprintln!(
+        "resumed at {:?}; outcome {:?}",
+        resumed.first(),
+        outcomes[0]
+    );
+    assert_same_file(&src, &rx.landing.join("big.bin"));
     assert!(!resumed.is_empty(), "no resume");
     assert_eq!(resumed[0] % SYNC_BYTES, 0);
     rx.stop();

@@ -7,13 +7,16 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::Path;
 
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::limits::{CHUNK_SIZE, SYNC_INTERVAL_CHUNKS, chunk_count};
 use qconvoy_proto::receiver::Transfer;
 
 use crate::clock::now_ms;
+use crate::platform::platform;
 use crate::records::{Records, ResumeEntry};
+use crate::source::FileId;
 use crate::workers::Workers;
 
 mod sync;
@@ -26,6 +29,29 @@ pub const CATCH_UP_SLICE: u64 = 8 * 1024 * 1024;
 
 /// The read buffer of [`Staging::catch_up`]: eight chunks, 256 KiB.
 const CATCH_UP_BUFFER: usize = 8 * 32_768;
+
+/// The identity and length of a staging file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StagedFile {
+    /// Device and inode on Unix, volume serial number and file id on Windows.
+    pub file: FileId,
+    /// Length in bytes.
+    pub len: u64,
+}
+
+impl StagedFile {
+    fn of(file: &File) -> io::Result<StagedFile> {
+        Ok(StagedFile {
+            file: platform().file_id(file)?,
+            len: file.metadata()?.len(),
+        })
+    }
+
+    /// Of the regular file at `path`, not followed when it is a link.
+    pub fn at(path: &Path) -> io::Result<StagedFile> {
+        StagedFile::of(&crate::source::open_regular(path)?)
+    }
+}
 
 /// An open staging file.
 pub struct Staging {
@@ -134,10 +160,13 @@ impl Staging {
     }
 
     /// Waits for the sync in flight, then syncs the file and its metadata
-    /// before placement.
-    pub fn sync_all(&mut self) -> io::Result<()> {
+    /// before placement. Returns the identity and length of the open file,
+    /// which the landing thread compares with the staging path before it
+    /// places the file.
+    pub fn sync_all(&mut self) -> io::Result<StagedFile> {
         self.syncer.wait()?;
-        self.file.sync_all()
+        self.file.sync_all()?;
+        StagedFile::of(&self.file)
     }
 
     /// Message id.

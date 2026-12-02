@@ -345,30 +345,32 @@ impl Driver<'_> {
         let verified = staging
             .catch_up(u64::MAX)
             .map(|_| staging.hash() == Some(hash));
-        let failure = match verified {
-            Ok(false) => Some(LandingFailure::HashMismatch),
-            Ok(true) => match staging.sync_all() {
-                Ok(()) => None,
-                Err(e) => {
-                    error!("{}: final sync of {id} failed: {e}", self.peer);
-                    Some(LandingFailure::StagingFailed)
-                }
-            },
+        let staged = match verified {
+            Ok(false) => Err(LandingFailure::HashMismatch),
+            Ok(true) => staging.sync_all().map_err(|e| {
+                error!("{}: final sync of {id} failed: {e}", self.peer);
+                LandingFailure::StagingFailed
+            }),
             Err(e) => {
                 error!("{}: reading back {id} failed: {e}", self.peer);
-                Some(LandingFailure::StagingFailed)
+                Err(LandingFailure::StagingFailed)
             }
         };
         drop(staging);
         let job_sender = self.jobs.clone();
-        let job = failure.map_or_else(|| job_sender.ok_or(LandingFailure::LandingFailed), Err);
+        let job = staged.and_then(|s| {
+            job_sender
+                .map(|tx| (tx, s))
+                .ok_or(LandingFailure::LandingFailed)
+        });
         match job {
-            Ok(tx) => {
+            Ok((tx, staged)) => {
                 let (reply, rx) = mpsc::channel();
                 let sent = tx.send(LandJob {
                     id,
                     size: active.size,
                     base_name: active.base_name,
+                    staged,
                     peer: self.peer,
                     reply,
                 });

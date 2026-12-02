@@ -53,7 +53,8 @@ pub fn is_denied_or_missing(e: &io::Error) -> bool {
     platform().open_denied_or_missing(e)
 }
 
-fn open_regular(path: &Path) -> io::Result<File> {
+/// Opens the regular file at `path` for reading without following a link.
+pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     let file = match platform().open_no_follow(path) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::InvalidInput => {

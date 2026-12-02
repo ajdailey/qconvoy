@@ -144,11 +144,11 @@ Linux with the cross toolchain's C compiler for `ring`:
 ```sh
 x=$QCONVOY_CROSS/xwin
 CARGO_FEATURE_PURE=1 CC_x86_64_pc_windows_msvc=$PWD/scripts/cross/clang-cl.sh \
-  cargo clippy --target x86_64-pc-windows-msvc -p qconvoy-win -p qconvoy-gui --all-targets
+  cargo clippy --target x86_64-pc-windows-msvc -p qconvoy-core -p qconvoy-win -p qconvoy-gui --all-targets
 CARGO_FEATURE_PURE=1 AR_aarch64_pc_windows_msvc=$PWD/scripts/cross/lib.sh \
   CFLAGS_aarch64_pc_windows_msvc="-isystem $x/crt/include \
   -isystem $x/sdk/include/ucrt -isystem $x/sdk/include/um -isystem $x/sdk/include/shared" \
-  cargo clippy --target aarch64-pc-windows-msvc -p qconvoy-win -p qconvoy-gui --all-targets
+  cargo clippy --target aarch64-pc-windows-msvc -p qconvoy-core -p qconvoy-win -p qconvoy-gui --all-targets
 ```
 
 The AppKit tests (`crates/qconvoy-mac/tests/gui.rs`) build windows in the

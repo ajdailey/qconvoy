@@ -103,6 +103,12 @@ startup by `landing::probe`:
 `Receiver::bind` fails when the staging and landing directories are on
 different file systems, since placement would then copy the file.
 
+Before placement the landing thread compares the staging file with the
+identity (Unix: device and inode; Windows: volume serial number and file id)
+and length `Staging::sync_all` took after the hash check. On a difference it
+logs an error, keeps the staged data and answers `NAK` `LANDING_FAILED`, which
+the sender retries as a resume; recovery at startup places without the check.
+
 Once the file is under its landed name, a failure to remove the staging name is
 logged and the landing completes; it is never repeated under another name.
 
@@ -334,7 +340,9 @@ Windows they exercise the owner-only DACL and the ACL check.
 `landing` unit tests drive `Lander` directly: `Placement::Rename` under a
 free name and refusing a name taken after the check, a missing staging file,
 and a record directory replaced by a file, before placement (no file placed)
-and after it (the landing record kept for recovery). `logfile` tests a roll
+and after it (the landing record kept for recovery), and a staging file
+replaced or extended after verification under both placements (nothing placed,
+the resume record kept, the next landing succeeds). `logfile` tests a roll
 that fails on a directory at `<name>.1`: one WARN line, appending continues.
 
 Run the slow tests in release mode, as CI and `scripts/container.sh slow` do:

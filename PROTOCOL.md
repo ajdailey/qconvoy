@@ -394,7 +394,7 @@ fault and the sender reports failed.
 | `IN_PROGRESS` | the id is in `LANDING` on another session |
 | `HASH_MISMATCH` | the staged bytes do not hash to the hash in `DIGEST` |
 | `STAGING_FAILED` | in `ERROR`: writing or syncing the staging file failed in `RECEIVING` or `AWAITING_DIGEST`; in `NAK`: a staging failure detected after `DIGEST`, including the sync in landing step 2 |
-| `LANDING_FAILED` | placing the file in the landing directory failed |
+| `LANDING_FAILED` | placing the file in the landing directory failed, or the staging file changed after its hash verified |
 | `LANDED_RECORDS_FULL` | the id is not landed and the receiver holds as many landed records as it keeps ([Duplicate rule](#duplicate-rule)) |
 
 ## Landing and acknowledgement

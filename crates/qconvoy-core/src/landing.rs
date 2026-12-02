@@ -6,6 +6,10 @@
 //! staging name. [`Placement::Rename`] serves file systems without hard links:
 //! it renames after checking that the name is free, so a file another process
 //! creates under that name in between is replaced.
+//!
+//! Before placement the lander compares the staging path with the identity
+//! and length taken when the hash verified, and fails the landing on a
+//! difference, so a staging file replaced or resized in between never lands.
 
 use std::io;
 use std::net::SocketAddr;
@@ -24,6 +28,7 @@ use crate::escape::escape;
 use crate::platform::platform;
 use crate::receiver::registry::Registry;
 use crate::records::{IntentEntry, LandedEntry, Records};
+use crate::staging::StagedFile;
 
 /// Collision suffixes tried before a landing fails.
 const MAX_CANDIDATES: u64 = 10_000;
@@ -45,6 +50,8 @@ pub struct LandJob {
     pub size: u64,
     /// Landed name before collision handling.
     pub base_name: String,
+    /// The staging file when its hash verified.
+    pub staged: StagedFile,
     /// The sending peer.
     pub peer: SocketAddr,
     /// Receives the landed name or the failure; the session may be gone.
@@ -74,7 +81,13 @@ impl Lander {
     /// the receiver stops are still landed.
     pub fn run(&self, jobs: Receiver<LandJob>) {
         for job in jobs {
-            let outcome = self.land(job.id, job.size, &job.base_name, Some(job.peer));
+            let outcome = self.land(
+                job.id,
+                job.size,
+                &job.base_name,
+                Some(job.staged),
+                Some(job.peer),
+            );
             if outcome.is_err() {
                 // Staged data stays for a resume.
                 self.registry.finish_landing(job.id);
@@ -83,11 +96,14 @@ impl Lander {
         }
     }
 
+    /// Places the staging file of `id`, which must still match `staged`
+    /// when given; recovery after a restart has no identity to compare.
     fn land(
         &self,
         id: MessageId,
         size: u64,
         base: &str,
+        staged: Option<StagedFile>,
         peer: Option<SocketAddr>,
     ) -> Result<String, LandingFailure> {
         let staging = self.records.staging_file(id);
@@ -110,6 +126,12 @@ impl Lander {
             };
             if let Err(e) = self.records.put_intent(&intent) {
                 error!("landing {id}: cannot write the landing record: {e}");
+                return Err(LandingFailure::LandingFailed);
+            }
+            if let Some(expect) = staged
+                && !unchanged(id, &staging, expect)
+            {
+                let _ = self.records.remove_intent(id);
                 return Err(LandingFailure::LandingFailed);
             }
             match self.place(&staging, &target) {
@@ -224,7 +246,7 @@ impl Lander {
             let _ = self.complete(intent, None);
         } else if staged.is_some_and(|s| s.len() == intent.size) {
             info!("recovering the landing of {id}");
-            let outcome = self.land(id, intent.size, &intent.landed_name, None);
+            let outcome = self.land(id, intent.size, &intent.landed_name, None, None);
             if outcome.is_err() {
                 self.registry.finish_landing(id);
             }
@@ -232,6 +254,26 @@ impl Lander {
             error!("landing {id}: staging and landed file both missing; record removed");
             self.records.discard(id);
             let _ = self.records.remove_intent(id);
+        }
+    }
+}
+
+/// True when the staging file at `path` is still `expect`; logs the
+/// difference otherwise.
+fn unchanged(id: MessageId, path: &Path, expect: StagedFile) -> bool {
+    match StagedFile::at(path) {
+        Ok(now) if now == expect => true,
+        Ok(now) => {
+            error!(
+                "landing {id}: staging file changed after its hash verified \
+                 (identity {:?} -> {:?}, length {} -> {}); not placed",
+                expect.file, now.file, expect.len, now.len
+            );
+            false
+        }
+        Err(e) => {
+            error!("landing {id}: cannot check the staging file: {e}; not placed");
+            false
         }
     }
 }
