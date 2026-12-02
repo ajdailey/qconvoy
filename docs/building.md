@@ -88,10 +88,15 @@ QCONVOY_REPEAT_RUNS=200 QCONVOY_REPEAT_PACKAGE=qconvoy-core QCONVOY_REPEAT_TARGE
 
 `scripts/repeat-gui.sh` runs the display tests `QCONVOY_GUI_RUNS` times
 (default 1 runs nothing), the Win32 ones on Windows and the AppKit ones on
-macOS, on through failures. It prints the runs each failing case failed in,
-per UI task label the runs with a task past 100 ms and each such task's parts
-(`qconvoy_app::parts`, Win32), then the median and longest About, Enter Key,
-close and theme icon task, and of each part of the theme icon task. It fails when any run failed. `QCONVOY_GUI_COVERAGE=1` builds with
+macOS, on through failures. It prints the runs each failing case failed in
+(a run a signal ended counts as `killed-by-<signal>`, with its last lines and,
+on macOS, its crash reports), per UI task label the runs with a task past
+100 ms and each such task's parts (`qconvoy_app::parts`, Win32), the median
+and longest About, Enter Key, close and theme icon task, and of each part of
+the theme icon and Enter Key tasks, then each run's first chunk of the
+100,000-row add (AppKit). It fails when any run failed. A failed
+`scripts/test.sh` run on macOS prints the crash reports written during it
+(`scripts/crash-reports.py`). `QCONVOY_GUI_COVERAGE=1` builds with
 `-C instrument-coverage`, and `QCONVOY_GUI_LOAD=N` (default 0) keeps N busy
 loops running beside the tests, at most one less than the CPU count: the
 100 ms bound holds with a CPU to spare, and a fully busy runner stalls

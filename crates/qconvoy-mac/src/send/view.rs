@@ -150,6 +150,7 @@ impl SendView for MacSendView {
             rows.splice(at..at, shown.iter().cloned());
             at
         };
+        parts::mark("view-model");
         // A cell-based table takes inserts and removals only between
         // `beginUpdates` and `endUpdates`.
         let t = &app.w.table;
@@ -159,6 +160,7 @@ impl SendView for MacSendView {
             NSTableViewAnimationOptions::empty(),
         );
         t.endUpdates();
+        parts::mark("appkit-insert");
     }
 
     fn rows_removed(&mut self, ranges: &[Range<usize>]) {

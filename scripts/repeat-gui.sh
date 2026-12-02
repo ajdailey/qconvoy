@@ -2,12 +2,13 @@
 # Runs the display tests (qconvoy-win --test gui on Windows, qconvoy-mac
 # --test gui on macOS) QCONVOY_GUI_RUNS times (default 1, which runs nothing)
 # and prints, per failing case, the runs it failed, and per UI task label the
-# runs with a task past 100 ms, then each such task's parts, then the median
-# and longest of a few tasks and of each part of theme-icons. Every run goes
-# on after a failure; the script fails when any run failed.
-# QCONVOY_GUI_COVERAGE=1 builds with -C instrument-coverage, as the coverage
-# job's build is. QCONVOY_GUI_LOAD=N (default 0) keeps N busy loops running
-# beside the tests. On Linux it runs nothing.
+# runs with a task past 100 ms, then each such task's parts, the median and
+# longest of a few tasks and of each part of theme-icons and ask, and the
+# first chunk of the 100,000-row add. Every run goes on after a failure; a
+# failed macOS run prints its crash reports, and the script fails when any
+# run failed. QCONVOY_GUI_COVERAGE=1 builds with -C instrument-coverage, as
+# the coverage job's build is. QCONVOY_GUI_LOAD=N (default 0) keeps N busy
+# loops running beside the tests. On Linux it runs nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -54,7 +55,7 @@ cmd=(cargo test --locked -p "$crate" --test gui)
 out=$(mktemp -d)
 busy=()
 stop() {
-    for p in "${busy[@]}"; do kill "$p" 2>/dev/null || true; done
+    for p in ${busy[@]+"${busy[@]}"}; do kill "$p" 2>/dev/null || true; done
     rm -rf "$out"
 }
 trap stop EXIT
@@ -65,10 +66,18 @@ done
 
 failed=0
 for ((i = 1; i <= runs; i++)); do
+    since=$(date +%s)
     if ! "${cmd[@]}" >"$out/$i.log" 2>&1; then
         failed=$((failed + 1))
         echo "repeat-gui: run $i failed:"
-        grep -E '\.\.\. FAILED|panicked' "$out/$i.log" || true
+        grep -E '\.\.\. FAILED|panicked|signal:' "$out/$i.log" || true
+        if grep -q 'signal:' "$out/$i.log"; then
+            echo "repeat-gui: run $i ended on a signal; its last lines:"
+            tail -n 20 "$out/$i.log"
+        fi
+        if [[ "$crate" == qconvoy-mac ]]; then
+            python3 scripts/crash-reports.py "$since" gui-
+        fi
     fi
 done
 
@@ -76,6 +85,8 @@ echo "repeat-gui: $build build, $runs runs, $load busy loops, $failed failed"
 echo "Failed cases (case: runs):"
 for ((i = 1; i <= runs; i++)); do
     sed -n "s/^test \([^ ]*\) \.\.\. FAILED.*/\1 $i/p" "$out/$i.log"
+    # A process killed by a signal reports no case.
+    sed -n "s/.*(signal: [0-9]*, \(SIG[A-Z]*\).*/killed-by-\1 $i/p" "$out/$i.log"
 done | awk '{ r[$1] = r[$1] " " $2 } END { for (c in r) print "  " c ":" r[c]; if (!length(r)) print "  none" }'
 echo "UI tasks past 100 ms (label: runs with one, tasks, longest ms):"
 for ((i = 1; i <= runs; i++)); do
@@ -99,11 +110,17 @@ for label in about-case about ask close-window theme-icons; do
             { t[NR] = $1; line = $2 }
             END { if (NR) printf "  %s: %d, %s, %s\n    %s\n", l, NR, t[int((NR + 1) / 2)], t[NR], line }'
 done
-echo "Each part of the theme-icons task (part: tasks, median ms, longest ms):"
-{ grep -h "^parts of theme-icons: " "$out"/*.log || true; } \
-    | sed 's/^parts of theme-icons: //; s/; total \([0-9.]*\) ms$/, total \1/' | tr ',' '\n' \
-    | awk 'NF == 2 { print $1, $2 }' | sort -k1,1 -k2,2n | awk '
-        $1 != p { if (n) printf "  %s: %d, %s, %s\n", p, n, v[int((n + 1) / 2)], v[n]; p = $1; n = 0 }
-        { v[++n] = $2 }
-        END { if (n) printf "  %s: %d, %s, %s\n", p, n, v[int((n + 1) / 2)], v[n] }'
+for label in theme-icons ask; do
+    echo "Each part of the $label task (part: tasks, median ms, longest ms):"
+    { grep -h "^parts of $label: " "$out"/*.log || true; } \
+        | sed "s/^parts of $label: //; s/; total \([0-9.]*\) ms\$/, total \1/" | tr ',' '\n' \
+        | awk 'NF == 2 { print $1, $2 }' | sort -k1,1 -k2,2n | awk '
+            $1 != p { if (n) printf "  %s: %d, %s, %s\n", p, n, v[int((n + 1) / 2)], v[n]; p = $1; n = 0 }
+            { v[++n] = $2 }
+            END { if (n) printf "  %s: %d, %s, %s\n", p, n, v[int((n + 1) / 2)], v[n] }'
+done
+echo "The first chunk of the 100,000-row add (run: line):"
+for ((i = 1; i <= runs; i++)); do
+    sed -n "s/^gui: \(add, first chunk: .*\)/  $i: \1/p" "$out/$i.log"
+done
 [[ "$failed" == 0 ]]

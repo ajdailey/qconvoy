@@ -386,8 +386,12 @@ pub fn an_idle_window_runs_every_probe() {
     pump(Duration::from_secs(5));
     let shown = watchdog_lines(from);
     let from = ring_len();
+    // Markers that place a crash in this case before, during or after the
+    // hidden spell (two aborts here, CI 46798414981 and 46956831827).
+    println!("gui: idle: hiding");
     sys::app().hide(None);
     pump(Duration::from_secs(15));
+    println!("gui: idle: unhiding");
     let hidden = watchdog_lines(from);
     sys::app().unhide(None);
     f.app.frame.window.makeKeyAndOrderFront(None);

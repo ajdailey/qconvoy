@@ -25,8 +25,11 @@ impl<V: SendView> SendController<V> {
             .iter()
             .map(row_view)
             .collect();
+        crate::parts::mark("row-views");
         self.view.rows_inserted(at, &shown);
+        crate::parts::mark("view-rows");
         self.render_selection();
+        crate::parts::mark("selection");
     }
 
     /// Renders a move, then the selection; an empty `order` moved nothing.

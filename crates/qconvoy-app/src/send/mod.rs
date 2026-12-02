@@ -49,7 +49,7 @@ pub const MAX_TEXT: usize = 1024 * 1024;
 pub const MAX_ROWS: usize = 100_000;
 /// The most rows one UI task inserts; an add of more continues in later
 /// tasks.
-pub const ADD_CHUNK: usize = 5_000;
+pub const ADD_CHUNK: usize = 2_000;
 
 /// A row as the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,6 +283,7 @@ impl<V: SendView> SendController<V> {
             SendMsg::CliExported(r) => self.cli_exported(r),
         }
         self.refresh();
+        crate::parts::mark("refresh");
     }
 
     /// The indicator state: a running batch is Idle once canceled, Failed

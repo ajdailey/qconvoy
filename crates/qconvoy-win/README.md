@@ -302,6 +302,12 @@ variant, the cache holds about 1,160 bytes per square pixel of icon side:
 0.3 MB at 16 px (100 %), 7.4 MB at 80 px (500 %). The handles are released
 when the cache drops.
 
+After the first paint the same worker site also creates and destroys a
+hidden password edit (`sys::controls::warm_password_edit`). The first
+password edit after a runner starts took 8-205 ms in `CreateWindowExW`, a
+later one under 2 ms in any process (measured on the CI runners), so the
+first Enter Key dialog does not pay it on the UI thread.
+
 ## Accessibility
 
 A field's accessible name is the label right before it in z-order; buttons

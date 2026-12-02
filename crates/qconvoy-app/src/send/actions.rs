@@ -282,10 +282,16 @@ impl<V: SendView> SendController<V> {
             self.remove_texts(texts);
             return;
         }
-        let rest = rows.split_off(rows.len().min(ADD_CHUNK));
-        let count = rows.len();
-        let first = self.table.insert(at.unwrap_or(usize::MAX), rows);
+        // Draining the front shifts the rest within its allocation; a
+        // `split_off` copies it into a new one on every chunk.
+        let chunk: Vec<_> = rows.drain(..rows.len().min(ADD_CHUNK)).collect();
+        let rest = rows;
+        crate::parts::mark("split");
+        let count = chunk.len();
+        let first = self.table.insert(at.unwrap_or(usize::MAX), chunk);
+        crate::parts::mark("table");
         self.sync_queue();
+        crate::parts::mark("queue");
         self.render_inserted(first, count);
         let done = done.saturating_add(count);
         if !rest.is_empty() {
@@ -296,6 +302,7 @@ impl<V: SendView> SendController<V> {
                 errors,
                 done,
             }));
+            crate::parts::mark("post");
             return;
         }
         if seq.is_some() {

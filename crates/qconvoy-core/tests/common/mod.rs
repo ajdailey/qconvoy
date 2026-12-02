@@ -403,6 +403,30 @@ pub fn wait_until(limit: Duration, mut cond: impl FnMut() -> bool) -> bool {
     cond()
 }
 
+/// Waits up to 60 s for `id`'s resume record under `staging` to hold
+/// `confirmed=<count>`, then polls up to 60 s more and panics with the
+/// staging file's length at 60 s, when the count arrived, if it did, and the
+/// record's text. The count follows a `sync_data` of every staged byte: on a
+/// Windows runner whose disk the parallel transfer tests saturate, that took
+/// over 10 s (CI 46798414981).
+pub fn wait_confirmed(staging: &Path, id: MessageId, count: u64) {
+    let limit = Duration::from_secs(60);
+    let record = staging.join("records/resume").join(id.to_string());
+    let want = format!("confirmed={count}");
+    let held = || std::fs::read_to_string(&record).is_ok_and(|t| t.contains(&want));
+    let start = Instant::now();
+    if wait_until(limit, held) {
+        return;
+    }
+    let staged = std::fs::metadata(staging.join(format!("{id}.part"))).map(|m| m.len());
+    let late = wait_until(Duration::from_secs(60), held).then(|| start.elapsed());
+    panic!(
+        "{want} not in the resume record after {limit:?}: staging file {staged:?} bytes then; \
+         arrived after {late:?}; record {:?}",
+        std::fs::read_to_string(&record)
+    );
+}
+
 /// A sender driven frame by frame, for displacement and staging tests.
 pub struct Raw {
     conn: Conn,

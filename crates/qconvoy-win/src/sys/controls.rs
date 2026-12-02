@@ -149,6 +149,34 @@ pub fn create(parent: Hwnd, kind: Kind, id: u16, text: &str) -> Hwnd {
     hwnd
 }
 
+/// Creates and destroys a hidden password edit on the calling thread. The
+/// first password edit on a freshly started CI runner took 8-205 ms in
+/// `CreateWindowExW`, a later one under 2 ms in the same or a later process
+/// (measured); on a worker that first cost stays off the UI thread.
+pub fn warm_password_edit() {
+    // SAFETY: a system class; the window is never shown and is destroyed on
+    // the thread that created it.
+    unsafe {
+        let instance = GetModuleHandleW(None).unwrap_or_default();
+        if let Ok(made) = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("EDIT"),
+            w!(""),
+            WINDOW_STYLE((ES_AUTOHSCROLL | ES_PASSWORD) as u32) | WS_POPUP,
+            0,
+            0,
+            10,
+            10,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        ) {
+            let _ = DestroyWindow(made);
+        }
+    }
+}
+
 /// Sets the control's font.
 pub fn set_font(control: Hwnd, font: &Font) {
     control.send(WM_SETFONT, font.raw() as usize, 1);

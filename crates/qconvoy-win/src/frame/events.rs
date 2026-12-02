@@ -120,6 +120,7 @@ impl<C: FrameController> Frame<C> {
                 self.window.kill_timer(WATCHDOG_TIMER);
                 self.start_watchdog();
                 self.render_icons();
+                self.warm_password_edit();
                 Some(0)
             }
             Event::DpiChanged(r) => {

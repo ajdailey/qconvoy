@@ -2,7 +2,8 @@
 # `cargo test --workspace` plus any arguments. On Linux it runs under
 # `xvfb-run -a` with WAYLAND_DISPLAY unset, so the GTK display tests run on
 # their own X server and open no window on the desktop; a missing xvfb-run
-# fails rather than skipping them.
+# fails rather than skipping them. A failed run on macOS prints the crash
+# reports written during it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "$(uname -s)" == Linux ]]; then
@@ -11,5 +12,14 @@ if [[ "$(uname -s)" == Linux ]]; then
         exit 1
     }
     exec env -u WAYLAND_DISPLAY xvfb-run -a cargo test --workspace "$@"
+fi
+if [[ "$(uname -s)" == Darwin ]]; then
+    since=$(date +%s)
+    status=0
+    cargo test --workspace "$@" || status=$?
+    if ((status != 0)); then
+        python3 scripts/crash-reports.py "$since"
+    fi
+    exit "$status"
 fi
 exec cargo test --workspace "$@"

@@ -343,11 +343,7 @@ fn a_second_session_on_the_same_id_displaces_the_first() {
     assert_eq!(first.offer(id, size, "d.bin"), 0);
     first.send_chunks(&src, 0, SYNC_INTERVAL_CHUNKS + 10);
     // The confirmed count reaches the interval once that sync is recorded.
-    let resume = rx.staging.join("records/resume").join(id.to_string());
-    let synced = format!("confirmed={SYNC_INTERVAL_CHUNKS}");
-    assert!(wait_until(Duration::from_secs(10), || {
-        std::fs::read_to_string(&resume).is_ok_and(|t| t.contains(&synced))
-    }));
+    wait_confirmed(&rx.staging, id, SYNC_INTERVAL_CHUNKS);
     let workers = Workers::new();
     let token = CancelToken::new();
     let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
@@ -371,7 +367,6 @@ fn a_second_session_on_the_same_id_displaces_the_first() {
 #[test]
 fn a_staging_failure_keeps_the_intact_prefix_for_the_resume() {
     let _watchdog = watchdog("a_staging_failure_keeps_the_intact_prefix_for_the_resume");
-    let _watchdog = watchdog("a_staging_failure_keeps_the_intact_prefix_for_the_resume");
     use std::os::unix::fs::PermissionsExt;
     let dir = TempDir::new("stagefail");
     let rx = start_receiver(dir.path(), psk());
@@ -383,11 +378,7 @@ fn a_staging_failure_keeps_the_intact_prefix_for_the_resume() {
     raw.offer(id, size, "s.bin");
     raw.send_chunks(&src, 0, SYNC_INTERVAL_CHUNKS);
     let resume_dir = rx.staging.join("records/resume");
-    let record = resume_dir.join(id.to_string());
-    let synced = format!("confirmed={SYNC_INTERVAL_CHUNKS}");
-    assert!(wait_until(Duration::from_secs(10), || {
-        std::fs::read_to_string(&record).is_ok_and(|t| t.contains(&synced))
-    }));
+    wait_confirmed(&rx.staging, id, SYNC_INTERVAL_CHUNKS);
     // A read-only record directory fails the next record write.
     std::fs::set_permissions(&resume_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
     let writable = std::fs::write(resume_dir.join("probe"), b"").is_ok();
