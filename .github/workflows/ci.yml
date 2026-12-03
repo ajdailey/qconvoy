@@ -314,9 +314,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Packages
         run: |
-          for t in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 macos-x86_64 macos-aarch64; do
-            scripts/package.sh "$t" "bin/qconvoy-bin-$t"
-          done
+          scripts/package-all.sh bin
           scripts/sbom.sh
       # A local or container package of this commit with the same version
       # matches these hashes.
@@ -373,9 +371,7 @@ jobs:
           QCONVOY_MACSIGN: ${{ github.workspace }}/.github/scripts/macsign.sh
         run: |
           rm -rf dist
-          for t in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 macos-x86_64 macos-aarch64; do
-            scripts/package.sh "$t" "bin/qconvoy-bin-$t"
-          done
+          scripts/package-all.sh bin
           scripts/sbom.sh
       - name: Remove the Apple signing files
         if: always() && env.SIGN == 'true'

@@ -25,6 +25,7 @@ The scripts live in `scripts/`:
 |---|---|
 | `scripts/build.sh TARGET OUT` | The release binaries `qconvoy`, `qconvoy-send` and `qconvoy-receive` of one target |
 | `scripts/package.sh TARGET [BIN]` | Every package of one target |
+| `scripts/package-all.sh BIN` | Every target from `BIN/qconvoy-bin-<target>`, the two macOS targets side by side (CI) |
 | `scripts/windows-setup.sh STAGE OUT.exe` | One setup from a stage folder |
 | `scripts/nsis-files.py` | The setup's `files.nsh` |
 | `scripts/archive.py` | A portable `.zip` or `.tar.gz` |
@@ -179,8 +180,8 @@ and container builds match the CI build's unsigned hashes.
 
 `rcodesign` 0.29.0 ad-hoc signs each bundle on Linux, every Mach-O file in it
 included. `QCONVOY_MACSIGN=<command>` then runs the command, with `RCODESIGN`
-set to the rcodesign binary, on each bundle before the disk image takes it,
-and on the disk image. CI passes `.github/scripts/macsign.sh`, which signs
+set to the rcodesign binary, once with both bundles before the disk image
+takes them, then on the disk image. CI passes `.github/scripts/macsign.sh`, which signs
 with the Developer ID certificate, the hardened runtime and an Apple
 timestamp, notarizes and staples the ticket
 ([docs/ci.md](../docs/ci.md#macos-signing)).

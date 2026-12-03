@@ -31,15 +31,28 @@ if [ "${1:-}" = setup ]; then
 fi
 
 rcodesign="${RCODESIGN:?}"
+# Each path is signed, then all are submitted at once: Apple can take over
+# half an hour per submission, so waiting on them in turn outlasts the job.
 for path in "$@"; do
     # rcodesign names the certificate subject on each file; the log keeps only
     # the team ID.
     "$rcodesign" sign --for-notarization --p12-file "$dir/developer-id.p12" \
         --p12-password-file "$dir/p12-password" "$path" 2>&1 \
         | sed -E 's/with certificate .*\((66629G7K4U)\)$/with the Developer ID certificate of team \1/'
-    # Apple can hold a new app's first submissions well past rcodesign's 600 s
-    # default.
-    "$rcodesign" notary-submit --api-key-file "$dir/notary-key.json" \
-        --max-wait-seconds 3600 --staple "$path"
-    echo "Signed, notarized and stapled $path"
 done
+pids=()
+for path in "$@"; do
+    "$rcodesign" notary-submit --api-key-file "$dir/notary-key.json" \
+        --max-wait-seconds 3600 --staple "$path" &
+    pids+=("$!")
+done
+failed=0
+for i in "${!pids[@]}"; do
+    if wait "${pids[$i]}"; then
+        echo "Signed, notarized and stapled ${*:$((i + 1)):1}"
+    else
+        echo "Notarizing ${*:$((i + 1)):1} failed" >&2
+        failed=1
+    fi
+done
+exit "$failed"

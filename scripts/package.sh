@@ -143,8 +143,9 @@ macos)
         install -m 644 "${notices[@]}" "$contents/Resources/"
         chmod 644 "$contents/Info.plist"
         "$rcodesign" sign "$apps/$display.app" >/dev/null
-        [[ -z "${QCONVOY_MACSIGN:-}" ]] || RCODESIGN=$rcodesign "$QCONVOY_MACSIGN" "$apps/$display.app"
     done
+    [[ -z "${QCONVOY_MACSIGN:-}" ]] \
+        || RCODESIGN=$rcodesign "$QCONVOY_MACSIGN" "$apps/QConvoy Send.app" "$apps/QConvoy Receive.app"
     find "$apps" -type d -exec chmod 755 {} +
     date_tree "$apps"
     classes=$work/dmg-classes

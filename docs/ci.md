@@ -71,9 +71,8 @@ package job on main or v*
         makensis:
           !uninstfinalize -> sign the uninstaller  stored in the setup
           !finalize       -> sign <target>-setup.exe
-      each macOS target:
-        ad-hoc sign -> macsign.sh qconvoy        sign, notarize
-        ad-hoc sign -> macsign.sh each .app      sign, notarize, staple
+      each macOS target, the two side by side:
+        ad-hoc sign -> macsign.sh both .apps     sign, notarize, staple
         DmgImage                                 takes the stapled bundles
         macsign.sh <target>.dmg                  sign, notarize, staple
  5. remove the Apple signing files (always)
@@ -115,9 +114,13 @@ App Store Connect API key from the `signing` environment's secrets into
 `$RUNNER_TEMP/macsign`, which an `always()` step deletes. `macsign.sh <path>`
 runs `rcodesign sign --for-notarization` (hardened runtime, Apple timestamp),
 then `rcodesign notary-submit`, which submits the file to Apple's notary
-service and waits for the verdict; a rejection fails the build. Each bundle,
-with every Mach-O file in it (the `qconvoy` CLI in QConvoy Send.app
-included), and each disk image get the ticket stapled.
+service, waits up to an hour for the verdict and staples the ticket; a
+rejection or the hour passing fails the build. `macsign.sh` signs every file
+it is given, then submits them all at once, and the two macOS targets package
+side by side, since Apple took 26 to 39 minutes per submission on 2026-12-03.
+The `package` job allows 180 minutes for the notary waits. Each bundle, with every Mach-O file in it
+(the `qconvoy` CLI in QConvoy Send.app included), and each disk image goes
+through these steps.
 The sign output passes through `sed`, so the log names the team ID and not
 the certificate subject.
 
