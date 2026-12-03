@@ -21,6 +21,7 @@ scripts/repeat-gui.sh  # (Windows, macOS) the display tests QCONVOY_GUI_RUNS tim
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
 scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
 scripts/package.sh linux-x86_64  # the target's packages into dist/ (Archives)
+scripts/screenshots.sh # README and user guide images into docs/images (Screenshots)
 ```
 
 `scripts/check.sh` needs `cargo-deny`, `cargo-about`, `taplo`, `shfmt`,
@@ -136,7 +137,7 @@ What the test logs is in
 on Linux, `qconvoy-win` on Windows and `qconvoy-mac` on macOS. On Linux `qconvoy-gtk` needs the GTK 4
 headers and `pkg-config` to build, and its display tests need `xvfb-run`;
 `scripts/install-gtk-deps.sh` installs them on Debian or Ubuntu (`libgtk-4-dev
-pkg-config xvfb xauth`). `qconvoy-win` needs nothing beyond the Rust
+librsvg2-common pkg-config xvfb xauth`). `qconvoy-win` needs nothing beyond the Rust
 toolchain, and `qconvoy-mac` nothing beyond it and Xcode's command line
 tools. Each frontend crate is empty on the other platforms.
 
@@ -291,6 +292,7 @@ A host with Docker as the only requirement builds in the image
 | `scripts/container.sh repeat` | `scripts/repeat-test.sh` |
 | `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
 | `scripts/container.sh coverage` | `scripts/coverage.sh`, report in `dist/lcov.info` |
+| `scripts/container.sh shots` | `scripts/screenshots.sh`, images in `docs/images` |
 | `scripts/container.sh build` | `scripts/build-in-container.sh`: the unsigned packages of the Linux and Windows targets and the SBOM into `dist/`, as CI's `package` job writes them; a macOS target too when `bin/qconvoy-bin-<target>` holds its binaries |
 | `scripts/container.sh shell` | A shell in the build image |
 | `scripts/container.sh clean` | Empties `dist/` |
@@ -317,6 +319,23 @@ A host with Docker as the only requirement builds in the image
   bind mounts.
 
 ## Screenshots
+
+`scripts/screenshots.sh` writes the README's light and dark screenshots and
+the user guide's images under Xvfb from generated mock files (Linux);
+`scripts/container.sh shots` runs it in the build image, which wrote the
+committed images. The `shots` test of `qconvoy-gtk` draws them and does
+nothing without `QCONVOY_SCREENSHOTS`: QConvoy Send sends the mock files with
+a fixed mock key to QConvoy Receive on `127.0.0.1`: three land, and two hold
+their sessions open at a fixed byte count. Landing times, the sender's port
+and the caret are fixed and the XDG directories point into the run's temp
+directory, so repeated runs on one host write identical files (verified,
+three runs). The host's GTK, fonts and SVG loader decide the pixels; without
+the loader (`librsvg2-common`) the buttons draw no icons.
+
+`scripts/screenshots.sh installer [<run-id>]` runs separately: it needs `gh`
+and network, and copies the user guide's Windows setup pages from the
+`installer-screenshots-windows-x86_64` artifact of a CI run, by default the
+latest successful one on `main`.
 
 With `QCONVOY_SHOTS` naming a directory, the Win32 layout case writes a BMP of
 every window and dialog there, and the AppKit screenshot case a PNG of each

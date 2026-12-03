@@ -263,12 +263,12 @@ impl<V: SendView> SendController<V> {
             }
             SendMsg::Tested { .. } => {}
             SendMsg::Claimed { seq, id } if self.is_batch(seq) => {
-                if let Some(b) = &mut self.batch
-                    && b.waiting.take().is_some()
-                {
-                    self.batch_status();
+                if let Some(b) = &mut self.batch {
+                    b.waiting = None;
                 }
                 self.set_state(id, RowState::Connecting, None);
+                // The claimed row joins the sending count.
+                self.batch_status();
             }
             SendMsg::Progress { seq, id, progress } if self.is_batch(seq) => {
                 self.progress(id, progress)

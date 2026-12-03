@@ -44,4 +44,10 @@ for program in send:Send receive:Receive; do
     wait "$pid" || true
     echo "PASS: $binary started and ran 5 s"
 done
+# xvfb-run can return before the program has exited, and Mesa may still be
+# writing its shader cache, so retry the delete for up to 10 s.
+for _ in $(seq 20); do
+    rm -rf "$work" 2>/dev/null && exit 0
+    sleep 0.5
+done
 rm -rf "$work"

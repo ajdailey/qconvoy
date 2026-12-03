@@ -35,6 +35,11 @@ downloaded. The CLI makes no update call and holds no HTTP client
 connection the operator configures and that update request. QConvoy has no
 release yet; the protocol, command line and settings may change before 0.1.0.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/qconvoy-dark.png">
+  <img src="docs/images/qconvoy-light.png" alt="QConvoy Send part way through a run, three files landed and two sending, beside QConvoy Receive receiving the two with the three landed files in its Received log" width="880">
+</picture>
+
 ## Features
 
 | Area | Summary | Details |
@@ -247,8 +252,9 @@ the files.
 | `packaging/` | Inputs of the setup, packages and disk images, the rendered `.ico` and `.icns` icons, the systemd unit ([packaging](packaging/README.md)) |
 | `scripts/` | The build gate, the pinned tool versions, `THIRD-PARTY.txt` generation, coverage, release builds, packaging and icon rendering, the container build and the GTK input harness (`gui-check/`) |
 | `.github/` | The `ci`, `codeql`, `packages`, `sign-check` and `winget` workflows, the scripts their steps run and the CodeQL configuration |
-| `docs/user-guide.md` | The user guide |
+| `docs/user-guide.md`, `docs/images/guide/` | The user guide and its screenshots; the package build converts it to the `guide.html` Help > User Guide opens |
 | `docs/command-line.md` | Usage lines and exit statuses |
+| `scripts/screenshots.sh`, `docs/images/` | Writes the light and dark screenshots and the user guide's images under Xvfb from generated mock files (Linux) |
 | `docs/installing.md`, `packaging/docs/windows-setup.md` | Downloads, Windows setup, silent setup |
 | `docs/building.md`, `docs/ci.md`, `docs/distribution.md` | Building, CI, releases, package repository, Homebrew tap, WinGet |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |

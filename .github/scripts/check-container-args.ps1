@@ -43,6 +43,7 @@ $cases = @(
   @('repeat', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/repeat-test.sh")),
   @('fuzz', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/fuzz.sh")),
   @('coverage', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/coverage.sh dist/lcov.info")),
+  @('shots', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/screenshots.sh")),
   @('clean', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run find dist -mindepth 1 -delete")),
   @('--rebuild shell', $null, 0, @("QCONVOY_OUT=$dist"; $head; $shell)),
   @('build', $out, 0, @("QCONVOY_OUT=$out"; $head; $run)),

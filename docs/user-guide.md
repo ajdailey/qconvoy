@@ -48,6 +48,12 @@ users as QConvoy and one for you only as QConvoy (current user); each
 uninstalls only itself. Uninstalling keeps your settings, and an upgrade of a
 portable copy keeps the settings in its folder.
 
+![Windows setup: installation type](images/guide/installer-type.png)
+
+![Windows setup: install folder](images/guide/installer-folder.png)
+
+![Windows setup: last page with Run QConvoy Send and the desktop shortcuts box](images/guide/installer-finish.png)
+
 QConvoy Send and QConvoy Receive on Linux need GTK 4.12 or later and exit
 with status 1 below it; a host with an older GTK runs the command line only.
 The oldest release of each distribution whose packaged GTK 4 meets the floor:
@@ -79,6 +85,8 @@ as this pair, so copy it only to the other side. Each window shows the key's
 fingerprint; compare it on both sides. QConvoy logs and shows the
 fingerprint, never the key.
 
+![Enter Key, waiting for the key text from the receiver](images/guide/enter-key.png)
+
 ## Sending files
 
 Enter the receiver's host and port (7655 by default), choose the key file
@@ -86,6 +94,8 @@ and add files: File > Add Files (`Ctrl+O`), File > Add Folder
 (`Ctrl+Shift+O`), or a drop of files and folders on the table. A folder adds
 every file under it, without following symbolic links. The table holds at most
 100,000 rows.
+
+![QConvoy Send part way through a run: three rows Landed, two Sending with their progress, two Queued](images/guide/send.png)
 
 The table order is the send order. Move rows with Edit > Move Up
 (`Alt+Up`), Move Down (`Alt+Down`), Move to Top (`Alt+Home`), Move to Bottom
@@ -137,6 +147,8 @@ in the staging field return it to that default. File > Stop (`Ctrl+.`) stops
 after the landing in progress. The fields are disabled while the receiver
 runs.
 
+![QConvoy Receive listening on 127.0.0.1 and receiving two files, with three in the Received log](images/guide/receive.png)
+
 A file whose name is already in the landing folder lands as `name (1).ext`.
 The Received log keeps the newest 10,000 files with their local time, landed
 name, size and the sender's address. Edit > Show in Folder (`Ctrl+Shift+F`)
@@ -163,6 +175,8 @@ them; the selected one returns at the next start.
 | Rename Profile (`F2`), Delete Profile (`Ctrl+Shift+D`) | Act on the selected profile |
 | Manage Profiles (`Ctrl+Shift+M`) | Lists the profiles, with Rename, Delete, Export and Import |
 | Import Profile (`Ctrl+I`), Export Profile (`Ctrl+Shift+E`) | Reads or writes one profile as a `.toml` file; an imported name already in the list gets ` (2)`, ` (3)` and so on |
+
+![Manage Profiles with three profiles](images/guide/manage-profiles.png)
 
 Switching profiles in QConvoy Receive stops the receiver, and asks first
 while files are arriving. In QConvoy Send a profile without a key file asks
@@ -196,6 +210,8 @@ the selected entry or switches to the profile. Shift+F10 or the Menu key
 opens a table's right-click menu at the focused row and, on Linux and
 Windows, a field's at the caret.
 
+![Command Palette filtered by prof: the profile commands and a Connect entry per profile](images/guide/palette.png)
+
 ## Preferences
 
 | Setting | Where | Default | Effect |
@@ -208,6 +224,8 @@ Windows, a field's at the caret.
 
 Each program also saves its window size. On macOS the Preferences item reads
 Settings on macOS 13 and later.
+
+![QConvoy Send in the Dark theme](images/guide/send-dark.png)
 
 ### Settings directory
 
@@ -264,6 +282,10 @@ write only an empty `~/.config/ibus/bus` directory.
 | Check for Updates | Reads the newest release from GitHub and shows its version and notes, with Open Release Page; nothing is downloaded |
 | About (`Shift+F1`) | Version, runtime and settings directory; Licenses shows the license notices and Copy Details copies the details |
 
+![Keyboard Shortcuts](images/guide/shortcuts.png)
+
+![About QConvoy Send](images/guide/about.png)
+
 Debug Log File, the first time it is turned on in a run, deletes the
 `qconvoy-*.log` files in `logs/` older than 7 days.
 
@@ -275,6 +297,8 @@ dialog names the package manager to update with and offers no release page.
 Check for Updates and the check at startup are the
 only connections QConvoy Send and QConvoy Receive make other than the one to
 the receiver.
+
+![Check for Updates on a host with no network: the error, then the two settings](images/guide/update-check.png)
 
 ## Command line
 

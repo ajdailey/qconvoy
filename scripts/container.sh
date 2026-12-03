@@ -17,13 +17,14 @@ die() {
 
 usage() {
     cat <<'USAGE'
-usage: container.sh [--rebuild] [gate|slow|repeat|fuzz|coverage|build|shell|clean]
+usage: container.sh [--rebuild] [gate|slow|repeat|fuzz|coverage|shots|build|shell|clean]
 
   gate        scripts/check.sh, as CI runs it
   slow        scripts/slow-tests.sh, as CI runs it
   repeat      scripts/repeat-test.sh with the caller's QCONVOY_REPEAT_* values
   fuzz        scripts/fuzz.sh, as CI runs it
   coverage    scripts/coverage.sh, lcov report to dist/lcov.info
+  shots       scripts/screenshots.sh, images into docs/images
   build       release binaries into dist/ (the default)
   shell       an interactive shell in the build image
   clean       empty dist/
@@ -54,7 +55,7 @@ while [[ $# -gt 0 ]]; do
         usage
         exit 0
         ;;
-    gate | slow | repeat | fuzz | coverage | build | shell | clean)
+    gate | slow | repeat | fuzz | coverage | shots | build | shell | clean)
         [[ -z "$SUB" ]] || die "one command only; see --help"
         SUB=$1
         ;;
@@ -74,6 +75,7 @@ slow) CMD=(bash scripts/slow-tests.sh) ;;
 repeat) CMD=(bash scripts/repeat-test.sh) ;;
 fuzz) CMD=(bash scripts/fuzz.sh) ;;
 coverage) CMD=(bash scripts/coverage.sh dist/lcov.info) ;;
+shots) CMD=(bash scripts/screenshots.sh) ;;
 # dist/ is a mount source: empty it, never remove it.
 clean) CMD=(find dist -mindepth 1 -delete) ;;
 shell)

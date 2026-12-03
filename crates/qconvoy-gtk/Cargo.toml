@@ -12,6 +12,10 @@ publish.workspace = true
 name = "gui"
 harness = false
 
+[[test]]
+name = "shots"
+harness = false
+
 # Linux only: on Windows and macOS the crate is empty.
 [target.'cfg(target_os = "linux")'.dependencies]
 glib-unix.workspace = true

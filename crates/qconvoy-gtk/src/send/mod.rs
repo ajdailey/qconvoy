@@ -16,7 +16,7 @@ use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::{CommandId, KeyForm, Program};
 use qconvoy_app::palette::{Entry, Target};
 use qconvoy_app::prefs::{Channel, WindowSize};
-use qconvoy_app::send::engine::CoreSend;
+use qconvoy_app::send::engine::{CoreSend, SendEngine};
 use qconvoy_app::send::{SendController, SendMsg};
 use qconvoy_app::view::{Answer, AskId};
 use qconvoy_app::watchdog::{Breadcrumb, Probe};
@@ -161,6 +161,15 @@ pub fn run_command(app: &Rc<App>, id: CommandId) {
 /// Builds the Send window for `gtk_app` over `startup` and starts its
 /// controller and watchdog. The window is not shown yet.
 pub fn build(gtk_app: &gtk4::Application, startup: Startup<SendFields>) -> Rc<App> {
+    build_with(gtk_app, startup, Arc::new(CoreSend))
+}
+
+/// [`build`] with the controller delivering through `engine`.
+pub fn build_with(
+    gtk_app: &gtk4::Application,
+    startup: Startup<SendFields>,
+    engine: Arc<dyn SendEngine>,
+) -> Rc<App> {
     crate::icons::register_app_icons();
     let size = startup.prefs.window;
     let install_dir = startup.settings.install_dir.clone();
@@ -186,7 +195,7 @@ pub fn build(gtk_app: &gtk4::Application, startup: Startup<SendFields>) -> Rc<Ap
     Actions::accelerators(Program::Send, gtk_app, &app.frame.window);
     let dispatcher = app.frame.dispatcher(label);
     let view = GtkSendView::new(Rc::downgrade(&app));
-    let controller = SendController::new(view, startup, dispatcher, Arc::new(CoreSend));
+    let controller = SendController::new(view, startup, dispatcher, engine);
     app.frame.install(controller);
     signals::connect(&app);
     app

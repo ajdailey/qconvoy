@@ -2,13 +2,14 @@
 rem Runs the containerized build from cmd or PowerShell with Docker Desktop.
 rem compose.yaml holds the configuration; Linux and WSL use scripts/container.sh.
 rem
-rem   container.bat [--rebuild] [gate^|slow^|repeat^|fuzz^|coverage^|build^|shell^|clean]
+rem   container.bat [--rebuild] [gate^|slow^|repeat^|fuzz^|coverage^|shots^|build^|shell^|clean]
 rem
 rem   gate       scripts/check.sh, as CI runs it
 rem   slow       scripts/slow-tests.sh, as CI runs it
 rem   repeat     scripts/repeat-test.sh with the caller's QCONVOY_REPEAT_* values
 rem   fuzz       scripts/fuzz.sh, as CI runs it
 rem   coverage   scripts/coverage.sh, lcov report to dist\lcov.info
+rem   shots      scripts/screenshots.sh, images into docs\images
 rem   build      release binaries into dist\ (the default)
 rem   shell      an interactive shell in the build image
 rem   clean      empty dist\
@@ -49,7 +50,7 @@ if /i "%~1"=="--rebuild" (
 if /i "%~1"=="-h" goto usage
 if /i "%~1"=="--help" goto usage
 if defined SUB goto badarg
-for %%S in (gate slow repeat fuzz coverage build shell clean) do if /i "%~1"=="%%S" set "SUB=%%S"
+for %%S in (gate slow repeat fuzz coverage shots build shell clean) do if /i "%~1"=="%%S" set "SUB=%%S"
 if not defined SUB goto badarg
 shift
 goto parse
@@ -65,6 +66,7 @@ if "%SUB%"=="slow" set "CMD=bash scripts/slow-tests.sh"
 if "%SUB%"=="repeat" set "CMD=bash scripts/repeat-test.sh"
 if "%SUB%"=="fuzz" set "CMD=bash scripts/fuzz.sh"
 if "%SUB%"=="coverage" set "CMD=bash scripts/coverage.sh dist/lcov.info"
+if "%SUB%"=="shots" set "CMD=bash scripts/screenshots.sh"
 rem dist is a mount source: empty it, never remove it.
 if "%SUB%"=="clean" set "CMD=find dist -mindepth 1 -delete"
 if "%SUB%"=="shell" (
@@ -165,7 +167,7 @@ endlocal & endlocal
 exit /b 0
 
 :usage
-echo usage: container.bat [--rebuild] [gate^|slow^|repeat^|fuzz^|coverage^|build^|shell^|clean]
+echo usage: container.bat [--rebuild] [gate^|slow^|repeat^|fuzz^|coverage^|shots^|build^|shell^|clean]
 endlocal
 exit /b 0
 

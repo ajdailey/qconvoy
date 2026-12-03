@@ -17,7 +17,7 @@ use qconvoy_app::fields::ReceiveFields;
 use qconvoy_app::keymap::{CommandId, KeyForm, Program};
 use qconvoy_app::palette::{Entry, Target};
 use qconvoy_app::prefs::{Channel, WindowSize};
-use qconvoy_app::receive::engine::CoreReceive;
+use qconvoy_app::receive::engine::{CoreReceive, ReceiveEngine};
 use qconvoy_app::receive::{LocalTime, ReceiveController, ReceiveMsg};
 use qconvoy_app::view::{Answer, AskId};
 use qconvoy_app::watchdog::{Breadcrumb, Probe};
@@ -159,6 +159,17 @@ fn label(msg: &ReceiveMsg) -> &'static str {
 /// Builds the Receive window for `gtk_app` over `startup` and starts its
 /// controller and watchdog. The window is not shown yet.
 pub fn build(gtk_app: &gtk4::Application, startup: Startup<ReceiveFields>) -> Rc<App> {
+    build_with(gtk_app, startup, Arc::new(CoreReceive), Arc::new(GlibTime))
+}
+
+/// [`build`] with the controller receiving through `engine` and formatting
+/// landing times with `clock`.
+pub fn build_with(
+    gtk_app: &gtk4::Application,
+    startup: Startup<ReceiveFields>,
+    engine: Arc<dyn ReceiveEngine>,
+    clock: Arc<dyn LocalTime>,
+) -> Rc<App> {
     crate::icons::register_app_icons();
     let size = startup.prefs.window;
     let install_dir = startup.settings.install_dir.clone();
@@ -183,13 +194,7 @@ pub fn build(gtk_app: &gtk4::Application, startup: Startup<ReceiveFields>) -> Rc
     Actions::accelerators(Program::Receive, gtk_app, &app.frame.window);
     let dispatcher = app.frame.dispatcher(label);
     let view = GtkReceiveView::new(Rc::downgrade(&app));
-    let controller = ReceiveController::new(
-        view,
-        startup,
-        dispatcher,
-        Arc::new(CoreReceive),
-        Arc::new(GlibTime),
-    );
+    let controller = ReceiveController::new(view, startup, dispatcher, engine, clock);
     app.frame.install(controller);
     signals::connect(&app);
     app

@@ -353,3 +353,9 @@ with the X11 backend, and without a display it prints the reason and passes.
 The key cases call the bound shortcut's action and no case runs a real drag
 between processes; `scripts/gui-check/run.sh` checks key delivery, drag and
 drop and the AT-SPI tree with real input under X11 and Wayland.
+
+`tests/shots.rs` writes the README and user guide screenshots for
+`scripts/screenshots.sh` and does nothing without `QCONVOY_SCREENSHOTS`
+([Screenshots](../../docs/building.md#screenshots)). `send::build_with` and
+`receive::build_with` take the engine it delivers through, which holds two
+sessions open mid-file, and the clock that fixes the landing times.

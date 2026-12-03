@@ -192,6 +192,25 @@ fn cancel_ends_a_test_connection_and_drops_its_result() {
 }
 
 #[test]
+fn the_status_counts_each_claimed_row() {
+    let mut r = rig(true);
+    r.c.set_sessions(2);
+    r.add(&["a", "b", "c"]);
+    r.c.command(CommandId::Send);
+    r.until(|c| {
+        c.table
+            .rows()
+            .iter()
+            .filter(|w| w.state.in_transfer())
+            .count()
+            == 2
+    });
+    assert_eq!(r.c.view().rec.status, "Sending 2 of 3 - 0 landed, 0 failed");
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+}
+
+#[test]
 fn sessions_take_the_topmost_queued_row() {
     let mut r = rig(true);
     r.c.set_sessions(1);
