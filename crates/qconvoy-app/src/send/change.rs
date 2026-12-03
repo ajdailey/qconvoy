@@ -108,12 +108,28 @@ pub fn blocks(order: &[Range<usize>]) -> Option<Vec<(Range<usize>, usize)>> {
     Some(out)
 }
 
+/// The most moving blocks [`reorder`] applies in place: each costs a shift
+/// of the rows after its insertion point.
+const IN_PLACE_BLOCKS: usize = 4;
+
 /// Puts `items` in `order` and returns the span that changed, the only
 /// positions a view has to redraw. Indices outside `items` are skipped.
+/// Up to [`IN_PLACE_BLOCKS`] moving blocks move in place; more rebuild the
+/// span in a new allocation.
 pub fn reorder<T>(items: &mut Vec<T>, order: &[Range<usize>]) -> Range<usize> {
     let span = span(order);
     if span.is_empty() || span.end > items.len() {
         return span.start..span.start;
+    }
+    let n = items.len();
+    let fits = |b: &Vec<(Range<usize>, usize)>| {
+        b.len() <= IN_PLACE_BLOCKS
+            && b.iter()
+                .all(|(r, at)| r.end <= n && at.saturating_add(r.len()) <= n)
+    };
+    if let Some(moving) = blocks(order).filter(fits) {
+        move_blocks(items, &moving);
+        return span;
     }
     let start = span.start;
     let mut old: Vec<Option<T>> = items.drain(span.clone()).map(Some).collect();
@@ -122,6 +138,39 @@ pub fn reorder<T>(items: &mut Vec<T>, order: &[Range<usize>]) -> Range<usize> {
         .collect();
     items.splice(start..start, moved);
     span
+}
+
+/// Applies the [`blocks`] of a move: extracts every block in one pass, then
+/// inserts each at its index.
+fn move_blocks<T>(items: &mut Vec<T>, moving: &[(Range<usize>, usize)]) {
+    let mut by_start: Vec<&Range<usize>> = moving.iter().map(|(r, _)| r).collect();
+    by_start.sort_by_key(|r| r.start);
+    let Some(first) = by_start.first().map(|r| r.start) else {
+        return;
+    };
+    let mut next = by_start.iter().peekable();
+    let mut i = first;
+    let mut taken: Vec<T> = items
+        .extract_if(first.., |_| {
+            while next.next_if(|r| r.end <= i).is_some() {}
+            let hit = next.peek().is_some_and(|r| r.contains(&i));
+            i = i.saturating_add(1);
+            hit
+        })
+        .collect();
+    // Split from the back, so each block's rows are one `split_off`.
+    let mut parts: Vec<(usize, Vec<T>)> = Vec::with_capacity(by_start.len());
+    for r in by_start.iter().rev() {
+        let keep = taken.len().saturating_sub(r.len());
+        parts.push((r.start, taken.split_off(keep)));
+    }
+    for (r, at) in moving {
+        if let Some(p) = parts.iter().position(|(s, _)| *s == r.start) {
+            let (_, rows) = parts.swap_remove(p);
+            let at = (*at).min(items.len());
+            items.splice(at..at, rows);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -162,8 +211,7 @@ mod tests {
             for ((_, at), rows) in blocks.iter().zip(moving) {
                 v.splice(*at..*at, rows);
             }
-            let mut want: Vec<usize> = (0..10).collect();
-            reorder(&mut want, order);
+            let want: Vec<usize> = order.iter().flat_map(Clone::clone).collect();
             assert_eq!(v, want);
             blocks
         };
@@ -186,5 +234,21 @@ mod tests {
         assert!(reorder(&mut v, &[0..6]).is_empty());
         assert!(reorder(&mut v, &[]).is_empty());
         assert_eq!(v.len(), 6);
+    }
+
+    #[test]
+    fn reorder_moves_few_blocks_in_place_and_rebuilds_for_more() {
+        let orders: [&[Range<usize>]; 4] = [
+            &[0..2, 7..8, 2..7, 8..10],
+            &[3..4, 0..1, 5..6, 1..3, 9..10, 4..5, 6..9],
+            &[9..10, 8..9, 7..8, 6..7, 5..6, 4..5, 3..4, 2..3, 1..2, 0..1],
+            &[1..2, 0..1, 3..4, 2..3, 5..6, 4..5, 7..8, 6..7, 9..10, 8..9],
+        ];
+        for order in orders {
+            let mut v: Vec<usize> = (0..10).collect();
+            reorder(&mut v, order);
+            let want: Vec<usize> = order.iter().flat_map(Clone::clone).collect();
+            assert_eq!(v, want, "{order:?}");
+        }
     }
 }

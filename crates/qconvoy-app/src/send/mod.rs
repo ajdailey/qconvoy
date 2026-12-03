@@ -35,6 +35,7 @@ pub mod change;
 mod enable;
 pub mod engine;
 pub mod export;
+mod moves;
 mod rows;
 pub mod table;
 

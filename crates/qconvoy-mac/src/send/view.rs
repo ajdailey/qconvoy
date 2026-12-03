@@ -186,12 +186,14 @@ impl SendView for MacSendView {
     fn rows_moved(&mut self, order: &[Range<usize>]) {
         let Some(app) = self.app() else { return };
         let span = change::reorder(&mut app.w.rows.borrow_mut(), order);
+        parts::mark("view-model");
         if !span.is_empty() {
             let all = NSIndexSet::indexSetWithIndexesInRange(NSRange::new(0, 4));
             app.w
                 .table
                 .reloadDataForRowIndexes_columnIndexes(&index_set(std::iter::once(span)), &all);
         }
+        parts::mark("appkit-reload");
     }
 
     fn set_row(&mut self, index: usize, shown: &RowView) {
@@ -222,9 +224,11 @@ impl SendView for MacSendView {
             return;
         }
         t.selectRowIndexes_byExtendingSelection(&set, false);
+        parts::mark("appkit-select");
         if let Some(first) = selected.first().and_then(|r| isize::try_from(*r).ok()) {
             t.scrollRowToVisible(first);
         }
+        parts::mark("appkit-scroll");
     }
 
     fn set_details(&mut self, text: &str) {

@@ -3,11 +3,13 @@
 # --test gui on macOS) QCONVOY_GUI_RUNS times (default 1, which runs nothing)
 # and prints, per failing case, the runs it failed, and per UI task label the
 # runs with a task past 100 ms, then each such task's parts, the median and
-# longest of a few tasks and of each part of theme-icons and ask, and the
-# first chunk of the 100,000-row add. Every run goes on after a failure; a
-# failed macOS run prints its crash reports, and the script fails when any
-# run failed. QCONVOY_GUI_COVERAGE=1 builds with -C instrument-coverage, as
-# the coverage job's build is. QCONVOY_GUI_LOAD=N (default 0) keeps N busy
+# longest of a few tasks, of each part of theme-icons and ask, and of each
+# move at the 100,000-row cap, and the first chunk of the 100,000-row add.
+# Every run goes on after a failure; a failed macOS run prints its crash
+# reports, and the script fails when any run failed. QCONVOY_GUI_COVERAGE=1
+# builds with -C instrument-coverage, as the coverage job's build is.
+# QCONVOY_GUI_RELEASE=1 runs only the row-cap cases, in a release build,
+# where their bound is asserted. QCONVOY_GUI_LOAD=N (default 0) keeps N busy
 # loops running beside the tests. On Linux it runs nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -51,6 +53,12 @@ if [[ "${QCONVOY_GUI_COVERAGE:-}" == 1 ]]; then
     export LLVM_PROFILE_FILE="$PWD/target/gui-coverage/profraw/%p-%m.profraw"
 fi
 cmd=(cargo test --locked -p "$crate" --test gui)
+filter=()
+if [[ "${QCONVOY_GUI_RELEASE:-}" == 1 ]]; then
+    build=release
+    cmd+=(--release)
+    filter=(-- row_cap)
+fi
 "${cmd[@]}" --no-run
 out=$(mktemp -d)
 busy=()
@@ -67,7 +75,7 @@ done
 failed=0
 for ((i = 1; i <= runs; i++)); do
     since=$(date +%s)
-    if ! "${cmd[@]}" >"$out/$i.log" 2>&1; then
+    if ! "${cmd[@]}" ${filter[@]+"${filter[@]}"} >"$out/$i.log" 2>&1; then
         failed=$((failed + 1))
         echo "repeat-gui: run $i failed:"
         grep -E '\.\.\. FAILED|panicked|signal:' "$out/$i.log" || true
@@ -118,6 +126,13 @@ for label in theme-icons ask; do
             $1 != p { if (n) printf "  %s: %d, %s, %s\n", p, n, v[int((n + 1) / 2)], v[n]; p = $1; n = 0 }
             { v[++n] = $2 }
             END { if (n) printf "  %s: %d, %s, %s\n", p, n, v[int((n + 1) / 2)], v[n] }'
+done
+echo "Each move at the row cap (move: tasks, median ms, longest ms) and the longest's parts:"
+for move in "move to bottom" "move to top" "move down" "drag to the end"; do
+    { grep -h "^\(gui: \|  \)$move: parts of " "$out"/*.log || true; } \
+        | awk '{ print $(NF - 1) "\t" $0 }' | sort -n | awk -F '\t' -v m="$move" '
+            { t[NR] = $1; line = $2 }
+            END { if (NR) printf "  %s: %d, %s, %s\n    %s\n", m, NR, t[int((NR + 1) / 2)], t[NR], line }'
 done
 echo "The first chunk of the 100,000-row add (run: line):"
 for ((i = 1; i <= runs; i++)); do

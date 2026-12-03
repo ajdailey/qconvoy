@@ -12,17 +12,24 @@ use qconvoy_core::sender::Item;
 use super::harness::*;
 use super::send_cases::{Fixture, fixture};
 
-/// Times `f` and prints it; nothing is asserted. Under Xvfb, GTK builds
-/// a row for up to about 200 items on the first fill of an empty table
-/// (136 to 155 ms in a release build at load 9 to 14) and finalizes every
-/// removed row object in the task that removes it.
+/// Times `f` and prints it with the parts line of the task it ran; nothing
+/// is asserted. Under Xvfb, GTK builds a row for up to about 200 items on
+/// the first fill of an empty table (136 to 155 ms in a release build at
+/// load 9 to 14) and finalizes every removed row object in the task that
+/// removes it.
 fn timed(what: &str, f: impl FnOnce()) {
+    let seen = qconvoy_app::parts::recent().pop();
     let t = Instant::now();
     f();
     println!(
         "  {what}: {} ms at {MAX_ROWS} rows",
         t.elapsed().as_millis()
     );
+    if let Some(line) = qconvoy_app::parts::recent().pop()
+        && Some(&line) != seen.as_ref()
+    {
+        println!("  {what}: {line}");
+    }
 }
 
 fn rows(f: &Fixture) -> u32 {

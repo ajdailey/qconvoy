@@ -12,6 +12,7 @@ use qconvoy_app::enablement::Enabled;
 use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::{CommandId, Program};
 use qconvoy_app::labels::Control;
+use qconvoy_app::parts;
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::send::{RowView, SendControl, change};
 use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
@@ -163,6 +164,7 @@ impl SendView for GtkSendView {
             for ((_, at), rows) in blocks.iter().zip(&moving) {
                 splice(store, *at..*at, rows);
             }
+            parts::mark("gtk-splice");
             return;
         }
         let span = change::span(order);
@@ -174,6 +176,7 @@ impl SendView for GtkSendView {
         if !moved.is_empty() {
             splice(store, span, &moved);
         }
+        parts::mark("gtk-splice");
     }
 
     fn set_row(&mut self, index: usize, row: &RowView) {

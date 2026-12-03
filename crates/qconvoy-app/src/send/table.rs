@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use qconvoy_core::sender::Item;
 
-use super::change;
+use super::{change, moves};
 
 /// A row's stable id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -212,48 +212,27 @@ impl Table {
     }
 
     /// Moves each selected row up one place, past unselected rows only, and
-    /// returns the new order (see [`Self::reorder`]).
+    /// returns the new order as ranges of indices before the move; empty
+    /// when nothing moved.
     pub fn move_up(&mut self) -> Vec<Range<usize>> {
-        let mut flags = self.flags();
-        let mut order: Vec<usize> = (0..self.rows.len()).collect();
-        for i in 1..order.len() {
-            let above = i.saturating_sub(1);
-            if flags.get(i) == Some(&true) && flags.get(above) == Some(&false) {
-                order.swap(above, i);
-                flags.swap(above, i);
-            }
-        }
-        self.reorder(&order)
+        moves::up(&mut self.rows, &mut self.selected)
     }
 
     /// Moves each selected row down one place, past unselected rows only.
     pub fn move_down(&mut self) -> Vec<Range<usize>> {
-        let mut flags = self.flags();
-        let mut order: Vec<usize> = (0..self.rows.len()).collect();
-        for i in (1..order.len()).rev() {
-            let above = i.saturating_sub(1);
-            if flags.get(above) == Some(&true) && flags.get(i) == Some(&false) {
-                order.swap(above, i);
-                flags.swap(above, i);
-            }
-        }
-        self.reorder(&order)
+        moves::down(&mut self.rows, &mut self.selected)
     }
 
     /// Moves the selected rows to the top, keeping their order.
     pub fn move_to_top(&mut self) -> Vec<Range<usize>> {
-        let flags = self.flags();
-        let (sel, rest): (Vec<usize>, Vec<usize>) =
-            (0..self.rows.len()).partition(|i| flags.get(*i) == Some(&true));
-        self.reorder(&[sel, rest].concat())
+        let moving = std::mem::take(&mut self.selected);
+        moves::gather(&mut self.rows, &mut self.selected, &moving, 0)
     }
 
     /// Moves the selected rows to the bottom, keeping their order.
     pub fn move_to_bottom(&mut self) -> Vec<Range<usize>> {
-        let flags = self.flags();
-        let (sel, rest): (Vec<usize>, Vec<usize>) =
-            (0..self.rows.len()).partition(|i| flags.get(*i) == Some(&true));
-        self.reorder(&[rest, sel].concat())
+        let moving = std::mem::take(&mut self.selected);
+        moves::gather(&mut self.rows, &mut self.selected, &moving, usize::MAX)
     }
 
     /// Moves the rows at `indices` to the drop line before the row at `to`
@@ -261,54 +240,13 @@ impl Table {
     /// become the selection.
     pub fn drag(&mut self, indices: &[usize], to: usize) -> Vec<Range<usize>> {
         let n = self.rows.len();
-        let mut moving = vec![false; n];
-        for i in indices {
-            if let Some(m) = moving.get_mut(*i) {
-                *m = true;
-            }
-        }
-        let count = moving.iter().filter(|m| **m).count();
-        if count == 0 {
+        let mut moving: Vec<usize> = indices.iter().copied().filter(|i| *i < n).collect();
+        moving.sort_unstable();
+        moving.dedup();
+        if moving.is_empty() {
             return Vec::new();
         }
-        let before = moving.iter().take(to.min(n)).filter(|m| **m).count();
-        let (moved, mut rest): (Vec<usize>, Vec<usize>) =
-            (0..n).partition(|i| moving.get(*i) == Some(&true));
-        let at = to
-            .min(rest.len().saturating_add(before))
-            .saturating_sub(before)
-            .min(rest.len());
-        self.selected = moving
-            .iter()
-            .enumerate()
-            .filter_map(|(i, m)| m.then_some(i))
-            .collect();
-        rest.splice(at..at, moved);
-        self.reorder(&rest)
-    }
-
-    /// Puts the rows in `order` (the old index of each new position, a
-    /// permutation) with their selection, and returns that order as ranges
-    /// of old indices; empty when nothing moved.
-    fn reorder(&mut self, order: &[usize]) -> Vec<Range<usize>> {
-        if order.iter().enumerate().all(|(i, o)| i == *o) {
-            return Vec::new();
-        }
-        let flags = self.flags();
-        let mut old: Vec<Option<Row>> = std::mem::take(&mut self.rows)
-            .into_iter()
-            .map(Some)
-            .collect();
-        self.rows = order
-            .iter()
-            .filter_map(|o| old.get_mut(*o).and_then(Option::take))
-            .collect();
-        self.selected = order
-            .iter()
-            .enumerate()
-            .filter_map(|(i, o)| (flags.get(*o) == Some(&true)).then_some(i))
-            .collect();
-        change::runs(order)
+        moves::gather(&mut self.rows, &mut self.selected, &moving, to)
     }
 
     /// Ids of Queued rows in send order.

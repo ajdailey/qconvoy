@@ -37,7 +37,9 @@ impl<V: SendView> SendController<V> {
         if !order.is_empty() {
             self.view.rows_moved(order);
         }
+        crate::parts::mark("view-rows");
         self.render_selection();
+        crate::parts::mark("selection");
     }
 
     pub(super) fn render_selection(&mut self) {

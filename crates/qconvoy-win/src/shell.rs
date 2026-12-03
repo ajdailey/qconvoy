@@ -111,7 +111,10 @@ impl<C> Shell<C> {
             f(controller);
             return true;
         };
-        let ran = runner.run(label, || f(controller));
+        let ran = {
+            let _parts = parts::begin(label);
+            runner.run(label, || f(controller))
+        };
         drop(runner);
         drop(slot);
         self.ran(ran);

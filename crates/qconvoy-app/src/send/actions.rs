@@ -194,12 +194,15 @@ impl<V: SendView> SendController<V> {
     /// Moves the rows at `indices` to the drop line before row `to`.
     pub fn drag(&mut self, indices: &[usize], to: usize) {
         let order = self.table.drag(indices, to);
+        crate::parts::mark("table");
         self.after_move(&order);
         self.refresh();
+        crate::parts::mark("refresh");
     }
 
     fn moved(&mut self, op: fn(&mut super::table::Table) -> Vec<Range<usize>>) {
         let order = op(&mut self.table);
+        crate::parts::mark("table");
         self.after_move(&order);
     }
 
@@ -207,11 +210,13 @@ impl<V: SendView> SendController<V> {
         if !order.is_empty() {
             self.sync_queue();
         }
+        crate::parts::mark("queue");
         self.render_moved(order);
         if let [one] = self.table.selected() {
             let text = catalog::moved_to(one.saturating_add(1), self.table.rows().len());
             self.view.request(Request::Announce(text));
         }
+        crate::parts::mark("announce");
     }
 
     /// Removes the selected rows, canceling those in transfer first. Rows

@@ -26,13 +26,20 @@ pub const CASES: [(&str, fn()); 2] = [
     ),
 ];
 
-/// Times `f` on the UI thread; the bound is asserted in a release build,
-/// since the debug build of the workspace crates is not optimized.
+/// Times `f` on the UI thread and prints it with the parts line of the task
+/// it ran; the bound is asserted in a release build, since the debug build
+/// of the workspace crates is not optimized.
 fn timed(what: &str, f: impl FnOnce()) {
+    let seen = qconvoy_app::parts::recent().pop();
     let t = Instant::now();
     f();
     let ms = t.elapsed().as_millis();
     println!("  {what}: {ms} ms at {MAX_ROWS} rows");
+    if let Some(line) = qconvoy_app::parts::recent().pop()
+        && Some(&line) != seen.as_ref()
+    {
+        println!("  {what}: {line}");
+    }
     if !cfg!(debug_assertions) {
         assert!(ms < 100, "{what} took {ms} ms");
     }

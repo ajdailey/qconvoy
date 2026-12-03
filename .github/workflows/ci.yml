@@ -141,6 +141,14 @@ jobs:
           QCONVOY_GUI_LOAD: ${{ inputs.gui_load }}
           QCONVOY_GUI_COVERAGE: "1"
         run: scripts/repeat-gui.sh
+      - name: Repeat GUI tests (release build)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          QCONVOY_GUI_RUNS: ${{ inputs.gui_runs }}
+          QCONVOY_GUI_LOAD: ${{ inputs.gui_load }}
+          QCONVOY_GUI_RELEASE: "1"
+        run: scripts/repeat-gui.sh
       # On Linux under xvfb-run, for the GTK display tests. The Win32 layout
       # case writes a BMP of every window and dialog to QCONVOY_SHOTS, the
       # AppKit screenshot case a PNG of each in Light and Dark.

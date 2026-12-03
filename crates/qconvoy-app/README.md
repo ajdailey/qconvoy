@@ -15,6 +15,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `send` | `SendController`: the Send table, fields, key, Test Connection and the running batch |
 | `send::table` | Rows in send order, row states, the selection and every move |
 | `send::change` | Row changes as a view receives them, applied to a view's copy |
+| `send::moves` | The table's moves, applied in place |
 | `send::batch` | The session workers of one send |
 | `send::engine` | `SendEngine`, the transport seam; `CoreSend` over `qconvoy_core::sender` |
 | `send::export` | File > Export CLI Configuration |
@@ -99,8 +100,8 @@ while the UI thread runs.
 `parts::mark` inside the task ends one part (dialog creation, layout, theme,
 show, the close's worker join). The record's line names each part's time; it
 is logged at INFO beside the stall WARN when the task passed 100 ms, else at
-DEBUG, and kept in `parts::recent`. The Win32 `Shell::run` opens one for
-every view task.
+DEBUG, and kept in `parts::recent`. Each frontend's `Shell::with` and
+`Shell::run` open one for every task.
 
 ## Send
 
@@ -148,9 +149,13 @@ already in the table.
 
 `SendView` receives each change alone: inserted rows, removed index ranges,
 a move as the new order in index ranges (`send::change`) and one changed row
-by index. A refresh passes
-`set_controls` and `set_commands` only the states that changed since its last
-call. The table keeps the selection as sorted indices, and the row-dependent
+by index. A move copies no unmoved row into a new allocation, which cost 12
+to 16 ms at 100,000 rows in a release build on Linux (measured): the table
+rotates each run Move Up or Move Down moves, or extracts the rows a move to
+the top or bottom or a drag moves and splices them in at the drop line, and
+`change::reorder` does the same for a view's copy of up to four moving
+blocks. A refresh passes `set_controls` and `set_commands` only the states
+that changed since its last call. The table keeps the selection as sorted indices, and the row-dependent
 states (Remove Selected, the moves, Send) stop each scan at its first match.
 
 ## Receive

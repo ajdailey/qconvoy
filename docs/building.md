@@ -91,16 +91,18 @@ QCONVOY_REPEAT_RUNS=200 QCONVOY_REPEAT_PACKAGE=qconvoy-core QCONVOY_REPEAT_TARGE
 macOS, on through failures. It prints the runs each failing case failed in
 (a run a signal ended counts as `killed-by-<signal>`, with its last lines and,
 on macOS, its crash reports), per UI task label the runs with a task past
-100 ms and each such task's parts (`qconvoy_app::parts`, Win32), the median
+100 ms and each such task's parts (`qconvoy_app::parts`), the median
 and longest About, Enter Key, close and theme icon task, and of each part of
-the theme icon and Enter Key tasks, then each run's first chunk of the
-100,000-row add (AppKit). It fails when any run failed. A failed
+the theme icon and Enter Key tasks, the median and longest of each move at
+the 100,000-row cap with the longest's parts, then each run's first chunk of
+the 100,000-row add (AppKit). It fails when any run failed. A failed
 `scripts/test.sh` run on macOS prints the crash reports written during it
 (`scripts/crash-reports.py`). `QCONVOY_GUI_COVERAGE=1` builds with
-`-C instrument-coverage`, and `QCONVOY_GUI_LOAD=N` (default 0) keeps N busy
-loops running beside the tests, at most one less than the CPU count: the
-100 ms bound holds with a CPU to spare, and a fully busy runner stalls
-`ShowWindow` and `SetFocus`. On Linux it runs nothing, so neither this host
+`-C instrument-coverage`, `QCONVOY_GUI_RELEASE=1` runs only the row-cap cases
+in a release build, where their bound is asserted, and `QCONVOY_GUI_LOAD=N`
+(default 0) keeps N busy loops running beside the tests, at most one less
+than the CPU count: the 100 ms bound holds with a CPU to spare, and a fully
+busy runner stalls `ShowWindow` and `SetFocus`. On Linux it runs nothing, so neither this host
 nor the container runs it.
 
 `QCONVOY_MULTI_GB_RUNS=N` makes `scripts/slow-tests.sh` run the multi-GB test
@@ -110,13 +112,12 @@ these variables from the caller's environment into the container, where
 
 A manual CI run (`workflow_dispatch`) takes `repeat_runs`, `multi_gb_runs` and
 `gui_runs` (default 1 each), `gui_load` (default 0), and `repeat_package`,
-`repeat_target` and `repeat_test`. The `Repeat test` and `Slow tests` steps of `gate` and every
-`test` runner pass them to the scripts; `Repeat test` runs before the test
-suite, and on the Windows and macOS `test` runners `gui_runs` runs
-`repeat-gui.sh` in the test build, then the coverage build, with `gui_load`
-busy loops. A manual run
-publishes nothing, and its concurrency group is separate from the push runs on
-the same ref:
+`repeat_target` and `repeat_test`. The `Repeat test` and `Slow tests` steps
+of `gate` and every `test` runner pass them to the scripts; `Repeat test` runs
+before the test suite, and on the Windows and macOS `test` runners `gui_runs`
+runs `repeat-gui.sh` in the test build, the coverage build, then the release
+build, with `gui_load` busy loops. A manual run publishes nothing, and its
+concurrency group is separate from the push runs on the same ref:
 
 ```sh
 gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f multi_gb_runs=20

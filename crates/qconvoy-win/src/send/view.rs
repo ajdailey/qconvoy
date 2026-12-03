@@ -10,6 +10,7 @@ use qconvoy_app::enablement::{self, Enabled};
 use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::labels::Control;
+use qconvoy_app::parts;
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::send::{RowView, SendControl, change};
 use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
@@ -141,9 +142,11 @@ impl SendView for WinSendView {
     fn rows_moved(&mut self, order: &[Range<usize>]) {
         let Some(app) = self.app() else { return };
         let span = change::reorder(&mut app.rows.borrow_mut(), order);
+        parts::mark("view-model");
         if !span.is_empty() {
             app.w.table.invalidate();
         }
+        parts::mark("invalidate");
     }
 
     fn set_row(&mut self, index: usize, shown: &RowView) {

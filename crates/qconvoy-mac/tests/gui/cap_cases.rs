@@ -11,15 +11,16 @@ use qconvoy_mac::sys;
 
 use super::harness::*;
 
-/// Runs `f`, prints its time, past the task bound the parts of the task
-/// it ran, and in a release build fails past the bound.
+/// Runs `f`, prints its time and the parts line of the task it ran, and
+/// in a release build fails past the bound.
 fn timed(what: &str, f: impl FnOnce()) {
+    let seen = qconvoy_app::parts::recent().pop();
     let t = Instant::now();
     f();
     let took = t.elapsed();
     println!("gui: {what}: {took:?} at {MAX_ROWS} rows");
-    if took >= TASK_BOUND
-        && let Some(line) = qconvoy_app::parts::recent().last()
+    if let Some(line) = qconvoy_app::parts::recent().pop()
+        && Some(&line) != seen.as_ref()
     {
         println!("gui: {what}: {line}");
     }
@@ -44,18 +45,6 @@ fn selection(f: &SendFixture, what: &str, change: impl FnOnce()) {
         let rows = f.app.w.selected();
         f.app.frame.shell.with("select-rows", |c| c.select(&rows));
     });
-}
-
-/// Prints the newest parts line of `task`.
-fn print_parts(what: &str, task: &str) {
-    let prefix = format!("parts of {task}:");
-    if let Some(line) = qconvoy_app::parts::recent()
-        .iter()
-        .rev()
-        .find(|l| l.starts_with(&prefix))
-    {
-        println!("gui: {what}: {line}");
-    }
 }
 
 fn command(f: &SendFixture, id: CommandId) {
@@ -83,7 +72,6 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
             }))
         });
     });
-    print_parts("add, first chunk", "test-add");
     assert_eq!(f.rows(), ADD_CHUNK);
     let t = Instant::now();
     assert!(pump_until(Duration::from_secs(120), || f.rows() == MAX_ROWS));
@@ -115,7 +103,6 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     sys::select_all(table);
     pump(Duration::from_millis(50));
     timed("remove all", || command(&f, CommandId::RemoveSelected));
-    print_parts("remove all", "test-command");
     assert_eq!(f.rows(), 0);
     command(&f, CommandId::ThemeSystem);
 }
