@@ -1,126 +1,160 @@
 #!/usr/bin/env bash
-# Builds the qconvoy CLI for TARGET in release mode and writes its portable
-# archive to dist/: qconvoy-<version>-<os>-<arch>-portable.tar.gz for Linux,
-# .zip for Windows and macOS, holding qconvoy/ with the binary, portable.txt,
-# LICENSE, NOTICE and THIRD-PARTY.txt; <version> from scripts/version.sh.
-# Linux x86_64 builds the Linux and Windows targets, aarch64 musl and Windows
-# through the cross toolchain in QCONVOY_CROSS (scripts/install-cross.sh);
-# macOS builds on macOS.
-# A Windows target also builds the desktop programs into
-# dist-preview/<os>-<arch>/, unsigned and outside every archive, for manual
-# checks until packaging ships them.
+# Writes the packages of TARGET to dist/, named qconvoy-<version>-<target>
+# with <version> from scripts/version.sh:
+#   linux    -portable.tar.gz, .deb, .rpm
+#   windows  -portable.zip, -setup.exe
+#   macos    .dmg (QConvoy Send.app with the CLI, QConvoy Receive.app)
+# BIN holds the target's qconvoy, qconvoy-send and qconvoy-receive; without it
+# scripts/build.sh builds them, so a macOS target on Linux needs BIN (CI's
+# macOS build jobs upload it). Needs the tools of scripts/install-package-tools.sh
+# in QCONVOY_PKGTOOLS. Signs nothing unless QCONVOY_SIGN (Windows files) or
+# QCONVOY_MACSIGN (macOS bundles and disk image) names a command
+# that signs its arguments in place; macOS files are otherwise ad-hoc signed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
-[[ $# -eq 1 ]] || {
-    echo "usage: package.sh TARGET" >&2
+[[ $# -eq 1 || $# -eq 2 ]] || {
+    echo "usage: package.sh TARGET [BIN]" >&2
     exit 2
 }
-triple=$1
-case "$triple" in
-x86_64-unknown-linux-musl) name=linux-x86_64 ext=tar.gz ;;
-aarch64-unknown-linux-musl) name=linux-aarch64 ext=tar.gz ;;
-x86_64-pc-windows-msvc) name=windows-x86_64 ext=zip ;;
-aarch64-pc-windows-msvc) name=windows-aarch64 ext=zip ;;
-x86_64-apple-darwin) name=macos-x86_64 ext=zip ;;
-aarch64-apple-darwin) name=macos-aarch64 ext=zip ;;
-*)
-    echo "package: unknown target $triple" >&2
-    exit 2
-    ;;
-esac
-
-version=$(scripts/version.sh)
-# Entry times: the commit's, else archive.py's 1980-01-01.
-if [[ -z "${SOURCE_DATE_EPOCH:-}" ]] && epoch=$(git log -1 --format=%ct 2>/dev/null); then
-    export SOURCE_DATE_EPOCH=$epoch
-fi
-
-python=
-for candidate in python3 python; do
-    # Rejects the Windows Store alias, which runs nothing.
-    if "$candidate" -c 'import zipfile' >/dev/null 2>&1; then
-        python=$candidate
-        break
-    fi
-done
-[[ -n "$python" ]] || {
-    echo "package: no python3 or python on PATH" >&2
+[[ "$(uname -s)" == Linux ]] || {
+    echo "package: runs on Linux" >&2
     exit 1
 }
-
-env_triple=$(printf '%s' "$triple" | tr 'a-z-' 'A-Z_')
-host=$(rustc -vV | sed -n 's/^host: //p')
-cross() {
-    [[ -n "${QCONVOY_CROSS:-}" && -x "$QCONVOY_CROSS/zig/zig" ]] || {
-        echo "package: $triple needs the cross toolchain; run scripts/install-cross.sh DIR and set QCONVOY_CROSS=DIR" >&2
-        exit 1
-    }
-    # The cc crate splits CC on spaces, and Cargo splits RUSTFLAGS.
-    [[ "$QCONVOY_CROSS$PWD" != *' '* ]] || {
-        echo "package: neither QCONVOY_CROSS nor the repository path may contain a space" >&2
-        exit 1
-    }
-    export "CC_${triple//-/_}=$PWD/scripts/cross/$1" "AR_${triple//-/_}=$PWD/scripts/cross/$2"
-    # rust-lld ships with the toolchain.
-    export "CARGO_TARGET_${env_triple}_LINKER=rust-lld"
-}
-case "$triple" in
-# blake3's C and assembly; static linking is the musl target's default.
-x86_64-unknown-linux-musl) export "CC_${triple//-/_}=musl-gcc" ;;
-aarch64-unknown-linux-musl)
-    if [[ "$host" == aarch64-*-linux-* ]]; then
-        export "CC_${triple//-/_}=musl-gcc"
-    else
-        cross musl-cc.sh musl-ar.sh
-    fi
-    ;;
-*-windows-msvc)
-    # The static C runtime: no Visual C++ Redistributable on the host.
-    flags='-C target-feature=+crt-static'
-    if [[ "$host" != *-windows-* ]]; then
-        cross clang-cl.sh lib.sh
-        # ring (desktop programs) runs `clang` by name for aarch64.
-        export PATH="$PWD/scripts/cross/ring:$PATH"
-        arch=${triple%%-*}
-        x=$QCONVOY_CROSS/xwin
-        # No PDB, whose GUID differs from build to build, and /Brepro: a
-        # content hash in place of the link timestamp, so a rebuild is
-        # byte-identical.
-        flags+=" -C link-arg=/DEBUG:NONE -C link-arg=/Brepro -L native=$x/crt/lib/$arch"
-        flags+=" -L native=$x/sdk/lib/um/$arch -L native=$x/sdk/lib/ucrt/$arch"
-    fi
-    export "CARGO_TARGET_${env_triple}_RUSTFLAGS=$flags"
+name=$1
+os=${name%%-*}
+arch=${name#*-}
+case "$name" in
+linux-x86_64 | linux-aarch64 | windows-x86_64 | windows-aarch64 | macos-x86_64 | macos-aarch64) ;;
+*)
+    echo "package: unknown target $name" >&2
+    exit 2
     ;;
 esac
-# The image's toolchain is read-only and has its targets installed.
-rustup target list --installed | grep -qx "$triple" || rustup target add "$triple"
-cargo build --release --locked -p qconvoy-cli --target "$triple"
-if [[ "$triple" == *-windows-* ]]; then
-    cargo build --release --locked -p qconvoy-gui --target "$triple"
-    mkdir -p "dist-preview/$name"
-    for b in qconvoy-send qconvoy-receive; do
-        install -m 755 "${CARGO_TARGET_DIR:-target}/$triple/release/$b.exe" "dist-preview/$name/"
-    done
+tools=${QCONVOY_PKGTOOLS:-}
+[[ -n "$tools" && -x "$tools/nfpm" && -x "$tools/jdk/bin/java" ]] || {
+    echo "package: run scripts/install-package-tools.sh DIR and set QCONVOY_PKGTOOLS=DIR" >&2
+    exit 1
+}
+java=$tools/jdk/bin/java
+version=$(scripts/version.sh)
+# Every stored time: the commit's, else 1980-01-01.
+if [[ -z "${SOURCE_DATE_EPOCH:-}" ]]; then
+    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null) || SOURCE_DATE_EPOCH=315532800
 fi
+export SOURCE_DATE_EPOCH
 
-target_dir=${CARGO_TARGET_DIR:-target}
-bin=qconvoy
-[[ "$triple" != *-windows-* ]] || bin=qconvoy.exe
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-mkdir "$stage/qconvoy"
-install -m 755 "$target_dir/$triple/release/$bin" "$stage/qconvoy/$bin"
-install -m 644 LICENSE NOTICE THIRD-PARTY.txt "$stage/qconvoy/"
-text='While this file is here, QConvoy keeps its settings, logs and outbox in this folder.'
-if [[ "$triple" == *-windows-* ]]; then
-    printf '%s\r\n' "$text" >"$stage/qconvoy/portable.txt"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+if [[ $# -eq 2 ]]; then
+    bin=$2
 else
-    printf '%s\n' "$text" >"$stage/qconvoy/portable.txt"
+    bin=$work/bin
+    scripts/build.sh "$name" "$bin"
 fi
-chmod 644 "$stage/qconvoy/portable.txt"
+exe=
+[[ "$os" != windows ]] || exe=.exe
+for b in qconvoy qconvoy-send qconvoy-receive; do
+    [[ -f "$bin/$b$exe" ]] || {
+        echo "package: $bin/$b$exe is missing" >&2
+        exit 1
+    }
+done
 
+# Dates every file, directory and link under $1 at SOURCE_DATE_EPOCH: nfpm,
+# makensis and the disk image store file times.
+date_tree() {
+    find "$1" -exec touch -h --date="@$SOURCE_DATE_EPOCH" {} +
+}
+# Writes the portable archive of the tree $1, adding portable.txt with line
+# ending $2.
+portable() {
+    local text='While this file is here, QConvoy keeps its settings, logs and outbox in this folder.'
+    printf "%s$2" "$text" >"$1/portable.txt"
+    chmod 644 "$1/portable.txt"
+    local ext=zip
+    [[ "$os" != linux ]] || ext=tar.gz
+    python3 scripts/archive.py "dist/qconvoy-$version-$name-portable.$ext" "$1"
+    rm "$1/portable.txt"
+}
+
+"$java" -cp "$tools/jars/commonmark.jar:$tools/jars/commonmark-tables.jar" \
+    packaging/build/GuideRenderer.java docs/user-guide.md "$work/guide.html"
+notices=(LICENSE NOTICE THIRD-PARTY.txt "$work/guide.html")
 mkdir -p dist
-out="dist/qconvoy-${version}-${name}-portable.${ext}"
-"$python" scripts/archive.py "$out" "$stage/qconvoy"
-echo "$out"
+stage=$work/stage/qconvoy
+mkdir -p "$stage"
+
+case "$os" in
+linux)
+    "$java" -Djava.awt.headless=true -cp "$tools/jars/jsvg.jar" \
+        packaging/build/InstallerArt.java assets/icons/app "$work/art"
+    install -m 755 "$bin/qconvoy" "$bin/qconvoy-send" "$bin/qconvoy-receive" "$stage/"
+    install -m 644 "${notices[@]}" "$stage/"
+    portable "$stage" '\n'
+    printf 'apt\n' >"$work/package-apt.txt"
+    printf 'yum\n' >"$work/package-yum.txt"
+    chmod 644 "$work"/package-*.txt
+    pkg_version=${version//-/\~}
+    deb_arch=amd64
+    [[ "$arch" == x86_64 ]] || deb_arch=arm64
+    sed -e "s|@ARCH@|$deb_arch|" -e "s|@VERSION@|$pkg_version|" \
+        -e "s|@MTIME@|$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ)|" \
+        -e "s|@STAGE@|$stage|" -e "s|@WORK@|$work|" -e "s|@ART@|$work/art|" \
+        -e "s|@SRC@|$PWD/packaging/linux|" -e "s|@ICONS@|$PWD/assets/icons/app|" \
+        packaging/linux/nfpm.yaml >"$work/nfpm.yaml"
+    date_tree "$work"
+    for format in deb rpm; do
+        "$tools/nfpm" package --config "$work/nfpm.yaml" --packager "$format" \
+            --target "dist/qconvoy-$version-$name.$format"
+    done
+    ;;
+windows)
+    install -m 755 "$bin/qconvoy.exe" "$bin/qconvoy-send.exe" "$bin/qconvoy-receive.exe" "$stage/"
+    if [[ -n "${QCONVOY_SIGN:-}" ]]; then
+        "$QCONVOY_SIGN" "$stage/qconvoy.exe" "$stage/qconvoy-send.exe" "$stage/qconvoy-receive.exe"
+    fi
+    install -m 644 "${notices[@]}" "$stage/"
+    portable "$stage" '\r\n'
+    "$java" -Djava.awt.headless=true -cp "$tools/jars/jsvg.jar" \
+        packaging/build/InstallerArt.java assets/icons/app "$work/art"
+    QCONVOY_VERSION_FULL=$version QCONVOY_ART=$work/art \
+        scripts/windows-setup.sh "$stage" "dist/qconvoy-$version-$name-setup.exe"
+    ;;
+macos)
+    rcodesign=$tools/rcodesign
+    # The two bundles: Info.plist from packaging/macos with the release
+    # number, the binary, the icon and the guide as a sealed resource. QConvoy
+    # Send.app also carries the qconvoy CLI in Contents/MacOS, signed and
+    # notarized with the bundle; the Homebrew casks link it onto the PATH.
+    plain=${version%%[-+]*}
+    apps=$work/apps
+    for program in send receive; do
+        case "$program" in
+        send) display="QConvoy Send" icon=qconvoy ;;
+        receive) display="QConvoy Receive" icon=qconvoy-receive ;;
+        esac
+        contents="$apps/$display.app/Contents"
+        mkdir -p "$contents/MacOS" "$contents/Resources"
+        sed "s|@VERSION@|$plain|" "packaging/macos/qconvoy-$program.plist" >"$contents/Info.plist"
+        install -m 755 "$bin/qconvoy-$program" "$contents/MacOS/"
+        [[ "$program" != send ]] || install -m 755 "$bin/qconvoy" "$contents/MacOS/"
+        install -m 644 "packaging/icons/$icon.icns" "$contents/Resources/"
+        install -m 644 "${notices[@]}" "$contents/Resources/"
+        chmod 644 "$contents/Info.plist"
+        "$rcodesign" sign "$apps/$display.app" >/dev/null
+        [[ -z "${QCONVOY_MACSIGN:-}" ]] || RCODESIGN=$rcodesign "$QCONVOY_MACSIGN" "$apps/$display.app"
+    done
+    find "$apps" -type d -exec chmod 755 {} +
+    date_tree "$apps"
+    classes=$work/dmg-classes
+    "$tools/jdk/bin/javac" -d "$classes" -sourcepath packaging/build/java \
+        packaging/build/java/io/github/ajdailey/qlogg/dist/dmg/DmgImage.java
+    dmg=dist/qconvoy-$version-$name.dmg
+    "$java" -cp "$classes" io.github.ajdailey.qlogg.dist.dmg.DmgImage \
+        --link Applications=/Applications --volume-icon packaging/icons/qconvoy.icns \
+        QConvoy "$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ)" "$apps" "$dmg"
+    [[ -z "${QCONVOY_MACSIGN:-}" ]] || RCODESIGN=$rcodesign "$QCONVOY_MACSIGN" "$dmg"
+    ;;
+esac
+ls -l dist/qconvoy-"$version"-"$name"[.-]*

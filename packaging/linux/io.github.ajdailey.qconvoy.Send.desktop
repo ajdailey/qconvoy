@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=QConvoy Send
+GenericName=File Sender
+Comment=Send files to a QConvoy receiver
+Exec=/opt/qconvoy/qconvoy-send
+Icon=qconvoy
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=file;transfer;send;copy;
+StartupWMClass=qconvoy-send

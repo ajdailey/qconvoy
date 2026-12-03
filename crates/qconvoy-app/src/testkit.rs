@@ -105,7 +105,6 @@ pub fn startup<F: Fields>(dir: &Path) -> crate::Startup<F> {
         prefs: crate::prefs::Prefs::default(),
         profiles: crate::profiles::Profiles::default(),
         fetch: FakeFetch::new(Err("no network in tests")),
-        install: crate::update::Install::Standalone,
         runtime: crate::about::Runtime::default(),
     }
 }

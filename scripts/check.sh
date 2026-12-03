@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The gate CI runs: format, lints, Semgrep rules, dependency policy,
-# THIRD-PARTY.txt against Cargo.lock, toolkit-free core, tests (the GTK
-# display tests under Xvfb).
+# THIRD-PARTY.txt against Cargo.lock, the setup file list, toolkit-free core,
+# tests (the GTK display tests under Xvfb).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -41,5 +41,6 @@ semgrep scan --metrics=off --config .semgrep --error --quiet crates fuzz \
     || fail "Semgrep project rules found a violation"
 cargo deny check
 scripts/third-party.sh --check
+python3 -I scripts/nsis-files-test.py 2>&1 || fail "the setup's uninstall list does not match its install list"
 scripts/check-mvc.sh
 scripts/test.sh

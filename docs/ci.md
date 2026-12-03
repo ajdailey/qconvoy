@@ -11,11 +11,13 @@ checked against a pinned SHA-256, from `scripts/tools.env` unless the workflow
 pins it.
 
 ```text
-gate --------------------------+
-fuzz --------------------------+
-test x5 -----------------------+------> release          v* tag
-package x6 --> run-archive x3 -+------> continuous       push to main
-coverage x3 --------------------------> coverage-badge   push to main
+gate --------------------------------+
+fuzz --------------------------------+--> release          v* tag
+test x5 -----------------------------+--> continuous       push to main
+build x6 --> package --> bundle x6 --+
+                            |
+                            +--> winget x2      every run; after release on a v* tag
+coverage x3 -----------------------------> coverage-badge  push to main
 ```
 
 | Job | Runners | Does |
@@ -25,10 +27,12 @@ coverage x3 --------------------------> coverage-badge   push to main
 | `test` | `windows-latest`, `windows-11-arm`, `macos-15`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `repeat-test.sh`, `repeat-gui.sh` (test, coverage and release builds), `scripts/test.sh` and `slow-tests.sh` natively; `ubuntu-24.04-arm` first runs `install-gtk-deps.sh`, and `test.sh` runs the tests under `xvfb-run` there; Windows runners also run `check-container-args.ps1`, where `container.bat` must print the same hash and run lines, and PowerShell and `cmd /c` runs must exit without pausing while a double-click run pauses, and upload the Win32 layout case's window BMPs as `layout-shots-<runner>` (kept 7 days); macOS runners upload the AppKit screenshot case's PNGs the same way |
 | `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov, on Linux inside `xvfb-run` after `install-gtk-deps.sh`; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
 | `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` runs `scripts/coverage-badge.py` over the three reports and commits `coverage.svg` as the only file on the `badges` branch, creating it as an orphan when missing; it skips a commit older than the one the branch measured unless it is the `main` head |
-| `package` | `ubuntu-24.04`, `macos-15-intel`, `macos-15` | `scripts/package.sh <target>`, the Linux and Windows targets on `ubuntu-24.04` (`linux-aarch64` and both Windows targets after `scripts/install-cross.sh`), macOS on its own runner; `linux-x86_64` adds `scripts/sbom.sh`. Uploads `qconvoy-<os>-<arch>`, kept 90 days for a tag and 14 otherwise; the Windows targets also upload `gui-preview-windows-<arch>`, the unsigned desktop programs for manual checks, kept 14 days and in no release |
-| `run-archive` | `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm` | After every `package` job passes: unpacks the `linux-aarch64`, `windows-x86_64` and `windows-aarch64` archives on their own platform and fails unless `qconvoy --version` prints a version |
-| `release` | `ubuntu-24.04` | Pushed `v*` tags only, after `gate`, `fuzz` and every `test`, `package` and `run-archive` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`, writes `SHA256SUMS` over the six archives, and creates a draft GitHub Release, marked pre-release when the tag has a suffix (`v0.1.0-rc1`) |
-| `continuous` | `ubuntu-24.04` | Pushes to `main` only, after the same jobs pass: writes `SHA256SUMS` and runs `publish-continuous.sh`, which replaces the `continuous` pre-release with the archives, the SBOM and `SHA256SUMS` and moves the `continuous` tag to the commit |
+| `build` | `ubuntu-24.04` (Linux and Windows targets), `macos-15-intel`, `macos-15` | `scripts/build.sh <target>` for each of the six targets, the Linux and Windows ones through the cross toolchain (`install-cross.sh`); uploads the three programs as `qconvoy-bin-<target>`, kept 14 days |
+| `package` | `ubuntu-24.04` | `scripts/package.sh <target> bin/qconvoy-bin-<target>` for the six targets and `scripts/sbom.sh`, with the tools of `install-package-tools.sh`; uploads the `SHA256SUMS` of the 14 package files as `qconvoy-unsigned-sha256`; a push to `main` or a `v*` tag then packages again signed ([Signing](#signing)). Uploads the packages and the SBOM as `qconvoy-archives`. Both artifacts are kept 90 days for a tag, 14 otherwise |
+| `bundle` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`, `macos-15-intel`, `macos-15` | Checks the target's packages on its own platform: the Linux archive and packages installed with apt and dnf, the macOS disk image, the CLI in QConvoy Send.app and notarization, the Windows signatures, setup pages, installs, upgrades and uninstalls ([packaging testing](../packaging/TESTING.md#ci-bundle-check)) |
+| `release` | `ubuntu-24.04` | Pushed `v*` tags only, after `gate`, `fuzz` and every `test` and `bundle` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`; rebuilds the Linux and Windows programs from source, packages the six targets again, checks them against `qconvoy-unsigned-sha256`, writes `SHA256SUMS` over the 14 signed package files and creates a draft GitHub Release ([Releases](#releases)) |
+| `winget` | `windows-2025`, `windows-11-arm` | Calls `winget.yml` with the run's `qconvoy-archives`: writes the WinGet manifests, runs `winget validate`, and, when the run signed the setups (push to `main` or a `v*` tag), installs, runs and uninstalls from them in both scopes ([WinGet](distribution.md#winget)) |
+| `continuous` | `ubuntu-24.04` | Pushes to `main` only, after `gate`, `fuzz` and every `test` and `bundle` job pass: writes `SHA256SUMS` and runs `publish-continuous.sh`, which replaces the `continuous` pre-release with the packages, the SBOM and `SHA256SUMS` and moves the `continuous` tag to the commit |
 | `analyze` (`codeql.yml`) | `ubuntu-24.04`, one job per language | CodeQL code scanning of `rust` and `actions`; skipped while the repository is private ([Code scanning](#code-scanning)) |
 
 Only `coverage-badge`, `release` and `continuous` have `contents: write`, and
@@ -36,19 +40,147 @@ they run only on a push to `main` or a `v*` tag.
 
 ## Signing
 
-Every archive, the `continuous` pre-release and a tag's draft release carry
-unsigned Windows binaries. Authenticode signing of the Windows binaries on
-`main` and `v*` tags is wired before the first tag.
-`.github/workflows/sign-check.yml`, run by hand, builds `qconvoy.exe`, signs it
-through Azure Artifact Signing and checks the signature on a Windows runner; it
-publishes nothing.
+A push to `main` or a `v*` tag signs every Windows executable with
+Authenticode through Azure Artifact Signing, and the macOS `qconvoy`, both
+bundles and each disk image with an Apple Developer ID certificate
+([macOS signing](#macos-signing)); pull requests, other branches and manual
+runs stay unsigned, with the macOS files ad-hoc signed. The `package` job's
+`environment` expression names `signing` only on those refs and no
+environment on any other run, so no other run can obtain the Azure token or
+the Apple secrets.
+
+`.github/scripts/sign.sh login` fetches jsign 7.6 and logs in; `sign.sh
+<file>...` signs each file in place. The jar is cached in `~/.cache/jsign`
+under the key `sign.sh cache-key` prints, and on a miss is downloaded from
+Maven Central, or from jsign's GitHub release when Central fails (HTTP 429).
+Both sources serve the same bytes; `sign.sh` checks the pinned SHA-256 on
+every use, cache hit included.
+
+`QCONVOY_SIGN` and `QCONVOY_MACSIGN` turn signing on in `scripts/package.sh`
+([packaging](../packaging/README.md#signing)):
+
+```text
+package job on main or v*
+ 1. unsigned packages ------------------------> qconvoy-unsigned-sha256
+ 2. sign.sh login
+ 3. macsign.sh setup
+ 4. empty dist/, package.sh each target with QCONVOY_SIGN=sign.sh,
+    QCONVOY_MACSIGN=macsign.sh, then sbom.sh
+      each Windows target:
+        sign.sh the three programs               the zip and setup take them
+        makensis:
+          !uninstfinalize -> sign the uninstaller  stored in the setup
+          !finalize       -> sign <target>-setup.exe
+      each macOS target:
+        ad-hoc sign -> macsign.sh qconvoy        sign, notarize
+        ad-hoc sign -> macsign.sh each .app      sign, notarize, staple
+        DmgImage                                 takes the stapled bundles
+        macsign.sh <target>.dmg                  sign, notarize, staple
+ 5. remove the Apple signing files (always)
+ 6. files other than the Windows and macOS packages match step 1
+ 7. dist/ ------------------------------------> qconvoy-archives
+```
+
+Every Authenticode signature carries an RFC 3161 timestamp from
+`http://timestamp.acs.microsoft.com`, which keeps a signature valid after its
+short-lived Artifact Signing certificate expires.
+
+The login uses no stored secret:
+
+```text
+package job (environment signing, id-token: write)
+  |  ACTIONS_ID_TOKEN_REQUEST_URL, audience api://AzureADTokenExchange
+  v
+GitHub OIDC token, sub repo:ajdailey@31244497/qconvoy@1475959465:environment:signing
+  |  client_credentials grant, the OIDC token as client_assertion
+  v
+Entra ID (AZURE_TENANT_ID): app ci-signing, federated credential qconvoy-signing
+  |  access token, scope https://codesigning.azure.net/.default
+  v
+jsign --storetype TRUSTEDSIGNING -> SIGNING_ENDPOINT
+  |  account SIGNING_ACCOUNT, certificate profile SIGNING_PROFILE
+  v
+signed file, timestamped by timestamp.acs.microsoft.com
+```
+
+`.github/workflows/sign-check.yml`, run by hand, builds `qconvoy.exe` on
+`windows-2025`, signs it with `sign.sh` on Linux and checks the signature on
+a Windows runner; it publishes nothing.
+
+### macOS signing
+
+`.github/scripts/macsign.sh` signs with the Developer ID certificate (team
+66629G7K4U). `macsign.sh setup` writes the certificate, its password and the
+App Store Connect API key from the `signing` environment's secrets into
+`$RUNNER_TEMP/macsign`, which an `always()` step deletes. `macsign.sh <path>`
+runs `rcodesign sign --for-notarization` (hardened runtime, Apple timestamp),
+then `rcodesign notary-submit`, which submits the file to Apple's notary
+service and waits for the verdict; a rejection fails the build. Each bundle,
+with every Mach-O file in it (the `qconvoy` CLI in QConvoy Send.app
+included), and each disk image get the ticket stapled.
+The sign output passes through `sed`, so the log names the team ID and not
+the certificate subject.
+
+| Secret | Holds |
+|---|---|
+| `MACOS_SIGNING_P12` | The certificate and its key as a `.p12`, base64 |
+| `MACOS_SIGNING_P12_PASSWORD` | The `.p12` password |
+| `MACOS_NOTARY_KEY` | The App Store Connect API key, the `.p8` PEM text |
+| `MACOS_NOTARY_KEY_ID` | The API key's ID |
+| `MACOS_NOTARY_ISSUER_ID` | The API key's issuer ID |
+
+The certificate is valid to 2027-12-29. Renew it and the Apple Developer
+Program membership before expiry, then replace `MACOS_SIGNING_P12` and
+`MACOS_SIGNING_P12_PASSWORD`; signatures and tickets already issued stay valid.
+The API key does not expire; replace the `MACOS_NOTARY_*` secrets if it is
+revoked.
+
+### Rebuild and compare
+
+Signing changes only the Windows and macOS files, so a local or container
+package of the same commit, whose version `scripts/version.sh` derives from
+it, must match the run's `qconvoy-unsigned-sha256`. A macOS target packages
+from the run's own binaries:
+
+```sh
+gh run download <run-id> -n qconvoy-unsigned-sha256 -D unsigned
+gh run download <run-id> -p 'qconvoy-bin-macos-*' -D bin
+for t in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64; do scripts/package.sh "$t"; done
+for t in macos-x86_64 macos-aarch64; do scripts/package.sh "$t" "bin/qconvoy-bin-$t"; done
+(cd dist && sha256sum -c ../unsigned/SHA256SUMS)
+```
+
+For a `v*` tag, set `QCONVOY_VERSION` to the tag without its `v`. In the
+container, `scripts/container.sh build` runs the same packaging
+([building.md](building.md#container-build)). The `release` job runs the same
+comparison on its rebuild.
+
+### Signing setup
+
+| Piece | Value | Recreate |
+|---|---|---|
+| Artifact Signing account | `ajdailey-signing`, endpoint `https://eus.codesigning.azure.net/` | Azure portal, Artifact Signing accounts; the endpoint follows the account's region |
+| Certificate profile | `public-trust`, Public Trust, subject the validated identity's name, which `check-signatures.ps1` matches | A new Public Trust profile in the account; it needs a validated identity |
+| Entra app | `ci-signing`, single tenant | Entra ID, App registrations, New registration; no secret or certificate |
+| Federated credential | `qconvoy-signing`: issuer `https://token.actions.githubusercontent.com`, subject `repo:ajdailey@31244497/qconvoy@1475959465:environment:signing`, audience `api://AzureADTokenExchange` | On the app, Certificates & secrets, Federated credentials, scenario GitHub Actions, entity type Environment `signing`, with the subject in the form below. QLogg and QCaret have their own |
+| Role | Artifact Signing Certificate Profile Signer, for `ci-signing`, on the account | The account's Access control (IAM), Add role assignment |
+| GitHub environment | `signing`: no reviewers, deployment refs branch `main` and tag `v*` | Repository Settings, Environments. Entra matches the subject exactly, so a credential cannot name `v*`; the environment's ref rule limits it instead |
+| Environment variables | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT`, `SIGNING_PROFILE` | Variables, not secrets, on the `signing` environment: the app's client and tenant IDs, the subscription, and the endpoint, account and profile names |
+
+The OIDC subject uses GitHub's immutable owner and repository IDs: the
+credential subject is the `sub_claim_prefix` that `gh api
+repos/ajdailey/qconvoy/actions/oidc/customization/sub` shows, plus
+`:environment:signing`. On a mismatch Entra fails the login with "No matching
+federated identity record found for presented assertion subject", naming the
+subject the token carried.
 
 ## Releases
 
-The draft Release carries the six archives, `SHA256SUMS` and
-`qconvoy-<version>-sbom.cdx.json`, with GitHub's generated release notes. A
-tag with a suffix (`v0.1.0-rc1`) drafts a pre-release, which never becomes the
-repository's latest release.
+The draft Release carries the 12 package files the `bundle` jobs ran (four
+portable archives, two setups, four Linux packages, two disk images),
+`SHA256SUMS` and `qconvoy-<version>-sbom.cdx.json`, with GitHub's generated
+release notes. A tag with a suffix (`v0.1.0-rc1`) drafts a pre-release, which
+never becomes the repository's latest release.
 
 The [`continuous`](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
 pre-release holds the build of the newest `main` commit whose CI run passed,
@@ -68,10 +200,16 @@ To release:
    ```
 
 3. Review the draft on the repository's Releases page, then publish it there
-   or with `gh release edit v<version> --draft=false`.
+   or with `gh release edit v<version> --draft=false`. Publishing starts the
+   [package repository](distribution.md#package-repository) and [Homebrew
+   tap](distribution.md#homebrew-tap) updates and, for a final tag, the
+   [WinGet](distribution.md#winget) pull request.
 
 To fix a bad draft, delete the draft and the tag
 (`gh release delete v<version> --cleanup-tag`) and tag again.
+
+The package repository, Homebrew tap and WinGet workflows and their tokens are
+in [distribution.md](distribution.md).
 
 ## Code scanning
 
@@ -105,10 +243,10 @@ counterpart.
 - `scripts/sbom.sh` writes the CycloneDX 1.6 SBOM with cargo-cyclonedx: the
   workspace crates and every normal dependency for any target
   (`--target all`), build dependencies left out. One SBOM covers the six
-  archives, so it also lists the dependencies of targets QConvoy does not
+  targets, so it also lists the dependencies of targets QConvoy does not
   ship, such as `wasip2`.
 - `cargo deny check`, run by the gate, enforces `deny.toml` over the targets
   it lists: advisories, yanked crates, the permissive license list, and no
   registry or git source other than crates.io.
-- `Cargo.lock` is committed; `package`, `coverage` and the slow tests build
+- `Cargo.lock` is committed; `build`, `release`, `coverage` and the slow tests build
   with `--locked`.

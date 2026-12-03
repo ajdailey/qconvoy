@@ -1,0 +1,147 @@
+name: WinGet
+
+# Writes the AdamDailey.QConvoy WinGet manifests for a release's Windows setups, runs winget
+# validate, and installs, runs qconvoy --version and uninstalls from them on x64 and arm64 in
+# both scopes.
+# - ci.yml calls it on every run with assets: artifact: the setups come from that run's
+#   qconvoy-archives and winget fetches them from an HTTP server on the runner
+#   (winget-local-url.ps1), since a draft release's asset URLs need a token. Input signed
+#   says whether the run signed them; an unsigned run validates only, because winget hangs
+#   installing an unsigned setup on windows-2025 (cause not found).
+# - A published v* release, or a manual run for any release tag (default continuous), takes
+#   the setups from the release and installs from its URLs. A final tag then opens the
+#   winget-pkgs pull request with wingetcreate: always on a published release, and on a manual
+#   run with submit; a manual run with dry_run checks everything but submits nothing.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      assets:
+        type: string
+        required: true
+      signed:
+        description: The artifact's Windows setups are signed
+        type: boolean
+        required: true
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag whose setups to test
+        default: continuous
+      submit:
+        description: Open the winget-pkgs pull request (final tags only)
+        type: boolean
+        default: false
+      dry_run:
+        description: Run the pull request checks and set up wingetcreate without submitting
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test ${{ matrix.target }}
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-x86_64, runner: windows-2025}
+          - {target: windows-aarch64, runner: windows-11-arm}
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      ASSETS: ${{ inputs.assets || 'release' }}
+      # Release assets are signed: v* tags and continuous come from signed builds.
+      INSTALL: ${{ inputs.assets != 'artifact' || inputs.signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.ASSETS == 'artifact'
+        with:
+          name: qconvoy-archives
+          path: dist
+      - name: Release setups
+        if: env.ASSETS != 'artifact'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D dist -p SHA256SUMS -p '*-windows-*-setup.exe'
+          cd dist
+          sha256sum -c --ignore-missing SHA256SUMS
+      - name: Manifests
+        shell: bash
+        run: |
+          version=$(.github/scripts/winget-manifests.sh dist "$TAG" winget/manifests)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          for file in winget/manifests/*.yaml; do
+            echo "--- $file"
+            cat "$file"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.target == 'windows-x86_64'
+        with:
+          name: winget-manifests
+          path: winget/manifests/
+          if-no-files-found: error
+      - name: winget
+        shell: pwsh
+        run: .github/scripts/winget-setup.ps1
+      - name: Validate
+        shell: pwsh
+        run: |
+          winget validate --manifest winget/manifests --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw ('winget validate exited 0x{0:X8}' -f $LASTEXITCODE) }
+      - name: Unsigned setups
+        if: env.INSTALL != 'true'
+        shell: pwsh
+        run: Write-Output '::notice::Unsigned setups; install test skipped (winget hangs installing an unsigned setup on windows-2025)'
+      - name: Install, run and uninstall
+        if: env.INSTALL == 'true'
+        shell: pwsh
+        run: |
+          $manifest = 'winget/manifests'
+          if ($env:ASSETS -eq 'artifact') {
+            $manifest = 'winget/local'
+            .github/scripts/winget-local-url.ps1 -Setups dist -Manifest winget/manifests -Out $manifest
+          }
+          .github/scripts/winget-install-test.ps1 -Manifest $manifest -Scope user
+          .github/scripts/winget-install-test.ps1 -Manifest $manifest -Scope machine
+
+  # Submits the test job's manifests with wingetcreate, a Windows program. winget-submit.ps1
+  # ends with a notice for a tag that is not final and when WINGET_PAT is missing; a dry run
+  # reports those checks and submits nothing.
+  submit:
+    needs: test
+    if: inputs.assets != 'artifact' && (github.event_name == 'release' || inputs.submit || inputs.dry_run)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: winget-manifests
+          path: winget/manifests
+      - name: wingetcreate
+        shell: pwsh
+        run: .github/scripts/wingetcreate-setup.ps1
+      - name: Open the winget-pkgs pull request
+        shell: pwsh
+        env:
+          WINGET_PAT: ${{ secrets.WINGET_PAT }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          WINGET_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: .github/scripts/winget-submit.ps1 -Manifest winget/manifests

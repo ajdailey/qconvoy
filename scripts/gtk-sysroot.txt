@@ -1,0 +1,16 @@
+# <arch> <SHA-256> <path under GTK_SNAPSHOT_URL>: the Debian trixie runtime
+# packages whose libraries the GTK frontend links against.
+x86_64 4fcd432ebe8f93599bd05426f304e2f70409aad271fc6b4b3a2c6243c99c377c pool/main/c/cairo/libcairo-gobject2_1.18.4-1%2Bb1_amd64.deb
+x86_64 01390b049661e4cc8bd39cef78b41c2587d4035619d3b00d6c7846f43d80bbba pool/main/c/cairo/libcairo2_1.18.4-1%2Bb1_amd64.deb
+x86_64 94150fb955b2d3a9a5e054e31c5a4b048bad4a479207e86cde46fbc975c838b4 pool/main/g/gdk-pixbuf/libgdk-pixbuf-2.0-0_2.42.12%2Bdfsg-4%2Bdeb13u1_amd64.deb
+x86_64 e2baf92c57d1db1753e5781a61450d9a01e7833c7bd2dfe87776a6811c11ecc2 pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3%7Edeb13u5_amd64.deb
+x86_64 ddcf98f17f6c0a7c76974d7238be1468e59c186034c1b806638d32d9f446ea6e pool/main/g/graphene/libgraphene-1.0-0_1.10.8-5_amd64.deb
+x86_64 51ab1114a57702e703cce745c24caf5bd31ec1d2a900c72fd15fe47c6c030e68 pool/main/g/gtk4/libgtk-4-1_4.18.6%2Bds-2_amd64.deb
+x86_64 4fa38472696d2ddb10bfc9a4692a9446e8478fdb1f48c769a609fc9fec3adfc5 pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_amd64.deb
+aarch64 470185fcc3aa8e3fea4e0108bc842ce9179918da44d4d0cf7d67598d3470fd1a pool/main/c/cairo/libcairo-gobject2_1.18.4-1%2Bb1_arm64.deb
+aarch64 de0e190f4566b51942387fb84fe85f064d23da896b8e2080930d53879a11630d pool/main/c/cairo/libcairo2_1.18.4-1%2Bb1_arm64.deb
+aarch64 2090d2ee768d27c3bfad89d34b6915453d3034fa778d4bf15f5144a3fb4a0c78 pool/main/g/gdk-pixbuf/libgdk-pixbuf-2.0-0_2.42.12%2Bdfsg-4%2Bdeb13u1_arm64.deb
+aarch64 d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481 pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3%7Edeb13u5_arm64.deb
+aarch64 ee2ea1e4f968f294741f205fcca44ebb8024fb47aab3e1540b60fd3c390d7ad3 pool/main/g/graphene/libgraphene-1.0-0_1.10.8-5_arm64.deb
+aarch64 b9691c2cd154739e58f7648242c4db1e217f66e0f55a880e9f965ffe9475a05a pool/main/g/gtk4/libgtk-4-1_4.18.6%2Bds-2_arm64.deb
+aarch64 5c5c6061afdff84a76418c9c2cf8bd4f3b6174aa7bf39ddf58bfa7702a59d3f2 pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_arm64.deb

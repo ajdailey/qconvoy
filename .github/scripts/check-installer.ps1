@@ -1,0 +1,664 @@
+# Checks the $env:TARGET setup and portable zip from dist\. With 7-Zip, the setup holds the
+# welcome and header bitmaps at every display scale, sized (100% size * scale + 50) / 100. Setup
+# requests asInvoker. For all users and then for the current user, silent setup installs the
+# three programs and the notices with the Installed apps entry, both Start menu shortcuts, no
+# desktop shortcut, no package.txt and no portable marker, starts nothing, and qconvoy.exe
+# --version runs from the folder; uninstall.exe requests asInvoker. An install over it with
+# /DESKTOP /WINGET adds this scope's desktop shortcuts and package.txt and keeps the per-user
+# settings. With qconvoy-send.exe running from the folder, silent setup and the uninstaller run
+# in place (_?=) exit 7, and with LICENSE held open by another program exit 8, each with its
+# message and nothing changed. The uninstaller run in place exits 0 and leaves only
+# uninstall.exe; shortcuts, package.txt and the entry are gone, the settings stay and a .cmd
+# still runs. Both scopes side by side give two entries, QConvoy and QConvoy (current user), and
+# each uninstaller removes only its own. A standard local user installs for itself at medium
+# integrity, is refused /MACHINE with exit 5 and, with its caller's profile variables, a per-user
+# install with exit 3. A portable install writes portable.txt, registers nothing, ignores
+# /DESKTOP and /WINGET, runs qconvoy.exe --version, and an install over it keeps qconvoy.toml.
+# Setup refuses with exit 2 a regular install into a folder holding portable.txt or qconvoy.toml,
+# and a portable copy under Program Files or into a folder holding uninstall.exe. It refuses
+# /MACHINE outside Program Files, and over an all-users install outside it, with
+# $outsideProgramFilesExit and a message, writing nothing, and logs the Program Files folder the
+# message names.
+# Each regular install adds its folder to its scope's Path once and the uninstaller restores the
+# value exactly, a user Path past 1024 characters included. The portable zip
+# unpacks to qconvoy\ with portable.txt and runs qconvoy.exe --version. Run with pwsh from the
+# repository root with no QConvoy installed.
+$ErrorActionPreference = 'Stop'
+
+$setup = (Get-Item "dist\qconvoy-*-$env:TARGET-setup.exe").FullName
+$version = (Split-Path -Leaf $setup) -replace '^qconvoy-', '' -replace "-$env:TARGET-setup\.exe$", ''
+# qconvoy --version prints the crate version, the numeric part of the package version.
+$cliVersion = "qconvoy $($version -replace '[-+].*$', '')"
+$uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\QConvoy'
+$userUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\QConvoy.User'
+# OUTSIDE_PROGRAM_FILES_EXIT in qconvoy.nsi.
+$outsideProgramFilesExit = 2
+$links = @('QConvoy Send.lnk', 'QConvoy Receive.lnk')
+$linkTargets = @{ 'QConvoy Send.lnk' = 'qconvoy-send.exe'; 'QConvoy Receive.lnk' = 'qconvoy-receive.exe' }
+$programs = @('qconvoy.exe', 'qconvoy-send.exe', 'qconvoy-receive.exe')
+$commonDesktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+$userDesktop = [Environment]::GetFolderPath('Desktop')
+$work = Join-Path $env:RUNNER_TEMP 'installer-run'
+if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+New-Item -ItemType Directory -Path $work | Out-Null
+
+$sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
+if (-not $sevenZip) { $sevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe' }
+if (-not (Test-Path -LiteralPath $sevenZip)) { throw "no 7-Zip to list $setup" }
+$art = Join-Path $work 'art'
+& $sevenZip e -y "-o$art" $setup 'welcome-*.bmp' 'header-*.bmp' -r | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "7-Zip exited $LASTEXITCODE extracting the bitmaps from $setup" }
+$scales = @(100, 125, 150, 175, 200, 250, 300)
+foreach ($image in @(@('welcome', 164, 314), @('header', 150, 57))) {
+  foreach ($scale in $scales) {
+    $file = Join-Path $art "$($image[0])-$scale.bmp"
+    if (-not (Test-Path -LiteralPath $file)) { throw "$setup holds no $($image[0])-$scale.bmp" }
+    $bytes = [IO.File]::ReadAllBytes($file)
+    $size = '{0} x {1}' -f [BitConverter]::ToInt32($bytes, 18), [BitConverter]::ToInt32($bytes, 22)
+    $expected = '{0} x {1}' -f [Math]::Floor(($image[1] * $scale + 50) / 100), [Math]::Floor(($image[2] * $scale + 50) / 100)
+    if ($size -ne $expected) { throw "$($image[0])-$scale.bmp is $size, expected $expected" }
+  }
+}
+$count = @(Get-ChildItem -LiteralPath $art -Filter '*.bmp').Count
+if ($count -ne 2 * $scales.Count) { throw "$setup holds $count welcome and header bitmaps, expected $(2 * $scales.Count)" }
+Write-Output "PASS: setup holds the welcome and header bitmaps at $($scales -join ', ')% with the expected sizes"
+
+# Runs $File with $Arguments, waits up to 300 s and returns the process; standard error goes to
+# $Err when given.
+function Start-Wait([string] $File, [string[]] $Arguments, [string] $Err) {
+  $options = @{ FilePath = $File; ArgumentList = $Arguments; PassThru = $true }
+  if ($Err) { $options.RedirectStandardError = $Err }
+  $process = Start-Process @options
+  # Reading Handle keeps the exit code available after the process exits.
+  $null = $process.Handle
+  if (-not $process.WaitForExit(300000)) { throw "$File $Arguments did not exit within 300 s" }
+  $process
+}
+
+# The registry key holding the Path of $Scope.
+function Get-PathKey([string] $Scope) {
+  if ($Scope -eq 'machine') {
+    [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+  } else {
+    [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+  }
+}
+
+# The Path value of $Scope as stored (variables unexpanded) and its type; "" and $null when
+# absent.
+function Get-RawPath([string] $Scope) {
+  $key = Get-PathKey $Scope
+  try {
+    $kind = $null
+    if ($key.GetValueNames() -contains 'Path') { $kind = $key.GetValueKind('Path') }
+    [pscustomobject]@{
+      Value = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      Kind = $kind
+    }
+  } finally {
+    $key.Close()
+  }
+}
+
+# How many entries of the $Scope Path name $Dir.
+function Get-PathCount([string] $Scope, [string] $Dir) {
+  @((Get-RawPath $Scope).Value -split ';' | Where-Object { $_.TrimEnd('\') -eq $Dir.TrimEnd('\') }).Count
+}
+
+function Invoke-Setup([string[]] $Arguments) {
+  (Start-Wait $setup $Arguments).ExitCode
+}
+
+# Deletes $Dir, retrying for up to 30 s: uninstall.exe stays locked for a moment after its
+# process exits (measured on windows-11-arm).
+function Remove-Folder([string] $Dir) {
+  $deadline = (Get-Date).AddSeconds(30)
+  while ($true) {
+    try {
+      Remove-Item -Recurse -Force -LiteralPath $Dir -ErrorAction Stop
+      return
+    } catch {
+      if ((Get-Date) -gt $deadline) { throw }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+}
+
+# Runs the uninstaller in $Dir in place, whose exit code reaches the caller and which leaves
+# uninstall.exe and the folder; throws unless it exits 0 and only uninstall.exe stays, then
+# deletes both.
+function Invoke-Uninstall([string] $Dir, [string] $What) {
+  $process = Start-Wait (Join-Path $Dir 'uninstall.exe') @('/S', "_?=$Dir")
+  if ($process.ExitCode -ne 0) { throw "$What uninstall exited $($process.ExitCode)" }
+  $left = @(Get-ChildItem -LiteralPath $Dir -Recurse -Force -Name)
+  if (($left -join ',') -ne 'uninstall.exe') { throw "$What uninstall left [$($left -join ', ')] in $Dir" }
+  Remove-Folder $Dir
+}
+
+# Throws unless qconvoy.exe --version in $Dir exits 0 and prints $cliVersion.
+function Assert-Version([string] $Dir, [string] $What) {
+  $text = (& (Join-Path $Dir 'qconvoy.exe') --version | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0) { throw "$What qconvoy.exe --version exited $LASTEXITCODE" }
+  if ($text -ne $cliVersion) { throw "$What qconvoy.exe --version printed [$text], expected [$cliVersion]" }
+}
+
+# Throws when a process runs an executable under $Dir. Setup has exited, so a launch it
+# started shows within the 5 s wait.
+function Assert-NotRunning([string] $Dir, [string] $What) {
+  Start-Sleep -Seconds 5
+  $running = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Dir\", [StringComparison]::OrdinalIgnoreCase) })
+  if ($running.Count -gt 0) { throw "$What started $($running[0].ExecutablePath)" }
+}
+
+# True while a process has a QConvoy program in $Dir loaded, read as setup reads it: Windows
+# refuses write access to a loaded image with a sharing violation.
+function Test-Loaded([string] $Dir) {
+  foreach ($file in $programs) {
+    try {
+      [IO.File]::Open((Join-Path $Dir $file), 'Open', 'Write', 'ReadWrite, Delete').Dispose()
+    } catch {
+      $e = $_.Exception
+      if ($e.InnerException) { $e = $e.InnerException }
+      # 0x80070020 ERROR_SHARING_VIOLATION
+      if ($e.HResult -eq -2147024864) { return $true }
+      throw
+    }
+  }
+  $false
+}
+
+# Stops every process running an executable under $Dir and waits until Windows releases its
+# images.
+function Stop-QConvoy([string] $Dir) {
+  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Dir\", [StringComparison]::OrdinalIgnoreCase) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Wait-Until { -not (Test-Loaded $Dir) } "QConvoy from $Dir still holds its images"
+}
+
+# Every file under $Dir with its size and time, then whether each of $Paths exists.
+function Get-InstallState([string] $Dir, [string[]] $Paths) {
+  $lines = @(Get-ChildItem -LiteralPath $Dir -Recurse -Force | ForEach-Object { "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" })
+  foreach ($path in $Paths) { $lines += "$path $(Test-Path -LiteralPath $path)" }
+  $lines -join "`n"
+}
+
+# Runs silent setup with $Switch and the uninstaller in $Dir in place; throws unless each exits
+# $Code, writes "<QConvoy setup|QConvoy uninstall>: $Reason" to standard error and leaves
+# Get-InstallState $Dir $Paths as it was.
+function Assert-Refused([string] $Scope, [string] $Dir, [string] $Switch, [string[]] $Paths, [int] $Code, [string] $Reason, [string] $When) {
+  $before = Get-InstallState $Dir $Paths
+  $err = Join-Path $work 'refused.err'
+  foreach ($run in @(@($setup, @('/S', $Switch), 'QConvoy setup'), @((Join-Path $Dir 'uninstall.exe'), @('/S', "_?=$Dir"), 'QConvoy uninstall'))) {
+    $process = Start-Wait $run[0] $run[1] $err
+    $text = Get-Content -LiteralPath $err -Raw
+    if ($process.ExitCode -ne $Code) { throw "$Scope $($run[2]) $($run[1]) $When exited $($process.ExitCode), expected $Code`: $text" }
+    if (-not $text -or -not $text.Contains("$($run[2]): $Reason")) { throw "$Scope $($run[2]) $When wrote [$text] to standard error" }
+    if ((Get-InstallState $Dir $Paths) -ne $before) { throw "$Scope $($run[2]) $When changed the install" }
+  }
+}
+
+function Get-ShortcutTarget([string] $Path) {
+  (New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath
+}
+
+# Throws unless ShellExecute runs a batch file.
+function Assert-CmdRuns([string] $What) {
+  $cmd = Join-Path $work 'ran.cmd'
+  $out = Join-Path $work 'ran.txt'
+  Set-Content -LiteralPath $cmd -Value "@echo ran>`"%~dp0ran.txt`""
+  Remove-Item -LiteralPath $out -ErrorAction SilentlyContinue
+  $process = Start-Process -FilePath $cmd -PassThru
+  if (-not $process.WaitForExit(30000)) { throw "$What`: ran.cmd did not exit within 30 s" }
+  if (-not (Test-Path $out)) { throw "$What`: ShellExecute did not run ran.cmd" }
+}
+
+# Waits up to 120 s for $Condition to hold; throws $Message otherwise.
+function Wait-Until([scriptblock] $Condition, [string] $Message) {
+  $deadline = (Get-Date).AddSeconds(120)
+  while (-not (& $Condition)) {
+    if ((Get-Date) -gt $deadline) { throw $Message }
+    Start-Sleep -Milliseconds 500
+  }
+}
+
+# The requestedExecutionLevel of the manifest in $Exe.
+function Get-ExecutionLevel([string] $Exe) {
+  $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($Exe))
+  $found = [regex]::Matches($text, 'requestedExecutionLevel\s+level="(\w+)"')
+  if ($found.Count -ne 1) { throw "$Exe holds $($found.Count) requestedExecutionLevel entries" }
+  $found[0].Groups[1].Value
+}
+
+$level = Get-ExecutionLevel $setup
+if ($level -ne 'asInvoker') { throw "setup requests $level, expected asInvoker" }
+Write-Output 'PASS: setup requests asInvoker'
+
+$settings = Join-Path $env:APPDATA 'QConvoy'
+$settingsFile = Join-Path $settings 'mock-settings.json'
+
+function Test-Scope([string] $Scope) {
+  if ($Scope -eq 'machine') {
+    $hive = 'HKLM:'
+    $dir = Join-Path $env:ProgramFiles 'QConvoy'
+    $menu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
+    $switch = '/MACHINE'
+    $key = $uninstallKey
+    $name = 'QConvoy'
+    $desktop = $commonDesktop
+    $otherDesktop = $userDesktop
+  } else {
+    $hive = 'HKCU:'
+    $dir = Join-Path $env:LOCALAPPDATA 'Programs\QConvoy'
+    $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+    $switch = '/USER'
+    $key = $userUninstallKey
+    $name = 'QConvoy (current user)'
+    $desktop = $userDesktop
+    $otherDesktop = $commonDesktop
+  }
+
+  $pathBefore = Get-RawPath $Scope
+  $setupErr = Join-Path $work "setup-$Scope.err"
+  $code = (Start-Wait $setup @('/S', $switch) $setupErr).ExitCode
+  $setupText = Get-Content -LiteralPath $setupErr -Raw -ErrorAction SilentlyContinue
+  if ($code -ne 0) { throw "$Scope setup exited $code`: $setupText" }
+  Assert-NotRunning $dir "silent $Scope setup"
+  $pathAfter = Get-RawPath $Scope
+  if ((Get-PathCount $Scope $dir) -ne 1) { throw "$Scope install left $(Get-PathCount $Scope $dir) entries for $dir in the $Scope Path; setup wrote [$setupText]" }
+  $expected = if ($pathBefore.Value -eq '') { $dir } elseif ($pathBefore.Value.EndsWith(';')) { $pathBefore.Value + $dir } else { $pathBefore.Value + ';' + $dir }
+  if ($pathAfter.Value -ne $expected) { throw "$Scope install changed the $Scope Path other than appending $dir" }
+  if ($pathBefore.Kind -and $pathAfter.Kind -ne $pathBefore.Kind) { throw "$Scope install changed the $Scope Path type from $($pathBefore.Kind) to $($pathAfter.Kind)" }
+  $entry = Get-ItemProperty "$hive\$key"
+  if ($entry.DisplayName -ne $name) { throw "$Scope DisplayName is $($entry.DisplayName), expected $name" }
+  foreach ($other in @("HKLM:\$uninstallKey", "HKLM:\$userUninstallKey", "HKCU:\$uninstallKey", "HKCU:\$userUninstallKey")) {
+    if ($other -ne "$hive\$key" -and (Test-Path $other)) { throw "$Scope install wrote $other" }
+  }
+  if ($entry.InstallLocation -ne $dir) { throw "$Scope InstallLocation is $($entry.InstallLocation), expected $dir" }
+  if ($entry.DisplayVersion -ne $version) { throw "$Scope DisplayVersion is $($entry.DisplayVersion), expected $version" }
+  if ($entry.Publisher -ne 'QConvoy') { throw "$Scope Publisher is $($entry.Publisher)" }
+  if ($entry.DisplayIcon -ne "$dir\qconvoy-send.exe,0") { throw "$Scope DisplayIcon is $($entry.DisplayIcon)" }
+  if ($entry.QuietUninstallString -ne "`"$dir\uninstall.exe`" /S") { throw "$Scope QuietUninstallString is $($entry.QuietUninstallString)" }
+  foreach ($file in $programs + @('uninstall.exe', 'LICENSE', 'NOTICE', 'THIRD-PARTY.txt')) {
+    if (-not (Test-Path (Join-Path $dir $file))) { throw "$Scope install lacks $file" }
+  }
+  foreach ($file in @('portable.txt', 'qconvoy.toml', 'package.txt')) {
+    if (Test-Path (Join-Path $dir $file)) { throw "$Scope install holds $file" }
+  }
+  foreach ($link in $links) {
+    $target = Get-ShortcutTarget (Join-Path $menu $link)
+    if ($target -ne (Join-Path $dir $linkTargets[$link])) { throw "$Scope Start menu $link starts [$target]" }
+    foreach ($path in @((Join-Path $commonDesktop $link), (Join-Path $userDesktop $link))) {
+      if (Test-Path $path) { throw "$Scope install without /DESKTOP wrote $path" }
+    }
+  }
+  $level = Get-ExecutionLevel (Join-Path $dir 'uninstall.exe')
+  if ($level -ne 'asInvoker') { throw "$Scope uninstall.exe requests $level, expected asInvoker" }
+  Assert-Version $dir "$Scope install"
+  Assert-CmdRuns "$Scope install"
+  Write-Output "PASS: $Scope install into $dir with its Installed apps entry and Start menu shortcuts, no desktop shortcut, package.txt or portable marker, qconvoy.exe --version, a .cmd that still runs, and nothing started"
+
+  # An install over the last one: /DESKTOP adds this scope's desktop shortcuts only, /WINGET
+  # writes package.txt, and the per-user settings stay.
+  New-Item -ItemType Directory -Path $settings -Force | Out-Null
+  Set-Content -LiteralPath $settingsFile -Value '{"mock": true}'
+  $code = Invoke-Setup @('/S', $switch, '/DESKTOP', '/WINGET')
+  if ($code -ne 0) { throw "$Scope setup over the install exited $code" }
+  foreach ($link in $links) {
+    $target = Get-ShortcutTarget (Join-Path $desktop $link)
+    if ($target -ne (Join-Path $dir $linkTargets[$link])) { throw "$Scope /DESKTOP $link starts [$target]" }
+    if (Test-Path (Join-Path $otherDesktop $link)) { throw "$Scope /DESKTOP wrote $(Join-Path $otherDesktop $link)" }
+  }
+  $package = @(Get-Content -LiteralPath (Join-Path $dir 'package.txt'))
+  if (($package -join '|') -ne 'winget') { throw "$Scope /WINGET package.txt holds [$($package -join '|')]" }
+  if ((Get-Content -LiteralPath $settingsFile -Raw).Trim() -ne '{"mock": true}') { throw "$Scope upgrade changed $settingsFile" }
+  if ((Get-PathCount $Scope $dir) -ne 1) { throw "$Scope install over the last one left $(Get-PathCount $Scope $dir) entries for $dir in the Path" }
+  Assert-NotRunning $dir "silent $Scope setup over the install"
+  Write-Output "PASS: $Scope install over the last one wrote the desktop shortcuts on $desktop only and package.txt, and kept the settings"
+
+  $paths = @("$hive\$key") + @($links | ForEach-Object { Join-Path $menu $_; Join-Path $desktop $_ })
+  # A QConvoy program running from the folder: exit 7.
+  Start-Process -FilePath (Join-Path $dir 'qconvoy-send.exe') | Out-Null
+  try {
+    Wait-Until { Test-Loaded $dir } "$Scope qconvoy-send.exe loaded nothing from $dir"
+    Assert-Refused $Scope $dir $switch $paths 7 "QConvoy is running from $dir." 'with qconvoy-send.exe running'
+  } finally {
+    Stop-QConvoy $dir
+  }
+  Write-Output "PASS: with qconvoy-send.exe running from $dir, $Scope setup /S and uninstall /S _?= exited 7 with their messages and changed nothing"
+
+  # LICENSE held open without write or delete sharing, as an editor or viewer may: exit 8.
+  $held = [IO.File]::Open((Join-Path $dir 'LICENSE'), 'Open', 'Read', 'Read')
+  try {
+    Assert-Refused $Scope $dir $switch $paths 8 "another program has LICENSE open in $dir." 'with LICENSE held'
+  } finally {
+    $held.Dispose()
+  }
+  Write-Output "PASS: with LICENSE in $dir held open, $Scope setup /S and uninstall /S _?= exited 8 with their messages and changed nothing"
+
+  Invoke-Uninstall $dir $Scope
+  if (Test-Path "$hive\$key") { throw "$Scope uninstall left the Installed apps entry" }
+  foreach ($path in $paths) {
+    if (Test-Path -LiteralPath $path) { throw "$Scope uninstall left $path" }
+  }
+  if ((Get-RawPath $Scope).Value -ne $pathBefore.Value) { throw "$Scope uninstall did not restore the $Scope Path to its value before the install" }
+  if (-not (Test-Path $settingsFile)) { throw "$Scope uninstall removed the per-user settings" }
+  Remove-Item -Recurse -Force $settings
+  Assert-CmdRuns "$Scope uninstall"
+  Write-Output "PASS: $Scope uninstall /S _?= exited 0 and removed every file but uninstall.exe, the shortcuts and the entry, kept the settings, and a .cmd still runs"
+}
+
+Test-Scope 'machine'
+Test-Scope 'user'
+Write-Output 'PASS: each scope added its folder to its own Path once, kept one entry over an upgrade, and the uninstaller restored the Path exactly'
+
+# A user Path longer than an NSIS string (1024 characters): setup appends the folder and the
+# uninstaller restores the value unchanged.
+$longDir = Join-Path $env:LOCALAPPDATA 'Programs\QConvoy'
+$saved = Get-RawPath 'user'
+$long = (1..60 | ForEach-Object { "%SystemRoot%\qconvoy-path-check-$_" }) -join ';'
+$key = Get-PathKey 'user'
+try { $key.SetValue('Path', $long, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
+try {
+  $code = Invoke-Setup @('/S', '/USER')
+  if ($code -ne 0) { throw "setup /S /USER over a $($long.Length)-character Path exited $code" }
+  $after = Get-RawPath 'user'
+  if ($after.Value -ne "$long;$longDir") { throw "setup changed a $($long.Length)-character user Path other than appending the folder" }
+  if ($after.Kind -ne 'ExpandString') { throw "setup changed the user Path type to $($after.Kind)" }
+  Invoke-Uninstall $longDir 'per-user over a long Path'
+  if ((Get-RawPath 'user').Value -ne $long) { throw 'uninstall did not restore the long user Path' }
+} finally {
+  $key = Get-PathKey 'user'
+  try {
+    if ($null -eq $saved.Kind) { $key.DeleteValue('Path', $false) } else { $key.SetValue('Path', $saved.Value, $saved.Kind) }
+  } finally { $key.Close() }
+}
+Write-Output "PASS: a $($long.Length)-character user Path kept every entry and its type through install and uninstall"
+
+
+# Both scopes side by side: the two entries have distinct names, and each uninstaller removes
+# only its own install and key.
+$machineDir = Join-Path $env:ProgramFiles 'QConvoy'
+$userDir = Join-Path $env:LOCALAPPDATA 'Programs\QConvoy'
+foreach ($switch in @('/MACHINE', '/USER')) {
+  $code = Invoke-Setup @('/S', $switch)
+  if ($code -ne 0) { throw "setup /S $switch beside the other scope exited $code" }
+}
+$machineEntry = Get-ItemProperty "HKLM:\$uninstallKey"
+$userEntry = Get-ItemProperty "HKCU:\$userUninstallKey"
+if ($machineEntry.DisplayName -ne 'QConvoy' -or $machineEntry.InstallLocation -ne $machineDir) { throw "side by side, the all-users entry is [$($machineEntry.DisplayName)] at [$($machineEntry.InstallLocation)]" }
+if ($userEntry.DisplayName -ne 'QConvoy (current user)' -or $userEntry.InstallLocation -ne $userDir) { throw "side by side, the per-user entry is [$($userEntry.DisplayName)] at [$($userEntry.InstallLocation)]" }
+Invoke-Uninstall $machineDir 'all-users beside per-user'
+if (Test-Path "HKLM:\$uninstallKey") { throw 'all-users uninstall beside a per-user install left its entry' }
+if (-not (Test-Path (Join-Path $userDir 'qconvoy.exe'))) { throw "all-users uninstall removed the per-user install in $userDir" }
+if ((Get-ItemProperty "HKCU:\$userUninstallKey" -ErrorAction SilentlyContinue).InstallLocation -ne $userDir) { throw 'all-users uninstall removed the per-user entry' }
+Invoke-Uninstall $userDir 'per-user'
+if (Test-Path "HKCU:\$userUninstallKey") { throw 'per-user uninstall left its entry' }
+Write-Output 'PASS: side by side, the entries QConvoy and QConvoy (current user) each removed only their own install'
+
+# Runs silent setup with $Arguments and throws unless it exits $outsideProgramFilesExit with
+# $Expected on standard error, $Absent does not exist, and no Installed apps key exists. Returns
+# the standard error text.
+function Assert-OutsideProgramFiles([string[]] $Arguments, [string] $Expected, [string] $Absent) {
+  $err = Join-Path $work 'outside.err'
+  $process = Start-Process -FilePath $setup -ArgumentList $Arguments -RedirectStandardError $err -PassThru
+  $null = $process.Handle
+  if (-not $process.WaitForExit(300000)) { throw "setup $Arguments did not exit within 300 s" }
+  $text = Get-Content -LiteralPath $err -Raw
+  if ($process.ExitCode -ne $outsideProgramFilesExit) { throw "setup $Arguments exited $($process.ExitCode), expected $outsideProgramFilesExit`: $text" }
+  if (-not $text -or -not $text.Contains($Expected)) { throw "setup $Arguments wrote [$text] to standard error" }
+  if (Test-Path -LiteralPath $Absent) { throw "setup $Arguments created $Absent" }
+  foreach ($hive in @('HKLM:', 'HKCU:')) {
+    foreach ($key in @($uninstallKey, $userUninstallKey)) {
+      if (Test-Path "$hive\$key") { throw "setup $Arguments wrote $hive\$key" }
+    }
+  }
+  if ((Get-PathCount 'machine' $Absent) -ne 0) { throw "setup $Arguments changed the system Path" }
+  $text
+}
+
+$underExpected = 'An installation for all users must be in a folder under'
+$outside = Join-Path $work 'QConvoy Outside'
+$text = Assert-OutsideProgramFiles @('/S', '/MACHINE', "/D=$outside") $underExpected $outside
+if ($text -notmatch 'must be in a folder under (.+?); use') { throw "the refusal names no Program Files folder: $text" }
+Write-Output "setup's `$PROGRAMFILES64 on $env:TARGET`: $($Matches[1])"
+if ($Matches[1] -ne $env:ProgramFiles) { throw "setup's `$PROGRAMFILES64 is $($Matches[1]), expected $env:ProgramFiles" }
+$name = "qconvoy-outside-$PID"
+$null = Assert-OutsideProgramFiles @('/S', '/MACHINE', "/D=$env:ProgramFiles\..\$name") $underExpected (Join-Path ([IO.Path]::GetPathRoot($env:ProgramFiles)) $name)
+$sibling = "$($env:ProgramFiles)2"
+$null = Assert-OutsideProgramFiles @('/S', '/MACHINE', "/D=$sibling\QConvoy") $underExpected $sibling
+$null = Assert-OutsideProgramFiles @('/S', '/MACHINE', "/D=$env:ProgramFiles") $underExpected (Join-Path $env:ProgramFiles 'uninstall.exe')
+if (Test-Path (Join-Path $env:ProgramFiles 'qconvoy.exe')) { throw 'the refused install into the Program Files root wrote qconvoy.exe' }
+
+# An all-users install outside Program Files, as an earlier setup with /D= left it, stays and
+# blocks every all-users install.
+New-Item -ItemType Directory -Path $outside | Out-Null
+$oldUninstaller = Join-Path $outside 'uninstall.exe'
+Set-Content -LiteralPath $oldUninstaller -Value 'mock uninstaller'
+New-Item -Path "HKLM:\$uninstallKey" -Force | Out-Null
+New-ItemProperty -Path "HKLM:\$uninstallKey" -Name 'InstallLocation' -Value $outside | Out-Null
+try {
+  foreach ($arguments in @(@('/S', '/MACHINE'), @('/S', '/MACHINE', "/D=$machineDir"))) {
+    $err = Join-Path $work 'outside.err'
+    $process = Start-Process -FilePath $setup -ArgumentList $arguments -RedirectStandardError $err -PassThru
+    $null = $process.Handle
+    if (-not $process.WaitForExit(300000)) { throw "setup $arguments did not exit within 300 s" }
+    $text = Get-Content -LiteralPath $err -Raw
+    if ($process.ExitCode -ne $outsideProgramFilesExit) { throw "setup $arguments over an install in $outside exited $($process.ExitCode), expected $outsideProgramFilesExit`: $text" }
+    if (-not $text -or -not $text.Contains("QConvoy is installed for all users in $outside")) { throw "setup $arguments over an install in $outside wrote [$text] to standard error" }
+    if (Test-Path $machineDir) { throw "setup $arguments over an install in $outside created $machineDir" }
+    if ((Get-Content -LiteralPath $oldUninstaller -Raw).Trim() -ne 'mock uninstaller') { throw "setup $arguments changed $oldUninstaller" }
+    if ((Get-ChildItem -LiteralPath $outside).Count -ne 1) { throw "setup $arguments wrote into $outside" }
+    if ((Get-ItemProperty "HKLM:\$uninstallKey").InstallLocation -ne $outside) { throw "setup $arguments changed the all-users entry" }
+  }
+} finally {
+  Remove-Item -Path "HKLM:\$uninstallKey" -Recurse -Force
+  Remove-Item -LiteralPath $outside -Recurse -Force
+}
+Write-Output "PASS: setup /S /MACHINE refused $outside, $env:ProgramFiles\..\$name, $sibling\QConvoy and $env:ProgramFiles, and an all-users install in $outside with and without /D=, each with exit $outsideProgramFilesExit and a message, writing nothing"
+
+# A standard user runs standard.ps1 from a folder it can write: setup /S /USER with its caller's
+# profile variables, then with its own, whose token it reads while setup runs; setup /S
+# /MACHINE with standard error captured; the uninstaller. It writes result.json beside itself.
+$standardScript = @'
+$ErrorActionPreference = 'Stop'
+$result = [ordered]@{}
+try {
+  Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class TokenInfo {
+  [DllImport("advapi32.dll", SetLastError = true)]
+  static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+  [DllImport("advapi32.dll", SetLastError = true)]
+  static extern bool GetTokenInformation(IntPtr token, int infoClass, IntPtr info, int length, out int returned);
+  [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+  [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthority(IntPtr sid, int index);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+  // Class 25 TokenIntegrityLevel: the level's RID (0x2000 medium, 0x3000 high).
+  // Class 20 TokenElevation: 1 elevated, 0 not.
+  public static int Query(IntPtr process, int infoClass) {
+    IntPtr token;
+    if (!OpenProcessToken(process, 0x0008, out token)) { throw new Win32Exception(); }
+    IntPtr buffer = Marshal.AllocHGlobal(256);
+    try {
+      int returned;
+      // TokenElevation takes exactly its DWORD's length.
+      if (!GetTokenInformation(token, infoClass, buffer, infoClass == 25 ? 256 : 4, out returned)) { throw new Win32Exception(); }
+      if (infoClass != 25) { return Marshal.ReadInt32(buffer); }
+      IntPtr sid = Marshal.ReadIntPtr(buffer);
+      int count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
+      return Marshal.ReadInt32(GetSidSubAuthority(sid, count - 1));
+    } finally {
+      Marshal.FreeHGlobal(buffer);
+      CloseHandle(token);
+    }
+  }
+}
+"@
+  $setup = Join-Path $PSScriptRoot 'setup.exe'
+  $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QConvoy.User'
+  # Start-Process -Credential passes the caller's environment. With the caller's profile
+  # variables Windows gives setup no LOCALAPPDATA, which a per-user install refuses.
+  $err = Join-Path $PSScriptRoot 'noappdata.err'
+  $process = Start-Process -FilePath $setup -ArgumentList '/S', '/USER' -RedirectStandardError $err -PassThru
+  $null = $process.Handle
+  $process.WaitForExit()
+  $result.noAppDataExit = $process.ExitCode
+  $result.noAppDataError = (Get-Content -LiteralPath $err -Raw)
+  $result.noAppDataEntry = Test-Path $uninstallKey
+  # Point the profile variables at this user's profile so setup and the checks use its folders.
+  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $userHome = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+  $env:USERPROFILE = $userHome
+  $env:HOMEPATH = $userHome.Substring(2)
+  $env:USERNAME = [Environment]::UserName
+  $env:APPDATA = Join-Path $userHome 'AppData\Roaming'
+  $env:LOCALAPPDATA = Join-Path $userHome 'AppData\Local'
+  $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+  $env:TMP = $env:TEMP
+  New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
+  $installed = Join-Path $env:LOCALAPPDATA 'Programs\QConvoy'
+  $result.localAppData = $env:LOCALAPPDATA
+  $result.callerLevel = [TokenInfo]::Query([Diagnostics.Process]::GetCurrentProcess().Handle, 25)
+  $process = Start-Process -FilePath $setup -ArgumentList '/S', '/USER' -PassThru
+  $result.setupLevel = [TokenInfo]::Query($process.Handle, 25)
+  $result.setupElevation = [TokenInfo]::Query($process.Handle, 20)
+  $process.WaitForExit()
+  $result.userExit = $process.ExitCode
+  $result.installed = Test-Path (Join-Path $installed 'qconvoy.exe')
+  $result.entry = (Get-ItemProperty $uninstallKey -ErrorAction SilentlyContinue).InstallLocation
+  $err = Join-Path $PSScriptRoot 'machine.err'
+  $process = Start-Process -FilePath $setup -ArgumentList '/S', '/MACHINE' -RedirectStandardError $err -PassThru
+  $null = $process.Handle
+  $process.WaitForExit()
+  $result.machineExit = $process.ExitCode
+  $result.machineError = (Get-Content -LiteralPath $err -Raw)
+  $result.programFiles = Test-Path (Join-Path $env:ProgramFiles 'QConvoy')
+  $process = Start-Process -FilePath (Join-Path $installed 'uninstall.exe') -ArgumentList '/S', "_?=$installed" -PassThru
+  $null = $process.Handle
+  $process.WaitForExit()
+  $result.uninstallExit = $process.ExitCode
+  $result.left = @(Get-ChildItem -LiteralPath $installed -Recurse -Force -Name -ErrorAction SilentlyContinue)
+  $result.entryAfter = Test-Path $uninstallKey
+  Remove-Item -Recurse -Force $installed -ErrorAction SilentlyContinue
+} catch {
+  $result.error = "$_"
+}
+$result | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'result.json')
+'@
+
+$account = 'qconvoystd'
+# net user asks for confirmation of a password over 14 characters.
+$password = 'Qa1!' + [Guid]::NewGuid().ToString('N').Substring(0, 10)
+$shared = Join-Path $env:SystemDrive 'qconvoy-standard'
+if (Test-Path $shared) { Remove-Item -Recurse -Force $shared }
+New-Item -ItemType Directory -Path $shared | Out-Null
+Copy-Item -LiteralPath $setup -Destination (Join-Path $shared 'setup.exe')
+Set-Content -LiteralPath (Join-Path $shared 'standard.ps1') -Value $standardScript
+# S-1-5-32-545 is BUILTIN\Users.
+& icacls.exe $shared /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE" }
+& net.exe user $account $password /add /expires:never | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "net user /add exited $LASTEXITCODE" }
+try {
+  $credential = New-Object System.Management.Automation.PSCredential($account, (ConvertTo-SecureString $password -AsPlainText -Force))
+  $process = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $shared 'standard.ps1') -Credential $credential -LoadUserProfile -WorkingDirectory $shared -PassThru
+  if (-not $process.WaitForExit(600000)) { throw 'the standard user script did not exit within 600 s' }
+  $resultFile = Join-Path $shared 'result.json'
+  if (-not (Test-Path $resultFile)) { throw 'the standard user script wrote no result.json' }
+  Write-Output "standard user result: $(Get-Content -LiteralPath $resultFile -Raw)"
+  $result = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
+  if ($result.error) { throw "the standard user script failed: $($result.error)" }
+  if ($result.noAppDataExit -ne 3) { throw "standard user setup /S /USER without LOCALAPPDATA exited $($result.noAppDataExit), expected 3" }
+  if ("$($result.noAppDataError)" -notlike '*no local application data folder*') { throw "standard user setup /S /USER without LOCALAPPDATA wrote [$($result.noAppDataError)] to standard error" }
+  if ($result.noAppDataEntry) { throw 'standard user setup /S /USER without LOCALAPPDATA wrote its entry' }
+  if ($result.callerLevel -ne 0x2000) { throw "the standard user's shell runs at integrity $($result.callerLevel), expected 0x2000" }
+  if ($result.setupLevel -ne 0x2000 -or $result.setupElevation -ne 0) { throw "standard user setup ran at integrity $($result.setupLevel), elevation $($result.setupElevation)" }
+  if ($result.userExit -ne 0) { throw "standard user setup /S /USER exited $($result.userExit)" }
+  if (-not $result.installed) { throw 'standard user setup /S /USER installed no qconvoy.exe' }
+  if ($result.entry -ne (Join-Path $result.localAppData 'Programs\QConvoy')) { throw "standard user setup /S /USER wrote InstallLocation [$($result.entry)]" }
+  if ($result.machineExit -ne 5) { throw "standard user setup /S /MACHINE exited $($result.machineExit), expected 5" }
+  if ("$($result.machineError)" -notlike '*/MACHINE needs an elevated caller*') { throw "standard user setup /S /MACHINE wrote [$($result.machineError)] to standard error" }
+  if ($result.programFiles) { throw 'standard user setup /S /MACHINE wrote into Program Files' }
+  if ($result.uninstallExit -ne 0) { throw "standard user uninstall /S _?= exited $($result.uninstallExit)" }
+  if ((@($result.left) -join ',') -ne 'uninstall.exe') { throw "standard user uninstall left [$(@($result.left) -join ', ')]" }
+  if ($result.entryAfter) { throw 'standard user uninstall left the Installed apps entry' }
+} finally {
+  & net.exe user $account /delete | Out-Null
+  Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -and (Split-Path -Leaf $_.LocalPath) -like "$account*" } |
+    Remove-CimInstance -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force $shared -ErrorAction SilentlyContinue
+}
+Write-Output 'PASS: a standard user installed for itself at medium integrity without elevation and uninstalled, and setup /S /USER with no LOCALAPPDATA exited 3 and /S /MACHINE exited 5 with their messages'
+
+# Portable: portable.txt, nothing registered, no shortcut, no package.txt.
+$portable = Join-Path $work 'QConvoy Portable'
+$code = Invoke-Setup @('/S', '/PORTABLE', '/DESKTOP', '/WINGET', "/D=$portable")
+if ($code -ne 0) { throw "portable setup exited $code" }
+Assert-NotRunning $portable 'silent portable setup'
+$marker = Join-Path $portable 'portable.txt'
+$conf = Join-Path $portable 'qconvoy.toml'
+if (-not (Test-Path -PathType Leaf $marker)) { throw 'portable install wrote no portable.txt' }
+if (@(Get-Content -LiteralPath $marker).Count -ne 1) { throw 'portable.txt is not one line' }
+foreach ($file in @('qconvoy.toml', 'uninstall.exe', 'package.txt')) {
+  if (Test-Path (Join-Path $portable $file)) { throw "portable install wrote $file" }
+}
+foreach ($hive in @('HKLM:', 'HKCU:')) {
+  foreach ($key in @($uninstallKey, $userUninstallKey)) {
+    if (Test-Path "$hive\$key") { throw "portable install wrote $hive\$key" }
+  }
+}
+foreach ($folder in @((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'), $commonDesktop, $userDesktop)) {
+  foreach ($link in $links) {
+    if (Test-Path (Join-Path $folder $link)) { throw "portable install wrote $(Join-Path $folder $link)" }
+  }
+}
+Assert-Version $portable 'portable install'
+Write-Output 'PASS: portable install with /DESKTOP /WINGET wrote portable.txt and nothing else of its own, registered nothing, wrote no shortcut, and qconvoy.exe --version ran'
+
+Set-Content -LiteralPath $conf -Value 'mock = true'
+$code = Invoke-Setup @('/S', '/PORTABLE', "/D=$portable")
+if ($code -ne 0) { throw "portable setup over the portable folder exited $code" }
+if ((Get-Content -LiteralPath $conf -Raw).Trim() -ne 'mock = true') { throw 'portable upgrade changed qconvoy.toml' }
+if (-not (Test-Path $marker)) { throw 'portable upgrade removed portable.txt' }
+Write-Output 'PASS: portable install over the folder kept portable.txt and qconvoy.toml'
+
+# A folder holding either marker is portable, so a regular install refuses it; a portable copy
+# refuses Program Files and an installed folder.
+Remove-Item -LiteralPath $conf
+$tomlOnly = Join-Path $work 'QConvoy Toml'
+New-Item -ItemType Directory -Path $tomlOnly | Out-Null
+New-Item -ItemType File -Path (Join-Path $tomlOnly 'qconvoy.toml') | Out-Null
+foreach ($folder in @($portable, $tomlOnly)) {
+  $code = Invoke-Setup @('/S', '/USER', "/D=$folder")
+  if ($code -ne 2) { throw "a per-user install into $folder exited $code, expected 2" }
+  if (Test-Path "HKCU:\$userUninstallKey") { throw "the refused per-user install into $folder wrote its Installed apps entry" }
+}
+if (Test-Path (Join-Path $tomlOnly 'qconvoy.exe')) { throw "the refused per-user install wrote into $tomlOnly" }
+$refused = Join-Path $env:ProgramFiles 'QConvoy Portable'
+$code = Invoke-Setup @('/S', '/PORTABLE', "/D=$refused")
+if ($code -ne 2) { throw "a portable install under Program Files exited $code, expected 2" }
+if (Test-Path $refused) { throw "the refused portable install created $refused" }
+$regular = Join-Path $work 'QConvoy Regular'
+$code = Invoke-Setup @('/S', '/USER', "/D=$regular")
+if ($code -ne 0) { throw "a per-user install into $regular exited $code" }
+$code = Invoke-Setup @('/S', '/PORTABLE', "/D=$regular")
+if ($code -ne 2) { throw "a portable install into the installed $regular exited $code, expected 2" }
+if (Test-Path (Join-Path $regular 'portable.txt')) { throw "the refused portable install wrote portable.txt into $regular" }
+Invoke-Uninstall $regular 'per-user into a chosen folder'
+Write-Output 'PASS: setup refused a per-user install into a folder holding portable.txt or qconvoy.toml, and a portable copy under Program Files or into an installed folder'
+Remove-Item -Recurse -Force $portable, $tomlOnly
+
+# The portable zip.
+$unpacked = Join-Path $work 'zip'
+Expand-Archive -LiteralPath (Get-Item "dist\qconvoy-*-$env:TARGET-portable.zip").FullName -DestinationPath $unpacked
+$tree = Join-Path $unpacked 'qconvoy'
+foreach ($file in $programs + @('portable.txt', 'LICENSE', 'NOTICE', 'THIRD-PARTY.txt')) {
+  if (-not (Test-Path (Join-Path $tree $file))) { throw "the portable zip lacks qconvoy\$file" }
+}
+Assert-Version $tree 'portable zip'
+Remove-Item -Recurse -Force $unpacked
+Write-Output 'PASS: the portable zip unpacks to qconvoy\ with the programs and portable.txt, and qconvoy.exe --version ran'

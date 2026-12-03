@@ -2,7 +2,7 @@
 # and scripts/container.bat wrap it.
 #
 #   docker compose build                    # the build image
-#   docker compose run --rm build           # release binaries into dist/
+#   docker compose run --rm build           # packages into dist/
 #   docker compose run --rm build bash scripts/check.sh
 
 name: qconvoy

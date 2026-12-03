@@ -224,7 +224,7 @@ pub fn every_command_has_a_handler() {
             Handler::Guide => {
                 (f.app.frame.run)(c.id);
                 pump(Duration::from_millis(50));
-                let guide = f.dir.settings().install_dir.join("guide.html");
+                let guide = qconvoy_mac::frame::guide_path(&f.dir.settings().install_dir);
                 assert_eq!(
                     text(&f.app.frame.status),
                     catalog::guide_missing(&guide.to_string_lossy())

@@ -99,12 +99,15 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         let fetch = Arc::clone(&self.fetch);
         let channel = self.prefs.update_channel;
         let wrap = self.wrap;
+        let install_dir = self.settings.install_dir.clone();
         let work = move |_: &_| {
+            let install = update::installed(&install_dir);
             let result = update::check(&*fetch, channel, version::current());
             Some(wrap(super::BaseEvent::UpdateChecked {
                 seq,
                 manual,
                 result,
+                install,
             }))
         };
         let started = if manual {
@@ -128,11 +131,13 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         seq: u64,
         manual: bool,
         result: Result<Found, String>,
+        install: Install,
     ) {
         if seq != self.update_gen {
             return;
         }
         self.checking = false;
+        self.install = install;
         // The check at startup opens the dialog only for a newer release.
         match (&result, manual) {
             (Ok(Found::Newer(r)), _) => info!("update check: {} is available", r.version),

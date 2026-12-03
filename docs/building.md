@@ -20,13 +20,13 @@ scripts/repeat-test.sh # one test QCONVOY_REPEAT_RUNS times (Repeating a test)
 scripts/repeat-gui.sh  # (Windows, macOS) the display tests QCONVOY_GUI_RUNS times, with failure and stall rates
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
 scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
-scripts/package.sh x86_64-unknown-linux-musl  # the target's portable archive into dist/
+scripts/package.sh linux-x86_64  # the target's packages into dist/ (Archives)
 ```
 
 `scripts/check.sh` needs `cargo-deny`, `cargo-about`, `taplo`, `shfmt`,
 `yamlfmt`, `semgrep` and `python3` on `PATH` and fails when one is missing.
 `scripts/tools.env` pins all but `python3`, and `cargo-fuzz`, the fuzz
-nightly, `cargo-llvm-cov`, `cargo-cyclonedx` and the cross toolchain. On Linux
+nightly, `cargo-llvm-cov`, `cargo-cyclonedx`, the cross toolchain and the packaging tools. On Linux
 x86_64, `scripts/install-tools.sh DIR` installs the tools into `DIR`, and Semgrep into
 a Python virtual environment in `DIR/../lib/qconvoy-semgrep`;
 `scripts/install-nightly.sh` installs the nightly. Semgrep runs with metrics
@@ -38,7 +38,7 @@ no network connection.
 `THIRD-PARTY.txt` lists each crate compiled into a shipped program, with its
 license, its crates.io source and the programs and platforms it ships in,
 then each distinct license text once; `about::licenses` embeds it under Help >
-Licenses and `package.sh` puts it in every archive. `scripts/third-party.sh`
+Licenses and `package.sh` puts it in every package. `scripts/third-party.sh`
 writes it from `Cargo.lock`: `cargo tree -e normal,no-proc-macro` per program
 and target in `scripts/third-party-targets` lists the crates, which leaves out
 dev, build and proc-macro dependencies, and `cargo-about`
@@ -201,64 +201,83 @@ badge.
 
 ## Archives
 
-`scripts/package.sh <target>` builds `qconvoy` in release mode and writes one
-archive to `dist/`:
+The portable archives, setups, Linux packages and disk images of every target
+are written to `dist/`, which no build step deletes. Packaging runs on Linux
+x86_64 and needs the tools `scripts/install-package-tools.sh DIR` installs,
+named by `QCONVOY_PKGTOOLS=DIR` (`/opt/pkgtools` in the build image): nfpm,
+makensis 3.09 unpacked from Ubuntu's `nsis` packages with `dpkg-deb`,
+rcodesign, a Temurin JDK, jsvg and commonmark-java, each pinned by version and
+SHA-256 in `scripts/tools.env`.
 
-| Target | Runner | Archive |
+```sh
+scripts/install-cross.sh ~/qconvoy-cross             # zig, MSVC CRT and SDK, GTK 4 link libraries
+scripts/install-package-tools.sh ~/qconvoy-pkgtools
+export QCONVOY_CROSS=~/qconvoy-cross QCONVOY_PKGTOOLS=~/qconvoy-pkgtools
+scripts/build.sh linux-x86_64 out/linux-x86_64     # the three release programs of one target
+scripts/package.sh linux-x86_64                    # builds, then writes the target's packages
+scripts/package.sh macos-aarch64 bin/qconvoy-bin-macos-aarch64
+scripts/sbom.sh
+```
+
+| Target | Built on | Writes |
 |---|---|---|
-| `x86_64-unknown-linux-musl` | `ubuntu-24.04` | `qconvoy-<version>-linux-x86_64-portable.tar.gz` |
-| `aarch64-unknown-linux-musl` | `ubuntu-24.04` | `qconvoy-<version>-linux-aarch64-portable.tar.gz` |
-| `x86_64-pc-windows-msvc` | `ubuntu-24.04` | `qconvoy-<version>-windows-x86_64-portable.zip` |
-| `aarch64-pc-windows-msvc` | `ubuntu-24.04` | `qconvoy-<version>-windows-aarch64-portable.zip` |
-| `x86_64-apple-darwin` | `macos-15-intel` | `qconvoy-<version>-macos-x86_64-portable.zip` |
-| `aarch64-apple-darwin` | `macos-15` | `qconvoy-<version>-macos-aarch64-portable.zip` |
+| `linux-x86_64`, `linux-aarch64` | Linux x86_64 | `qconvoy-<version>-linux-<arch>-portable.tar.gz`, `.deb`, `.rpm` |
+| `windows-x86_64`, `windows-aarch64` | Linux x86_64 (or Windows) | `qconvoy-<version>-windows-<arch>-portable.zip`, `-setup.exe` |
+| `macos-x86_64`, `macos-aarch64` | macOS (`build.sh`), then Linux (`package.sh`) | `qconvoy-<version>-macos-<arch>.dmg`, the CLI in `QConvoy Send.app/Contents/MacOS` |
 
-Each holds `qconvoy/` with the CLI binary, `portable.txt` (CRLF on Windows),
-`LICENSE`, `NOTICE` and `THIRD-PARTY.txt`; `portable.txt` puts the binary in
-portable mode.
-
-A Windows target also builds `qconvoy-send.exe` and `qconvoy-receive.exe` into
-`dist-preview/windows-<arch>/`, which the `package` job uploads as the
-artifact `gui-preview-windows-<arch>` (14 days). They are unsigned, in no
-archive and in no release; they exist for manual checks until packaging ships
-the desktop programs.
+`scripts/build.sh TARGET OUT` builds `qconvoy`, `qconvoy-send` and
+`qconvoy-receive` in release mode into `OUT`. `scripts/package.sh TARGET
+[BIN]` packages the programs in `BIN`, or without it runs `build.sh` first. A
+macOS target builds only on macOS and packages only on Linux, so it takes
+`BIN`: the folder a macOS `build.sh` wrote, or the `qconvoy-bin-<target>`
+artifact of a CI `build` job. What each package holds is in
+[packaging](../packaging/README.md).
 
 `<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which the
 `package` job sets to the tag without its `v` on a `v*` tag, else the
 workspace version plus `+<short commit>` (`0.1.0+efcb5f4`). `qconvoy
 --version` prints the workspace version only.
 
-| Target | C code (blake3) | Link |
+| Program | C code | Link |
 |---|---|---|
-| `x86_64-unknown-linux-musl` | `musl-gcc` from `musl-tools` | `cc` against the Rust toolchain's musl, static-pie |
-| `aarch64-unknown-linux-musl` | `zig cc` with zig's musl headers | `rust-lld` against the Rust toolchain's musl, static, not PIE (the Rust target has no static-pie) |
-| `*-pc-windows-msvc` | zig's clang as clang-cl, CRT and SDK headers from xwin | `rust-lld` against the CRT and SDK from xwin, `+crt-static` |
+| Linux CLI | `zig cc` with zig's musl headers (blake3) | `rust-lld` against the Rust toolchain's musl, static |
+| Linux desktop programs | `zig cc` for glibc 2.35 | zig against glibc 2.35 and the GTK 4 libraries of `scripts/gtk-sysroot.txt`, no `pkg-config` |
+| Windows programs | zig's clang as clang-cl, CRT and SDK headers from xwin | `rust-lld` against the CRT and SDK from xwin, `+crt-static` |
 
-`+crt-static` links the C runtime into the Windows binaries, so they need no
+`+crt-static` links the C runtime into the Windows programs, so they need no
 Visual C++ Redistributable. The Windows link writes no PDB and passes
-`/Brepro`, which puts a content hash in place of the PE timestamp.
-`scripts/archive.py` writes entries in sorted order with the commit time, owner
-0 and fixed modes. Two builds in the build container give byte-identical
-archives.
+`/Brepro`, which puts a content hash in place of the PE timestamp. The Linux
+desktop programs run on glibc 2.35 or later with the host's GTK 4; the build
+host's GTK takes no part. How each format is made reproducible is in
+[packaging](../packaging/README.md#reproducible-output); checking a build
+against a CI run's hashes is in [ci.md](ci.md#rebuild-and-compare).
+
+`scripts/icons.sh` renders the committed `.ico` and `.icns` files in
+`packaging/icons/` from the SVGs in `assets/icons/app/`; it needs ImageMagick 6
+(`convert`) and Python 3 with Pillow, and the build reads the committed files.
 
 ### Cross toolchain
 
-`ring`, which the desktop programs link, runs `clang` by name on
-`aarch64-pc-windows-msvc` and ignores `CC`, so `package.sh` puts
-`scripts/cross/ring/` first on `PATH`; its `clang` is zig's with the xwin
-headers.
+`build.sh` builds the Linux and Windows targets on Linux x86_64 with the cross
+toolchain. `scripts/install-cross.sh DIR` installs zig in `DIR/zig`, the MSVC
+CRT and Windows SDK for x86_64 and aarch64 in `DIR/xwin`, and the GTK 4 link
+libraries for x86_64 and aarch64 in `DIR/gtk/<arch>`; `build.sh` reads it from
+`QCONVOY_CROSS=DIR` (`/opt/cross` in the build image) through the wrappers in
+`scripts/cross/`. Neither `QCONVOY_CROSS` nor the repository path may hold a
+space. `scripts/tools.env` pins zig, xwin, the Visual Studio channel manifest
+and the package manifest it names by SHA-256, and xwin checks every CRT and
+SDK package against the SHA-256 in that package manifest. The GTK libraries
+come from the Debian trixie packages `scripts/gtk-sysroot.txt` lists, each
+checked against its SHA-256, from `snapshot.debian.org` at the date
+`GTK_SNAPSHOT_URL` names. Fetching the CRT and SDK accepts the Microsoft
+license at <https://go.microsoft.com/fwlink/?LinkId=2086102>
+(`xwin --accept-license`).
 
-`package.sh` builds the aarch64 musl and Windows targets on Linux x86_64 with
-the cross toolchain. `scripts/install-cross.sh DIR` installs zig in `DIR/zig`
-and the MSVC CRT and Windows SDK for x86_64 and aarch64 in `DIR/xwin`, 1.5 GB
-in all; `package.sh` reads it from `QCONVOY_CROSS=DIR` (`/opt/cross` in the
-build image) through the wrappers in `scripts/cross/`. `scripts/tools.env` pins
-zig, xwin, the Visual Studio channel manifest and the package manifest it names
-by SHA-256, and xwin checks every CRT and SDK package against the SHA-256 in
-that package manifest. Fetching the CRT and SDK accepts the Microsoft license
-at <https://go.microsoft.com/fwlink/?LinkId=2086102> (`xwin --accept-license`).
-`package.sh` on a Windows host uses the native MSVC tools, and on an aarch64
-Linux host `musl-gcc`; neither needs the cross toolchain.
+`ring`, which the desktop programs link, runs `clang` by name on
+`aarch64-pc-windows-msvc` and ignores `CC`, so `build.sh` puts
+`scripts/cross/ring/` first on `PATH`; its `clang` is zig's with the xwin
+headers. `build.sh` on a Windows host uses the native MSVC tools and needs no
+cross toolchain.
 
 ## Container build
 
@@ -272,7 +291,7 @@ A host with Docker as the only requirement builds in the image
 | `scripts/container.sh repeat` | `scripts/repeat-test.sh` |
 | `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
 | `scripts/container.sh coverage` | `scripts/coverage.sh`, report in `dist/lcov.info` |
-| `scripts/container.sh build` | Release build into `dist/`: Linux x86_64, the static musl CLI, the portable archives for Linux and Windows on x86_64 and arm64, and the SBOM; the Windows desktop programs into `dist-preview/` |
+| `scripts/container.sh build` | `scripts/build-in-container.sh`: the unsigned packages of the Linux and Windows targets and the SBOM into `dist/`, as CI's `package` job writes them; a macOS target too when `bin/qconvoy-bin-<target>` holds its binaries |
 | `scripts/container.sh shell` | A shell in the build image |
 | `scripts/container.sh clean` | Empties `dist/` |
 

@@ -1,0 +1,80 @@
+# nfpm configuration for the .deb and .rpm of one Linux target.
+# scripts/package.sh replaces each @TOKEN@ and runs nfpm once per packager.
+name: qconvoy
+arch: "@ARCH@"
+platform: linux
+version: "@VERSION@"
+version_schema: none
+release: "1"
+section: net
+priority: optional
+maintainer: Adam Dailey <31244497+ajdailey@users.noreply.github.com>
+vendor: QConvoy
+homepage: https://github.com/ajdailey/qconvoy
+license: Apache-2.0
+description: |-
+  Cross-platform file mover for exactly-once, authenticated host-to-host transfers
+  QConvoy is a free, open-source file mover between two hosts on Windows,
+  macOS and Linux, with a command-line program, qconvoy, and two desktop
+  programs, QConvoy Send and QConvoy Receive. It delivers each file exactly
+  once through a message id that survives a reconnect, acknowledges a file
+  only after it is durably landed, has both ends prove that they hold the same
+  pre-shared key with nothing replayable on the wire, and streams
+  multi-gigabyte files in integrity-checked chunks that resume after an
+  interruption. It needs no account and has no telemetry; it connects only to
+  the peer the operator configures, plus an update check that is off by
+  default.
+mtime: "@MTIME@"
+umask: 0o022
+# GTK is recommended, not required: a host below GTK 4.12 runs the CLI.
+overrides:
+  deb:
+    recommends:
+      - libgtk-4-1 (>= 4.12)
+  rpm:
+    recommends:
+      - gtk4 >= 4.12
+deb:
+  compression: xz
+rpm:
+  compression: xz
+  buildhost: localhost
+  group: Applications/Internet
+contents:
+  - src: "@STAGE@"
+    dst: /opt/qconvoy
+    type: tree
+  - src: "@WORK@/package-apt.txt"
+    dst: /opt/qconvoy/package.txt
+    packager: deb
+  - src: "@WORK@/package-yum.txt"
+    dst: /opt/qconvoy/package.txt
+    packager: rpm
+  # Without a mode a link entry takes the mode of its target on the build
+  # host, 0 where it is absent.
+  - src: /opt/qconvoy/qconvoy
+    dst: /usr/bin/qconvoy
+    type: symlink
+    file_info:
+      mode: 0o777
+  - src: /opt/qconvoy/qconvoy-send
+    dst: /usr/bin/qconvoy-send
+    type: symlink
+    file_info:
+      mode: 0o777
+  - src: /opt/qconvoy/qconvoy-receive
+    dst: /usr/bin/qconvoy-receive
+    type: symlink
+    file_info:
+      mode: 0o777
+  - src: "@SRC@/io.github.ajdailey.qconvoy.Send.desktop"
+    dst: /usr/share/applications/io.github.ajdailey.qconvoy.Send.desktop
+  - src: "@SRC@/io.github.ajdailey.qconvoy.Receive.desktop"
+    dst: /usr/share/applications/io.github.ajdailey.qconvoy.Receive.desktop
+  - src: "@ICONS@/qconvoy.svg"
+    dst: /usr/share/icons/hicolor/scalable/apps/qconvoy.svg
+  - src: "@ICONS@/qconvoy-receive.svg"
+    dst: /usr/share/icons/hicolor/scalable/apps/qconvoy-receive.svg
+  - src: "@ART@/hicolor"
+    dst: /usr/share/icons/hicolor
+    type: tree

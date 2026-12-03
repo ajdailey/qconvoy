@@ -23,9 +23,30 @@ every key for your platform. Menus on Linux show modifiers in GTK's order,
 
 ## Installing
 
-QConvoy has no release yet. Each continuous build's portable archive holds
-the `qconvoy` command line, with `portable.txt` beside it; extract it and run
-`qconvoy`. The archives hold no desktop program.
+| System | Download | Result |
+|---|---|---|
+| Windows | `qconvoy-<version>-windows-<arch>-setup.exe` | Setup asks for all users (Program Files; Windows then asks for administrator approval), for you only (your profile), or portable (a folder you choose, with the settings kept in it). The first two add Start menu shortcuts for QConvoy Send and QConvoy Receive, an Installed apps entry, and desktop shortcuts when you tick them on the last page; a portable copy registers nothing, and deleting its folder removes it. Run QConvoy Send on the last page starts it without administrator rights |
+| Debian, Ubuntu | `qconvoy-<version>-linux-<arch>.deb` | `sudo apt install ./<file>.deb`: `qconvoy`, `qconvoy-send` and `qconvoy-receive` on the path, QConvoy Send and QConvoy Receive in the applications menu |
+| Fedora, RHEL | `qconvoy-<version>-linux-<arch>.rpm` | `sudo dnf install ./<file>.rpm`, the same |
+| Windows, Linux, no install | `qconvoy-<version>-windows-<arch>-portable.zip`, `qconvoy-<version>-linux-<arch>-portable.tar.gz` | Extract it and run the programs in it. The folder holds `portable.txt`, so QConvoy keeps its settings, logs and outbox there; extracting a newer version over it keeps the settings |
+| macOS | `qconvoy-<version>-macos-<arch>.dmg` | Open it and drag QConvoy Send and QConvoy Receive onto the Applications folder beside them; settings are per user. The `qconvoy` command line is inside QConvoy Send, at `QConvoy Send.app/Contents/MacOS/qconvoy`. Delete them from Applications to remove them |
+
+On Debian, Ubuntu, Fedora and RHEL, QConvoy also installs from a signed
+package repository, which the system's updates then keep current. On macOS,
+`brew install --cask ajdailey/tap/qconvoy` installs QConvoy Send and QConvoy
+Receive from Homebrew and puts the `qconvoy` command line on the path, and `brew upgrade` upgrades them once `brew trust ajdailey/tap` has
+trusted the tap; the `qconvoy@beta` cask adds the release candidates. The
+commands are under Installing in the README, and setup's command-line switches
+and exit codes in `docs/installing.md`, at `github.com/ajdailey/qconvoy`.
+
+Running a newer setup or package upgrades QConvoy in place. On Windows, setup
+and the uninstaller ask you to close QConvoy when a QConvoy program is running
+from the install folder: close it and click Retry, or click Cancel to leave
+QConvoy as it is. They ask the same, naming the file, when another program has
+a file in the install folder open. Installed apps lists an install for all
+users as QConvoy and one for you only as QConvoy (current user); each
+uninstalls only itself. Uninstalling keeps your settings, and an upgrade of a
+portable copy keeps the settings in its folder.
 
 QConvoy Send and QConvoy Receive on Linux need GTK 4.12 or later and exit
 with status 1 below it; a host with an older GTK runs the command line only.
@@ -233,7 +254,7 @@ write only an empty `~/.config/ibus/bus` directory.
 
 | Item | Action |
 |---|---|
-| User Guide (`F1`) | This guide, `guide.html` beside the program, in the browser; no build ships it yet, and the status line names the missing file |
+| User Guide (`F1`) | This guide in the browser: `guide.html` beside the programs, on macOS in the app's `Contents/Resources`; the status line names the file when it is missing |
 | Keyboard Shortcuts (`Ctrl+/`) | Every command with its menu and keys, with a filter and Copy |
 | Command-Line Options (`Ctrl+F1`) | The program's options |
 | Show Log (`Ctrl+L`) | The last 500 log lines at INFO and above, with Copy; hides the New warning marker the status row shows after a warning |
@@ -249,7 +270,9 @@ Debug Log File, the first time it is turned on in a run, deletes the
 The Check for Updates dialog holds two settings. Check for updates at
 startup, off by default, checks at each start and opens the dialog only for a
 newer release. Release channel Stable offers final releases, and Testing
-release candidates too. Check for Updates and the check at startup are the
+release candidates too. In a copy installed by apt, yum or WinGet, the
+dialog names the package manager to update with and offers no release page.
+Check for Updates and the check at startup are the
 only connections QConvoy Send and QConvoy Receive make other than the one to
 the receiver.
 

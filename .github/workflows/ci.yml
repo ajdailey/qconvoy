@@ -232,106 +232,241 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/publish-badge.sh coverage/lcov-*.info
 
-  # The CLI's portable archive for each target, unsigned: Linux and Windows
-  # built on Linux x86_64, the arm64 and Windows ones through the cross
-  # toolchain, macOS on macOS; linux-x86_64 also writes the SBOM. A v* tag
-  # builds the tag's version, anything else the workspace version plus
-  # +<short commit>.
-  package:
-    name: Package (${{ matrix.name }})
+  # The release binaries of each target (scripts/build.sh): Linux and Windows
+  # on Linux x86_64 through the cross toolchain, macOS on macOS. Uploaded as
+  # qconvoy-bin-<target> for the package job.
+  build:
+    name: Build (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {name: linux-x86_64, os: ubuntu-24.04, triple: x86_64-unknown-linux-musl}
-          - {name: linux-aarch64, os: ubuntu-24.04, triple: aarch64-unknown-linux-musl, cross: true}
-          - {name: windows-x86_64, os: ubuntu-24.04, triple: x86_64-pc-windows-msvc, cross: true}
-          - {name: windows-aarch64, os: ubuntu-24.04, triple: aarch64-pc-windows-msvc, cross: true}
-          - {name: macos-x86_64, os: macos-15-intel, triple: x86_64-apple-darwin}
-          - {name: macos-aarch64, os: macos-15, triple: aarch64-apple-darwin}
+          - {name: linux-x86_64, os: ubuntu-24.04}
+          - {name: linux-aarch64, os: ubuntu-24.04}
+          - {name: windows-x86_64, os: ubuntu-24.04}
+          - {name: windows-aarch64, os: ubuntu-24.04}
+          - {name: macos-x86_64, os: macos-15-intel}
+          - {name: macos-aarch64, os: macos-15}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # glib-compile-resources for the GTK frontend's icons.
+      - name: glib-compile-resources
+        if: startsWith(matrix.name, 'linux-')
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends libglib2.0-dev-bin
+      # The versions and SHA-256 values in scripts/tools.env, as docker/Dockerfile installs them.
+      - name: Cross toolchain
+        if: runner.os == 'Linux'
+        run: |
+          scripts/install-cross.sh "$RUNNER_TEMP/cross"
+          echo "QCONVOY_CROSS=$RUNNER_TEMP/cross" >> "$GITHUB_ENV"
+      - shell: bash
+        run: scripts/build.sh "${{ matrix.name }}" "bin/${{ matrix.name }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qconvoy-bin-${{ matrix.name }}
+          path: bin/${{ matrix.name }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Every package of the six targets from the build jobs' binaries
+  # (scripts/package.sh), plus the SBOM. A v* tag packages the tag's version,
+  # anything else the workspace version plus +<short commit>. On main and v*
+  # it records the unsigned SHA256SUMS, then packages again with the Windows
+  # executables and setups Authenticode signed (sign.sh) and the macOS
+  # binary, bundles and disk images Developer ID signed and notarized
+  # (macsign.sh), and checks that only Windows and macOS files changed.
+  package:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGN: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Version
         if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
         run: echo "QCONVOY_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-      - name: musl-gcc
-        if: matrix.triple == 'x86_64-unknown-linux-musl'
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends musl-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: qconvoy-bin-*
+          path: bin
       # The versions and SHA-256 values in scripts/tools.env, as docker/Dockerfile installs them.
-      - name: Cross toolchain
-        if: matrix.cross
+      - name: Packaging tools
         run: |
-          scripts/install-cross.sh "$RUNNER_TEMP/cross"
-          echo "QCONVOY_CROSS=$RUNNER_TEMP/cross" >> "$GITHUB_ENV"
-      - shell: bash
-        run: scripts/package.sh "${{ matrix.triple }}"
-      - name: SBOM
-        if: matrix.name == 'linux-x86_64'
-        run: |
+          scripts/install-package-tools.sh "$RUNNER_TEMP/pkgtools"
           scripts/install-tools.sh "$RUNNER_TEMP/bin"
-          PATH="$RUNNER_TEMP/bin:$PATH" scripts/sbom.sh
+          {
+            echo "QCONVOY_PKGTOOLS=$RUNNER_TEMP/pkgtools"
+            echo "JAVA_HOME=$RUNNER_TEMP/pkgtools/jdk"
+          } >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Packages
+        run: |
+          for t in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 macos-x86_64 macos-aarch64; do
+            scripts/package.sh "$t" "bin/qconvoy-bin-$t"
+          done
+          scripts/sbom.sh
+      # A local or container package of this commit with the same version
+      # matches these hashes.
+      - name: Unsigned SHA256SUMS
+        run: |
+          mkdir unsigned
+          (cd dist && sha256sum -- *.zip *.tar.gz *.dmg *.exe *.deb *.rpm) > unsigned/SHA256SUMS
+          cat unsigned/SHA256SUMS
+          test "$(wc -l < unsigned/SHA256SUMS)" -eq 12
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qconvoy-${{ matrix.name }}
+          name: qconvoy-unsigned-sha256
+          path: unsigned/SHA256SUMS
+          if-no-files-found: error
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
+      # sign.sh checks the SHA-256 on a cache hit too.
+      - name: jsign cache key
+        id: jsign
+        if: env.SIGN == 'true'
+        run: echo "key=$(.github/scripts/sign.sh cache-key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.SIGN == 'true'
+        with:
+          path: ~/.cache/jsign
+          key: ${{ steps.jsign.outputs.key }}
+      - name: Signing login
+        if: env.SIGN == 'true'
+        env:
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          SIGNING_ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+          SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
+        run: .github/scripts/sign.sh login
+      - name: Apple signing files
+        if: env.SIGN == 'true'
+        env:
+          MACSIGN_DIR: ${{ runner.temp }}/macsign
+          MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: .github/scripts/macsign.sh setup
+      # package.sh signs the three executables before the zip and setup take
+      # them; makensis signs each uninstaller, then each setup. It signs and
+      # notarizes the CLI before its zip, and each bundle before the disk
+      # image, then the disk image.
+      - name: Signed packages
+        if: env.SIGN == 'true'
+        env:
+          MACSIGN_DIR: ${{ runner.temp }}/macsign
+          QCONVOY_SIGN: ${{ github.workspace }}/.github/scripts/sign.sh
+          QCONVOY_MACSIGN: ${{ github.workspace }}/.github/scripts/macsign.sh
+        run: |
+          rm -rf dist
+          for t in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 macos-x86_64 macos-aarch64; do
+            scripts/package.sh "$t" "bin/qconvoy-bin-$t"
+          done
+          scripts/sbom.sh
+      - name: Remove the Apple signing files
+        if: always() && env.SIGN == 'true'
+        run: rm -rf "$RUNNER_TEMP/macsign"
+      - name: Signing changed only the Windows and macOS files
+        if: env.SIGN == 'true'
+        run: |
+          cd dist
+          grep -v -F -e -windows- -e -macos- ../unsigned/SHA256SUMS | sha256sum -c -
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qconvoy-archives
           path: dist/
           if-no-files-found: error
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
-      # The unsigned desktop programs for manual checks; no release takes them.
-      - if: startsWith(matrix.name, 'windows-')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gui-preview-${{ matrix.name }}
-          path: dist-preview/
-          if-no-files-found: error
-          retention-days: 14
 
-  # Each cross-built archive unpacked on its own platform, and its qconvoy
-  # run once.
-  run-archive:
-    name: Run archive (${{ matrix.name }})
+  # Each target's packages on its own platform. Linux: the portable archive's
+  # programs, then the .deb installed with apt and the .rpm with dnf in a
+  # Fedora container (check-linux-packages.sh). macOS: the disk image's
+  # volume, bundles and programs and the CLI zip (check-dmg.sh), and on main
+  # and v* the Developer ID signatures and stapled tickets
+  # (check-notarized.sh). Windows: the Authenticode signatures (signed on main
+  # and v* only), every setup page as a PNG, then silent installs, upgrades
+  # and uninstalls in both scopes, a portable install and the portable zip.
+  bundle:
+    name: Bundle (${{ matrix.target }})
     needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {name: linux-aarch64, os: ubuntu-24.04-arm}
-          - {name: windows-x86_64, os: windows-2025}
-          - {name: windows-aarch64, os: windows-11-arm}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+          - {target: linux-x86_64, runner: ubuntu-24.04}
+          - {target: linux-aarch64, runner: ubuntu-24.04-arm}
+          - {target: windows-x86_64, runner: windows-2025}
+          - {target: windows-aarch64, runner: windows-11-arm}
+          - {target: macos-x86_64, runner: macos-15-intel}
+          - {target: macos-aarch64, runner: macos-15}
+    env:
+      TARGET: ${{ matrix.target }}
+      EXPECT_SIGNED: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: qconvoy-${{ matrix.name }}
+          name: qconvoy-archives
           path: dist
-      - name: Unpack
+      - name: Linux packages
         if: runner.os == 'Linux'
-        run: tar -xzf dist/qconvoy-*-portable.tar.gz
-      - name: Unpack
+        run: .github/scripts/check-linux-packages.sh
+      - name: Disk image
+        if: runner.os == 'macOS'
+        run: .github/scripts/check-dmg.sh
+      - name: Notarization
+        if: runner.os == 'macOS'
+        run: .github/scripts/check-notarized.sh
+      - name: Signatures
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Expand-Archive -Path (Get-Item dist/qconvoy-*-portable.zip).FullName -DestinationPath .
-      - name: qconvoy --version
-        shell: bash
-        run: |
-          out=$(qconvoy/qconvoy --version)
-          echo "$out"
-          [[ "$out" =~ ^qconvoy\ [0-9]+\.[0-9]+\.[0-9]+ ]]
+        timeout-minutes: 10
+        run: .github/scripts/check-signatures.ps1
+      - name: Installer screenshots
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 10
+        run: .github/scripts/installer-screenshots.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Windows' && !cancelled()
+        with:
+          name: installer-screenshots-${{ matrix.target }}
+          path: installer-screenshots/
+          if-no-files-found: warn
+      - name: Installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 25
+        run: .github/scripts/check-installer.ps1
 
-  # A v* tag: a draft GitHub Release with the six archives, SHA256SUMS and the
-  # SBOM. The binaries are unsigned until Windows signing is wired in.
+  # A v* tag: check the tag against the workspace version, package again from
+  # the same binaries, rebuild the Linux and Windows binaries from source and
+  # package those, check that both match the package job's unsigned build,
+  # and attach the packages the bundle jobs ran, SHA256SUMS and the SBOM to a
+  # draft GitHub Release.
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [gate, fuzz, test, package, run-archive]
+    needs: [gate, fuzz, test, bundle]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:
@@ -352,17 +487,49 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match the workspace version $version"
             exit 1
           fi
+          echo "QCONVOY_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: glib-compile-resources
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends libglib2.0-dev-bin
+      - name: Tools
+        run: |
+          scripts/install-cross.sh "$RUNNER_TEMP/cross"
+          scripts/install-package-tools.sh "$RUNNER_TEMP/pkgtools"
+          {
+            echo "QCONVOY_CROSS=$RUNNER_TEMP/cross"
+            echo "QCONVOY_PKGTOOLS=$RUNNER_TEMP/pkgtools"
+          } >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: qconvoy-*
+          pattern: qconvoy-bin-*
+          path: bin
+      - name: Rebuild
+        run: |
+          for t in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64; do
+            scripts/package.sh "$t"
+          done
+          for t in macos-x86_64 macos-aarch64; do
+            scripts/package.sh "$t" "bin/qconvoy-bin-$t"
+          done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qconvoy-unsigned-sha256
+          path: unsigned
+      - name: Rebuild matches the unsigned build
+        run: |
+          cd dist
+          sha256sum -c ../unsigned/SHA256SUMS
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qconvoy-archives
           path: release
-          merge-multiple: true
       - name: SHA256SUMS
         run: |
           cd release
-          sha256sum -- *.zip *.tar.gz > SHA256SUMS
+          sha256sum -- *.zip *.tar.gz *.dmg *.exe *.deb *.rpm > SHA256SUMS
           cat SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 6
+          test "$(wc -l < SHA256SUMS)" -eq 12
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -375,12 +542,26 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"
 
+  # The WinGet manifests of this run's setups: winget validate, then on main
+  # and v* install, run and uninstall in both scopes on x64 and arm64
+  # (winget.yml). A v* tag waits for the draft release, whose asset URLs the
+  # manifests name.
+  winget:
+    needs: [bundle, release]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    uses: ./.github/workflows/winget.yml
+    with:
+      tag: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'continuous' }}
+      assets: artifact
+      # The package job's SIGN and the bundle job's EXPECT_SIGNED.
+      signed: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+
   # A push to main: replace the continuous pre-release with this run's
-  # archives, SHA256SUMS and SBOM (publish-continuous.sh). One publish runs at
+  # packages, SHA256SUMS and SBOM (publish-continuous.sh). One publish runs at
   # a time; the script skips a commit older than the one published.
   continuous:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [gate, fuzz, test, package, run-archive]
+    needs: [gate, fuzz, test, bundle]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -394,15 +575,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: qconvoy-*
+          name: qconvoy-archives
           path: release
-          merge-multiple: true
       - name: SHA256SUMS
         run: |
           cd release
-          sha256sum -- *.zip *.tar.gz > SHA256SUMS
+          sha256sum -- *.zip *.tar.gz *.dmg *.exe *.deb *.rpm > SHA256SUMS
           cat SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 6
+          test "$(wc -l < SHA256SUMS)" -eq 12
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

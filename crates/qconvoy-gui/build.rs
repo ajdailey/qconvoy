@@ -1,16 +1,42 @@
-//! Embeds the application manifest in the Windows binaries: Common Controls
-//! 6, which draws the controls with the system theme. Other targets need
-//! nothing.
+//! Embeds in the Windows binaries the application manifest, Common Controls
+//! 6, which draws the controls with the system theme, and each program's
+//! icon, which Explorer shows for the file: `qconvoy.ico` in
+//! `qconvoy-send.exe`, `qconvoy-receive.ico` in `qconvoy-receive.exe`. Other
+//! targets need nothing.
 
-fn main() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
+#[path = "../qconvoy-cli/icon_res.rs"]
+mod icon_res;
+
+use std::path::PathBuf;
+
+/// Each program and the icon it carries, from `packaging/icons`.
+const ICONS: [(&str, &str); 2] = [
+    ("qconvoy-send", "qconvoy"),
+    ("qconvoy-receive", "qconvoy-receive"),
+];
+
+fn main() -> Result<(), String> {
+    println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed=../qconvoy-cli/icon_res.rs");
+    for (_, icon) in ICONS {
+        println!("cargo::rerun-if-changed=../../packaging/icons/{icon}.ico");
     }
-    // link.exe and rust-lld (lld-link) both write the manifest resource.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return Ok(());
+    }
+    // link.exe and rust-lld (lld-link) both write the manifest resource and
+    // take a .res as an input.
     println!("cargo::rustc-link-arg-bins=/MANIFEST:EMBED");
     println!(
         "cargo::rustc-link-arg-bins=/MANIFESTDEPENDENCY:type='win32' \
          name='Microsoft.Windows.Common-Controls' version='6.0.0.0' \
          processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
     );
+    let out = PathBuf::from(std::env::var("OUT_DIR").map_err(|e| format!("OUT_DIR: {e}"))?);
+    for (bin, icon) in ICONS {
+        let res = out.join(format!("{bin}.res"));
+        icon_res::write(format!("../../packaging/icons/{icon}.ico").as_ref(), &res)?;
+        println!("cargo::rustc-link-arg-bin={bin}={}", res.display());
+    }
+    Ok(())
 }

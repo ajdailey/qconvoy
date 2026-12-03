@@ -15,7 +15,7 @@ use crate::prefs::{self, Channel, WindowSize};
 use crate::send::engine::SendEngine;
 use crate::send::{SendController, SendMsg};
 use crate::testkit::{FakeEngine, FakeFetch, FakeSend, TempDir, key_file, pump, startup};
-use crate::update::{Install, Manager};
+use crate::update::PACKAGE_MARKER;
 use crate::view::{Answer, Ask, Request, UpdateAsk};
 
 struct Rig {
@@ -114,7 +114,9 @@ fn check_for_updates_shows_a_newer_release_and_opens_its_page() {
 fn a_managed_install_is_told_to_use_its_package_manager() {
     let mut r = Rig::new(|s| {
         s.fetch = FakeFetch::new(Ok(NEWER));
-        s.install = Install::Managed(Manager::Apt);
+        let dir = &s.settings.install_dir;
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(PACKAGE_MARKER), "apt\n").unwrap();
     });
     r.c().command(CommandId::CheckForUpdates);
     r.settle();

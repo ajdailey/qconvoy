@@ -323,9 +323,11 @@ at build time (CI sets it from a `v*` tag), else the crate version.
 A manual check opens `Ask::Update` with what it found, the failure included,
 and the two update options, which the dialog changes through
 `set_update_options`. The check at startup opens it only for a newer release
-and logs the rest. A package-managed install (`Install::Managed`, set by the
-frontend) is told to update through its package manager and gets no Open
-Release Page. Nothing is downloaded. Tests use a fake `Fetch` and make no
+and logs the rest. Each check reads the package marker on its worker
+(`update::installed`): `package.txt` beside the binaries, holding `apt`,
+`yum` or `winget`, read up to 64 bytes. A package-managed install
+(`Install::Managed`) is told to update through its package manager and gets
+no Open Release Page. Nothing is downloaded. Tests use a fake `Fetch` and make no
 outbound call. `scripts/check-mvc.sh` fails when the CLI's dependency tree
 holds an HTTP or TLS client.
 

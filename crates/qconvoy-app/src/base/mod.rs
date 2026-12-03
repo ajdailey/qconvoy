@@ -39,8 +39,6 @@ pub struct Startup<F: Fields> {
     pub profiles: Profiles<F>,
     /// The update check's HTTPS client.
     pub fetch: Arc<dyn Fetch>,
-    /// How this copy was installed; the frontend sets it.
-    pub install: Install,
     /// Toolkit and OS facts for About; the frontend sets them.
     pub runtime: Runtime,
 }
@@ -59,7 +57,6 @@ pub fn load<F: Fields>(program: Program, settings: Settings) -> Startup<F> {
         prefs,
         profiles,
         fetch: crate::update::https(),
-        install: Install::Standalone,
         runtime: Runtime::default(),
     }
 }
@@ -115,6 +112,8 @@ pub enum BaseEvent<F> {
         manual: bool,
         /// What it found, or why not.
         result: Result<Found, String>,
+        /// How this copy was installed, read from the package marker.
+        install: Install,
     },
     /// A profile was exported to this path.
     Exported(Result<PathBuf, String>),
@@ -162,6 +161,7 @@ pub struct Base<M: Send + 'static, F: Fields, P> {
     /// The indicator state the view shows; `None` before the first render.
     shown_connection: Option<Connection>,
     pub fetch: Arc<dyn Fetch>,
+    /// Set from the package marker by each update check.
     pub install: Install,
     pub runtime: Runtime,
     /// Generation of the update check; `checking` while one runs.
@@ -229,7 +229,7 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             status: catalog::text(Text::Ready).to_string(),
             shown_connection: None,
             fetch: startup.fetch,
-            install: startup.install,
+            install: Install::Standalone,
             runtime: startup.runtime,
             update_gen: 0,
             checking: false,

@@ -376,10 +376,10 @@ impl<C: FrameController> Frame<C> {
         self.opened(Path::new(url), result);
     }
 
-    /// Help > User Guide: the shipped `guide.html` beside the binary, or a
-    /// status line naming it.
+    /// Help > User Guide: the shipped `guide.html`, or a status line naming
+    /// it.
     pub fn open_guide(self: &Rc<Self>) {
-        let guide = self.install_dir.join("guide.html");
+        let guide = guide_path(&self.install_dir);
         let mut result = Ok(());
         self.shell.run("open-guide", || {
             result = objc2_foundation::NSURL::from_file_path(&guide)
@@ -656,4 +656,15 @@ impl<C: FrameController> Frame<C> {
         v.setAccessibilityElement(false);
         v
     }
+}
+
+/// `guide.html` in the bundle's `Contents/Resources`, `install_dir` being
+/// `Contents/MacOS`: a file in `Contents/MacOS` is signed as code, so the
+/// guide is sealed as a resource there.
+pub fn guide_path(install_dir: &Path) -> PathBuf {
+    install_dir
+        .parent()
+        .unwrap_or(install_dir)
+        .join("Resources")
+        .join("guide.html")
 }

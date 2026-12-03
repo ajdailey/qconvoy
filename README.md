@@ -51,32 +51,138 @@ release yet; the protocol, command line and settings may change before 0.1.0.
 | Both programs | Light, Dark and System themes switched at run time, zoom, command palette, Keyboard Shortcuts, Show Log and Debug Log File, Check for Updates, Report an Issue, About; every control reachable by keyboard | [User guide](docs/user-guide.md) |
 | Portable settings | Settings beside the binary when `portable.txt` or `qconvoy.toml` is there, or in `--settings <dir>` | [Settings directory](docs/user-guide.md#settings-directory) |
 
+## Installing
+
+The setups and Linux packages hold the same programs as the target's portable
+archive; on macOS the disk image holds QConvoy Send and QConvoy Receive and the
+portable zip the command line ([Targets](#targets)).
+
+Each release offers a Windows setup, portable zip and tar.gz archives, `.deb`
+and `.rpm` packages and a macOS disk image. Each download, the Windows setup
+choices, silent setup and its exit codes, Homebrew trust and switching package
+repositories are in [docs/installing.md](docs/installing.md).
+
+On Debian and Ubuntu, or Fedora and RHEL, install from the signed package
+repository, amd64 or arm64, and upgrade with the system's updates. apt needs
+version 2.0 or later (Ubuntu 20.04, Debian 11).
+
+Releases, Debian and Ubuntu:
+
+```sh
+sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/ajdailey-packages.asc https://ajdailey.github.io/packages/ajdailey-packages.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/ajdailey.sources https://ajdailey.github.io/packages/ajdailey.sources
+sudo apt update && sudo apt install qconvoy
+```
+
+Releases, Fedora and RHEL:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/ajdailey.repo https://ajdailey.github.io/packages/ajdailey.repo && sudo dnf install qconvoy
+```
+
+Release candidates and releases, Debian and Ubuntu:
+
+```sh
+sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/ajdailey-packages.asc https://ajdailey.github.io/packages/ajdailey-packages.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/ajdailey.sources https://ajdailey.github.io/packages/ajdailey-testing.sources
+sudo apt update && sudo apt install qconvoy
+```
+
+Release candidates and releases, Fedora and RHEL:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/ajdailey.repo https://ajdailey.github.io/packages/ajdailey-testing.repo && sudo dnf install qconvoy
+```
+
+Releases, macOS:
+
+```sh
+brew tap ajdailey/tap && brew trust ajdailey/tap
+brew install --cask ajdailey/tap/qconvoy
+```
+
+Release candidates and releases, macOS:
+
+```sh
+brew tap ajdailey/tap && brew trust ajdailey/tap
+brew install --cask ajdailey/tap/qconvoy@beta
+```
+
+Each cask also puts the `qconvoy` command line on the path. The two casks
+conflict; `brew uninstall --zap --cask qconvoy` (or `qconvoy@beta`) removes
+QConvoy Send, QConvoy Receive, the command and their settings. On
+Windows, install with the setup from the
+[Releases](https://github.com/ajdailey/qconvoy/releases) page.
+
+### First launch
+
+Releases, release candidates and the `continuous` build (every push to
+`main`) are signed: the Windows executables and setups with Authenticode, the
+macOS apps, disk images and `qconvoy` with Developer ID and notarized by
+Apple, and the Linux packages through the signed package repository. A
+downloaded copy opens with at most the system's standard prompt:
+
+| Platform | First launch |
+|---|---|
+| Windows | No SmartScreen prompt. |
+| macOS | macOS asks once whether to open an app downloaded from the Internet; choose Open. |
+
+A local, container or probe-branch build signs no Windows file and only
+ad-hoc signs the macOS files. On Windows, choose More info, then Run anyway at
+SmartScreen; on macOS, choose Open Anyway in System Settings > Privacy &
+Security, or run `xattr -dr com.apple.quarantine "QConvoy Send.app"` before
+the first launch. Signing detail is in [docs/ci.md](docs/ci.md#signing); each
+release lists the SHA-256 of every package file in `SHA256SUMS`.
+
 ## Building
 
 Install Rust through `rustup`; `rust-toolchain.toml` selects the toolchain. On
 Linux the GTK crate needs the GTK 4 headers and `pkg-config`
 (`scripts/install-gtk-deps.sh` installs them on Debian or Ubuntu). Build
-everything with:
+everything for the host with:
 
 ```sh
 cargo build --release
 ```
 
-[docs/building.md](docs/building.md) covers the gate, the GUI tests, coverage,
-archives and the container build; [docs/ci.md](docs/ci.md) covers CI, signing,
-releases and dependency checks.
+[docs/building.md](docs/building.md) covers the gate, the GUI tests,
+coverage, the release builds and packages of every target and the container
+build; [docs/ci.md](docs/ci.md) covers CI, signing, releases and dependency
+checks.
 
 ## Targets
 
-QConvoy targets Linux, Windows and macOS, each on x86_64 and aarch64. Each
-target's portable archive holds the `qconvoy` CLI
-([Archives](docs/building.md#archives)), on Linux a static musl binary.
-QConvoy Send and QConvoy Receive run on Linux with GTK 4
-(`crates/qconvoy-gtk`), on Windows with Win32 (`crates/qconvoy-win`) and on
-macOS with AppKit (`crates/qconvoy-mac`). No archive holds a desktop program.
-On Linux they need GTK 4.12 or later; the user guide's
-[Installing](docs/user-guide.md#installing) lists the distributions that have
-it.
+| Target | Rust targets (CLI, desktop programs) | Portable archive | Installer, package or disk image |
+|---|---|---|---|
+| linux-x86_64 | `x86_64-unknown-linux-musl`, `x86_64-unknown-linux-gnu` | `qconvoy-<version>-linux-x86_64-portable.tar.gz` | `qconvoy-<version>-linux-x86_64.deb`, `.rpm` |
+| linux-aarch64 | `aarch64-unknown-linux-musl`, `aarch64-unknown-linux-gnu` | `qconvoy-<version>-linux-aarch64-portable.tar.gz` | `qconvoy-<version>-linux-aarch64.deb`, `.rpm` |
+| windows-x86_64 | `x86_64-pc-windows-msvc` | `qconvoy-<version>-windows-x86_64-portable.zip` | `qconvoy-<version>-windows-x86_64-setup.exe` |
+| windows-aarch64 | `aarch64-pc-windows-msvc` | `qconvoy-<version>-windows-aarch64-portable.zip` | `qconvoy-<version>-windows-aarch64-setup.exe` |
+| macos-x86_64 | `x86_64-apple-darwin` | none | `qconvoy-<version>-macos-x86_64.dmg` (the CLI inside QConvoy Send.app) |
+| macos-aarch64 | `aarch64-apple-darwin` | none | `qconvoy-<version>-macos-aarch64.dmg` (the CLI inside QConvoy Send.app) |
+
+- QConvoy Send and QConvoy Receive run on Linux with GTK 4
+  (`crates/qconvoy-gtk`), on Windows with Win32 (`crates/qconvoy-win`) and on
+  macOS with AppKit (`crates/qconvoy-mac`), macOS 11 or later. The disk image
+  holds `QConvoy Send.app` and `QConvoy Receive.app`.
+- The Linux CLI is a static musl binary, and the Windows programs link the C
+  runtime statically.
+- The portable archives hold `portable.txt` and run in
+  [portable mode](#settings-directory); the setups, packages and disk images
+  hold no marker.
+- Releases, release candidates and `continuous` sign the Windows executables
+  and setups with Authenticode and the macOS files with Developer ID; local
+  and container builds sign no Windows file and only ad-hoc sign the macOS
+  files. See [First launch](#first-launch).
+
+### GTK 4 floor
+
+The Linux desktop programs link glibc 2.35 and need GTK 4.12 or later; below
+4.12 they exit with status 1, and the host runs the command line only. The
+user guide's [Installing](docs/user-guide.md#installing) lists the
+distributions that have it.
 
 ## Command line
 
@@ -138,12 +244,13 @@ the files.
 | `fuzz/` | cargo-fuzz harnesses and kept crash inputs (`regressions/`) |
 | `.semgrep/` | Semgrep project rules, each with its test cases |
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
-| `packaging/` | The systemd unit |
-| `scripts/` | The build gate, the pinned tool versions, `THIRD-PARTY.txt` generation, coverage, packaging, the container build and the GTK input harness (`gui-check/`) |
-| `.github/` | The CI and CodeQL workflows, their scripts and the CodeQL configuration |
+| `packaging/` | Inputs of the setup, packages and disk images, the rendered `.ico` and `.icns` icons, the systemd unit ([packaging](packaging/README.md)) |
+| `scripts/` | The build gate, the pinned tool versions, `THIRD-PARTY.txt` generation, coverage, release builds, packaging and icon rendering, the container build and the GTK input harness (`gui-check/`) |
+| `.github/` | The `ci`, `codeql`, `packages`, `sign-check` and `winget` workflows, the scripts their steps run and the CodeQL configuration |
 | `docs/user-guide.md` | The user guide |
 | `docs/command-line.md` | Usage lines and exit statuses |
-| `docs/building.md`, `docs/ci.md` | Building, CI, releases |
+| `docs/installing.md`, `packaging/docs/windows-setup.md` | Downloads, Windows setup, silent setup |
+| `docs/building.md`, `docs/ci.md`, `docs/distribution.md` | Building, CI, releases, package repository, Homebrew tap, WinGet |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |
 
 ## Documents
@@ -151,10 +258,15 @@ the files.
 | Document | Covers |
 |---|---|
 | `crates/<crate>/README.md` | The crate's design, contracts and tests, and links to its topic documents under `crates/<crate>/docs/` |
+| [`packaging/README.md`](packaging/README.md) | Portable archives, setup, packages, disk images, reproducible output, signing hooks, icons |
+| [`packaging/TESTING.md`](packaging/TESTING.md) | The setup file list test and the CI bundle check |
 | [`docs/user-guide.md`](docs/user-guide.md) | The user guide |
 | [`docs/command-line.md`](docs/command-line.md) | Usage lines, exit statuses |
+| [`docs/installing.md`](docs/installing.md) | Each download, Windows setup choices, silent setup and exit codes, Homebrew trust, switching package repositories |
 | [`docs/building.md`](docs/building.md) | Build commands, third-party licenses, GUI tests, split gate, coverage, archives, container build, screenshots |
-| [`docs/ci.md`](docs/ci.md) | CI jobs, signing, releases, code scanning, dependency checks |
+| [`docs/ci.md`](docs/ci.md) | CI jobs, signing and its setup, releases, code scanning, dependency checks |
+| [`docs/distribution.md`](docs/distribution.md) | Package repository, Homebrew tap, WinGet |
+| [`packaging/docs/windows-setup.md`](packaging/docs/windows-setup.md) | The NSIS setup and uninstaller |
 | [`PROTOCOL.md`](PROTOCOL.md) | The wire protocol, normative |
 | [`scripts/gui-check/README.md`](scripts/gui-check/README.md) | The GTK input harness |
 | [`LICENSE`](LICENSE) | The Apache License 2.0 |

@@ -2,8 +2,10 @@
 # Installs the cross toolchain that scripts/package.sh uses for
 # aarch64-unknown-linux-musl, x86_64-pc-windows-msvc and aarch64-pc-windows-msvc
 # into DIR, at the versions in scripts/tools.env, each download checked against
-# its SHA-256: zig in DIR/zig, and the MSVC CRT and Windows SDK for x86_64 and
-# aarch64 in DIR/xwin. Runs on Linux x86_64. Fetching the CRT and SDK accepts
+# its SHA-256: zig in DIR/zig, the MSVC CRT and Windows SDK for x86_64 and
+# aarch64 in DIR/xwin, and the GTK 4 link libraries for the Linux desktop
+# programs in DIR/gtk/<arch> (scripts/gtk-sysroot.txt). Runs on Linux x86_64
+# with dpkg-deb. Fetching the CRT and SDK accepts
 # the Microsoft license at https://go.microsoft.com/fwlink/?LinkId=2086102.
 set -euo pipefail
 [[ $# -eq 1 ]] || {
@@ -55,3 +57,22 @@ manifests=(cache/dl/*.vsman)
     echo "install-cross: xwin did not read the pinned package manifest" >&2
     exit 1
 }
+
+# Each library the GTK frontend's -sys crates name, linked through
+# lib<name>.so as a -dev package would provide it.
+rm -rf "$dir/gtk"
+while read -r arch sum path; do
+    [[ -n "$arch" && "$arch" != \#* ]] || continue
+    deb=${path##*/}
+    fetch "$deb" "$GTK_SNAPSHOT_URL/$path"
+    echo "$sum  $deb" | sha256sum -c - >/dev/null
+    dpkg-deb -x "$deb" "gtk-$arch"
+done <"$scripts/gtk-sysroot.txt"
+for arch in x86_64 aarch64; do
+    mkdir -p "$dir/gtk/$arch"
+    cp -P "gtk-$arch"/usr/lib/*-linux-gnu/lib*.so.* "$dir/gtk/$arch/"
+    for lib in gtk-4 cairo cairo-gobject gdk_pixbuf-2.0 gio-2.0 glib-2.0 gobject-2.0 graphene-1.0 pango-1.0; do
+        so=$(cd "$dir/gtk/$arch" && ls "lib$lib.so."[0-9]* | sort | head -n 1)
+        ln -s "$so" "$dir/gtk/$arch/lib$lib.so"
+    done
+done

@@ -2,7 +2,8 @@
 
 `qconvoy-cli` builds the `qconvoy` binary: `send`, `receive`, `keygen` and
 `fingerprint` over `qconvoy-core`. Command-line use is in the root `README.md`;
-`qconvoy --help` lists every option and exit code.
+`qconvoy --help` lists every option and exit code. On Windows `build.rs`
+embeds `packaging/icons/qconvoy.ico` in `qconvoy.exe`.
 
 ---
 

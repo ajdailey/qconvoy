@@ -45,7 +45,9 @@ state and hold no domain state. On Windows and macOS the crate is empty.
 the program icons in `assets/icons/app/` into a GResource with
 `glib-compile-resources` (package `libglib2.0-dev-bin`, pulled in by
 `libgtk-4-dev`). `scripts/install-gtk-deps.sh` installs the build and test
-packages on Debian or Ubuntu.
+packages on Debian or Ubuntu. `scripts/build.sh` links the release programs
+against glibc 2.35 and pinned Debian trixie GTK 4 libraries with no
+`pkg-config` ([Cross toolchain](../../docs/building.md#cross-toolchain)).
 
 ## Threading
 
@@ -156,8 +158,8 @@ Rename, Delete, Export and Import on the selected row through the
 controller's `manage_profile`; each button's state comes from
 `manage_state` from a later main-loop turn, since the controller is borrowed
 while it renders. Help > Command-Line Options shows `catalog::command_line_help`.
-Help > User Guide opens `guide.html` beside the binary; no build ships it yet,
-and the status line then reads "The user guide is not installed: <path>"
+Help > User Guide opens `guide.html` beside the binary; when it is missing,
+the status line reads "The user guide is not installed: <path>"
 (measured under Xvfb). The command palette names each list item and gives a
 disabled entry its reason as description and the disabled state; the state
 is set from the next main-loop turn, since setting it during the bind fails

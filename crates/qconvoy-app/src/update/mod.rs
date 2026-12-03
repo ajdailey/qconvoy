@@ -8,6 +8,9 @@
 //! update through its package manager. The CLI makes no update call; its
 //! dependency tree holds no HTTP client (`scripts/check-mvc.sh`).
 
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::prefs::Channel;
@@ -58,6 +61,32 @@ pub enum Install {
     Standalone,
     /// A package manager.
     Managed(Manager),
+}
+
+/// The package marker: a file beside the binaries that the .deb, the .rpm
+/// and a WinGet install write, one line naming the package manager (`apt`,
+/// `yum` or `winget`).
+pub const PACKAGE_MARKER: &str = "package.txt";
+/// The most of the marker read, in bytes.
+const MARKER_LIMIT: u64 = 64;
+
+/// How the copy in `install_dir` was installed, from its package marker;
+/// `Standalone` when the marker is absent, not a regular file, unreadable or
+/// names no known manager. Blocks; runs on a worker.
+pub fn installed(install_dir: &Path) -> Install {
+    let path = install_dir.join(PACKAGE_MARKER);
+    // A FIFO or device in its place would block the open or the read.
+    if !path.is_file() {
+        return Install::Standalone;
+    }
+    let mut text = String::new();
+    let read = File::open(&path).and_then(|f| f.take(MARKER_LIMIT).read_to_string(&mut text));
+    match (read, text.trim()) {
+        (Ok(_), "apt") => Install::Managed(Manager::Apt),
+        (Ok(_), "yum") => Install::Managed(Manager::Yum),
+        (Ok(_), "winget") => Install::Managed(Manager::Winget),
+        _ => Install::Standalone,
+    }
 }
 
 /// What a check found.
@@ -111,6 +140,31 @@ mod tests {
             body: Ok(body.as_bytes().to_vec()),
             asked: Mutex::new(Vec::new()),
         }
+    }
+
+    #[test]
+    fn the_package_marker_names_the_manager() {
+        let dir = crate::testkit::TempDir::new("marker");
+        assert_eq!(installed(dir.path()), Install::Standalone);
+        let marker = dir.path().join(PACKAGE_MARKER);
+        for (text, install) in [
+            ("apt\n", Install::Managed(Manager::Apt)),
+            ("yum", Install::Managed(Manager::Yum)),
+            ("winget\r\n", Install::Managed(Manager::Winget)),
+            ("brew\n", Install::Standalone),
+            ("", Install::Standalone),
+        ] {
+            std::fs::write(&marker, text).unwrap();
+            assert_eq!(installed(dir.path()), install, "{text:?}");
+        }
+        // Only the first 64 bytes are read.
+        std::fs::write(&marker, format!("apt{}", " ".repeat(100))).unwrap();
+        assert_eq!(installed(dir.path()), Install::Managed(Manager::Apt));
+        std::fs::write(&marker, format!("{}apt", " ".repeat(100))).unwrap();
+        assert_eq!(installed(dir.path()), Install::Standalone);
+        std::fs::remove_file(&marker).unwrap();
+        std::fs::create_dir(&marker).unwrap();
+        assert_eq!(installed(dir.path()), Install::Standalone);
     }
 
     #[test]

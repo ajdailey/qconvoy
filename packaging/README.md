@@ -1,0 +1,207 @@
+# packaging
+
+The inputs `scripts/package.sh TARGET [BIN]` uses to write a target's portable
+archive, setup, packages or disk image to the top-level `dist/`, which no
+build step deletes. Packaging runs on Linux x86_64: `package.sh` refuses any
+other host, and `scripts/install-package-tools.sh` installs its tools with
+`dpkg-deb`. Without `BIN`, `package.sh` builds the three programs with
+`scripts/build.sh`; a macOS target takes `BIN`, the binaries a macOS host
+built. Commands are in [Archives](../docs/building.md#archives).
+
+| Path | Holds |
+|---|---|
+| `build/GuideRenderer.java` | Renders `docs/user-guide.md` to `guide.html` with commonmark-java: each image a `data:` URI, each heading the id its GitHub anchor has, a content security policy that blocks every other load. A link that leaves the page fails the build |
+| `build/InstallerArt.java` | Renders the hicolor PNGs and the NSIS bitmaps with jsvg ([Installers and packages](#installers-and-packages)) |
+| `build/java/` | The disk image writer, package `io.github.ajdailey.qlogg.dist.dmg` ([macOS disk images](#macos-disk-images)) |
+| `linux/nfpm.yaml`, `linux/*.desktop` | The `.deb` and `.rpm` configuration and the two desktop entries |
+| `macos/qconvoy-send.plist`, `macos/qconvoy-receive.plist` | Each bundle's `Info.plist`, with `@VERSION@` for the release number |
+| `windows/qconvoy.nsi` | The setup of both Windows targets ([Windows setup](docs/windows-setup.md)) |
+| `icons/` | `qconvoy.ico`, `qconvoy-receive.ico`, `qconvoy.icns` and `qconvoy-receive.icns`, rendered from the SVGs ([Icons](#icons)) |
+| `systemd/qconvoy-receive.service` | The receiver as a system service; no package installs it |
+
+The scripts live in `scripts/`:
+
+| Script | Does |
+|---|---|
+| `scripts/build.sh TARGET OUT` | The release binaries `qconvoy`, `qconvoy-send` and `qconvoy-receive` of one target |
+| `scripts/package.sh TARGET [BIN]` | Every package of one target |
+| `scripts/windows-setup.sh STAGE OUT.exe` | One setup from a stage folder |
+| `scripts/nsis-files.py` | The setup's `files.nsh` |
+| `scripts/archive.py` | A portable `.zip` or `.tar.gz` |
+| `scripts/sbom.sh` | The CycloneDX SBOM |
+| `scripts/version.sh` | The version every file name carries |
+| `scripts/install-package-tools.sh DIR` | nfpm, makensis, rcodesign, a Temurin JDK, jsvg and commonmark-java, at the `scripts/tools.env` versions |
+| `scripts/icons.sh` | The committed `.ico` and `.icns` files in `packaging/icons/` ([Icons](#icons)) |
+
+## Bundles
+
+Each target's portable archive holds `qconvoy/`:
+
+| Target | Archive | Layout |
+|---|---|---|
+| Linux | `-portable.tar.gz` | `qconvoy`, `qconvoy-send`, `qconvoy-receive`, `LICENSE`, `NOTICE`, `THIRD-PARTY.txt`, `guide.html`, `portable.txt` |
+| Windows | `-portable.zip` | The same with `.exe` names; `portable.txt` has CRLF |
+
+`portable.txt` holds one line, `While this file is here, QConvoy keeps its
+settings, logs and outbox in this folder.`, and puts every program in the
+folder in portable mode
+([Settings directory](../docs/user-guide.md#settings-directory)). Only the
+archives hold it: `package.sh` writes it into the stage for the archive and
+deletes it before the setup and packages take the stage. No archive holds
+`qconvoy.toml`, which QConvoy writes at its first save, so unpacking a newer
+archive over a portable folder keeps the settings.
+
+The Linux CLI is static musl and the Windows programs link the C runtime
+statically. The Linux desktop programs link glibc 2.35 and the GTK 4
+libraries of pinned Debian trixie packages (`scripts/gtk-sysroot.txt`)
+through zig, with no `pkg-config`, so they run on glibc 2.35 or later with the
+system's GTK 4.12 or later; the build host's GTK takes no part. Toolchain
+detail is in [Cross toolchain](../docs/building.md#cross-toolchain).
+
+## Installers and packages
+
+`InstallerArt.java` renders `hicolor/<n>x<n>/apps/<name>.png` of `qconvoy.svg`
+and `qconvoy-receive.svg` (16 to 512 px), and from `qconvoy.svg` the NSIS
+bitmaps `welcome-<scale>.bmp` (164 x 314 at 100%) and `header-<scale>.bmp`
+(150 x 57 at 100%) at 100, 125, 150, 175, 200, 250 and 300%, each dimension
+`(size * scale + 50) / 100`, plus `art.nsh`, which defines the scale list, the
+100% widths and the background colors for `qconvoy.nsi`. The images hold no
+text, so host fonts do not change them.
+
+| Output | Tool | Contents |
+|---|---|---|
+| `qconvoy-<version>-windows-<arch>-setup.exe` | `makensis` 3.09 from Ubuntu 24.04's `nsis` and `nsis-common` packages, unpacked with `dpkg-deb`; `windows/qconvoy.nsi` | The three programs, the notices and `guide.html`, installed per machine, per user or portable |
+| `qconvoy-<version>-linux-<arch>.deb`, `.rpm` | `nfpm` 2.48.0; `linux/nfpm.yaml` | `/opt/qconvoy` (the three programs, the notices, `guide.html`, `package.txt`), `/usr/bin` links to the programs, `/usr/share/applications/io.github.ajdailey.qconvoy.Send.desktop` and `.Receive.desktop`, `/usr/share/icons/hicolor/*/apps/qconvoy.png` and `qconvoy-receive.png`, and both in `scalable/apps/` as SVG |
+| `qconvoy-<version>-macos-<arch>.dmg` | `DmgImage`, compiled by the packaging JDK | `QConvoy Send.app`, `QConvoy Receive.app`, an `Applications` link |
+
+### Windows setup
+
+`qconvoy.nsi` builds one setup for both Windows targets, with three choices:
+all users (`/MACHINE`, `$PROGRAMFILES64\QConvoy`, `HKLM`), the current user
+(`/USER`, `$LOCALAPPDATA\Programs\QConvoy`, `HKCU`) and portable (`/PORTABLE`,
+`portable.txt` only). Elevation, upgrades, refusals and exit codes, the
+package marker, uninstall and the bitmaps are in
+[Windows setup](docs/windows-setup.md).
+
+### Linux packages
+
+The package version is the version with `-` replaced by `~` (`0.1.0-rc1` as
+`0.1.0~rc1`, release `1`), so a release candidate sorts before its release.
+The `.deb` recommends `libgtk-4-1 (>= 4.12)` and the `.rpm` `gtk4 >= 4.12`
+rather than depending on them: a host below GTK 4.12 still runs the CLI.
+`package.txt` holds `apt` in the `.deb` and `yum` in the `.rpm`; Check for
+Updates reads it. Each desktop entry starts `/opt/qconvoy/<program>` and sets
+`StartupWMClass` to the program name and `Icon` to `qconvoy` (QConvoy Send)
+or `qconvoy-receive` (QConvoy Receive). The packages carry no scripts: the
+icon cache and desktop database update through the distributions' file
+triggers.
+
+### macOS disk images
+
+`package.sh` assembles each bundle: `Contents/Info.plist` from `macos/` with
+`CFBundleShortVersionString` and `CFBundleVersion` set to the version without
+a suffix, `Contents/MacOS/qconvoy-send` or `qconvoy-receive` (QConvoy
+Send.app also holds the `qconvoy` CLI in `Contents/MacOS`, which the Homebrew
+casks link onto the path),
+`Contents/Resources/qconvoy.icns` or `qconvoy-receive.icns`, and the notices
+and `guide.html` in `Contents/Resources`, which the signature seals as
+resources. The bundle identifiers are `io.github.ajdailey.qconvoy.Send` and
+`io.github.ajdailey.qconvoy.Receive`; `LSMinimumSystemVersion` is 11.0, and
+`NSLocalNetworkUsageDescription` gives the reason macOS shows for local network
+access.
+
+`qconvoy-<version>-macos-<arch>.dmg` is a zlib-compressed (UDZO) disk image
+holding one HFS+ volume named `QConvoy`, with no partition map: the two
+bundles, an `Applications` link to `/Applications` for drag install, and
+`packaging/icons/qconvoy.icns` as `.VolumeIcon.icns`, Finder-invisible, with
+the root folder's custom-icon flag set. The writer in `build/java` is QLogg's
+(`DmgImage`, `HfsPlusVolume`, `BTree`, `Udif`, `Entry`), compiled with
+`javac` on each run. It uses no `hdiutil`, `mkfs.hfsplus` or libdmg-hfsplus:
+libdmg-hfsplus dates every catalog record with the current time and adds files
+in `readdir` order, so its images differ between builds. Names must be
+printable ASCII without `:`. Every owner is 99, which macOS maps to the user
+viewing the volume, and every mode is 755 or 644 from the owner-execute bit.
+The image has no background picture or icon layout (`.DS_Store`). QConvoy
+carries no unit tests of the writer; `check-dmg.sh` checks the mounted image
+on macOS ([CI bundle check](TESTING.md#ci-bundle-check)).
+
+## Reproducible output
+
+`package.sh` sets `SOURCE_DATE_EPOCH` to the commit time (1980-01-01 outside
+a git tree) unless it is set, and every stored time comes from it:
+
+- `archive.py` writes entries in name order with that time, owner 0, and mode
+  0755 for an executable or `.exe` file and 0644 otherwise.
+- `nfpm`, `makensis` and `DmgImage` store file times, so `package.sh` dates
+  its work folder before `nfpm` runs and the bundles before `DmgImage`, and
+  `windows-setup.sh` its copies before `makensis`. `nfpm.yaml` sets that time and
+  umask 022 for the files outside the stage, and gives each `/usr/bin` link
+  mode `0777`: without it the entry takes the mode of its target on the build
+  host, 0 where it is absent.
+- `windows-setup.sh` copies the stage and the bitmaps and writes
+  `LICENSE.txt` with CRLF line endings; `nsis-files.py` sorts the setup's
+  file lists.
+- `DmgImage` sorts the volume's entries by name, dates every record and the
+  volume, and derives the HFS+ volume UUID and the UDIF segment ID from the
+  SHA-256 of the volume.
+- The Windows link writes no PDB and passes `/Brepro`, which puts a content
+  hash in place of the PE timestamp.
+
+The ad-hoc rcodesign signature holds no build time. The version is part of
+every file name, so two runs compare equal only with the same version:
+`scripts/version.sh` gives the workspace version plus `+<short commit>`, or
+`QCONVOY_VERSION`, which CI sets from a `v*` tag. The `release` job rebuilds
+the Linux and Windows programs from source and packages all six targets
+again, then checks every file against the `package` job's unsigned hashes
+([Rebuild and compare](../docs/ci.md#rebuild-and-compare)).
+
+## Release artifacts
+
+`scripts/sbom.sh` writes `dist/qconvoy-<version>-sbom.cdx.json` with
+cargo-cyclonedx: the workspace crates and every normal dependency on any
+target, build dependencies left out. One SBOM covers the six targets. The
+`release` and `continuous` jobs write `SHA256SUMS` over the 12 package files;
+the draft Release, `continuous` and the release steps are in
+[docs/ci.md](../docs/ci.md#releases).
+
+## Signing
+
+`QCONVOY_SIGN=<command>` signs the Windows executables: `package.sh` runs the
+command on `qconvoy.exe`, `qconvoy-send.exe` and `qconvoy-receive.exe` before
+the portable zip and the setup take them, and `windows-setup.sh` passes it to
+makensis, which runs it on the uninstaller before storing it in the setup and
+then on the setup. The command takes file arguments and signs each in place;
+it must hold no quote, `$`, backquote or backslash. CI passes
+`.github/scripts/sign.sh`, which signs with Authenticode through Azure Artifact
+Signing with an RFC 3161 timestamp, on a push to `main` or a `v*` tag only
+([docs/ci.md](../docs/ci.md#signing)). Without it nothing is signed, so local
+and container builds match the CI build's unsigned hashes.
+
+`rcodesign` 0.29.0 ad-hoc signs each bundle on Linux, every Mach-O file in it
+included. `QCONVOY_MACSIGN=<command>` then runs the command, with `RCODESIGN`
+set to the rcodesign binary, on each bundle before the disk image takes it,
+and on the disk image. CI passes `.github/scripts/macsign.sh`, which signs
+with the Developer ID certificate, the hardened runtime and an Apple
+timestamp, notarizes and staples the ticket
+([docs/ci.md](../docs/ci.md#macos-signing)).
+
+## Icons
+
+`assets/icons/app/qconvoy.svg` (QConvoy Send and the CLI) and
+`qconvoy-receive.svg` (QConvoy Receive) are the OS-facing icons; the
+`-light.svg` variants are for in-app use with the light palette.
+`assets/icons/app/` holds only SVGs, since a crate test reads every file there
+as one. `scripts/icons.sh` renders `qconvoy.ico` and `qconvoy-receive.ico` (16
+to 256 px) and `qconvoy.icns` and `qconvoy-receive.icns` (16 to 1024 px) from
+them into `packaging/icons/`, with ImageMagick 6 and Pillow; the build reads
+the committed files and needs neither. The build scripts of `qconvoy-cli` and
+`qconvoy-gui` embed `qconvoy.ico` in `qconvoy.exe` and `qconvoy-send.exe` and
+`qconvoy-receive.ico` in `qconvoy-receive.exe`. The package icons and
+installer bitmaps are rendered at packaging time
+([Installers and packages](#installers-and-packages)).
+
+## Testing
+
+`scripts/check.sh` runs `scripts/nsis-files-test.py`, and the CI `bundle` job
+runs each target's archive, setup, packages or disk image on its own runner
+([TESTING.md](TESTING.md)).

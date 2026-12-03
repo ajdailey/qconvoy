@@ -1,12 +1,15 @@
 # Cargo
 /target/
 
-# Packaging output
+# Packaging input and output
+/bin/
 /dist/
-/dist-preview/
 
 # Local tool state
 /.claude/
+
+# Python bytecode (scripts/nsis-files-test.py imports nsis-files.py)
+__pycache__/
 
 # Editors
 .idea/
@@ -28,7 +31,12 @@ desktop.ini
 !/docs/building.md
 !/docs/ci.md
 !/docs/command-line.md
+!/docs/distribution.md
+!/docs/installing.md
 !/docs/user-guide.md
+!/packaging/docs/windows-setup.md
+!/packaging/README.md
+!/packaging/TESTING.md
 !/scripts/gui-check/README.md
 
 # cargo-fuzz working files; crash inputs to keep go in fuzz/regressions/.

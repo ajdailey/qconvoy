@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=QConvoy Receive
+GenericName=File Receiver
+Comment=Receive files from QConvoy senders
+Exec=/opt/qconvoy/qconvoy-receive
+Icon=qconvoy-receive
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=file;transfer;receive;
+StartupWMClass=qconvoy-receive
