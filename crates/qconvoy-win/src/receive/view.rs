@@ -164,7 +164,7 @@ impl ReceiveView for WinReceiveView {
         app.staging_set.set(fields.staging_dir.is_some());
         let before = Hwnd::focused();
         reset_state(&app, None);
-        app.frame.keep_focus(before, Hwnd::NONE);
+        app.frame.keep_focus(before, &[]);
         set_text(w.key, &path_text(fields.key_file.as_deref()));
     }
 
@@ -227,12 +227,15 @@ impl ReceiveView for WinReceiveView {
                 reset_state(&app, Some(*enabled));
             }
         }
-        let takeover = all
+        let takeovers: Vec<Hwnd> = all
             .iter()
             .find(|(_, h)| *h == before)
-            .and_then(|(c, _)| enablement::takeover(Control::Receive(*c)))
-            .and_then(|t| all.iter().find(|(c, _)| Control::Receive(*c) == t))
-            .map_or(Hwnd::NONE, |(_, h)| *h);
-        app.frame.keep_focus(before, takeover);
+            .map(|(c, _)| enablement::takeovers(Control::Receive(*c)))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|t| all.iter().find(|(c, _)| Control::Receive(*c) == *t))
+            .map(|(_, h)| *h)
+            .collect();
+        app.frame.keep_focus(before, &takeovers);
     }
 }

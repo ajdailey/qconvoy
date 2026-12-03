@@ -104,19 +104,20 @@ impl<T: PartialEq + Clone> Shown<T> {
     }
 }
 
-/// The control that takes the keyboard focus when a render disables
-/// `control` while it has it: Receive and Stop, and Send and Cancel, hand
-/// it to each other. `None` sends it to the next enabled control in Tab
-/// order.
-pub fn takeover(control: Control) -> Option<Control> {
+/// The controls that take the keyboard focus when a render disables
+/// `control` while it has it, the first enabled one taking it: Receive and
+/// Stop, and Send and Cancel, hand it to each other, and Cancel hands it
+/// to Test Connection when Send is off (every row landed). With none
+/// enabled the focus goes to the next enabled control in Tab order.
+pub fn takeovers(control: Control) -> &'static [Control] {
     use crate::receive::ReceiveControl as R;
     use crate::send::SendControl as S;
     match control {
-        Control::Receive(R::Receive) => Some(Control::Receive(R::Stop)),
-        Control::Receive(R::Stop) => Some(Control::Receive(R::Receive)),
-        Control::Send(S::Send) => Some(Control::Send(S::Cancel)),
-        Control::Send(S::Cancel) => Some(Control::Send(S::Send)),
-        _ => None,
+        Control::Receive(R::Receive) => &[Control::Receive(R::Stop)],
+        Control::Receive(R::Stop) => &[Control::Receive(R::Receive)],
+        Control::Send(S::Send) => &[Control::Send(S::Cancel)],
+        Control::Send(S::Cancel) => &[Control::Send(S::Send), Control::Send(S::TestConnection)],
+        _ => &[],
     }
 }
 
@@ -128,14 +129,20 @@ mod tests {
 
     #[test]
     fn start_and_stop_controls_hand_the_focus_to_each_other() {
-        for (a, b) in [
-            (Control::Receive(R::Receive), Control::Receive(R::Stop)),
-            (Control::Send(S::Send), Control::Send(S::Cancel)),
-        ] {
-            assert_eq!(takeover(a), Some(b));
-            assert_eq!(takeover(b), Some(a));
-        }
-        assert_eq!(takeover(Control::Send(S::TestConnection)), None);
-        assert_eq!(takeover(Control::Receive(R::BindField)), None);
+        let (receive, stop) = (Control::Receive(R::Receive), Control::Receive(R::Stop));
+        assert_eq!(takeovers(receive), [stop]);
+        assert_eq!(takeovers(stop), [receive]);
+        let (send, cancel) = (Control::Send(S::Send), Control::Send(S::Cancel));
+        assert_eq!(takeovers(send), [cancel]);
+        assert!(takeovers(Control::Send(S::TestConnection)).is_empty());
+        assert!(takeovers(Control::Receive(R::BindField)).is_empty());
+    }
+
+    #[test]
+    fn cancel_hands_the_focus_to_test_connection_when_send_is_off() {
+        assert_eq!(
+            takeovers(Control::Send(S::Cancel)),
+            [Control::Send(S::Send), Control::Send(S::TestConnection)]
+        );
     }
 }

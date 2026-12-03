@@ -202,12 +202,15 @@ impl SendView for WinSendView {
             }
             app.frame.tip(hwnd, Control::Send(control), *enabled);
         }
-        let takeover = all
+        let takeovers: Vec<Hwnd> = all
             .iter()
             .find(|(_, h)| *h == before)
-            .and_then(|(c, _)| enablement::takeover(Control::Send(*c)))
-            .and_then(|t| all.iter().find(|(c, _)| Control::Send(*c) == t))
-            .map_or(Hwnd::NONE, |(_, h)| *h);
-        app.frame.keep_focus(before, takeover);
+            .map(|(c, _)| enablement::takeovers(Control::Send(*c)))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|t| all.iter().find(|(c, _)| Control::Send(*c) == *t))
+            .map(|(_, h)| *h)
+            .collect();
+        app.frame.keep_focus(before, &takeovers);
     }
 }

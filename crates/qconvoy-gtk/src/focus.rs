@@ -26,11 +26,11 @@ fn holds(focus: &gtk4::Widget, w: &gtk4::Widget) -> bool {
 impl Handoff {
     /// Renders `states`, the changed states of some of the window's
     /// `controls`, through `render`, enabled ones first. When the render
-    /// disables the control holding the focus, the focus first moves to its
-    /// [`enablement::takeover`] where that is enabled, else to the next
-    /// control in Tab order that stays enabled, and on to the takeover at
-    /// the first later render that enables it while the focus has not
-    /// moved. The takeover is looked up in `controls`: a render carries
+    /// disables the control holding the focus, the focus first moves to the
+    /// first enabled one of its [`enablement::takeovers`], else to the next
+    /// control in Tab order that stays enabled, and on to the first takeover
+    /// at the first later render that enables it while the focus has not
+    /// moved. The takeovers are looked up in `controls`: a render carries
     /// only the states that changed, so an unchanged takeover is not in
     /// `states`.
     pub fn render(
@@ -59,21 +59,23 @@ impl Handoff {
             render(w, *c, *e);
         }
         if let Some((c, _, _)) = held {
-            let takeover = enablement::takeover(*c)
-                .and_then(|t| controls.iter().find(|(c, _)| *c == t))
-                .map(|(_, w)| (*w).clone());
-            match takeover {
-                Some(t) if t.is_sensitive() => {
+            let takeovers: Vec<gtk4::Widget> = enablement::takeovers(*c)
+                .iter()
+                .filter_map(|t| controls.iter().find(|(c, _)| c == t))
+                .map(|(_, w)| (*w).clone())
+                .collect();
+            match takeovers.iter().find(|t| t.is_sensitive()) {
+                Some(t) => {
                     t.grab_focus();
                 }
-                _ => {
+                None => {
                     let off: Vec<&gtk4::Widget> = items
                         .iter()
                         .filter(|(_, _, e)| e.is_err())
                         .map(|(_, w, _)| w)
                         .collect();
                     move_on(window, &off);
-                    if let Some(t) = takeover {
+                    if let Some(t) = takeovers.first() {
                         let at = gtk4::prelude::GtkWindowExt::focus(window);
                         self.0
                             .replace(Some((t.downgrade(), at.map(|a| a.downgrade()))));

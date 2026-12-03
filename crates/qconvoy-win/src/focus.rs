@@ -14,11 +14,11 @@ pub struct Handoff(Cell<Option<(Hwnd, Hwnd)>>);
 
 impl Handoff {
     /// Runs after a render that began with the focus on `before`. When the
-    /// render disabled `before`, the focus moves to `takeover` where that is
-    /// enabled, else to the next Tab stop after `before`, and on to
-    /// `takeover` at the first later render that enables it while the focus
-    /// has not moved.
-    pub fn settle(&self, before: Hwnd, takeover: Hwnd) {
+    /// render disabled `before`, the focus moves to the first enabled one of
+    /// `takeovers`, else to the next Tab stop after `before`, and on to the
+    /// first of `takeovers` at the first later render that enables it while
+    /// the focus has not moved.
+    pub fn settle(&self, before: Hwnd, takeovers: &[Hwnd]) {
         if let Some((to, at)) = self.0.take()
             && Hwnd::focused() == at
         {
@@ -35,16 +35,16 @@ impl Handoff {
         if !now.is_none() && now != before {
             return;
         }
-        if usable(takeover) {
-            takeover.focus();
+        if let Some(t) = takeovers.iter().find(|t| usable(**t)) {
+            t.focus();
             return;
         }
         let next = window::next_tab_stop(before.root(), before);
         if !next.is_none() {
             next.focus();
         }
-        if !takeover.is_none() {
-            self.0.set(Some((takeover, Hwnd::focused())));
+        if let Some(first) = takeovers.first() {
+            self.0.set(Some((*first, Hwnd::focused())));
         }
     }
 }

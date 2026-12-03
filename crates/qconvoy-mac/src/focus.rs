@@ -29,11 +29,11 @@ fn holds(window: &NSWindow, view: &NSView) -> bool {
 impl Handoff {
     /// Renders `states`, the changed states of some of the window's
     /// `controls`, through `render`, enabled ones first. When the render
-    /// disables the control holding the focus, the focus first moves to its
-    /// [`enablement::takeover`] where that is enabled, else to the next
-    /// control in Tab order that stays enabled, and on to the takeover at
-    /// the first later render that enables it while the focus has not
-    /// moved. The takeover is looked up in `controls`: a render carries
+    /// disables the control holding the focus, the focus first moves to the
+    /// first enabled one of its [`enablement::takeovers`], else to the next
+    /// control in Tab order that stays enabled, and on to the first takeover
+    /// at the first later render that enables it while the focus has not
+    /// moved. The takeovers are looked up in `controls`: a render carries
     /// only the states that changed, so an unchanged takeover is not in
     /// `states`.
     pub fn render(
@@ -58,22 +58,24 @@ impl Handoff {
             render(w, *c, *e);
         }
         if let Some((c, _, _)) = held {
-            let takeover = enablement::takeover(*c)
-                .and_then(|t| controls.iter().find(|(c, _)| *c == t))
-                .map(|(_, w)| w.clone());
-            match takeover {
-                Some(t) if t.isEnabled() && window.makeFirstResponder(Some(&t)) => {}
-                _ => {
-                    let off: Vec<&NSView> = items
-                        .iter()
-                        .filter(|(_, _, e)| e.is_err())
-                        .map(|(_, w, _)| (*w).as_ref())
-                        .collect();
-                    move_on(window, &off);
-                    if let Some(t) = takeover {
-                        let at = sys::focus_owner(window).map(|a| Weak::from_retained(&a));
-                        self.0.replace(Some((Weak::from_retained(&t), at)));
-                    }
+            let takeovers: Vec<Retained<NSControl>> = enablement::takeovers(*c)
+                .iter()
+                .filter_map(|t| controls.iter().find(|(c, _)| c == t))
+                .map(|(_, w)| w.clone())
+                .collect();
+            let moved = takeovers
+                .iter()
+                .any(|t| t.isEnabled() && window.makeFirstResponder(Some(t)));
+            if !moved {
+                let off: Vec<&NSView> = items
+                    .iter()
+                    .filter(|(_, _, e)| e.is_err())
+                    .map(|(_, w, _)| (*w).as_ref())
+                    .collect();
+                move_on(window, &off);
+                if let Some(t) = takeovers.first() {
+                    let at = sys::focus_owner(window).map(|a| Weak::from_retained(&a));
+                    self.0.replace(Some((Weak::from_retained(t), at)));
                 }
             }
         }

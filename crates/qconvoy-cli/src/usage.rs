@@ -38,6 +38,7 @@ QConvoy moves files between two hosts with exactly-once delivery.
 Usage:
   qconvoy send [options] <file-or-folder>...
   qconvoy send [options] --watch <dir>
+  qconvoy send [options] --save
   qconvoy receive [options] --landing <dir>
   qconvoy keygen <key-file>
   qconvoy fingerprint [--key-file <file>]
@@ -67,7 +68,8 @@ Every command:
   --log <file>            write the log to <file> at INFO level
   --debug                 log at DEBUG level, to <settings>/logs without --log
   --save                  write the send or receive options given to the
-                          configuration file
+                          configuration file; send --save with no files or
+                          --watch writes them and exits
 
 The key comes from --key-file or the configuration file, then from the
 QCONVOY_KEY environment variable, then from a prompt on the terminal. It is

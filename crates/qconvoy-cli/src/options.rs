@@ -61,11 +61,7 @@ pub fn send_plan(
         .sessions
         .or(s.sessions)
         .unwrap_or(DEFAULT_SEND_SESSIONS);
-    if !(1..=MAX_SEND_SESSIONS).contains(&sessions) {
-        return Err(UsageError(format!(
-            "--sessions must be 1 to {MAX_SEND_SESSIONS}"
-        )));
-    }
+    sessions_in_range(sessions)?;
     let retry = args
         .retry_for_secs
         .or(s.retry_for_secs)
@@ -99,6 +95,21 @@ pub fn send_plan(
             .or_else(|| stored(settings, s.key_file.as_ref())),
         watch,
     })
+}
+
+/// Checks the `send --sessions` given on the command line, if any.
+pub fn check_send_sessions(args: &SendArgs) -> Result<(), UsageError> {
+    args.sessions.map_or(Ok(()), sessions_in_range)
+}
+
+fn sessions_in_range(sessions: usize) -> Result<(), UsageError> {
+    if (1..=MAX_SEND_SESSIONS).contains(&sessions) {
+        Ok(())
+    } else {
+        Err(UsageError(format!(
+            "--sessions must be 1 to {MAX_SEND_SESSIONS}"
+        )))
+    }
 }
 
 /// Merges `receive` options. `key_file` is the command-line `--key-file`.

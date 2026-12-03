@@ -1,5 +1,6 @@
-//! Controller tests of the Send connection indicator: Test Connection, a
-//! batch, a retry wait and Cancel, each transition with its announce flag.
+//! Controller tests of the Send connection indicator and announcements:
+//! Test Connection, a batch, a retry wait and Cancel, each transition with
+//! its announce flag; a landed row's announcement.
 
 use std::sync::Arc;
 
@@ -9,6 +10,7 @@ use super::tests::{Rig, bare_with, rig};
 use crate::connection::Connection::{self, Failed, Idle, Pending, Up};
 use crate::keymap::CommandId;
 use crate::testkit::{FakeEngine, key_file};
+use crate::view::Request;
 
 /// The indicator states shown since `from`, with their announce flags.
 fn shown(r: &Rig, from: usize) -> Vec<(Connection, bool)> {
@@ -190,4 +192,41 @@ fn a_failed_connect_is_failed_with_its_error_until_the_retry_starts() {
         "{}",
         r.c.view().rec.status
     );
+}
+
+#[test]
+fn each_landed_row_is_announced_once() {
+    let mut r = rig(true);
+    r.add(&["a", "b"]);
+    r.c.command(CommandId::Send);
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    r.settle();
+    let mut said: Vec<&str> =
+        r.c.view()
+            .rec
+            .requests
+            .iter()
+            .filter_map(|q| match q {
+                Request::Announce(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+    said.sort_unstable();
+    assert_eq!(said, ["a: Landed", "b: Landed"]);
+}
+
+#[test]
+fn a_refresh_does_not_show_a_state_again() {
+    let mut r = rig_with(|e| e.test_result = Err("connection refused".into()));
+    r.c.command(CommandId::TestConnection);
+    r.engine.release();
+    r.settle();
+    let shown_before = r.c.view().rec.connection.len();
+    r.c.set_sessions(3);
+    r.add(&["a"]);
+    r.c.set_host("other.example.test");
+    r.settle();
+    assert_eq!(r.c.connection(), Failed);
+    assert_eq!(shown(&r, shown_before), []);
 }

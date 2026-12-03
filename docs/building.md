@@ -284,6 +284,10 @@ A host with Docker as the only requirement builds in the image
   by each file `docker/Dockerfile.dockerignore` admits, and print a note when
   the label differs or is missing, as on an image a plain `docker compose
   build` made. `--rebuild` refreshes the image; nothing rebuilds on its own.
+- In a linked worktree (`git worktree add`), whose `.git` file names a
+  directory outside the bind mount, both scripts mount the repository's git
+  directory read-only at `/git` and set `GIT_DIR` and `GIT_WORK_TREE`, so
+  `git ls-files` in `check.sh` reads the worktree.
 - `QCONVOY_CONTAINER_DRYRUN=1` prints the output directory, that hash and the
   `docker compose` lines, and runs nothing.
 - On Linux the container runs as the calling user, so files in `dist/` belong

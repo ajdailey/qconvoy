@@ -1,5 +1,5 @@
 //! Exit codes and messages of the `qconvoy` binary for key, usage, save,
-//! log and receiver failures; `--debug` logging; `--` and
+//! log and receiver failures; `send --save` alone; `--debug` logging; `--` and
 //! `--max-file-size` end to end; a missing path and `--watch` errors.
 
 mod common;
@@ -49,6 +49,38 @@ fn receive_save_writes_the_options_before_the_key_is_read() {
     ] {
         assert!(text.contains(line), "{line} in {text}");
     }
+}
+
+#[test]
+fn send_save_alone_writes_the_options_and_sends_nothing() {
+    let _watchdog = watchdog("send_save_alone_writes_the_options_and_sends_nothing");
+    let dir = TempDir::new("tx-save");
+    let settings = dir.path().join("settings");
+    std::fs::create_dir_all(&settings).expect("mkdir");
+    // Nothing listens on port 9, and the key file does not exist: exit 0
+    // shows neither was used.
+    let out = qconvoy(dir.path())
+        .args(["send", "--save", "--peer", "127.0.0.1:9", "--sessions", "3"])
+        .arg("--key-file")
+        .arg(settings.join("missing.key"))
+        .output()
+        .expect("run qconvoy");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let text = std::fs::read_to_string(settings.join("qconvoy.toml")).expect("saved");
+    for line in [
+        "peer = \"127.0.0.1:9\"",
+        "sessions = 3",
+        "key_file = \"missing.key\"",
+    ] {
+        assert!(text.contains(line), "{line} in {text}");
+    }
+
+    let out = qconvoy(dir.path())
+        .args(["send", "--save", "--sessions", "99"])
+        .output()
+        .expect("run qconvoy");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(stderr(&out).contains("--sessions"), "{}", stderr(&out));
 }
 
 #[test]

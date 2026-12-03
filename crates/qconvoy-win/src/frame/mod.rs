@@ -98,8 +98,11 @@ pub const BOUND: Duration = Duration::from_secs(10);
 /// How long opening a URL, the guide or a folder shows the busy cursor.
 pub const OPEN_BUSY: Duration = Duration::from_secs(1);
 
+// Timer ids of the main window; `send::drag::SCROLL_TIMER` (3) is the
+// Send window's own, and a new id differs from all four.
 const OPEN_TIMER: usize = 1;
 const WATCHDOG_TIMER: usize = 2;
+const ANNOUNCE_TIMER: usize = 10;
 
 /// Control ids of the shared parts; a program's own start at 100.
 pub mod ids {
@@ -290,7 +293,7 @@ impl<C: FrameController> Frame<C> {
             // The first control in reading order has the focus at start.
             last_focus: Cell::new(profiles),
             handoff: crate::focus::Handoff::default(),
-            announcing: crate::announce::Queue::default(),
+            announcing: crate::announce::Queue::new(status),
             quitting: Cell::new(false),
         });
         let parts = [

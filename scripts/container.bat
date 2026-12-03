@@ -71,8 +71,24 @@ if "%SUB%"=="shell" (
   set "CMD=bash"
   set "TFLAG="
 )
-set "RUN=docker compose run --rm %TFLAG% build %CMD%"
-rem Collapse the double space an empty flag or command leaves.
+rem In a linked worktree .git is a file naming a folder outside the mount:
+rem mount the repository's git folder read-only and point git at it.
+set "GITMOUNT="
+if exist ".git\" goto gitdone
+if not exist ".git" goto gitdone
+set "GITCOMMON="
+set "GITDIR="
+for /f "delims=" %%C in ('git rev-parse --path-format^=absolute --git-common-dir') do set "GITCOMMON=%%C"
+for /f "delims=" %%G in ('git rev-parse --absolute-git-dir') do set "GITDIR=%%G"
+if not defined GITCOMMON goto gitfail
+if not defined GITDIR goto gitfail
+set "GITDIR=%GITDIR:/=\%"
+for %%G in ("%GITDIR%") do set "GITNAME=%%~nxG"
+set "GITMOUNT=-v "%GITCOMMON%:/git:ro" -e "GIT_DIR=/git/worktrees/%GITNAME%" -e GIT_WORK_TREE=/work"
+:gitdone
+set "RUN=docker compose run --rm %TFLAG% %GITMOUNT% build %CMD%"
+rem Collapse the spaces an empty flag, mount or command leaves.
+set "RUN=%RUN:  = %"
 set "RUN=%RUN:  = %"
 if "%RUN:~-1%"==" " set "RUN=%RUN:~0,-1%"
 
@@ -179,6 +195,12 @@ copy /b /y "%HASHDIR%\inputs"+"%INPUT%" "%HASHDIR%\inputs" >nul
 exit /b
 :badinput
 echo container.bat: image input %INPUT% is not a file 1>&2
+exit /b 1
+
+:gitfail
+echo container.bat: git cannot read this worktree 1>&2
+if defined PAUSE_ON_EXIT pause
+endlocal
 exit /b 1
 
 :fail

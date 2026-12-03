@@ -1,6 +1,5 @@
 //! The Win32 connection indicator: the word, its accessible name and the
-//! dot's painted color follow the controller, in Light and Dark; the word
-//! is a polite live region.
+//! dot's painted color follow the controller, in Light and Dark.
 
 use std::time::Duration;
 
@@ -8,8 +7,7 @@ use qconvoy_app::catalog;
 use qconvoy_app::connection::Connection;
 use qconvoy_app::keymap::{CommandId, Program};
 use qconvoy_win::frame::{Frame, FrameController};
-use qconvoy_win::sys::{controls, gdi, live, theme};
-use windows::Win32::UI::Accessibility::Polite;
+use qconvoy_win::sys::{controls, gdi, theme};
 
 use super::harness::*;
 
@@ -46,7 +44,6 @@ fn shows<C: FrameController>(frame: &Frame<C>, program: Program, state: Connecti
         theme::accessible_name(ind.word).as_deref(),
         Some(catalog::connection_name(program, state).as_str())
     );
-    assert_eq!(live::live_setting(ind.word), Some(Polite));
     let painted = dot_rgb(frame);
     assert!(
         near(painted, state.rgb(dark)),

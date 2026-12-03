@@ -131,7 +131,8 @@ where
     match &mut cli.command {
         Command::Send(s) => {
             s.paths = positional;
-            if s.watch.is_some() == !s.paths.is_empty() {
+            let save_only = cli.common.save && s.watch.is_none() && s.paths.is_empty();
+            if s.watch.is_some() == !s.paths.is_empty() && !save_only {
                 return Err(UsageError(
                     "send takes files and folders, or --watch <dir>".into(),
                 ));
@@ -222,6 +223,15 @@ mod tests {
         ] {
             assert!(run(args).is_err(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn send_save_alone_takes_no_paths() {
+        let cli = run(&["send", "--save", "--peer", "h"]).unwrap();
+        let Command::Send(s) = cli.command else {
+            panic!("{:?}", cli.command)
+        };
+        assert!(cli.common.save && s.paths.is_empty() && s.watch.is_none());
     }
 
     #[test]

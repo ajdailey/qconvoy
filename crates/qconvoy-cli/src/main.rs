@@ -184,6 +184,9 @@ fn usage(e: &args::UsageError) -> Exit {
 
 fn send_command(args: &args::SendArgs, ctx: &Ctx<'_>, run: &mut Run) -> Exit {
     let key_arg = ctx.common.key_file.as_deref();
+    if ctx.common.save && args.paths.is_empty() && args.watch.is_none() {
+        return save_send_only(args, ctx);
+    }
     let plan = match options::send_plan(args, key_arg, &ctx.file, &ctx.settings) {
         Ok(p) => p,
         Err(e) => return usage(&e),
@@ -231,6 +234,27 @@ fn send_command(args: &args::SendArgs, ctx: &Ctx<'_>, run: &mut Run) -> Exit {
         Some(exit) => exit,
         None if ended == Shutdown::Forced => Exit::Forced,
         None => Exit::Failed,
+    }
+}
+
+/// `send --save` with no files: writes the options and sends nothing.
+fn save_send_only(args: &args::SendArgs, ctx: &Ctx<'_>) -> Exit {
+    if let Err(e) = options::check_send_sessions(args) {
+        return usage(&e);
+    }
+    let key_arg = ctx.common.key_file.as_deref();
+    match options::save_send(
+        &ctx.config_path,
+        ctx.file.clone(),
+        args,
+        key_arg,
+        &ctx.settings,
+    ) {
+        Ok(()) => Exit::Ok,
+        Err(e) => {
+            error!("save {}: {e}", ctx.config_path.display());
+            Exit::Failed
+        }
     }
 }
 

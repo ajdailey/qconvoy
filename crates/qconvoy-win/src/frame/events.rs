@@ -11,7 +11,7 @@ use qconvoy_app::prefs::WindowSize;
 use qconvoy_app::watchdog::Probe;
 use qconvoy_app::{CloseReport, logs};
 
-use super::{BOUND, Frame, FrameController, OPEN_TIMER, WATCHDOG_TIMER};
+use super::{ANNOUNCE_TIMER, BOUND, Frame, FrameController, OPEN_TIMER, WATCHDOG_TIMER};
 use crate::dispatch::Wake;
 use crate::shell::Stop;
 use crate::sys::window::{self, ColorKind, Cursor, Event};
@@ -118,9 +118,19 @@ impl<C: FrameController> Frame<C> {
             }
             Event::Timer(WATCHDOG_TIMER) => {
                 self.window.kill_timer(WATCHDOG_TIMER);
+                let open = crate::announce::OPEN_DELAY.as_millis();
+                self.window
+                    .set_timer(ANNOUNCE_TIMER, u32::try_from(open).unwrap_or(500));
                 self.start_watchdog();
                 self.render_icons();
                 self.warm_password_edit();
+                Some(0)
+            }
+            Event::Timer(ANNOUNCE_TIMER) => {
+                self.window.kill_timer(ANNOUNCE_TIMER);
+                if self.announcing.open() {
+                    self.announcing.raise();
+                }
                 Some(0)
             }
             Event::DpiChanged(r) => {

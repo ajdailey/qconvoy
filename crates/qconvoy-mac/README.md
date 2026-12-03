@@ -85,10 +85,11 @@ menu.
 
 AppKit leaves a disabled control first responder, where Space and Enter press
 nothing, so `focus::Handoff::render` moves the focus before a render disables
-the focused control: to the control `enablement::takeover` names (Receive and
-Stop, Send and Cancel) when that is enabled, else forward as Tab moves it, and
-on to the takeover at the first later render that enables it while the focus
-has not moved. The takeover is found among all the window's controls, since a
+the focused control: to the first enabled control `enablement::takeovers`
+lists (Receive and Stop, and Send and Cancel, to each other; Cancel to Test
+Connection when Send is off), else forward as Tab moves it, and on to the
+first takeover at the first later render that enables it while the focus has
+not moved. The takeovers are found among all the window's controls, since a
 render carries only the changed states.
 
 ## Dialogs

@@ -27,7 +27,8 @@ use crate::sys::{Hwnd, Rect, rows};
 
 /// The Progress column.
 pub const PROGRESS: usize = 3;
-/// The edge-scroll timer of the main window.
+/// The edge-scroll timer of the main window, distinct from the frame's
+/// timer ids.
 pub const SCROLL_TIMER: usize = 3;
 /// Distance from the table's top or bottom edge, in logical pixels, that
 /// scrolls it during a drag.

@@ -29,7 +29,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `watchdog` | `Runner` (task timing, caught panics), `Breadcrumb`, `Probe` and the watchdog thread |
 | `parts` | Part timing inside a UI task: `begin`, `mark`, `recent` |
 | `flush` | `Flush`, the coalesced writer of one settings file |
-| `enablement` | `Reason` a control is disabled; `takeover`, the control that takes the focus when a render disables the focused one |
+| `enablement` | `Reason` a control is disabled; `takeovers`, the controls that take the focus when a render disables the focused one |
 | `prefs` | The program settings file |
 | `profiles` | The profile list and its file; Export and Import of one profile |
 | `fields` | Each program's connection fields and their stored form |
@@ -350,7 +350,9 @@ cancel and delete during a transfer, the profile commands (save, rename,
 delete, export, import, the full list), key entry and Show Key, the choosers,
 Text tab file cleanup, the Received log cap, the profile and settings file
 rules and keymap uniqueness, the palette filter, every control's name and
-tooltip, the connection indicator per transition with its announce flag, the
+tooltip, the connection indicator per transition with its announce flag
+(a failed Receive at Startup included, and no state shown again by a
+refresh), each landed row's announcement, the
 receiving count after the sessions end, the status line after a removal, the
 watchdog's stall, panic and probe cases on a fake clock, the
 coalesced writer, the release parser and version order, and the update dialog

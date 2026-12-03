@@ -20,8 +20,16 @@ pub(super) struct Rig {
 }
 
 pub(super) fn build(dir: TempDir, s: crate::Startup<ReceiveFields>) -> Rig {
+    build_with(dir, s, FakeReceiver::new())
+}
+
+/// [`build`] over `engine`.
+pub(super) fn build_with(
+    dir: TempDir,
+    s: crate::Startup<ReceiveFields>,
+    engine: Arc<FakeReceiver>,
+) -> Rig {
     let d = Arc::new(ManualDispatcher::default());
-    let engine = FakeReceiver::new();
     let post: Arc<dyn Dispatcher<ReceiveMsg>> = d.clone();
     let e: Arc<dyn ReceiveEngine> = engine.clone();
     let c = ReceiveController::new(FakeReceive::new(), s, post, e, Arc::new(Utc));

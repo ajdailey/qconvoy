@@ -9,6 +9,9 @@
 #[path = "gui/about_cases.rs"]
 mod about_cases;
 #[cfg(windows)]
+#[path = "gui/announce_cases.rs"]
+mod announce_cases;
+#[cfg(windows)]
 #[path = "gui/cap_cases.rs"]
 mod cap_cases;
 #[cfg(windows)]

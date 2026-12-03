@@ -258,6 +258,7 @@ the receiver.
 ```text
 qconvoy send [options] <file-or-folder>...
 qconvoy send [options] --watch <dir>
+qconvoy send [options] --save
 qconvoy receive [options] --landing <dir>
 qconvoy keygen <key-file>
 qconvoy fingerprint [--key-file <file>]
@@ -287,7 +288,7 @@ qconvoy-receive [--settings <dir>]
 | `--key-file <file>` | Key file |
 | `--log <file>` | Also write the log to `<file>` at INFO |
 | `--debug` | Log at DEBUG, to `logs/qconvoy-<pid>.log` in the settings directory unless `--log` is given |
-| `--save` | `send` and `receive`: write the options given to the configuration file |
+| `--save` | `send` and `receive`: write the options given to the configuration file; `send --save` with no files or `--watch` exits 0 after the write, without connecting |
 | `--` | End of options; the remaining arguments are files |
 
 The key comes from `--key-file` or the configuration file, then the

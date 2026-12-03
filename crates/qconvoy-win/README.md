@@ -12,7 +12,7 @@ module, and add only their own controls.
 
 | Module | Responsibility |
 |---|---|
-| `sys` | Every Win32 call and every `unsafe` block: windows, the window procedure, controls, menus, GDI objects, SVG rendering, choosers and the shell, theme, live regions and notifications, process setup |
+| `sys` | Every Win32 call and every `unsafe` block: windows, the window procedure, controls, menus, GDI objects, SVG rendering, choosers and the shell, theme, the announcing UI Automation provider, process setup |
 | `sys::droptarget`, `sys::rows` | The OLE drop target for files from other programs; list view row geometry, the mouse capture, the tab control |
 | `sys::dark` | Dark header text and tab strip; owned tooltips and combo lists; the pixel read of the tests |
 | `sys::menubar` | The dark menu bar and the pop-up menu side, through undocumented Windows interfaces |
@@ -29,7 +29,7 @@ module, and add only their own controls.
 | `theme` | Light, Dark and System: colors, control themes, the live switch |
 | `layout` | Row layout sized from the font |
 | `focus` | The focus handoff when a render disables the focused control |
-| `announce` | The screen reader announcements waiting for the next loop turn |
+| `announce` | The screen reader announcements waiting for a loop turn |
 | `form` | `Dialog`, the helper every dialog is built on |
 | `dialogs`, `about`, `help`, `palette`, `manage`, `fieldmenu` | The `Ask` dialogs, Show Key and text windows; About and the update dialog; Show Log and Keyboard Shortcuts; the command palette; Manage Profiles; a text field's menu |
 
@@ -106,10 +106,12 @@ check and radio items show the checked or unchecked icon of their state.
 
 `EnableWindow` clears the focus when it disables the focused control, which
 leaves Tab with nothing to move from. `focus::Handoff` moves it after each
-render: to the control `enablement::takeover` names (Receive and Stop, Send
-and Cancel) when that is enabled, else to the next Tab stop, and on to the
-takeover at the first later render that enables it while the focus has not
-moved. Stop disables both buttons until the receiver ends, so its focus
+render: to the first enabled control `enablement::takeovers` lists, else to
+the next Tab stop, and on to the first takeover at the first later render
+that enables it while the focus has not moved. Receive and Stop, and Send
+and Cancel, hand the focus to each other; Cancel hands it to Test
+Connection when Send is off, as at the end of a batch whose rows all
+landed. Stop disables both buttons until the receiver ends, so its focus
 waits on the next Tab stop. Manage Profiles and the staging reset button
 hand off the same way.
 
@@ -288,16 +290,31 @@ since a stale one shows a neighbor's tip over a disabled control. The
 staging reset button's tip is the hint, the staging field's disabled reason
 or "The default staging folder is in use".
 
-Announcements (`announce`) wait in a queue raised from the next loop turn,
-after the focus move the same render makes, so the focus change does not
-cut the announcement off. A request (`Request::Announce`, "Moved to 3 of 12")
-sets the status line and raises `UiaRaiseNotificationEvent` with its text on
-it. The indicator's word is named `catalog::connection_name` ("Receiver:
-Listening") through `IAccPropServices` and annotated as a polite live
-region; a change the controller announces raises
-`EVENT_OBJECT_LIVEREGIONCHANGED` on it, and Narrator reads the word's name
-at that turn. Requests made before the turn raise each announcement once, so
-a state that lasts one turn is replaced by the state after it.
+Announcements are UI Automation notifications
+(`UiaRaiseNotificationEvent`) on the status line, whose element
+`sys::announcer` serves from its own provider at `WM_GETOBJECT` (type Text,
+named by the window text). The event carries the text, so a screen reader
+speaks the text of the moment it was raised, once. A connection change the
+controller announces carries `catalog::connection_name` ("Receiver:
+Listening"), the indicator word's name through `IAccPropServices`, and every
+one is spoken (`NotificationProcessing_All`). A request
+(`Request::Announce`: "one.txt: Landed", "Moved to 3 of 12") sets the status
+line, and a new one replaces those of its kind still waiting to be spoken
+(`NotificationProcessing_MostRecent`); of the requests made in one loop
+turn only the last is raised.
+
+`announce::Queue` raises them from the next loop turn, after the focus move
+the same render makes, since Narrator drops speech a later focus change
+interrupts. Until `announce::OPEN_DELAY` (500 ms) after the first paint it
+only holds them, at most 32, since Narrator also drops speech raised while
+it reads a window that has just opened (the Receive at Startup failure; the
+delay is assumed, not measured). Do not announce through a live region
+(`EVENT_OBJECT_LIVEREGIONCHANGED`): Narrator reads the region's name when it
+handles the event, so a state replaced before then is not spoken and its
+successor is spoken twice. Do not raise them on the host provider
+`UiaHostProviderFromHwnd` returns: the call succeeds and no client receives
+the event (measured with an in-process UI Automation client on the
+`windows-latest` runner).
 
 ## Ordered quit
 
@@ -375,7 +392,8 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `receive_and_stop_hand_the_focus_to_each_other`, `send_and_cancel_hand_the_focus_to_each_other` | Space on a focused Receive, Stop, Send or Cancel, posted through the loop: the focus ends on the other button; Cancel leaves the row Canceled, so the focus returns to Send, and the resend moves it to Cancel again |
 | `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add (first chunk, then the rest), Select All, the selection report, Move to Bottom, Move to Top, Move Down, a drag, cell text, a switch each way, Remove and Remove of every row each print their time, then every UI task past 100 ms; a release build fails on either. `scripts/slow-tests.sh` runs it in release on Windows |
 | `add_folder_at_the_row_cap_keeps_the_loop_answering` | Release build only (`scripts/slow-tests.sh`): Add Folder of 100,000 files from the chooser's answer on, while one thread times the window's answer to `WM_NULL` and another samples the breadcrumb every 2 ms; prints the five longest answers and each task's longest sampled time, and fails on a stall or an answer at 100 ms or more |
-| `the_indicator_shows_the_controller_state` | Receive stopped, listening in Light and Dark, and stopped again; Send failing Test Connection to a closed port: the word, its UI Automation name and live setting (Polite), and the dot's color at its center in `WM_PRINT` pixels |
+| `each_change_reaches_a_screen_reader_once` | A UI Automation client in the process listens to both windows over a send of two files on loopback: "Receiver: Listening", "Connection: Connected" and "Connection: Not connected" arrive once, "Connection: Connecting" at most once, and each "Received <name>" and "<name>: Landed" at most once with at least one of each; the focus moves from Cancel to Test Connection when the batch ends; prints what each window's client heard and whether a notification on a static's host provider arrived |
+| `the_indicator_shows_the_controller_state` | Receive stopped, listening in Light and Dark, and stopped again; Send failing Test Connection to a closed port: the word, its UI Automation name, and the dot's color at its center in `WM_PRINT` pixels |
 
 Not covered by a test: real key and pointer input (a real row drag, an
 Explorer drag, edge scroll), the choosers, the dark look on screen

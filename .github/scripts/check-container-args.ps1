@@ -1,7 +1,8 @@
 # Runs scripts/container.bat (Windows, through cmd.exe) or scripts/container.sh (Linux) with
 # QCONVOY_CONTAINER_DRYRUN=1, and fails unless each subcommand prints the expected output
 # directory, image-input hash, cache chmod line (container.sh as a non-root user) and docker
-# compose run line, QCONVOY_OUT with a space resolves, and an unknown argument exits non-zero. On Windows it then checks that container.bat pauses before exit only
+# compose run line, QCONVOY_OUT with a space resolves, a run from a linked worktree mounts the
+# repository's git directory, and an unknown argument exits non-zero. On Windows it then checks that container.bat pauses before exit only
 # when double-clicked, not when run from PowerShell with output redirected or from cmd /c.
 $ErrorActionPreference = 'Stop'
 
@@ -49,14 +50,14 @@ $cases = @(
   @('gate build', $null, -1, @())
 )
 
-foreach ($case in $cases) {
-  $argText, $outDir, $wantCode, $want = $case
+# Runs $path with $argText as a dry run; returns the exit code and the non-empty lines.
+function Invoke-DryRun($path, $argText, $outDir) {
   if ($windows) {
     $info = New-Object System.Diagnostics.ProcessStartInfo $env:ComSpec
-    $info.Arguments = "/d /s /c `"`"$script`" $argText`""
+    $info.Arguments = "/d /s /c `"`"$path`" $argText`""
   } else {
     $info = New-Object System.Diagnostics.ProcessStartInfo 'bash'
-    $info.Arguments = "`"$script`" $argText"
+    $info.Arguments = "`"$path`" $argText"
     $info.Environment['QCONVOY_CONTAINER_ENGINE'] = 'docker'
   }
   $info.UseShellExecute = $false
@@ -70,19 +71,53 @@ foreach ($case in $cases) {
   $stdout = $process.StandardOutput.ReadToEnd()
   $null = $process.StandardError.ReadToEnd()
   if (-not $process.WaitForExit(60000)) { throw "'$argText' did not exit within 60 s" }
+  $lines = @($stdout -split "`r?`n" | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ -ne '' })
+  return $process.ExitCode, $lines
+}
+
+# Prints PASS or FAIL for $name; returns 1 on a failure.
+function Test-Lines($name, $lines, $want) {
+  if (($lines -join "`n") -cne ($want -join "`n")) {
+    Write-Host "FAIL: $name printed`n$($lines -join "`n")`nexpected`n$($want -join "`n")"
+    return 1
+  }
+  Write-Host "PASS: $name"
+  return 0
+}
+
+foreach ($case in $cases) {
+  $argText, $outDir, $wantCode, $want = $case
+  $code, $lines = Invoke-DryRun $script $argText $outDir
   $name = "$(Split-Path -Leaf $script) $argText".TrimEnd()
   if ($wantCode -lt 0) {
-    if ($process.ExitCode -eq 0) { Write-Output "FAIL: $name exited 0"; $failures++ } else { Write-Output "PASS: $name" }
+    if ($code -eq 0) { Write-Output "FAIL: $name exited 0"; $failures++ } else { Write-Output "PASS: $name" }
     continue
   }
-  if ($process.ExitCode -ne $wantCode) { Write-Output "FAIL: $name exited $($process.ExitCode)"; $failures++; continue }
-  $lines = @($stdout -split "`r?`n" | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ -ne '' })
-  if (($lines -join "`n") -cne ($want -join "`n")) {
-    Write-Output "FAIL: $name printed`n$($lines -join "`n")`nexpected`n$($want -join "`n")"
+  if ($code -ne $wantCode) { Write-Output "FAIL: $name exited $code"; $failures++; continue }
+  $failures += Test-Lines $name $lines $want
+}
+
+# A linked worktree's .git file names a directory outside the mount: the run line mounts the
+# repository's git directory read-only and points git at the worktree's entry in it.
+$tree = Join-Path $work 'qconvoy-worktree'
+git -C $repo worktree add --quiet --detach $tree HEAD
+if ($LASTEXITCODE -ne 0) { throw 'git worktree add failed' }
+try {
+  $common = (git -C $repo rev-parse --path-format=absolute --git-common-dir).Trim()
+  $entry = Split-Path -Leaf (git -C $tree rev-parse --absolute-git-dir).Trim()
+  $treeScript = Join-Path (Join-Path $tree 'scripts') (Split-Path -Leaf $script)
+  $git = if ($windows) { "-v `"${common}:/git:ro`" -e `"GIT_DIR=/git/worktrees/$entry`"" } else { "-v ${common}:/git:ro -e GIT_DIR=/git/worktrees/$entry" }
+  $gitRun = "docker compose run --rm -T $git -e GIT_WORK_TREE=/work build"
+  $code, $lines = Invoke-DryRun $treeScript 'gate' $null
+  $name = "$(Split-Path -Leaf $script) gate from a worktree"
+  if ($code -ne 0) {
+    Write-Output "FAIL: $name exited $code"
     $failures++
   } else {
-    Write-Output "PASS: $name"
+    $failures += Test-Lines $name $lines @("QCONVOY_OUT=$(Join-Path $tree 'dist')"; $head; "$gitRun bash scripts/check.sh")
   }
+} finally {
+  git -C $repo worktree remove --force $tree
 }
 
 if ($windows) {

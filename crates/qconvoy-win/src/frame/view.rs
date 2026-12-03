@@ -14,7 +14,7 @@ use qconvoy_app::view::{Answer, Ask, AskId, Request};
 use qconvoy_app::{catalog, logs, parts};
 
 use super::{Frame, FrameController, Ui};
-use crate::announce::Announcement;
+use crate::announce::Kind;
 use crate::layout::{self, Width};
 use crate::menus;
 use crate::sys::{Hwnd, Rect, controls, menu, shell, theme as systheme};
@@ -75,13 +75,16 @@ impl<C: FrameController> Frame<C> {
         self.indicator
             .set(state, self.current.dark(), side, &self.tips);
         if announce {
-            self.announce(Announcement::Live(self.indicator.word));
+            self.announce(
+                Kind::Connection,
+                catalog::connection_name(self.program, state),
+            );
         }
     }
 
-    /// Raises `a` from the next loop turn ([`crate::announce`]).
-    pub fn announce(self: &Rc<Self>, a: Announcement) {
-        if self.announcing.push(a) {
+    /// Raises `text` from a later loop turn ([`crate::announce`]).
+    pub fn announce(self: &Rc<Self>, kind: Kind, text: String) {
+        if self.announcing.push(kind, text) {
             let weak = Rc::downgrade(self);
             self.defer(
                 "announce",
@@ -303,13 +306,13 @@ impl<C: FrameController> Frame<C> {
 
     /// Moves the focus off `before` when a render disabled it
     /// ([`crate::focus::Handoff::settle`]).
-    pub fn keep_focus(&self, before: Hwnd, takeover: Hwnd) {
+    pub fn keep_focus(&self, before: Hwnd, takeovers: &[Hwnd]) {
         let before = if before.root() == self.window {
             before
         } else {
             Hwnd::NONE
         };
-        self.handoff.settle(before, takeover);
+        self.handoff.settle(before, takeovers);
     }
 
     /// Queues `msg` as a worker would; tests post landings through it.
@@ -412,7 +415,7 @@ impl<C: FrameController> Frame<C> {
             }
             Request::Announce(text) => {
                 self.status.set_text(&text);
-                self.announce(Announcement::Text(self.status, text));
+                self.announce(Kind::Status, text);
             }
             Request::CloseWindow => {
                 // WM_CLOSE runs the ordered quit from the loop, as the close

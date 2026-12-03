@@ -106,6 +106,17 @@ if [[ "$INTERACTIVE" -eq 0 ]] && { [[ ! -t 0 ]] || [[ ! -t 1 ]]; }; then
     run+=(-T)
 fi
 
+# In a linked worktree .git is a file naming a directory outside the mount:
+# mount the repository's git directory read-only and point git at it.
+if [[ -f .git ]]; then
+    common=$(git rev-parse --path-format=absolute --git-common-dir) \
+        || die "container.sh: git cannot read this worktree"
+    gitdir=$(git rev-parse --absolute-git-dir)
+    [[ "$gitdir" == "$common/worktrees/"* ]] \
+        || die "container.sh: $gitdir is not a linked worktree of $common"
+    run+=(-v "$common:/git:ro" -e "GIT_DIR=/git/worktrees/${gitdir##*/}" -e GIT_WORK_TREE=/work)
+fi
+
 # compose.yaml stamps the image with this label: the SHA-256 of docker/Dockerfile
 # followed by each file its .dockerignore admits, in that file's order.
 LABEL=io.github.ajdailey.qconvoy.dockerfile-sha256

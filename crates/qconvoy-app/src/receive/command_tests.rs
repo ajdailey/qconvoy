@@ -1,6 +1,6 @@
 //! Controller tests of the Receive choosers, key file failures, Receive at
-//! Startup without a key, a stop that leaves threads running, the log cap,
-//! the palette and the message `Debug` form.
+//! Startup without a key and with a failed start, a stop that leaves threads
+//! running, the log cap, the palette and the message `Debug` form.
 
 use std::sync::atomic::Ordering;
 
@@ -8,13 +8,14 @@ use qconvoy_core::escape;
 use qconvoy_core::workers::StillRunning;
 
 use super::log::MAX_LOG;
-use super::tests::{build, rig};
+use super::tests::{build, build_with, rig};
 use super::{ReceiveControl, ReceiveMsg, State};
+use crate::connection::Connection::{Failed, Idle, Pending};
 use crate::fields::ReceiveFields;
 use crate::keymap::{CommandId, KeyForm};
 use crate::palette::Target;
 use crate::profiles::ProfileId;
-use crate::testkit::{TempDir, key_file, startup};
+use crate::testkit::{FakeReceiver, TempDir, key_file, pump, startup};
 use crate::view::{Answer, Ask, FileKind};
 
 fn last_ask(r: &super::tests::Rig) -> Option<Ask> {
@@ -83,6 +84,34 @@ fn receive_at_startup_gives_up_when_the_key_read_fails() {
     r.settle();
     assert!(!r.c.receiving(), "a later key does not start the receiver");
     assert_eq!(r.engine.starts.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn receive_at_startup_announces_a_failed_start() {
+    let dir = TempDir::new("recv");
+    let (key, _) = key_file(dir.path());
+    let mut s = startup::<ReceiveFields>(dir.path());
+    s.prefs.receive_at_startup = true;
+    let fields = ReceiveFields {
+        landing_dir: Some(dir.path().join("in")),
+        key_file: Some(key),
+        ..ReceiveFields::default()
+    };
+    s.profiles
+        .add(ProfileId::fresh().unwrap(), "Here", fields)
+        .unwrap();
+    let engine = FakeReceiver::new();
+    engine.fail.store(true, Ordering::SeqCst);
+    let mut r = build_with(dir, s, engine);
+    // The start's result arrives after the controller settles.
+    pump(&r.d, &mut r.c, super::ReceiveController::handle, |c| {
+        c.view().rec.connection.len() == 3
+    });
+    assert_eq!(r.engine.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        r.c.view().rec.connection,
+        [(Idle, false), (Pending, true), (Failed, true)]
+    );
 }
 
 #[test]

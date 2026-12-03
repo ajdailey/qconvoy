@@ -135,11 +135,12 @@ labeled item; the UI icons are on the buttons.
 GTK clears the window's focus when the focused widget turns insensitive
 (measured under Xvfb), so Space and Enter then press nothing.
 `focus::Handoff::render` renders the enabled controls first and moves the
-focus before it disables the focused one: to the control
-`enablement::takeover` names (Receive and Stop, Send and Cancel) when that
-is enabled, else forward as Tab moves it past the controls being disabled,
-and on to the takeover at the first later render that enables it while the
-focus has not moved. The takeover is found among all the window's controls,
+focus before it disables the focused one: to the first enabled control
+`enablement::takeovers` lists (Receive and Stop, and Send and Cancel, to
+each other; Cancel to Test Connection when Send is off), else forward as Tab
+moves it past the controls being disabled, and on to the first takeover at
+the first later render that enables it while the focus has not moved. The
+takeovers are found among all the window's controls,
 since a render carries only the changed states. Manage Profiles and the staging clear button move the
 focus forward with `focus::leave` before they disable a button.
 

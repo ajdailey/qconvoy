@@ -2,7 +2,6 @@
 //! showing `assets/icons/ui/dot.svg` in the state's color and a label
 //! showing the state word. The label's accessible name is
 //! [`catalog::connection_name`]; both show [`catalog::connection_hint`].
-//! The label is a polite live region ([`live::set_live`]).
 
 use std::cell::{Cell, RefCell};
 
@@ -12,7 +11,7 @@ use qconvoy_app::keymap::Program;
 
 use crate::sys::controls::{self, Kind, Tips};
 use crate::sys::gdi::{Font, Icon as HIcon};
-use crate::sys::{Hwnd, live, svg, theme};
+use crate::sys::{Hwnd, svg, theme};
 
 /// The dot SVG; `currentColor` takes the state's color.
 const DOT: &str = include_str!("../../../assets/icons/ui/dot.svg");
@@ -32,11 +31,9 @@ pub struct Indicator {
 impl Indicator {
     /// Creates the dot `dot_id` and the word `word_id` in `window`.
     pub fn new(window: Hwnd, program: Program, (dot_id, word_id): (u16, u16)) -> Indicator {
-        let word = controls::create(window, Kind::Text, word_id, "");
-        live::set_live(word);
         Indicator {
             dot: controls::create(window, Kind::Image, dot_id, ""),
-            word,
+            word: controls::create(window, Kind::Text, word_id, ""),
             program,
             state: Cell::new(None),
             icon: RefCell::new(None),

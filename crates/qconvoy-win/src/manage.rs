@@ -90,7 +90,7 @@ impl<C: FrameController> Manage<C> {
             };
             self.d.tips.set(*b, &tip);
         }
-        self.handoff.settle(before, Hwnd::NONE);
+        self.handoff.settle(before, &[]);
     }
 }
 

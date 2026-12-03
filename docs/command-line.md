@@ -9,6 +9,7 @@ QConvoy Receive.
 ```text
 qconvoy send [options] <file-or-folder>...
 qconvoy send [options] --watch <dir>
+qconvoy send [options] --save
 qconvoy receive [options] --landing <dir>
 qconvoy keygen <key-file>
 qconvoy fingerprint [--key-file <file>]
