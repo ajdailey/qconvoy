@@ -37,6 +37,9 @@ for path in "$@"; do
     "$rcodesign" sign --for-notarization --p12-file "$dir/developer-id.p12" \
         --p12-password-file "$dir/p12-password" "$path" 2>&1 \
         | sed -E 's/with certificate .*\((66629G7K4U)\)$/with the Developer ID certificate of team \1/'
-    "$rcodesign" notary-submit --api-key-file "$dir/notary-key.json" --staple "$path"
+    # Apple can hold a new app's first submissions well past rcodesign's 600 s
+    # default.
+    "$rcodesign" notary-submit --api-key-file "$dir/notary-key.json" \
+        --max-wait-seconds 3600 --staple "$path"
     echo "Signed, notarized and stapled $path"
 done
