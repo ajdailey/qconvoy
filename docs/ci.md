@@ -118,7 +118,9 @@ service, waits up to an hour for the verdict and staples the ticket; a
 rejection or the hour passing fails the build. `macsign.sh` signs every file
 it is given, then submits them all at once, and the two macOS targets package
 side by side, since Apple took 26 to 39 minutes per submission on 2026-12-03.
-The `package` job allows 180 minutes for the notary waits. Each bundle, with every Mach-O file in it
+A poll that fails mid-wait resumes on the submission ID with `rcodesign
+notary-wait`, three times at most. The `package` job allows 180 minutes for
+the notary waits. Each bundle, with every Mach-O file in it
 (the `qconvoy` CLI in QConvoy Send.app included), and each disk image goes
 through these steps.
 The sign output passes through `sed`, so the log names the team ID and not

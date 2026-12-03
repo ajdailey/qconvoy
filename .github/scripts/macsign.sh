@@ -40,10 +40,34 @@ for path in "$@"; do
         --p12-password-file "$dir/p12-password" "$path" 2>&1 \
         | sed -E 's/with certificate .*\((66629G7K4U)\)$/with the Developer ID certificate of team \1/'
 done
+# Submits PATH, waits up to an hour and staples the ticket. A failed poll
+# (Apple's API dropped requests mid-wait on 2026-12-03) leaves the submission
+# running at Apple, so the wait resumes on its ID, three times at most.
+notarize() {
+    local path=$1 log id attempt
+    log=$(mktemp)
+    if "$rcodesign" notary-submit --api-key-file "$dir/notary-key.json" \
+        --max-wait-seconds 3600 --staple "$path" 2>&1 | tee "$log"; then
+        rm -f "$log"
+        return 0
+    fi
+    id=$(sed -n 's/^created submission ID: //p' "$log" | tail -n 1)
+    rm -f "$log"
+    [[ -n "$id" ]] || return 1
+    for attempt in 1 2 3; do
+        sleep 30
+        echo "Waiting again on submission $id for $path (attempt $attempt)"
+        if "$rcodesign" notary-wait --api-key-file "$dir/notary-key.json" \
+            --max-wait-seconds 3600 "$id"; then
+            "$rcodesign" staple "$path"
+            return
+        fi
+    done
+    return 1
+}
 pids=()
 for path in "$@"; do
-    "$rcodesign" notary-submit --api-key-file "$dir/notary-key.json" \
-        --max-wait-seconds 3600 --staple "$path" &
+    notarize "$path" &
     pids+=("$!")
 done
 failed=0
