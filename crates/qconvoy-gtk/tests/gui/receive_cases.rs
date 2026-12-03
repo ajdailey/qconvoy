@@ -353,7 +353,7 @@ fn runs(window: &gtk4::ApplicationWindow, status: &gtk4::Label, id: CommandId) {
         Handler::Palette => catalog::PALETTE_TITLE,
         Handler::Shortcuts => catalog::SHORTCUTS_TITLE,
         Handler::ShowLog => catalog::LOG_TITLE,
-        Handler::CommandLine => "Command Line Options",
+        Handler::CommandLine => "Command-Line Options",
         Handler::Guide => {
             WidgetExt::activate_action(window, &format!("win.{name}"), None).unwrap();
             assert!(

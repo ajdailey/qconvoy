@@ -210,7 +210,7 @@ cc_accelerators() {
     version=$("$GC_BIN/qconvoy" --version | awk '{print $NF}')
     cc_accel ctrl+shift+m top "Manage Profiles"
     cc_accel ctrl+slash top "Keyboard Shortcuts"
-    cc_accel ctrl+F1 top "Command Line Options"
+    cc_accel ctrl+F1 top "Command-Line Options"
     cc_accel ctrl+l top "Log"
     cc_accel ctrl+shift+p top "Command Palette"
     cc_accel shift+F1 top "$GC_TITLE $version"
@@ -541,11 +541,11 @@ cc_shortcuts() {
 
 cc_command_line() {
     inp key ctrl+F1
-    gc_wait_top "Command Line Options" 5 || return
-    if GC_SCAN="--settings <dir>" probe scan --app "$GC_APP" | grep -q "^Command Line Options"; then
-        gc_result "Command Line Options shows the options" PASS
+    gc_wait_top "Command-Line Options" 5 || return
+    if GC_SCAN="--settings <dir>" probe scan --app "$GC_APP" | grep -q "^Command-Line Options"; then
+        gc_result "Command-Line Options shows the options" PASS
     else
-        gc_result "Command Line Options shows the options" FAIL "$(gc_shot "$GC_PROG-cli-options")"
+        gc_result "Command-Line Options shows the options" FAIL "$(gc_shot "$GC_PROG-cli-options")"
     fi
 }
 

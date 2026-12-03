@@ -65,19 +65,20 @@ pub fn disable_core_dumps() -> Result<(), String> {
         .map_err(|e| format!("core dumps not disabled: {e}"))
 }
 
-/// The graphics shader caches a GUI program points into the settings
-/// directory, as `(variable, directory)`: Mesa writes
+/// The graphics shader cache variables a GUI program points at
+/// `<settings>/cache/shaders`, as `(variable, directory)`: Mesa writes
 /// `~/.cache/mesa_shader_cache` otherwise (measured), the NVIDIA driver
-/// `~/.cache/nvidia` (not measured). Empty in per-user mode, and for a
-/// variable the environment already sets.
+/// `~/.cache/nvidia` (not measured). Each driver writes its own subfolder, so
+/// both share the folder. Empty in per-user mode, and for a variable the
+/// environment already sets, even empty.
 pub fn cache_env(settings: &Settings, set: impl Fn(&str) -> bool) -> Vec<(&'static str, PathBuf)> {
     if settings.mode == Mode::PerUser {
         return Vec::new();
     }
-    let cache = settings.dir.join("cache");
+    let shaders = settings.dir.join("cache").join("shaders");
     [
-        ("MESA_SHADER_CACHE_DIR", cache.join("mesa")),
-        ("__GL_SHADER_DISK_CACHE_PATH", cache.join("nvidia")),
+        ("MESA_SHADER_CACHE_DIR", shaders.clone()),
+        ("__GL_SHADER_DISK_CACHE_PATH", shaders),
     ]
     .into_iter()
     .filter(|(name, _)| !set(name))
@@ -141,22 +142,23 @@ mod tests {
             install_dir: PathBuf::from("p"),
         };
         let none = |_: &str| false;
+        let shaders = Path::new("p").join("cache").join("shaders");
         assert_eq!(
             cache_env(&s, none),
             vec![
-                (
-                    "MESA_SHADER_CACHE_DIR",
-                    Path::new("p").join("cache").join("mesa")
-                ),
-                (
-                    "__GL_SHADER_DISK_CACHE_PATH",
-                    Path::new("p").join("cache").join("nvidia")
-                ),
+                ("MESA_SHADER_CACHE_DIR", shaders.clone()),
+                ("__GL_SHADER_DISK_CACHE_PATH", shaders),
             ]
         );
         // A variable the operator set stays.
         let mesa = |n: &str| n == "MESA_SHADER_CACHE_DIR";
-        assert_eq!(cache_env(&s, mesa).len(), 1);
+        assert_eq!(
+            cache_env(&s, mesa),
+            vec![(
+                "__GL_SHADER_DISK_CACHE_PATH",
+                Path::new("p").join("cache").join("shaders")
+            )]
+        );
         s.mode = Mode::Explicit;
         assert_eq!(cache_env(&s, none).len(), 2);
         s.mode = Mode::PerUser;

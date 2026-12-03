@@ -78,7 +78,7 @@ that caused it.
 Every command is the window action `win.<name>` from the keymap table, and
 `frame::handler` names how each runs: the focused field's own action (Cut,
 Copy, Paste, Select All), a window the frame opens (palette, Keyboard
-Shortcuts, Show Log, Command Line Options), the user guide, the program's
+Shortcuts, Show Log, Command-Line Options), the user guide, the program's
 code (Queue Text), or the controller's `command`. Its match lists every
 command, so a new one does not build without a handler. A check item (Debug
 Log File, Receive at Startup) is a stateful action whose state only the
@@ -127,6 +127,11 @@ it: on X11 with no window manager GTK can leave the focus on a bar item while
 the operator types an accelerator, and returning the focus then lost the
 next accelerator typed after a file chooser closed (measured under Xvfb).
 
+Menu items carry no icon, since GTK 4's popover menus show none beside a
+labeled item; the UI icons are on the buttons.
+
+## Focus handoff
+
 GTK clears the window's focus when the focused widget turns insensitive
 (measured under Xvfb), so Space and Enter then press nothing.
 `focus::Handoff::render` renders the enabled controls first and moves the
@@ -137,10 +142,6 @@ and on to the takeover at the first later render that enables it while the
 focus has not moved. The takeover is found among all the window's controls,
 since a render carries only the changed states. Manage Profiles and the staging clear button move the
 focus forward with `focus::leave` before they disable a button.
-
-Plan row "Icons and menus" takes this form on GTK: menu items carry no icon,
-since GTK 4's popover menus show none beside a labeled item, and the UI icons
-are on the buttons.
 
 ## Dialogs
 
@@ -153,7 +154,7 @@ Manage Profiles stays above it. Manage Profiles lists the profiles and runs
 Rename, Delete, Export and Import on the selected row through the
 controller's `manage_profile`; each button's state comes from
 `manage_state` from a later main-loop turn, since the controller is borrowed
-while it renders. Help > Command Line Options shows `catalog::command_line_help`.
+while it renders. Help > Command-Line Options shows `catalog::command_line_help`.
 Help > User Guide opens `guide.html` beside the binary; no build ships it yet,
 and the status line then reads "The user guide is not installed: <path>"
 (measured under Xvfb). The command palette names each list item and gives a
@@ -185,9 +186,8 @@ width of its title or its `catalog::SAMPLE_*` cell, after the first frame and
 after each zoom. Dialog button rows put the default button last (Cancel OK, No Yes),
 per GNOME. The status row is the indicator's dot (a 16 px `Image` of a
 `MemoryTexture` holding the circle of `assets/icons/ui/dot.svg` in the
-state's color, drawn again at a theme switch; the same dot as an SVG texture
-did not load on the CI Linux coverage runner) and word (as wide as the program's widest state word), the message,
-and the new-warning marker.
+state's color, drawn again at a theme switch) and word (as wide as the
+program's widest state word), the message, and the new-warning marker.
 
 ## Send table
 
@@ -225,6 +225,19 @@ button after it, Delete or Backspace return a chosen folder to that default. The
 shortcuts in the capture phase, since the field's text child takes them
 first.
 
+## Long lists
+
+The profile switcher is a `GtkDropDown` over a list model. The command
+palette is a `GtkListView` over a list model and is filled through one
+splice per keystroke. GTK 4.14 builds and binds a row for up to about 200
+entries on each fill, visible or not (counted: 205 binds over 301 entries),
+so a palette bind sets text, the accessible properties and the dim style
+only; each row and its Keys label set their tooltip from the bound entry on
+hover (`query-tooltip`). Setting tooltips in the bind took two thirds of each
+fill under X11, so rows set them on hover. A debug build under load took up
+to 85 ms to open the palette, so the display case asserts the 100 ms bound in
+a release build only.
+
 ## Theme
 
 Light and Dark set `gtk-application-prefer-dark-theme`. System reads
@@ -235,41 +248,6 @@ portal refuses a process that turned off core dumps (it reads
 follows GNOME's `org.gnome.desktop.interface color-scheme`. On a desktop
 other than GNOME, System is Light. A switch reinks every UI icon. The zoom is
 a CSS font size on the program's windows.
-
-## Startup
-
-`frame::run` turns off core dumps first (`qconvoy_sys::dump`; a dump would
-hold the key), resolves the settings directory, points the shader caches into
-it ([Portable mode](#portable-mode)), installs the logger, loads the settings
-and profiles before the first window, opens the debug log file when it is on,
-and runs a non-unique `GtkApplication`:
-
-| Program | Application id | X11 `WM_CLASS` (measured under Xvfb) | Icon |
-|---|---|---|---|
-| `qconvoy-send` | `io.github.ajdailey.qconvoy.Send` | `qconvoy-send` | `qconvoy` |
-| `qconvoy-receive` | `io.github.ajdailey.qconvoy.Receive` | `qconvoy-receive` | `qconvoy-receive` |
-
-## Portable mode
-
-`frame::run` calls `launch::confine_caches` before GTK starts
-([qconvoy-app, Settings and profiles](../qconvoy-app/README.md#settings-and-profiles)).
-Measured under Xvfb with an empty home directory, both programs and both
-modes: without it Mesa writes `~/.cache/mesa_shader_cache`; with it nothing under the home
-directory except an empty `~/.config/ibus/bus` directory, which the IBus
-input method module creates and which stays, since turning the module off
-removes input methods. The dconf client touches `$XDG_RUNTIME_DIR/dconf/user`
-while System follows GNOME's color scheme. The NVIDIA cache is not measured,
-and neither is a run under Wayland.
-
-## Ordered quit
-
-The window's close, File > Quit, SIGINT, SIGTERM and SIGHUP (GLib Unix signal
-sources) and the application's `shutdown` all run `Frame::quit` once: it
-publishes the window size, closes Manage Profiles, hides the window, calls
-the controller's `close(10 s)`, which stops a running receiver, disposes the
-dispatcher and the log listener and stops the theme portal. The exit code is
-0 after a clean close and 1 when a thread outlived the bound, a worker
-panicked or GTK failed.
 
 ## Accessibility
 
@@ -289,36 +267,46 @@ the text. Measured on GTK 4.14 with AT-SPI events: the Label, Log, Alert and
 Text Box roles carry the text, the Status role an empty name, and no label
 role emits a text event. Orca 46 speaks a name change only for the focused
 object (`default.onNameChanged`), so it does not speak the status line
-(measured against `qconvoy-send`, speech logged). The connection indicator's
+(measured against QConvoy Send, speech logged). The connection indicator's
 word has the accessible label `catalog::connection_name` ("Receiver:
 Listening"), so every state change, announced or not, reaches AT-SPI the same
 way and Orca does not speak it either; this stays until the GTK floor
-reaches 4.14 (user, 2026-11-30). Its dot has the Presentation role.
+reaches 4.14. Its dot has the Presentation role.
 
-## Long lists
+## Startup and ordered quit
 
-The profile switcher is a `GtkDropDown` over a list model. The command
-palette is a `GtkListView` over a list model and is filled through one
-splice per keystroke. GTK 4.14 builds and binds a row for up to about 200
-entries on each fill, visible or not (counted: 205 binds over 301 entries),
-so a palette bind sets text, the accessible properties and the dim style
-only; each row and its Keys label set their tooltip from the bound entry on
-hover (`query-tooltip`). Setting the tooltips in the bind took two thirds
-of each fill under X11 and nothing measurable under Wayland.
+`frame::run` turns off core dumps first (`qconvoy_sys::dump`; a dump would
+hold the key), resolves the settings directory, points the shader caches into
+it ([Portable mode](#portable-mode)), installs the logger, loads the settings
+and profiles before the first window, opens the debug log file when it is on,
+and runs a non-unique `GtkApplication`:
 
-Longest main-loop turn at the 256-profile cap, release build, median and
-maximum of 10 runs (filter: typing `cfu`):
+| Program | Application id | X11 `WM_CLASS` (measured under Xvfb) | Icon |
+|---|---|---|---|
+| `qconvoy-send` | `io.github.ajdailey.qconvoy.Send` | `qconvoy-send` | `qconvoy` |
+| `qconvoy-receive` | `io.github.ajdailey.qconvoy.Receive` | `qconvoy-receive` | `qconvoy-receive` |
 
-| Server | Tooltips | Switcher open | Palette open | Palette filter |
-|---|---|---|---|---|
-| Xvfb | set in the bind | 33 / 35 ms | 108 / 119 ms | 93 / 129 ms |
-| Xvfb | on hover | 34 / 42 ms | 49 / 54 ms | 28 / 33 ms |
-| headless sway | set in the bind | 32 / 37 ms | 33 / 37 ms | 25 / 38 ms |
-| headless sway | on hover | 32 / 35 ms | 32 / 35 ms | 27 / 34 ms |
+### Portable mode
 
-A debug build under Xvfb opened the palette at the cap in 51 to 85 ms at
-load average 3 to 8, so the display case asserts the 100 ms bound in a
-release build only.
+`frame::run` calls `launch::confine_caches` before GTK starts
+([qconvoy-app, Settings and profiles](../qconvoy-app/README.md#settings-and-profiles)).
+Measured under Xvfb with an empty home directory, both programs and both
+modes: without it Mesa writes `~/.cache/mesa_shader_cache`; with it nothing under the home
+directory except an empty `~/.config/ibus/bus` directory, which the IBus
+input method module creates and which stays, since turning the module off
+removes input methods. The dconf client touches `$XDG_RUNTIME_DIR/dconf/user`
+while System follows GNOME's color scheme. The NVIDIA cache is not measured,
+and neither is a run under Wayland.
+
+### Ordered quit
+
+The window's close, File > Quit, SIGINT, SIGTERM and SIGHUP (GLib Unix signal
+sources) and the application's `shutdown` all run `Frame::quit` once: it
+publishes the window size, closes Manage Profiles, hides the window, calls
+the controller's `close(10 s)`, which stops a running receiver, disposes the
+dispatcher and the log listener and stops the theme portal. The exit code is
+0 after a clean close and 1 when a thread outlived the bound, a worker
+panicked or GTK failed.
 
 ## Testing
 

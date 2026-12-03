@@ -13,7 +13,7 @@ the toolkit-free dependency check (`scripts/check-mvc.sh`) and the tests. Fix fo
 
 ```sh
 cargo build --release
-scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run -a
+scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run
 scripts/check.sh       # the gate
 scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows, macOS) the Send row cap
 scripts/repeat-test.sh # one test QCONVOY_REPEAT_RUNS times (Repeating a test)
@@ -142,9 +142,7 @@ tools. Each frontend crate is empty on the other platforms.
 
 The Win32 tests (`crates/qconvoy-win/tests/gui.rs`) build hidden windows on the
 test's main thread and run on the Windows runners of the `test` and `coverage`
-jobs; this Linux host cannot run them. With `QCONVOY_SHOTS` naming a
-directory, the layout case writes a BMP of every window and dialog there; the
-`test` job sets it. Clippy for the Windows targets runs on
+jobs; this Linux host cannot run them. Clippy for the Windows targets runs on
 Linux with the cross toolchain's C compiler for `ring`:
 
 ```sh
@@ -159,16 +157,15 @@ CARGO_FEATURE_PURE=1 AR_aarch64_pc_windows_msvc=$PWD/scripts/cross/lib.sh \
 
 The AppKit tests (`crates/qconvoy-mac/tests/gui.rs`) build windows in the
 logged-in session of the macOS runners of the `test` and `coverage` jobs; no
-container runs macOS, so they run only there and on a Mac. With
-`QCONVOY_SHOTS` set, the screenshot case writes a PNG of each window and
-dialog in Light and Dark to `$QCONVOY_SHOTS/macos`.
+container runs macOS, so they run only there and on a Mac.
 
-`scripts/test.sh` runs `cargo test --workspace`, on Linux under `xvfb-run -a`
+`scripts/test.sh` runs `cargo test --workspace`, on Linux under `xvfb-run`
 with `WAYLAND_DISPLAY` unset, so the display tests run on their own X server
 and open no window on the desktop. `check.sh` runs the tests through it, and
-`coverage.sh` wraps its run the same way; both fail when `xvfb-run` is
-missing. A `cargo test` without a display skips each display case and prints
-the reason.
+`coverage.sh` and `repeat-test.sh` wrap their runs the same way; each fails
+when `xvfb-run` is missing. CI runs them on a 1280x1024 screen (`xvfb-run -a
+-s "-screen 0 1280x1024x24"`). A `cargo test` without a display skips each
+display case and prints the reason.
 
 `scripts/gui-check/run.sh [x11|wayland|all]` drives the built programs through
 real key and pointer input on private X11 and Wayland servers. It is not part
@@ -178,7 +175,7 @@ of the gate or CI; its packages, cases and limits are in
 ## Split gate
 
 QConvoy has no split gate: `scripts/check.sh` runs every check and test in one
-pass, with the display tests on a private `xvfb-run -a` server.
+pass, with the display tests on a private `xvfb-run` server.
 
 ## Coverage
 
@@ -295,3 +292,10 @@ A host with Docker as the only requirement builds in the image
   root-owned stays writable. `container.bat` runs the container as root, which
   writes any volume, and Docker Desktop maps the ownership of files in the
   bind mounts.
+
+## Screenshots
+
+With `QCONVOY_SHOTS` naming a directory, the Win32 layout case writes a BMP of
+every window and dialog there, and the AppKit screenshot case a PNG of each
+window and dialog in Light and Dark to `$QCONVOY_SHOTS/macos`. The `test` job
+sets it and uploads the images as `layout-shots-<os>`.

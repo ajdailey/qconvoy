@@ -25,7 +25,7 @@ pub enum Handler {
     ShowLog,
     /// Help > User Guide.
     Guide,
-    /// Help > Command Line Options.
+    /// Help > Command-Line Options.
     CommandLine,
     /// The program's own window code (Queue Text reads the Text tab).
     Program,

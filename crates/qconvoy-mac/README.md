@@ -76,11 +76,20 @@ items show the checked and unchecked icons in place of the check mark.
 Shift+F10, AppKit's Menu key and VoiceOver's show-menu action
 (`AXShowMenu`) open a table's row menu below the first selected row at
 the left edge of its first cell, or at the table's top left without a
-selection. AppKit shows a pop-up menu's top 6 pt above the requested point
-(measured by QLogg on the macOS 15 runners), so the request is 6 pt lower
-(`POPUP_RISE`). A right click selects the row under the pointer, unless it is
+selection. AppKit shows a pop-up menu's top 6 pt above the requested point,
+so the request is 6 pt lower (`POPUP_RISE`). A right click selects the row under the pointer, unless it is
 selected already, then opens the menu there. Text fields keep AppKit's own
 menu.
+
+## Focus handoff
+
+AppKit leaves a disabled control first responder, where Space and Enter press
+nothing, so `focus::Handoff::render` moves the focus before a render disables
+the focused control: to the control `enablement::takeover` names (Receive and
+Stop, Send and Cancel) when that is enabled, else forward as Tab moves it, and
+on to the takeover at the first later render that enables it while the focus
+has not moved. The takeover is found among all the window's controls, since a
+render carries only the changed states.
 
 ## Dialogs
 
@@ -175,6 +184,20 @@ template images, which AppKit inks for the appearance and fades while
 disabled. The connection dot is drawn again when the content view's effective
 appearance changes.
 
+## Accessibility
+
+Each control has the accessible name and help of `labels::label` and the
+tooltip of `labels::tooltip` in the macOS key form; a disabled control's help
+is its reason, as its tooltip. AppKit shows no tooltip over a disabled
+control, so a disabled control holds a plain subview covering it that carries
+the reason, hidden while the control is enabled; it is not an accessibility
+element. A field is titled by its visible label
+(`accessibilityTitleUIElement`). An announcement (a new Received row) sets
+the status line and posts `NSAccessibilityAnnouncementRequestedNotification`
+at medium priority. The connection indicator's word has the name
+`catalog::connection_name` ("Receiver: Listening"); a change the controller
+announces is announced the same way. The dot is not an accessibility element.
+
 ## Startup and ordered quit
 
 `frame::run` turns off core dumps, resolves the settings directory, installs
@@ -192,30 +215,6 @@ clean close and 1 when a thread outlived the bound or a worker panicked. A Quit
 from the Dock, a logout or a shutdown runs the same ordered quit from
 `applicationShouldTerminate:`, then AppKit ends the process with exit code 0;
 canceling the termination would cancel the logout.
-
-## Focus handoff
-
-AppKit leaves a disabled control first responder, where Space and Enter press
-nothing, so `focus::Handoff::render` moves the focus before a render disables
-the focused control: to the control `enablement::takeover` names (Receive and
-Stop, Send and Cancel) when that is enabled, else forward as Tab moves it, and
-on to the takeover at the first later render that enables it while the focus
-has not moved. The takeover is found among all the window's controls, since a
-render carries only the changed states.
-
-## Accessibility
-
-Each control has the accessible name and help of `labels::label` and the
-tooltip of `labels::tooltip` in the macOS key form; a disabled control's help
-is its reason, as its tooltip. AppKit shows no tooltip over a disabled
-control, so a disabled control holds a plain subview covering it that carries
-the reason, hidden while the control is enabled; it is not an accessibility
-element. A field is titled by its visible label
-(`accessibilityTitleUIElement`). An announcement (a new Received row) sets
-the status line and posts `NSAccessibilityAnnouncementRequestedNotification`
-at medium priority. The connection indicator's word has the name
-`catalog::connection_name` ("Receiver: Listening"); a change the controller
-announces is announced the same way. The dot is not an accessibility element.
 
 ## Testing
 

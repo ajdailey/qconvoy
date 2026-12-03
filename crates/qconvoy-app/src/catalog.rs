@@ -116,7 +116,7 @@ pub fn command(id: CommandId) -> &'static str {
         C::CommandPalette => "Command &Palette",
         C::UserGuide => "&User Guide",
         C::KeyboardShortcuts => "&Keyboard Shortcuts",
-        C::CommandLineOptions => "Command &Line Options",
+        C::CommandLineOptions => "Command-&Line Options",
         C::ShowLog => "Show L&og",
         C::DebugLogFile => "&Debug Log File",
         C::OpenLogFolder => "Open Log &Folder",

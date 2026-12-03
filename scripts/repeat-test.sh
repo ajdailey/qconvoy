@@ -4,7 +4,7 @@
 # QCONVOY_REPEAT_PACKAGE its package and QCONVOY_REPEAT_TARGET its target
 # (--lib, or the name a --test takes). An ignored test runs too. Each run's
 # output is kept and printed only when it fails. On Linux the loop runs under
-# xvfb-run -a with WAYLAND_DISPLAY unset, as scripts/test.sh does.
+# xvfb-run with WAYLAND_DISPLAY unset, as scripts/test.sh does.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -41,7 +41,7 @@ if [[ "$(uname -s)" == Linux && -z "${QCONVOY_REPEAT_UNDER_XVFB:-}" ]]; then
         echo "repeat-test: xvfb-run not found; run scripts/install-gtk-deps.sh" >&2
         exit 1
     }
-    exec env -u WAYLAND_DISPLAY QCONVOY_REPEAT_UNDER_XVFB=1 xvfb-run -a bash scripts/repeat-test.sh
+    exec env -u WAYLAND_DISPLAY QCONVOY_REPEAT_UNDER_XVFB=1 xvfb-run -a -s "-screen 0 1280x1024x24" bash scripts/repeat-test.sh
 fi
 
 cmd=(cargo test --locked -p "$package" "${target_args[@]}")

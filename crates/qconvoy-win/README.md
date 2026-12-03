@@ -68,9 +68,8 @@ Quit posts `WM_CLOSE` instead (Ordered quit). A file chooser, a popup menu and t
 loops; they run outside the `Runner`, so the time a menu stays open is not a
 stall, and the loop they run still dispatches posted wakes. A file chooser
 also runs under `Probe::modal`, which logs no late probe while it is open:
-OBERON logged a 126 ms late probe with a chooser open, assumed to be
-`IFileDialog::Show` building the shell view before its loop pumps (not
-measured), while the chooser keeps the program's windows disabled.
+the chooser keeps the program's windows disabled, so no input waits on the
+delay.
 
 Opening a URL or a folder uses `ShellExecuteExW` with `SEE_MASK_ASYNCOK`, and
 Show in Folder `SHOpenFolderAndSelectItems`; each shows the busy cursor for
@@ -100,6 +99,11 @@ main window. Shift+F10 and the Menu key reach a control as
 focused row's first column, an edit below the caret; a right click opens at
 the pointer, after the list selected the row under it.
 
+Every menu item has an icon from `assets/icons/ui/`, faded while disabled;
+check and radio items show the checked or unchecked icon of their state.
+
+## Focus handoff
+
 `EnableWindow` clears the focus when it disables the focused control, which
 leaves Tab with nothing to move from. `focus::Handoff` moves it after each
 render: to the control `enablement::takeover` names (Receive and Stop, Send
@@ -108,42 +112,6 @@ takeover at the first later render that enables it while the focus has not
 moved. Stop disables both buttons until the receiver ends, so its focus
 waits on the next Tab stop. Manage Profiles and the staging reset button
 hand off the same way.
-
-Every menu item has an icon from `assets/icons/ui/`, faded while disabled;
-check and radio items show the checked or unchecked icon of their state.
-
-## Send window
-
-The Files and Text tabs are a tab control's strip of tabs above the page;
-`Widgets::show_tab` shows one page's controls and hides the other's, so the
-hidden page leaves the Tab order. The sessions field is a drop-down list of
-1 to 4. The Text tab is a multi-line edit limited to `MAX_TEXT` characters;
-`EN_CHANGE` passes its UTF-8 length to the controller, which enables Queue
-Text. An edit sends no `EN_CHANGE` for a multi-line `WM_SETTEXT`, and the
-controller never sets that text.
-
-The Send table is a virtual list view over the view's copy of the
-controller's `RowView`s in send order: `rows_inserted`, `rows_removed` and
-`rows_moved` apply each change to the copy (`send::change`) and set the row
-count or repaint, `set_row` repaints one row, and a cell's text is formatted
-when the list asks for it, so only the rows on screen cost a format.
-`set_selection` returns early when the list already shows that selection and
-selects every row with one call when all are selected.
-Progress shows as a percent with a bar drawn along the bottom of the cell
-after the list painted it.
-
-`LVN_BEGINDRAG` starts a row drag of the selection, or of the row under the
-pointer alone, which it selects first. The main window takes the mouse
-capture; the release over the table moves the rows to the drop line through
-the controller's `drag`, a release outside it, Escape (the `IDCANCEL` that
-`IsDialogMessageW` sends) or a lost capture ends the drag with no move. A
-drag from another program reaches the table's OLE drop target, which accepts
-a copy of a `CF_HDROP` list while Add Files is enabled and passes at most
-100,000 paths to `add_paths` at the drop line; the key field's target reads
-the first file dropped as the key file. During either drag the drop line is
-drawn in the list's post-paint stage at the gap nearest the pointer, and
-within 24 logical px of the top or bottom edge a 30 ms timer scrolls the rows.
-The drop targets are revoked at the main window's `WM_DESTROY`.
 
 ## Dialogs
 
@@ -163,64 +131,6 @@ and the focus returned to the control that had it. An `Ask` dialog answers
 once; a dialog closed any other way answers Cancel. Key text is read with
 `controls::secret_text`, whose buffers are zeroized, and the field is cleared.
 The ordered quit destroys every open dialog.
-
-## Theme
-
-A View > Theme switch restyles the main window and every open dialog in
-place, so each keeps its position, size, selection, scroll and typed text.
-The main window and every open dialog's title bar change in the switch's
-task; the menu and button icons and the rest of each open dialog follow in
-two later tasks (`theme-icons`, `theme-dialogs`), each timed as its own UI
-task. A switch closes an open pop-up menu (`EndMenu`): `FlushMenuThemes`
-recolors an open pop-up's rows but not its separators, which keep the old
-theme until it opens again (OBERON), and Windows has no documented call that
-redraws an open pop-up with a new theme.
-System follows Windows' app mode (`AppsUseLightTheme`), read at start and
-again at each `WM_SETTINGCHANGE` on the UI thread; the message's parameters
-are not read. While a modal dialog is open only an app-mode change reaches
-it.
-
-| Part | Dark | Light |
-|---|---|---|
-| Title bar | `DWMWA_USE_IMMERSIVE_DARK_MODE` set, then a `SWP_FRAMECHANGED` redraw with `SWP_NOACTIVATE` | Attribute cleared, same redraw |
-| Buttons, list views, list boxes, multi-line edits, tooltips, a combo box's list | `DarkMode_Explorer`; a list view's rows show column separators, since `DarkMode_ItemsView`, which draws none, leaves the scroll bars light (measured) | Default theme |
-| Single-line edits, combo boxes | `DarkMode_CFD` | Default theme |
-| Disabled push buttons' text | Repainted `#808080` after the theme draws (`sys::buttons`, a custom-draw subclass on the top-level window); `DarkMode_Explorer` draws it `#cccccc`; an icon-only button keeps the theme's drawing | The theme's |
-| Multi-line edit border | `#555555`, drawn over the theme's near-white border after `WM_NCPAINT` (`dark::set_edit_border`) | The theme's |
-| Scroll bars of every themed control | uxtheme `AllowDarkModeForWindow` on, then a `SWP_FRAMECHANGED` redraw where the control shows one | Off, same redraw |
-| List header | `DarkMode_ItemsView`; text `#e6e6e6` set in the header's custom draw, which the list receives | Default theme and text |
-| List colors | `#2b2b2b` with `#e6e6e6` text | `COLOR_WINDOW` and `COLOR_WINDOWTEXT` |
-| Tab strip | Painted by `sys::dark` in place of the control | The control's own drawing |
-| Menu bar and the line under it | Painted by `sys::menubar` on `WM_UAHDRAWMENU`, `WM_UAHDRAWMENUITEM`, `WM_NCPAINT` and `WM_NCACTIVATE`, then `DrawMenuBar` | Subclass removed: Windows draws it, then `DrawMenuBar` |
-| Pop-up menus | uxtheme `SetPreferredAppMode` force dark, then `FlushMenuThemes` | Force light, then `FlushMenuThemes` |
-| Windows, labels, fields | `WM_CTLCOLOR*` from the dark palette | System colors |
-
-The file choosers (`IFileDialog`) follow Windows' app mode, not the
-program's theme. Measured on the x64 Windows CI runner, 20 opens per case:
-light under a light app mode with uxtheme's dark preferred app mode set,
-dark under a dark app mode with the light one set, and still light after
-the open chooser's windows took `DarkMode_Explorer` and the dark title bar.
-
-The default theme is `SetWindowTheme` with no name, which also clears the
-dark theme of a control created dark, so a field built at a dark start draws
-light after Dark to Light. A light list gets the system colors explicitly:
-with `CLR_DEFAULT` an empty list drew black. Every menu item and button
-takes its icon in the new ink from the window's icon cache (see Icons). About
-keeps the program icon variant it opened with; check
-box text keeps the light look.
-
-The menu bar and pop-up menu rows use interfaces Windows does not document:
-the two `WM_UAH*` messages with their structs, and uxtheme's
-`SetPreferredAppMode` (ordinal 135, from build 18362) and `FlushMenuThemes`
-(ordinal 136), loaded from System32 by ordinal. The scroll bars use a third,
-`AllowDarkModeForWindow` (ordinal 133, from build 17763), loaded the same
-way; without it they stay light. A multi-line edit takes `DarkMode_Explorer`
-rather than `DarkMode_CFD`, which has no dark scroll bar. The bar keeps its native
-`HMENU`, so keys, mnemonics and Narrator are unchanged; each item is drawn
-hot, open or disabled, with the mnemonic underline unless the keyboard cue
-is off, in the DC and font Windows passes at the window's DPI. Where a
-message never arrives the bar stays light, and where an ordinal is missing
-menus keep their first side.
 
 ## Layout
 
@@ -270,6 +180,59 @@ measured with `DrawText` (`DT_CALCRECT | DT_WORDBREAK`), so a long question
 never clips. A text button's icon carries half its side of transparent space
 on its right (`Icons::with_button`), which the button draws between the
 icon and the text; an icon-only button takes the icon alone.
+
+## Send window
+
+The Files and Text tabs are a tab control's strip of tabs above the page;
+`Widgets::show_tab` shows one page's controls and hides the other's, so the
+hidden page leaves the Tab order. The sessions field is a drop-down list of
+1 to 4. The Text tab is a multi-line edit limited to `MAX_TEXT` characters;
+`EN_CHANGE` passes its UTF-8 length to the controller, which enables Queue
+Text. An edit sends no `EN_CHANGE` for a multi-line `WM_SETTEXT`, and the
+controller never sets that text.
+
+The Send table is a virtual list view over the view's copy of the
+controller's `RowView`s in send order: `rows_inserted`, `rows_removed` and
+`rows_moved` apply each change to the copy (`send::change`) and set the row
+count or repaint, `set_row` repaints one row, and a cell's text is formatted
+when the list asks for it, so only the rows on screen cost a format.
+`set_selection` returns early when the list already shows that selection and
+selects every row with one call when all are selected.
+Progress shows as a percent with a bar drawn along the bottom of the cell
+after the list painted it.
+
+`LVN_BEGINDRAG` starts a row drag of the selection, or of the row under the
+pointer alone, which it selects first. The main window takes the mouse
+capture; the release over the table moves the rows to the drop line through
+the controller's `drag`, a release outside it, Escape (the `IDCANCEL` that
+`IsDialogMessageW` sends) or a lost capture ends the drag with no move. A
+drag from another program reaches the table's OLE drop target, which accepts
+a copy of a `CF_HDROP` list while Add Files is enabled and passes at most
+100,000 paths to `add_paths` at the drop line; the key field's target reads
+the first file dropped as the key file. During either drag the drop line is
+drawn in the list's post-paint stage at the gap nearest the pointer, and
+within 24 logical px of the top or bottom edge a 30 ms timer scrolls the rows.
+The drop targets are revoked at the main window's `WM_DESTROY`.
+
+## Theme
+
+A View > Theme switch restyles the main window and every open dialog in
+place, so each keeps its position, size, selection, scroll and typed text.
+The main window and every open dialog's title bar change in the switch's
+task; the menu and button icons and the rest of each open dialog follow in
+two later tasks (`theme-icons`, `theme-dialogs`), each timed as its own UI
+task. A switch closes an open pop-up menu (`EndMenu`): `FlushMenuThemes`
+recolors an open pop-up's rows but not its separators, which keep the old
+theme until it opens again, and Windows has no documented call that
+redraws an open pop-up with a new theme.
+System follows Windows' app mode (`AppsUseLightTheme`), read at start and
+again at each `WM_SETTINGCHANGE` on the UI thread; the message's parameters
+are not read. While a modal dialog is open only an app-mode change reaches
+it.
+
+The themes and colors each part takes under Dark and Light, and the
+undocumented interfaces the menu bar and scroll bars use, are in
+[docs/win32-dark.md](docs/win32-dark.md).
 
 ## DPI and zoom
 
@@ -382,12 +345,12 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `tables_name_their_header_row` | The Received log's header row reads "Received files column headers" through UI Automation |
 | `a_disabled_icon_button_draws_its_icon_and_no_text` | In Light and Dark, the disabled staging clear button draws its icon and no `#808080` text |
 | `buttons_render_the_controllers_enabled_state` | In Light and Dark, every Receive and Send control's enabled state equals the controller's at idle; the profile switcher holds "No saved profile" and Sessions "2" (`WM_PRINT` draws neither, so the BMPs show both empty); under Dark, a disabled button's text is at most 160 of 255 bright |
-| `every_window_and_dialog_keeps_the_layout_rules` | Both programs in Light and Dark at 100 % and 150 % zoom: every control inside the main window at its size and at its least size, and inside Save Profile As, the Delete Profile question, Manage Profiles, Keyboard Shortcuts, the palette, About, Show Log, Command Line Options and Enter Key; each button row in order (OK Cancel, Yes No) ending at the right margin. With `QCONVOY_SHOTS` set, a `WM_PRINT` BMP of each, which CI uploads as `layout-shots-<runner>` |
+| `every_window_and_dialog_keeps_the_layout_rules` | Both programs in Light and Dark at 100 % and 150 % zoom: every control inside the main window at its size and at its least size, and inside Save Profile As, the Delete Profile question, Manage Profiles, Keyboard Shortcuts, the palette, About, Show Log, Command-Line Options and Enter Key; each button row in order (OK Cancel, Yes No) ending at the right margin. With `QCONVOY_SHOTS` set, a `WM_PRINT` BMP of each, which CI uploads as `layout-shots-<os>` |
 | `system_follows_an_app_mode_change` | Under System, a simulated app mode and `WM_SETTINGCHANGE` turn both programs and an open palette each way; Light holds under a dark app mode |
 | `enablement_and_tooltips_render_from_the_controller` | Receive's state and disabled-reason tooltip follow the fields and the key read; the enabled tooltip has Windows keys; the Receive at Startup check box follows the controller |
 | `a_busy_worker_shows_the_busy_cursor` | A held update check shows the busy cursor and the Busy reason, and its end clears both |
 | `the_received_log_keeps_its_cap_and_its_menu` | 10,001 posted landings keep 10,000 rows with local time and sender; one row enables Copy Path; Select All and Remove from Log empty the log |
-| `every_frame_command_opens_its_window` | The palette, Keyboard Shortcuts, Show Log, Command Line Options, About and Manage Profiles open modal and re-enable the window on close; User Guide reports the missing guide |
+| `every_frame_command_opens_its_window` | The palette, Keyboard Shortcuts, Show Log, Command-Line Options, About and Manage Profiles open modal and re-enable the window on close; User Guide reports the missing guide |
 | `a_dialog_answer_reaches_the_controller` | Save Profile As opens its modal name dialog; OK adds the profile to the switcher and re-enables the window |
 | `the_receiver_runs_and_the_ordered_quit_leaves_no_thread` | Receive starts a loopback receiver and disables the fields; the window's close is clean and leaves no worker, accept or landing thread |
 | `quit_from_the_menu_is_ordered_and_idempotent` | File > Quit destroys the window, closes cleanly and leaves no worker |

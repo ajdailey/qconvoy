@@ -92,7 +92,7 @@ ly_program() {
         ly_dialog "$prog-manage-$tag" ctrl+shift+m "Manage Profiles"
         ly_dialog "$prog-saveas-$tag" ctrl+shift+s "Save Profile As"
         ly_dialog "$prog-log-$tag" ctrl+l "Log"
-        ly_dialog "$prog-cli-$tag" ctrl+F1 "Command Line Options"
+        ly_dialog "$prog-cli-$tag" ctrl+F1 "Command-Line Options"
         [[ $prog == send ]] && ly_dialog "$prog-enterkey-$tag" ctrl+shift+k "Enter Key"
     done
     gc_result "layout: $prog at scale $s ($size)" PASS "$GC_OUT/$GC_SERVER/layout"

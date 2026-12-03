@@ -206,7 +206,8 @@ Light and Dark, at least 3:1 against both frontends' window backgrounds
 ## Settings and profiles
 
 The settings directory comes from `qconvoy_core::settings` (explicit,
-portable, per user). Each program has its own files there:
+portable, per user); a program's own settings file beside the binary does
+not select portable mode. Each program has its own files there:
 
 | File | Holds |
 |---|---|
@@ -217,7 +218,9 @@ Both files are read with a 1 MiB cap; a file over it, unparsable, or of
 another version is kept as `<name>.invalid` and the defaults load with one
 WARN, and a write over it is refused with the file left as it was. `load`
 reads both on the calling thread before the first window, so the theme is
-known before anything is drawn. Zoom is not stored.
+known before anything is drawn. Zoom is not stored. Each start is its own
+process, with no single instance or handoff; two copies of one program write
+the same settings file, and the last write wins.
 
 Each file has one `Flush`: a change publishes a snapshot, and one upkeep
 writer waits 250 ms, writes the latest snapshot and repeats while snapshots
@@ -244,8 +247,8 @@ need a row in the list, Import room in it.
 
 In portable and explicit mode `launch::confine_caches` points
 `MESA_SHADER_CACHE_DIR` and `__GL_SHADER_DISK_CACHE_PATH` at
-`<settings>/cache/mesa` and `<settings>/cache/nvidia`, unless the environment
-sets them; the frontend calls it before the toolkit or any thread starts.
+`<settings>/cache/shaders`, unless the environment sets them, even empty; the
+GTK frontend calls it before the toolkit or any thread starts.
 
 ## Keymap and catalog
 
@@ -269,8 +272,7 @@ the platform's form and its enabled state from `command_state`, then one
 `palette::filter` keeps entries whose name holds the typed characters in
 order, ignoring case and blanks, else whose menu path and name do; rows sort
 by score (1 per character, 3 more right after the previous match, 5 more at a
-word start), then enabled before disabled, then menu order, as QLogg's and
-QCaret's palettes do. `run_entry` runs a
+word start), then enabled before disabled, then menu order. `run_entry` runs a
 command through `command`, which ignores a disabled one, or switches profile.
 Cut, Copy, Paste and Select All act on the focused field, so the frontend runs
 them itself.
@@ -295,8 +297,7 @@ calls `Logs::set_debug_file` on an upkeep worker: the first time it prunes
 DEBUG there, others at INFO. Turning it off stops the writes and keeps the
 file open for the next toggle. Help > Open Log Folder creates
 `<settings>/logs` the same way on an upkeep worker before it opens it, so the
-folder opens before any log exists; a failure goes to the status line, as
-QLogg does. Lines and the 10 MiB roll come from
+folder opens before any log exists; a failure goes to the status line. Lines and the 10 MiB roll come from
 `qconvoy_core::logfile`, shared with the CLI. The panic hook logs each panic
 with its thread and place.
 

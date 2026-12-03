@@ -166,7 +166,7 @@ pub fn hide_app(program: &str) -> String {
     format!("Hide {program}")
 }
 
-/// Help > Command Line Options: the text for `program`.
+/// Help > Command-Line Options: the text for `program`.
 pub fn command_line_help(program: &str) -> String {
     format!(
         "usage: {program} [--settings <dir>]\n\n\

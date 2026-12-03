@@ -24,8 +24,11 @@ desktop.ini
 !/PROTOCOL.md
 !/crates/*/README.md
 !/crates/*/TESTING.md
+!/crates/qconvoy-win/docs/win32-dark.md
 !/docs/building.md
 !/docs/ci.md
+!/docs/command-line.md
+!/docs/user-guide.md
 !/scripts/gui-check/README.md
 
 # cargo-fuzz working files; crash inputs to keep go in fuzz/regressions/.

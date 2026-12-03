@@ -1,5 +1,5 @@
 //! Read-only text in dialogs: the scrolling text area and the text window
-//! (Show Log, Licenses, Command Line Options), whose text runs the default
+//! (Show Log, Licenses, Command-Line Options), whose text runs the default
 //! button on Return.
 
 use std::rc::Rc;

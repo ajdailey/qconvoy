@@ -79,7 +79,7 @@ the Menu key (the menu follows the caret); the table row menu below the
 focused row with the pointer parked away, and at the pointer by right
 click; Tab and Shift+Tab order with every stop named and enabled; every
 control's name and role; Keyboard Shortcuts and the palette filters, and
-Escape in their filter fields; Command Line Options; a FIFO key file
+Escape in their filter fields; Command-Line Options; a FIFO key file
 refused at once and the New warning marker the refusal leaves; Light,
 Dark and System, the System follow on a color-scheme change, label contrast
 from the pixels, and the About icon variant; window close, SIGINT and
