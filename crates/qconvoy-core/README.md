@@ -37,7 +37,7 @@ Windows for key-file ACLs and file identity.
 | `logfile` | Log lines, the appended log file with its roll at 10 MiB, the owner-only log directory and the 7-day prune, for the CLI and the GUI programs |
 | `source` | `FileId`; opening and removing a source file only while it is the file chosen |
 | `durable` | File creation (every file the crate creates), atomic replace, rename and remove with the held-file retry, directory sync, capped reads |
-| `platform` | Directory sync, rename and remove, key-file permission check, private file creation, the log directory and log file, opening without following a link, file identity, the per-user settings directory, per platform |
+| `platform` | Directory sync, rename and remove, key-file permission check, private file creation, the log directory and log file, opening without following a link, file identity, the per-user settings directory, the connect-error hint, per platform |
 | `fuzzing` | Fuzz target bodies for records and the settings file; test and fuzz builds only |
 
 ## Threads
@@ -281,6 +281,16 @@ failure every 50 ms for up to 2 s; on Unix they try once. Every rename and
 removal in the crate goes through them, and callers outside it removing a file
 another program may hold must use them too. On Windows directory sync is a
 no-op: `std` cannot open a directory handle for `FlushFileBuffers`.
+
+## Local Network hint on macOS
+
+`Link::connect` appends `platform::connect_hint` to a failed connect's error,
+which reaches the sender's retry reason, the CLI log and the Send row. For an
+address on the local network (private or link-local IPv4, link-local or
+unique local IPv6, either mapped; not loopback), `Platform::local_connect_hint`
+gives the hint: macOS names System Settings > Privacy & Security > Local
+Network when the error is `EHOSTUNREACH`, which macOS returns for an app the
+user has not allowed; Linux and Windows give none.
 
 ## Bounds
 

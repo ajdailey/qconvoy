@@ -1,6 +1,6 @@
 //! Controller tests of the shared Help commands, the update check, the
 //! command palette, Export CLI Configuration and the close-time settings
-//! write.
+//! write with the last-used fields.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -303,4 +303,47 @@ fn close_writes_the_window_size_inside_the_bound() {
     let (stored, warning) = prefs::load(&path);
     assert_eq!(warning, None);
     assert_eq!(stored.window, Some(size));
+}
+
+#[test]
+fn close_saves_the_last_used_fields_and_the_next_launch_restores_them() {
+    let mut r = Rig::new(|_| {});
+    let (key, psk) = key_file(r.dir.path());
+    r.c().set_host("receiver.example.test");
+    r.c().set_port("7400");
+    r.c().set_sessions(3);
+    r.c().set_key_file(Some(key.clone()));
+    r.settle();
+    let c = r.c.take().unwrap();
+    assert!(c.close(Duration::from_secs(10)).is_clean());
+    let settings = crate::testkit::settings(r.dir.path());
+    let text = std::fs::read_to_string(prefs::path(&settings, Program::Send)).unwrap();
+    assert!(!text.contains(psk.to_key_text().as_str()), "{text}");
+    let want = SendFields {
+        host: "receiver.example.test".into(),
+        port: Some(7400),
+        sessions: 3,
+        key_file: Some(key),
+    };
+    // The last-used fields win over the selected profile's; the switcher
+    // keeps the profile selected only when its fields match them.
+    let other = SendFields {
+        host: "profile.example.test".into(),
+        ..SendFields::default()
+    };
+    for (profile, selected) in [(other, None), (want.clone(), Some(0))] {
+        let loaded = crate::load::<SendFields>(Program::Send, settings.clone());
+        let mut again = Rig::new(|s| {
+            s.settings = loaded.settings;
+            s.prefs = loaded.prefs;
+            let id = crate::profiles::ProfileId::fresh().unwrap();
+            s.profiles.add(id, "Office", profile).unwrap();
+        });
+        assert_eq!(again.c().base.fields, want);
+        assert_eq!(again.c().view().rec.profiles.1, selected);
+        assert_eq!(
+            again.c().base.profiles.selected().is_some(),
+            selected.is_some()
+        );
+    }
 }

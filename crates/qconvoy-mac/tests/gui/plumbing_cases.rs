@@ -98,7 +98,8 @@ pub fn menus_cover_the_keymap() {
             c.id
         );
     }
-    // The application menu holds About, Preferences and Quit.
+    // The application menu holds About, Preferences, Hide and Quit, named
+    // with the display name.
     let bar = sys::app().mainMenu().unwrap();
     let app_menu = bar.itemAtIndex(0).unwrap().submenu().unwrap();
     let titles: Vec<String> = app_menu
@@ -107,10 +108,11 @@ pub fn menus_cover_the_keymap() {
         .map(|i| i.title().to_string())
         .collect();
     for want in [
-        display(catalog::command(CommandId::About)),
-        display(catalog::command(CommandId::Quit)),
+        "About QConvoy Receive",
+        "Hide QConvoy Receive",
+        "Quit QConvoy Receive",
     ] {
-        assert!(titles.contains(&want), "{want} in {titles:?}");
+        assert!(titles.iter().any(|t| t == want), "{want} in {titles:?}");
     }
     assert!(
         titles.iter().any(|t| is_preferences(t)),

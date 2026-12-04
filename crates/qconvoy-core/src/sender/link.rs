@@ -91,7 +91,12 @@ impl Link {
                     stream = Some((s, *addr));
                     break;
                 }
-                Err(e) => last_err = format!("connect {addr}: {e}"),
+                Err(e) => {
+                    last_err = match crate::platform::connect_hint(addr, &e) {
+                        Some(hint) => format!("connect {addr}: {e}; {hint}"),
+                        None => format!("connect {addr}: {e}"),
+                    }
+                }
             }
         }
         let (stream, addr) = stream.ok_or_else(|| retryable(last_err))?;

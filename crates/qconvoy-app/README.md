@@ -31,6 +31,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `flush` | `Flush`, the coalesced writer of one settings file |
 | `enablement` | `Reason` a control is disabled; `takeovers`, the controls that take the focus when a render disables the focused one |
 | `prefs` | The program settings file |
+| `last` | The last-used fields: the settings file's `[last]` table |
 | `profiles` | The profile list and its file; Export and Import of one profile |
 | `fields` | Each program's connection fields and their stored form |
 | `keymap` | The one table of commands, menus, keys and scopes |
@@ -76,7 +77,8 @@ reads, batches and receivers carry generations the same way.
 
 `Tasks::close` refuses new work, cancels the owner and every live run, then
 joins all of them inside one bound. A controller's `close(bound)` publishes
-the settings (the window size is published only there), then does that; call
+the settings (the window size and the last-used fields are published only
+there), then does that; call
 it once the window is hidden. It returns a `CloseReport` naming threads still
 running, a settings write stuck past the bound included, and threads that
 panicked.
@@ -211,7 +213,7 @@ not select portable mode. Each program has its own files there:
 
 | File | Holds |
 |---|---|
-| `qconvoy-send.toml`, `qconvoy-receive.toml` | theme, window size, Debug Log File, update options, Receive at Startup |
+| `qconvoy-send.toml`, `qconvoy-receive.toml` | theme, window size, Debug Log File, update options, Receive at Startup, the last-used fields (`[last]`) |
 | `qconvoy-send-profiles.toml`, `qconvoy-receive-profiles.toml` | the profiles and the selected id |
 
 Both files are read with a 1 MiB cap; a file over it, unparsable, or of
@@ -239,6 +241,14 @@ the base by a relative value. Export writes one profile with absolute paths;
 Import reads at most 1 MiB, needs exactly one valid profile, skips an id
 already present and suffixes a taken name with ` (n)`. A profile without a
 key path asks for the key text when selected, held in memory only.
+
+`[last]` holds the fields at close in the profile's stored form, the key file
+as a path, and at launch replaces the selected profile's fields. `Base::new`
+clears the selection when the profile's fields differ from them, so the
+switcher never names a profile the fields do not match; choosing a profile
+loads it as before. Each value is read alone: one of the
+wrong type takes its default with a warning and leaves the rest of the file
+as read, and the profile checks then apply.
 
 Manage Profiles runs Rename, Delete, Export and Import on a list row through
 `manage_profile(index, command)`, which does nothing when

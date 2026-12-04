@@ -1,5 +1,6 @@
 //! macOS: the Unix operations, with the settings directory under
-//! `~/Library/Application Support`.
+//! `~/Library/Application Support` and a Local Network privacy hint on a
+//! failed connect.
 
 use std::fs::{File, Metadata};
 use std::io;
@@ -59,5 +60,53 @@ impl Platform for MacOs {
 
     fn open_denied_or_missing(&self, e: &io::Error) -> bool {
         Unix.open_denied_or_missing(e)
+    }
+
+    // macOS refuses a local network connect from an app the user has not
+    // allowed with EHOSTUNREACH, the error of a missing route.
+    fn local_connect_hint(&self, e: &io::Error) -> Option<&'static str> {
+        (e.kind() == io::ErrorKind::HostUnreachable).then_some(LOCAL_NETWORK_HINT)
+    }
+}
+
+/// Appended to a connect the Local Network privacy setting may have refused.
+const LOCAL_NETWORK_HINT: &str = "if macOS blocked local network access, turn on the app \
+     (QConvoy Send, or the terminal running qconvoy) in System Settings > Privacy & \
+     Security > Local Network";
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::super::connect_hint;
+
+    fn unreachable() -> io::Error {
+        io::Error::from(io::ErrorKind::HostUnreachable)
+    }
+
+    #[test]
+    fn an_unreachable_local_address_gets_the_local_network_hint() {
+        for a in ["192.168.1.20:7655", "169.254.1.1:7655", "[fe80::1]:7655"] {
+            assert_eq!(
+                connect_hint(&a.parse().unwrap(), &unreachable()),
+                Some(
+                    "if macOS blocked local network access, turn on the app (QConvoy \
+                     Send, or the terminal running qconvoy) in System Settings > \
+                     Privacy & Security > Local Network"
+                ),
+                "{a}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_public_or_loopback_address_or_another_error_gets_no_hint() {
+        let refused = io::Error::from(io::ErrorKind::ConnectionRefused);
+        let local = "10.0.0.5:7655".parse().unwrap();
+        assert_eq!(connect_hint(&local, &refused), None);
+        for a in ["8.8.8.8:7655", "127.0.0.1:7655", "[::1]:7655"] {
+            let addr = a.parse().unwrap();
+            assert_eq!(connect_hint(&addr, &unreachable()), None, "{a}");
+        }
     }
 }

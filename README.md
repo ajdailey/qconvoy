@@ -127,11 +127,11 @@ Releases, release candidates and the `continuous` build (every push to
 `main`) are signed: the Windows executables and setups with Authenticode, the
 macOS apps, disk images and `qconvoy` with Developer ID and notarized by
 Apple, and the Linux packages through the signed package repository. A
-downloaded copy opens with at most the system's standard prompt:
+downloaded copy can show these prompts at first launch:
 
 | Platform | First launch |
 |---|---|
-| Windows | No SmartScreen prompt. |
+| Windows | A new release can show SmartScreen's "Windows protected your PC"; choose More info, then Run anyway. |
 | macOS | macOS asks once whether to open an app downloaded from the Internet; choose Open. |
 
 A local, container or probe-branch build signs no Windows file and only

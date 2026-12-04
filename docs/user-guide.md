@@ -171,7 +171,10 @@ the number of transfers in progress.
 A profile is a named set of the window's fields: host or address, port,
 folders, sessions and the key file's path, never the key. Each program has
 its own list, up to 256 profiles, and the Profile drop-down switches between
-them; the selected one returns at the next start.
+them. The fields as they stand at quit return at the next start, whether or
+not they were saved to a profile, and a saved value that does not read takes
+its default. The profile selected at quit stays selected when its fields match
+them; otherwise the drop-down shows no profile until you choose one.
 
 | Item | Action |
 |---|---|
@@ -205,8 +208,8 @@ parentheses.
 | View | Theme (Light, Dark, System); Zoom In, Zoom Out, Reset Zoom; Command Palette |
 | Help | User Guide, Keyboard Shortcuts, Command-Line Options; Show Log, Debug Log File, Open Log Folder, Open Settings Folder; Report an Issue, Check for Updates; About |
 
-On macOS About and Quit are in the application menu, with Preferences in
-QConvoy Receive. The table keys (Delete, Shift+Delete and the moves) are not
+On macOS the application menu holds About, Hide and Quit, named for the
+program (About QConvoy Send), with Preferences in QConvoy Receive. The table keys (Delete, Shift+Delete and the moves) are not
 shown on the macOS menu items and act while the table has focus.
 
 View > Command Palette (`Ctrl+Shift+P`) lists every command with its menu
@@ -250,7 +253,7 @@ last write wins.
 
 | File | Contents |
 |---|---|
-| `qconvoy-send.toml`, `qconvoy-receive.toml` | Each program's settings |
+| `qconvoy-send.toml`, `qconvoy-receive.toml` | Each program's settings and the fields at the last quit |
 | `qconvoy-send-profiles.toml`, `qconvoy-receive-profiles.toml` | Each program's profiles and the selected one |
 | `qconvoy.toml` | The command line's configuration |
 | `outbox/` | Message ids of files not yet confirmed, one folder per receiver, shared by QConvoy Send and `qconvoy send` |
@@ -380,7 +383,8 @@ Exit statuses are in `docs/command-line.md`, at
 - macOS: `qconvoy`, QConvoy Send and QConvoy Receive started from a terminal
   app reach other hosts on the local network only while that app has Local
   Network permission (System Settings > Privacy & Security > Local Network);
-  without it a connection to a LAN address fails with "No route to host".
+  without it a connection to a LAN address fails with "No route to host",
+  and the error names that setting.
 - Windows: the file choosers follow the Windows app mode, not the QConvoy
   theme.
 - Linux: Orca does not speak changes of the status line or the connection

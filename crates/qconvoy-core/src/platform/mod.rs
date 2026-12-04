@@ -1,7 +1,9 @@
-//! File-system operations that differ by platform, behind [`Platform`].
+//! File-system and connect-error operations that differ by platform, behind
+//! [`Platform`].
 
 use std::fs::{File, Metadata};
 use std::io;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use crate::source::FileId;
@@ -61,6 +63,20 @@ pub(crate) trait Platform: Sync {
     /// access is denied; false for a sharing or lock violation and any other
     /// error.
     fn open_denied_or_missing(&self, e: &io::Error) -> bool;
+
+    /// Text appended to the error `e` of a failed connect to an address on
+    /// the local network; `None` adds nothing.
+    fn local_connect_hint(&self, e: &io::Error) -> Option<&'static str>;
+}
+
+/// True for a private or link-local IPv4 address, a link-local or unique
+/// local IPv6 address, or such an IPv4 address mapped into IPv6. Loopback is
+/// not on the local network.
+pub(crate) fn on_local_network(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => v6.is_unicast_link_local() || v6.is_unique_local(),
+    }
 }
 
 /// The implementation for this build.
@@ -76,5 +92,52 @@ pub(crate) fn platform() -> &'static dyn Platform {
     #[cfg(windows)]
     {
         &windows::Windows
+    }
+}
+
+/// Text appended to the error `e` of a failed connect to `addr`: this
+/// platform's [`Platform::local_connect_hint`] when `addr` is on the local
+/// network.
+pub(crate) fn connect_hint(addr: &SocketAddr, e: &io::Error) -> Option<&'static str> {
+    if on_local_network(addr.ip()) {
+        platform().local_connect_hint(e)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_local_network;
+
+    #[test]
+    fn local_network_addresses_are_private_link_local_and_unique_local() {
+        let local = [
+            "10.1.2.3",
+            "172.16.0.1",
+            "172.31.255.254",
+            "192.168.1.20",
+            "169.254.7.8",
+            "fe80::1",
+            "fd12:3456::1",
+            "fc00::1",
+            "::ffff:192.168.1.20",
+        ];
+        let other = [
+            "127.0.0.1",
+            "::1",
+            "172.32.0.1",
+            "8.8.8.8",
+            "2001:db8::1",
+            "2606:4700::1111",
+            "0.0.0.0",
+            "::ffff:8.8.8.8",
+        ];
+        for a in local {
+            assert!(on_local_network(a.parse().unwrap()), "{a}");
+        }
+        for a in other {
+            assert!(!on_local_network(a.parse().unwrap()), "{a}");
+        }
     }
 }

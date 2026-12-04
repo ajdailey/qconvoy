@@ -32,6 +32,7 @@ pub mod fields;
 pub mod flush;
 pub mod keymap;
 pub mod labels;
+pub mod last;
 pub mod launch;
 pub mod logs;
 pub mod palette;

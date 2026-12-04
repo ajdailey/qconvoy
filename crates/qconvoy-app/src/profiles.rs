@@ -240,6 +240,11 @@ impl<F: Fields> Profiles<F> {
         Ok(())
     }
 
+    /// Clears the selection; the list is unchanged.
+    pub fn deselect(&mut self) {
+        self.selected = None;
+    }
+
     fn name_free(&self, name: &str, except: Option<&ProfileId>) -> bool {
         self.list
             .iter()

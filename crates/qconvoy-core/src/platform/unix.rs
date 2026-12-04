@@ -75,6 +75,10 @@ impl super::Platform for Unix {
                 | io::ErrorKind::PermissionDenied
         )
     }
+
+    fn local_connect_hint(&self, _e: &io::Error) -> Option<&'static str> {
+        None
+    }
 }
 
 /// `qconvoy` under `XDG_CONFIG_HOME`, or under `HOME/.config` when that is

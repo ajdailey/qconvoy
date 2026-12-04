@@ -1,4 +1,5 @@
-//! The program settings file: theme, window size, log and update options.
+//! The program settings file: theme, window size, log and update options,
+//! and the last-used connection fields.
 //!
 //! Each program keeps its own file in the settings directory
 //! (`qconvoy_core::settings`). A file over 1 MiB, not UTF-8, unparsable or of
@@ -65,7 +66,7 @@ impl WindowSize {
 
 /// The settings file of one program. Fields the program does not use are
 /// kept as read.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Prefs {
     /// File version; a missing version reads as 1.
@@ -83,6 +84,9 @@ pub struct Prefs {
     pub update_channel: Channel,
     /// Receive at Startup (Receive only).
     pub receive_at_startup: bool,
+    /// The last-used connection fields, read by `crate::last`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last: Option<toml::Table>,
 }
 
 impl Default for Prefs {
@@ -95,6 +99,7 @@ impl Default for Prefs {
             check_updates_at_startup: false,
             update_channel: Channel::Stable,
             receive_at_startup: false,
+            last: None,
         }
     }
 }

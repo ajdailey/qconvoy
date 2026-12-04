@@ -327,3 +327,41 @@ fn the_receiving_count_follows_each_session_change() {
     r.settle();
     assert_eq!(r.c.view().rec.status, catalog::receiving(&address, 0));
 }
+
+/// A controller over `s`, its workers joined by `close`.
+fn controller(s: crate::Startup<ReceiveFields>) -> ReceiveController<FakeReceive> {
+    let post: Arc<dyn Dispatcher<ReceiveMsg>> = Arc::new(ManualDispatcher::default());
+    let e: Arc<dyn ReceiveEngine> = FakeReceiver::new();
+    ReceiveController::new(FakeReceive::new(), s, post, e, Arc::new(Utc))
+}
+
+#[test]
+fn close_saves_the_last_used_fields_and_the_next_launch_restores_them() {
+    let dir = TempDir::new("recv-last");
+    let mut c = controller(startup(dir.path()));
+    let (key, psk) = key_file(dir.path());
+    c.set_bind("127.0.0.1");
+    c.set_port("7401");
+    c.set_landing(Some(dir.path().join("in")));
+    c.set_staging(Some(dir.path().join("stage")));
+    c.base.fields.key_file = Some(key.clone());
+    let want = c.base.fields.clone();
+    assert!(c.close(Duration::from_secs(10)).is_clean());
+    let settings = crate::testkit::settings(dir.path());
+    let path = crate::prefs::path(&settings, Program::Receive);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains(psk.to_key_text().as_str()), "{text}");
+    let again = controller(crate::load::<ReceiveFields>(Program::Receive, settings));
+    assert_eq!(again.base.fields, want);
+    assert_eq!(want.key_file, Some(key));
+    assert!(again.close(Duration::from_secs(10)).is_clean());
+    // A malformed value takes its default and keeps the others.
+    std::fs::write(&path, "[last]\nport = \"x\"\nbind = \"127.0.0.1\"\n").unwrap();
+    let settings = crate::testkit::settings(dir.path());
+    let third = controller(crate::load::<ReceiveFields>(Program::Receive, settings));
+    let fields = &third.base.fields;
+    assert_eq!(fields.port, Some(crate::fields::DEFAULT_PORT));
+    assert_eq!(fields.bind, Some(std::net::IpAddr::from([127, 0, 0, 1])));
+    assert_eq!(fields.landing_dir, None);
+    assert!(third.close(Duration::from_secs(10)).is_clean());
+}

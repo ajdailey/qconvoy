@@ -19,6 +19,7 @@ use crate::connection::Connection;
 use crate::fields::Fields;
 use crate::flush::Flush;
 use crate::keymap::{CommandId, Program};
+use crate::last;
 use crate::prefs::{self, Prefs, Theme, WindowSize};
 use crate::profiles::{self, Profile, ProfileId, Profiles, Stored};
 use crate::tasks::{Site, Tasks};
@@ -198,15 +199,31 @@ fn writer<T: Send + 'static>(
 impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
     pub fn new(
         program: Program,
-        startup: Startup<F>,
+        mut startup: Startup<F>,
         tasks: Tasks<M>,
         wrap: fn(BaseEvent<F>) -> M,
     ) -> Self {
-        let fields = startup
-            .profiles
-            .selected()
-            .map(|p| p.fields.clone())
-            .unwrap_or_default();
+        let fields = match &startup.prefs.last {
+            Some(table) => {
+                let mut warnings = Vec::new();
+                let fields = last::from_table(table, &startup.settings, &mut warnings);
+                warnings.iter().for_each(|w| warn!("{w}"));
+                // The switcher never names a profile the fields do not match.
+                if startup
+                    .profiles
+                    .selected()
+                    .is_some_and(|p| p.fields != fields)
+                {
+                    startup.profiles.deselect();
+                }
+                fields
+            }
+            None => startup
+                .profiles
+                .selected()
+                .map(|p| p.fields.clone())
+                .unwrap_or_default(),
+        };
         let prefs_flush = writer(
             Site::SavePrefs,
             prefs::path(&startup.settings, program),
@@ -415,12 +432,17 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         Some(())
     }
 
-    /// Publishes the settings, then closes every worker within `bound`; a
-    /// settings or profiles write still due runs at once inside the bound.
-    /// Call after the window is hidden.
+    /// Publishes the settings with the last-used fields, then closes every
+    /// worker within `bound`; a settings or profiles write still due runs at
+    /// once inside the bound. Call after the window is hidden.
     pub fn close(&mut self, bound: Duration) -> CloseReport {
-        // The window size is published only here; the close cancels the
-        // writers' wait, so every write left runs inside the bound.
+        // The window size and the last-used fields are published only here;
+        // the close cancels the writers' wait, so every write left runs
+        // inside the bound.
+        match last::to_table(&self.fields, &self.settings) {
+            Ok(table) => self.prefs.last = Some(table),
+            Err(e) => warn!("{e}"),
+        }
         let wrap = self.wrap;
         let published = self
             .prefs_flush

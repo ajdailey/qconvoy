@@ -72,6 +72,10 @@ impl super::Platform for Windows {
     fn open_denied_or_missing(&self, e: &io::Error) -> bool {
         matches!(e.raw_os_error(), Some(2 | 3 | 5))
     }
+
+    fn local_connect_hint(&self, _e: &io::Error) -> Option<&'static str> {
+        None
+    }
 }
 
 /// How long a rename or removal refused because the file is held is retried.

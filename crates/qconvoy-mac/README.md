@@ -60,7 +60,8 @@ controller call that caused them. No dialog runs a nested run loop (see
 ## Menus and keys
 
 The application menu holds About, Preferences (`Cmd+,`, Receive only), Hide,
-Hide Others, Show All and Quit, as macOS places them; File, Edit, View and Help
+Hide Others, Show All and Quit, as macOS places them, with About, Hide and
+Quit named for the program ("About QConvoy Send"); File, Edit, View and Help
 follow the keymap without About and Quit. AppKit retitles the Preferences item
 Settings on macOS 13 and later (measured on the macOS 15 runners). A command
 item's tag is its position in `keymap::commands` plus 1000, and its key
@@ -231,7 +232,7 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | Case | Checks |
 |---|---|
 | `the_watchdog_starts_after_the_first_display` | Runs first: a normal start logs no probe stall WARN; a 600 ms block of the main thread logs one |
-| `menus_cover_the_keymap` | Every keymap command has its item with its icon and its window-scope key equivalent, table-scope commands none; the application menu holds About, Settings and Quit; the bar reads File, Edit, View, Help |
+| `menus_cover_the_keymap` | Every keymap command has its item with its icon and its window-scope key equivalent, table-scope commands none; the application menu holds About, Hide and Quit with the display name, and Settings; the bar reads File, Edit, View, Help |
 | `theme_switches_at_run_time` | Dark and Light set the appearance and the radio state; System clears it |
 | `a_busy_worker_shows_busy_with_receive_disabled` | A held update check shows the busy display and the Busy reason on Generate Key; the release ends it and opens the update dialog |
 | `about_opens_with_the_program_icon` | About opens as a sheet with its title and the 48 pt icon; Copy Details fills the pasteboard; Escape closes it |

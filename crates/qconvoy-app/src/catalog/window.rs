@@ -161,9 +161,19 @@ pub const SHOW_ALL: &str = "Show All";
 /// The macOS busy indicator's accessible name.
 pub const BUSY: &str = "Working";
 
-/// The macOS application menu's Hide item for `program`.
+/// The macOS application menu's About item for `program`, a display name.
+pub fn about_app(program: &str) -> String {
+    format!("About {program}")
+}
+
+/// The macOS application menu's Hide item for `program`, a display name.
 pub fn hide_app(program: &str) -> String {
     format!("Hide {program}")
+}
+
+/// The macOS application menu's Quit item for `program`, a display name.
+pub fn quit_app(program: &str) -> String {
+    format!("Quit {program}")
 }
 
 /// Help > Command-Line Options: the text for `program`.

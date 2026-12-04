@@ -2,7 +2,8 @@
 //! keymap.
 //!
 //! The application menu holds About, Preferences (Receive), the Hide items
-//! and Quit, as macOS places them; the rest follows the keymap's File,
+//! and Quit, as macOS places them, with About, Hide and Quit naming the
+//! program's display name; the rest follows the keymap's File,
 //! Edit, View and Help menus without About and Quit. A command item carries
 //! its icon, its window-scope keys as a key equivalent and the tag
 //! [`tag`]; check and radio items show their state through the checked and
@@ -152,11 +153,12 @@ pub fn menubar(
     let mut items = Vec::new();
     let find = |id: CommandId| commands.iter().position(|c| c.id == id);
 
-    let name = qconvoy_app::logs::program_name(program);
+    let name = crate::frame::title(program);
     let (app_item, app_menu) = submenu(name);
     bar.addItem(&app_item);
     if let Some(i) = find(CommandId::About) {
         let about = item(&commands[i], i, target);
+        about.setTitle(&ns(&catalog::about_app(name)));
         app_menu.addItem(&about);
         items.push((CommandId::About, about));
     }
@@ -197,6 +199,7 @@ pub fn menubar(
     app_menu.addItem(&NSMenuItem::separatorItem(mtm()));
     if let Some(i) = find(CommandId::Quit) {
         let quit = item(&commands[i], i, target);
+        quit.setTitle(&ns(&catalog::quit_app(name)));
         app_menu.addItem(&quit);
         items.push((CommandId::Quit, quit));
     }
