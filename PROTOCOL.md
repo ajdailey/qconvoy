@@ -3,7 +3,7 @@
 This document specifies the QConvoy wire protocol. The key words MUST, MUST
 NOT, SHOULD and MAY are used as described in RFC 2119.
 
-Status: approved for implementation; not yet released.
+Status: implemented by QConvoy 0.1.0, from release candidate `v0.1.0-rc1`.
 
 ## Roles and transport
 

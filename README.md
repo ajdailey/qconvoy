@@ -32,8 +32,7 @@ for updates at startup" is turned on. A check is one HTTPS GET of the GitHub rel
 ([endpoints](crates/qconvoy-app/README.md#update-check)), and nothing is
 downloaded. The CLI makes no update call and holds no HTTP client
 (`scripts/check-mvc.sh`). The only network connections are the transfer
-connection the operator configures and that update request. QConvoy has no
-release yet; the protocol, command line and settings may change before 0.1.0.
+connection the operator configures and that update request.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/qconvoy-dark.png">
