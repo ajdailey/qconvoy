@@ -214,7 +214,7 @@ impl<V: SendView> SendController<V> {
         c.render_selection();
         c.remove_stale_text();
         c.read_key();
-        c.base.startup_check(&mut c.view);
+        c.base.startup_upkeep(&mut c.view);
         c.refresh();
         c
     }

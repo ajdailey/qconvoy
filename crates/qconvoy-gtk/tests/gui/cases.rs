@@ -31,7 +31,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 30] = [
+    let cases: [(&str, fn()); 31] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -76,6 +76,10 @@ pub fn main() -> ExitCode {
         (
             "row_drag_moves_rows_through_the_controller",
             send_cases::row_drag_moves_rows_through_the_controller,
+        ),
+        (
+            "a_row_reads_as_file_state_and_progress",
+            send_cases::a_row_reads_as_file_state_and_progress,
         ),
         (
             "a_keyboard_move_announces_the_new_position",

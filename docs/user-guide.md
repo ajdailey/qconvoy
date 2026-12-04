@@ -131,7 +131,8 @@ and checks that both ends hold the same key, and sends nothing.
 
 A lost connection is retried. Landed, Failed and Outcome unknown rows are not
 sent again. Details shows the selected row, and its Copy, or Edit > Copy
-Details (`Ctrl+Shift+C`), copies it. Edit > Show in Folder (`Ctrl+Shift+F`)
+Details (`Ctrl+Shift+C`), copies it with the last 20 log lines naming the
+file. Edit > Show in Folder (`Ctrl+Shift+F`)
 shows the selected file in the file manager.
 
 The indicator at the left of the status row reads Not connected (grey),
@@ -286,7 +287,7 @@ write only an empty `~/.config/ibus/bus` directory.
 | Show Log (`Ctrl+L`) | The last 500 log lines at INFO and above, with Copy; hides the New warning marker the status row shows after a warning |
 | Debug Log File (`Ctrl+Shift+L`) | Writes the log at DEBUG to `logs/qconvoy-send-<pid>.log` or `logs/qconvoy-receive-<pid>.log` in the settings directory until turned off; saved |
 | Open Log Folder (`Ctrl+J`), Open Settings Folder (`Ctrl+Shift+J`) | The folder in the file manager |
-| Report an Issue (`Ctrl+Shift+B`) | Opens the project's issue page in the browser |
+| Report an Issue (`Ctrl+Shift+B`) | Opens the project's issue page in the browser; paste About > Copy Details into the report: the version, the system and the settings folder, and no key material |
 | Check for Updates | Reads the newest release from GitHub and shows its version and notes, with Open Release Page; nothing is downloaded |
 | About (`Shift+F1`) | Version, runtime and settings directory; Licenses shows the license notices and Copy Details copies the details |
 
@@ -294,8 +295,7 @@ write only an empty `~/.config/ibus/bus` directory.
 
 ![About QConvoy Send](images/guide/about.png)
 
-Debug Log File, the first time it is turned on in a run, deletes the
-`qconvoy-*.log` files in `logs/` older than 7 days.
+Each start deletes the `qconvoy-*.log` files in `logs/` older than 7 days.
 
 The Check for Updates dialog holds two settings. Check for updates at
 startup, off by default, checks at each start and opens the dialog only for a
@@ -325,7 +325,7 @@ qconvoy-receive [--settings <dir>]
 
 | Option | Effect |
 |---|---|
-| `-h`, `--help` | Print usage and exit 0 |
+| `-h`, `--help` | Print usage and the installed path of this guide, and exit 0 |
 | `-V`, `--version` | Print the version and exit 0 |
 | `send --peer <host[:port]>` | Receiver address; port 7655 when none is given |
 | `send --sessions <n>` | Files sent at once, 1 to 16; 2 by default |

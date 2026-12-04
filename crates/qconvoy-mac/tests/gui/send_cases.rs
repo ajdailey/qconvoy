@@ -195,6 +195,25 @@ pub fn rows_move_drop_and_remove_through_the_controller() {
         .with("test-progress", |c| c.view_mut().set_row(0, &row));
     let bar = progress_cell(&w.table, 0).expect("a level indicator cell");
     assert!((bar.doubleValue() - 0.5).abs() < 1e-9);
+    // Accessibility reads the row as its cells: the file, its state and the
+    // bar with its value and range.
+    let cells = w
+        .table
+        .accessibility_row(0)
+        .expect("row 0 in the accessibility tree");
+    let values: Vec<&str> = cells.iter().map(|c| c.value.as_str()).collect();
+    assert!(
+        values.contains(&"b.txt") && values.contains(&"Sending"),
+        "{cells:?}"
+    );
+    let level = cells
+        .iter()
+        .find(|c| c.role == "AXLevelIndicator")
+        .unwrap_or_else(|| panic!("no level indicator in {cells:?}"));
+    assert_eq!(
+        (level.value.as_str(), level.range),
+        ("0.5", Some((0.0, 1.0)))
+    );
     // Delete removes the selected rows.
     table::select(&w.table, 0);
     pump(Duration::from_millis(20));

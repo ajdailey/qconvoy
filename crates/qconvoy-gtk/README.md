@@ -262,6 +262,12 @@ Tab stop while the table has no row; they take the Group role and the
 table's name, since GTK 4.14 exposes no name for a scrolled window's default
 role. The Send notebook carries the name "What to send".
 
+Each Send table row has the accessible label of `labels::send_row`: file,
+state and, while sending, progress ("report.pdf, Sending, 45%"). The row
+factory computes it from the row's properties for shown rows only, so a large
+add pays nothing for it. A sending row's bar carries its fraction from 0 to 1
+as value and the percent as value text.
+
 `gtk_accessible_announce` needs GTK 4.14, above the floor, so an announcement
 ("Moved to 3 of 12", "Received report.pdf") sets the status line. The status
 line has the Label role and no accessible label of its own: its name is its
@@ -332,6 +338,7 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `about_opens_with_the_program_icon` | The window's icon name is `qconvoy`; About opens modal with the same icon and the program image from the GResource |
 | `licenses_open_inside_the_task_bound` | Opens Licenses, with the full `THIRD-PARTY.txt`, twice; prints the open time and the longest loop turn after it, each under 100 ms in a release build |
 | `row_drag_moves_rows_through_the_controller` | A `RowDrag` drop moves the row and announces its position; the drop position follows the row halves, row padding included; dropped files queue at the drop position; another value is refused |
+| `a_row_reads_as_file_state_and_progress` | Every shown Send row carries an accessible label, and a sending row's bar its value, range and value text |
 | `a_keyboard_move_announces_the_new_position` | Move Down moves the row and sets "Moved to 2 of 3" on the Label-role status line |
 | `the_table_menu_opens_below_the_focused_row` | Shift+F10 points the menu at the focused row's text edge and bottom |
 | `lists_at_the_profile_cap_open_within_the_task_bound` | At 0 and 256 profiles prints the switcher open, palette open and filter times and, in a release build, fails past 100 ms; every palette row and Keys label has a hover tooltip and no tooltip text, and the list holds no more rows than entries |

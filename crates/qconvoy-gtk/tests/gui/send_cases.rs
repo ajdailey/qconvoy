@@ -9,7 +9,8 @@ use qconvoy_app::enablement::Reason;
 use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::{self, KeyForm, Program};
 use qconvoy_app::labels::{self, Control};
-use qconvoy_app::send::SendControl;
+use qconvoy_app::send::{RowView, SendControl};
+use qconvoy_app::view::SendView;
 use qconvoy_app::watchdog;
 use qconvoy_gtk::lifecycle::{self, Stop};
 use qconvoy_gtk::menus;
@@ -455,6 +456,47 @@ pub fn row_drag_moves_rows_through_the_controller() {
     assert_eq!(row_names(&f), ["b.txt", "d.txt", "c.txt", "a.txt"]);
     // Any other value is refused.
     assert!(!send::drag::drop_value(&f.app, &"text".to_value(), 0));
+}
+
+pub fn a_row_reads_as_file_state_and_progress() {
+    let f = fixture("row-name");
+    add_rows(&f, &["a.txt", "b.txt"]);
+    let row = RowView {
+        name: "a.txt".into(),
+        size: 200,
+        status: "Sending".into(),
+        progress: Some((90, 200)),
+    };
+    f.app
+        .frame
+        .shell
+        .with("test-progress", |c| c.view_mut().set_row(0, &row));
+    pump(Duration::from_millis(50));
+    let mut all = Vec::new();
+    descendants(f.app.w.table.upcast_ref(), &mut all);
+    let named = all
+        .iter()
+        .filter(|w| w.accessible_role() == gtk4::AccessibleRole::Row)
+        .filter(|w| gtk4::test_accessible_has_property(*w, gtk4::AccessibleProperty::Label))
+        .count();
+    assert_eq!(named, 2, "every row carries its accessible name");
+    let bar = all
+        .iter()
+        .find_map(|w| {
+            w.downcast_ref::<gtk4::ProgressBar>()
+                .filter(|b| b.is_visible())
+                .cloned()
+        })
+        .expect("the sending row's bar");
+    assert!((bar.fraction() - 0.45).abs() < 1e-9);
+    for p in [
+        gtk4::AccessibleProperty::ValueMin,
+        gtk4::AccessibleProperty::ValueMax,
+        gtk4::AccessibleProperty::ValueNow,
+        gtk4::AccessibleProperty::ValueText,
+    ] {
+        assert!(gtk4::test_accessible_has_property(&bar, p), "{p:?}");
+    }
 }
 
 pub fn a_keyboard_move_announces_the_new_position() {

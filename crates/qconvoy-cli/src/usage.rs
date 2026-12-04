@@ -87,6 +87,14 @@ The key comes from --key-file or the configuration file, then from the
 QCONVOY_KEY environment variable, then from a prompt on the terminal. It is
 never read from the command line. The default port is 7655.
 
+User guide (guide.html):
+  Linux .deb, .rpm        /opt/qconvoy/guide.html
+  Windows setup           the install folder, by default
+                          Program Files\\QConvoy (all users) or
+                          %LOCALAPPDATA%\\Programs\\QConvoy (one user)
+  portable archive        beside qconvoy
+  macOS                   QConvoy Send.app/Contents/Resources/guide.html
+
 Exit codes:
   0  every file landed, or the receiver stopped cleanly
   1  a file was refused or ran out of retry time, or the command failed
@@ -96,3 +104,21 @@ Exit codes:
      the next send with the same outbox resolves it
   5  the shutdown did not finish within 10 s, or a second stop request arrived
 ";
+
+#[cfg(test)]
+mod tests {
+    use super::HELP;
+
+    #[test]
+    fn help_names_the_installed_guide_on_every_platform() {
+        for path in [
+            "/opt/qconvoy/guide.html",
+            "Program Files\\QConvoy",
+            "%LOCALAPPDATA%\\Programs\\QConvoy",
+            "beside qconvoy",
+            "QConvoy Send.app/Contents/Resources/guide.html",
+        ] {
+            assert!(HELP.contains(path), "{path}");
+        }
+    }
+}

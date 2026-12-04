@@ -5,6 +5,7 @@
 
 #![allow(unsafe_code)]
 
+mod ax;
 mod delegates;
 mod drop;
 mod table;
@@ -24,6 +25,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 
+pub use ax::AxCell;
 pub use delegates::{AppDelegate, FieldDelegate, Target, TextDelegate, WindowDelegate};
 pub use drop::{DropField, files};
 pub use table::{Dropped, KeyPress, Table, TableHooks, indexes};

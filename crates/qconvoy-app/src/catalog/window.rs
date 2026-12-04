@@ -116,6 +116,21 @@ pub fn progress_text(done: u64, total: u64) -> String {
     format!("{percent}%")
 }
 
+/// A progress fraction from 0 to 1 as a whole percent, as
+/// [`progress_text`] writes it.
+pub fn fraction_text(fraction: f64) -> String {
+    format!("{:.0}%", (fraction.clamp(0.0, 1.0) * 100.0).floor())
+}
+
+/// A Send table row's accessible name: file, state and, while sending,
+/// progress.
+pub fn row_name(name: &str, status: &str, progress: Option<&str>) -> String {
+    match progress {
+        Some(p) => format!("{name}, {status}, {p}"),
+        None => format!("{name}, {status}"),
+    }
+}
+
 /// The Received log's row cap, beside its heading.
 pub fn received_cap(rows: usize) -> String {
     let text = rows.to_string();

@@ -97,7 +97,8 @@ impl<V: SendView> SendController<V> {
             CommandId::MoveToBottom => self.moved(super::table::Table::move_to_bottom),
             CommandId::CopyDetails => {
                 if let Some(row) = self.single() {
-                    let text = super::rows::details(row);
+                    let log = crate::logs::get().map(crate::logs::Logs::lines);
+                    let text = super::rows::copied_details(row, &log.unwrap_or_default());
                     self.view.request(Request::CopyText(text));
                 }
             }

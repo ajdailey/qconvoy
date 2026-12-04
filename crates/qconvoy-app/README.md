@@ -300,16 +300,19 @@ name.
 `logs::install` puts the GUI logger behind the `log` facade before the
 settings load. WARN and above go to stderr. INFO and above go to a ring of the
 last 500 lines that Help > Show Log reads; a listener the frontend sets runs on
-the logging thread after each line and must not log. Help > Debug Log File
-calls `Logs::set_debug_file` on an upkeep worker: the first time it prunes
-`qconvoy-*.log` files older than 7 days, creates `<settings>/logs` and opens
+the logging thread after each line and must not log. Send's Copy Details
+appends the last 20 ring lines that hold the row's file name as a whole word
+(`logs::naming`). Help > Debug Log File calls `Logs::set_debug_file` on an
+upkeep worker: the first time it creates `<settings>/logs` and opens
 `<program>-<pid>.log` (owner-only on Unix), and QConvoy's crates then log at
 DEBUG there, others at INFO. Turning it off stops the writes and keeps the
 file open for the next toggle. Help > Open Log Folder creates
 `<settings>/logs` the same way on an upkeep worker before it opens it, so the
-folder opens before any log exists; a failure goes to the status line. Lines and the 10 MiB roll come from
-`qconvoy_core::logfile`, shared with the CLI. The panic hook logs each panic
-with its thread and place.
+folder opens before any log exists; a failure goes to the status line. At
+each startup an upkeep worker deletes the `qconvoy-*.log` files in
+`<settings>/logs` older than 7 days, whether or not the debug file is on.
+Lines and the 10 MiB roll come from `qconvoy_core::logfile`, shared with the
+CLI. The panic hook logs each panic with its thread and place.
 
 ## Update check
 

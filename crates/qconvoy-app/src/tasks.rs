@@ -81,6 +81,8 @@ pub enum Site {
     LogFile,
     /// Help > Open Log Folder: create the log folder before it opens.
     LogFolder,
+    /// Remove debug logs older than the retention at startup.
+    LogPrune,
     /// Work a view hands over after its window shows: on Win32, rendering
     /// the UI icons of the theme not in use.
     ViewRender,
@@ -88,7 +90,7 @@ pub enum Site {
 
 impl Site {
     /// Every site.
-    pub const ALL: [Site; 24] = [
+    pub const ALL: [Site; 25] = [
         Site::SendAddPaths,
         Site::SendQueueText,
         Site::SendReadKey,
@@ -112,6 +114,7 @@ impl Site {
         Site::Watchdog,
         Site::LogFile,
         Site::LogFolder,
+        Site::LogPrune,
         Site::ViewRender,
     ];
 
@@ -126,6 +129,7 @@ impl Site {
             | Site::Watchdog
             | Site::LogFile
             | Site::LogFolder
+            | Site::LogPrune
             | Site::ViewRender => Shows::Upkeep,
             Site::SendAddPaths
             | Site::SendQueueText
@@ -170,6 +174,7 @@ impl Site {
             Site::Watchdog => "watchdog",
             Site::LogFile => "log-file",
             Site::LogFolder => "log-folder",
+            Site::LogPrune => "log-prune",
             Site::ViewRender => "view-render",
         }
     }

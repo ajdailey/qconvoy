@@ -255,6 +255,15 @@ pub fn row_details(
     out
 }
 
+/// Copy Details text: a row's details, then the recent log lines naming its
+/// file.
+pub fn copied_details(details: &str, lines: &[&str]) -> String {
+    if lines.is_empty() {
+        return details.to_string();
+    }
+    format!("{details}\n\nRecent log lines:\n{}", lines.join("\n"))
+}
+
 /// A size as `2.4 MB`, decimal units.
 pub fn size_text(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["KB", "MB", "GB", "TB", "PB"];
@@ -428,6 +437,9 @@ mod tests {
         assert_eq!(progress_text(1, 3), "33%");
         assert_eq!(progress_text(u64::MAX, u64::MAX), "100%");
         assert_eq!(progress_text(5, 4), "100%");
+        assert_eq!(fraction_text(1.0 / 3.0), "33%");
+        assert_eq!(fraction_text(1.0), "100%");
+        assert_eq!(fraction_text(-1.0), "0%");
     }
 
     #[test]

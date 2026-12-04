@@ -7,7 +7,7 @@ use crate::dispatch::ManualDispatcher;
 /// The start-site table: every site and what it shows. A site added to
 /// [`Site`], a changed display or a site no code starts fails
 /// `every_site_is_listed_and_started`.
-const TABLE: [(Site, Shows); 24] = [
+const TABLE: [(Site, Shows); 25] = [
     (Site::SendAddPaths, Shows::Busy),
     (Site::SendQueueText, Shows::Busy),
     (Site::SendReadKey, Shows::Busy),
@@ -31,6 +31,7 @@ const TABLE: [(Site, Shows); 24] = [
     (Site::Watchdog, Shows::Upkeep),
     (Site::LogFile, Shows::Upkeep),
     (Site::LogFolder, Shows::Upkeep),
+    (Site::LogPrune, Shows::Upkeep),
     (Site::ViewRender, Shows::Upkeep),
 ];
 

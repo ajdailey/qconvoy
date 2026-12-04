@@ -140,6 +140,28 @@ fn a_managed_install_is_told_to_use_its_package_manager() {
 }
 
 #[test]
+fn startup_prunes_old_debug_logs_with_the_debug_file_off() {
+    let mut logs = std::path::PathBuf::new();
+    let mut r = Rig::new(|s| {
+        assert!(!s.prefs.debug_log_file);
+        logs = s.settings.log_dir();
+        std::fs::create_dir_all(&logs).unwrap();
+        let old = std::fs::File::create(logs.join("qconvoy-send-1.log")).unwrap();
+        let age = qconvoy_core::logfile::RETENTION + Duration::from_secs(3600);
+        old.set_modified(std::time::SystemTime::now() - age)
+            .unwrap();
+        std::fs::write(logs.join("qconvoy-send-2.log"), b"").unwrap();
+    });
+    let start = std::time::Instant::now();
+    while logs.join("qconvoy-send-1.log").exists() {
+        assert!(start.elapsed() < Duration::from_secs(10), "old log kept");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(logs.join("qconvoy-send-2.log").exists());
+    assert!(!r.c().view().rec.busy);
+}
+
+#[test]
 fn the_startup_check_is_silent_unless_a_release_is_newer() {
     let current = r#"{"tag_name": "v0.0.1"}"#;
     for (body, dialog) in [

@@ -105,6 +105,20 @@ upgrades it. To remove the repository, remove `qconvoy`, then delete
 
 ## Homebrew
 
+Releases:
+
+```sh
+brew tap ajdailey/tap && brew trust ajdailey/tap
+brew install --cask ajdailey/tap/qconvoy
+```
+
+Release candidates and releases:
+
+```sh
+brew tap ajdailey/tap && brew trust ajdailey/tap
+brew install --cask ajdailey/tap/qconvoy@beta
+```
+
 Homebrew 7 loads a cask from a tap outside Homebrew only once it is trusted:
 `brew install --cask` with the full name trusts that one cask, and `brew trust
 ajdailey/tap` trusts every cask in the tap. Each cask installs `QConvoy

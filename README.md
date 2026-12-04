@@ -220,9 +220,9 @@ install` from an administrator prompt on Windows, runs the receiver as a
 system service from startup
 ([Receive service](docs/command-line.md#receive-service)).
 
-`qconvoy --help` prints every option. The user guide's
-[Command line](docs/user-guide.md#command-line) has the full table;
-[Command line](docs/command-line.md) has the exit statuses.
+`qconvoy --help` prints every option and where the user guide is installed.
+The user guide's [Command line](docs/user-guide.md#command-line) has the full
+table; [Command line](docs/command-line.md) has the exit statuses.
 
 ## Settings directory
 

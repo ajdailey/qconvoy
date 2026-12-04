@@ -187,7 +187,7 @@ impl<V: ReceiveView> ReceiveController<V> {
         c.view.set_fields(&c.base.fields);
         c.start_when_keyed = c.base.prefs.receive_at_startup;
         c.read_key();
-        c.base.startup_check(&mut c.view);
+        c.base.startup_upkeep(&mut c.view);
         c.refresh();
         c
     }

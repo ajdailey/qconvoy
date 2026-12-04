@@ -352,3 +352,14 @@ pub(super) fn details(row: &Row) -> String {
         row.note.as_deref(),
     )
 }
+
+/// Log lines Copy Details adds.
+pub(super) const COPIED_LOG_LINES: usize = 20;
+
+/// Copy Details text: the details of `row`, then the last
+/// [`COPIED_LOG_LINES`] of `log` that name its file.
+pub(super) fn copied_details(row: &Row, log: &[String]) -> String {
+    let name = escape::escape(row.item.name.as_bytes());
+    let lines = crate::logs::naming(log, &name, COPIED_LOG_LINES);
+    catalog::copied_details(&details(row), &lines)
+}

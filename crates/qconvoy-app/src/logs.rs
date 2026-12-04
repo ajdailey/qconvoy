@@ -87,6 +87,32 @@ fn payload(p: &(dyn std::any::Any + Send)) -> String {
     escape::escape(text.as_bytes())
 }
 
+/// The last `limit` of `lines`, in order, that name `word`: hold it with no
+/// letter, digit, `.`, `-` or `_` joined to it on either side.
+pub fn naming<'a>(lines: &'a [String], word: &str, limit: usize) -> Vec<&'a str> {
+    let mut found: Vec<&str> = lines
+        .iter()
+        .rev()
+        .filter(|l| names(l, word))
+        .take(limit)
+        .map(String::as_str)
+        .collect();
+    found.reverse();
+    found
+}
+
+fn names(line: &str, word: &str) -> bool {
+    let joined = |c: char| c.is_alphanumeric() || matches!(c, '.' | '-' | '_');
+    !word.is_empty()
+        && line.match_indices(word).any(|(at, _)| {
+            let before = line.get(..at).and_then(|s| s.chars().next_back());
+            let after = line
+                .get(at.saturating_add(word.len())..)
+                .and_then(|s| s.chars().next());
+            !before.is_some_and(joined) && !after.is_some_and(joined)
+        })
+}
+
 /// The installed logger, if any.
 pub fn get() -> Option<&'static Logs> {
     LOGS.get()
@@ -126,15 +152,13 @@ impl Logs {
         *lock(&self.listener) = listener;
     }
 
-    /// Turns the debug file on or off. Turning it on the first time prunes
-    /// old debug logs, creates the log directory and opens the file; a later
-    /// toggle reuses the file. Runs file I/O: call it before the window or
+    /// Turns the debug file on or off. Turning it on the first time creates
+    /// the log directory and opens the file; a later toggle reuses the file. Runs file I/O: call it before the window or
     /// on a worker.
     pub fn set_debug_file(&self, on: bool) -> Result<(), String> {
         if on && lock(&self.file).is_none() {
             let fail = |e: std::io::Error| format!("{}: {e}", escape::path(&self.path));
             logfile::create_dir(&self.dir).map_err(fail)?;
-            logfile::prune(&self.dir, SystemTime::now());
             let target = Target::open(&self.path, logfile::ROLL_SIZE).map_err(fail)?;
             *lock(&self.file) = Some(Arc::new(target));
         }
@@ -243,6 +267,26 @@ mod tests {
         assert_eq!(logs.warnings(), 1);
         assert_eq!(calls.load(Ordering::SeqCst), RING_LINES + 3);
         assert!(!dir.path().join("q.log").exists());
+    }
+
+    #[test]
+    fn naming_keeps_the_newest_lines_holding_the_word_alone() {
+        let lines: Vec<String> = [
+            "192.0.2.1:7655: sending 01ab a.txt (5 bytes)",
+            "/src/a.txt: landed 01ab as a.txt",
+            "/src/ba.txt: landed 02cd as ba.txt",
+            "/src/a.txt.bak: landed 03ef as a.txt.bak",
+            r"C:\\src\\a.txt: gave up",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(
+            naming(&lines, "a.txt", 10),
+            [lines[0].as_str(), &lines[1], &lines[4]]
+        );
+        assert_eq!(naming(&lines, "a.txt", 1), [lines[4].as_str()]);
+        assert!(naming(&lines, "", 10).is_empty());
     }
 
     #[test]

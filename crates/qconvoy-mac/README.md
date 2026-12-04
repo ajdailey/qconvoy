@@ -11,7 +11,7 @@ no domain state. On Linux and Windows the crate holds only `svg`.
 
 | Module | Responsibility |
 |---|---|
-| `sys` | Every Objective-C class the crate defines and every `unsafe` call: the action target and delegates (`delegates`), the flipped content view and dialog window (`views`), the table with its row drag and file drops (`table`), the key field's drop (`drop`), announcements, the pasteboard, the test pump |
+| `sys` | Every Objective-C class the crate defines and every `unsafe` call: the action target and delegates (`delegates`), the flipped content view and dialog window (`views`), the table with its row drag and file drops (`table`), a row read back through accessibility (`ax`), the key field's drop (`drop`), announcements, the pasteboard, the test pump |
 | `frame` | `Frame`: the window with its menu bar, profile switcher, fingerprint and status row, every `WindowView` call, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command; the palette's entries |
 | `frame::startup` | The dispatcher, the controller's install, the watchdog start, `run` |
@@ -170,10 +170,10 @@ is enabled.
 
 The Received log is a cell-based `NSTableView` over the view's copy of the rows
 in id order, so a removal finds its rows by binary search and a landing appends
-one row (`insertRowsAtIndexes:`). A cut cell shows its full text on hover
-through AppKit's cell expansion. Landing times are formatted by `MacTime`:
-Foundation's local offset for each date, so a daylight saving change applies to
-the rows after it. The staging field shows the default beside the landing
+one row (`insertRowsAtIndexes:`). A cell's tooltip is its full text, as in
+the Send table, and a cut cell also expands on hover. Landing times are
+formatted by `MacTime`: Foundation's local offset for each date, so a daylight
+saving change applies to the rows after it. The staging field shows the default beside the landing
 folder as its placeholder; the clear button, Delete or Backspace in the field
 (the field editor's `deleteBackward:` and `deleteForward:` commands) return a
 chosen folder to it.
@@ -199,6 +199,10 @@ the status line and posts `NSAccessibilityAnnouncementRequestedNotification`
 at medium priority. The connection indicator's word has the name
 `catalog::connection_name` ("Receiver: Listening"); a change the controller
 announces is announced the same way. The dot is not an accessibility element.
+A Send table row reads as its cells: file, size, state and, while sending, the
+Progress level indicator with its value from 0 to 1. `Table::accessibility_row`
+(`sys::ax`) reads a row back through the accessibility attributes for the
+tests.
 
 ## Startup and ordered quit
 
@@ -252,7 +256,7 @@ screenshot case writes a PNG of each window and dialog in Light and Dark to
 | `every_window_in_both_themes` | The Receive window and each dialog draw in Light and Dark |
 | `send_fields_and_enablement_render_from_the_controller` | Send's disabled reasons, a host edit through the field delegate, Sessions, a key file dropped on the key field, a row enabling Send and filling Details |
 | `menus_cover_the_send_keymap` | Every Send command has its item; no Preferences item; each table-scope command runs from its macOS keys |
-| `rows_move_drop_and_remove_through_the_controller` | Cmd+Option+Down moves a row and announces it, a row drop and a file drop land at their position, the row menu and its keyboard point, a sending row's bar, Delete removes |
+| `rows_move_drop_and_remove_through_the_controller` | Cmd+Option+Down moves a row and announces it, a row drop and a file drop land at their position, the row menu and its keyboard point, a sending row's bar and its accessibility row (name, state, level indicator value and range), Delete removes |
 | `the_text_tab_queues_its_text_as_a_row` | Typing enables Queue Text, which adds one row |
 | `the_indicator_follows_test_connection` | Test Connection to a closed port shows Failed; to a silent listener Connecting, then Cancel returns to Not connected |
 | `send_and_cancel_hand_the_focus_to_each_other` | With Full Keyboard Access on, Send's focus moves to Cancel, back to Send once Cancel leaves the row Canceled, and to Cancel again on the resend |

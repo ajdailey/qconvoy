@@ -2,8 +2,9 @@
 //! fields, the Files and Text tabs, the Details panel and the action row,
 //! inside the shared [`Chrome`].
 
-use gtk4::gio;
+use gtk4::accessible::Property;
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use qconvoy_app::catalog;
 use qconvoy_app::keymap::{CommandId, Program, display};
 use qconvoy_app::labels::{self, Control, Part};
@@ -87,8 +88,50 @@ fn progress_column() -> gtk4::ColumnViewColumn {
             .bind(&bar, "fraction", gtk4::Widget::NONE);
         row.chain_property::<RowObject>("sending")
             .bind(&bar, "visible", gtk4::Widget::NONE);
+        // GTK exposes the fraction from 0 to 1; the text reads as the
+        // Progress column of the other frontends.
+        bar.connect_fraction_notify(|bar| {
+            bar.update_property(&[
+                Property::ValueMin(0.0),
+                Property::ValueMax(1.0),
+                Property::ValueNow(bar.fraction()),
+                Property::ValueText(&catalog::fraction_text(bar.fraction())),
+            ]);
+        });
     });
     gtk4::ColumnViewColumn::new(Some(catalog::COLUMN_PROGRESS), Some(factory))
+}
+
+/// Rows named by `labels::send_row`: a screen reader reads a row as file,
+/// state and progress. The name is computed for shown rows only, so a large
+/// add pays nothing for it.
+fn row_factory() -> gtk4::SignalListItemFactory {
+    let factory = gtk4::SignalListItemFactory::new();
+    factory.connect_setup(|_, row| {
+        let Some(row) = row.downcast_ref::<gtk4::ColumnViewRow>() else {
+            return;
+        };
+        let item = row.property_expression("item");
+        let parts = [
+            item.chain_property::<RowObject>("name"),
+            item.chain_property::<RowObject>("status"),
+            item.chain_property::<RowObject>("fraction"),
+            item.chain_property::<RowObject>("sending"),
+        ];
+        let name = gtk4::ClosureExpression::new::<String>(
+            parts,
+            glib::closure!(|_: Option<glib::Object>,
+                            name: String,
+                            status: String,
+                            fraction: f64,
+                            sending: bool|
+             -> String {
+                labels::send_row(&name, &status, sending.then_some(fraction))
+            }),
+        );
+        name.bind(row, "accessible-label", gtk4::Widget::NONE);
+    });
+    factory
 }
 
 impl Widgets {
@@ -199,6 +242,7 @@ impl Widgets {
             ));
         }
         table.append_column(&progress_column());
+        table.set_row_factory(Some(&row_factory()));
         crate::table::fit_columns_later(&table, &COLUMNS);
         describe(&table, Control::Part(Part::SendTable));
         let context = crate::table::context_menu(Program::Send, &CONTEXT, &table);

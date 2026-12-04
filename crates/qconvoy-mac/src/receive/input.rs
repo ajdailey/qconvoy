@@ -76,6 +76,7 @@ pub fn connect(app: &Rc<App>) {
 
     let rows = Rc::clone(&app.w.rows);
     let cells = Rc::clone(&app.w.rows);
+    let tips = Rc::clone(&app.w.rows);
     let selected = Rc::downgrade(app);
     let keys = Rc::downgrade(app);
     let menu = Rc::downgrade(app);
@@ -88,6 +89,14 @@ pub fn connect(app: &Rc<App>) {
                 .and_then(|row| row.cells.get(c))
                 .cloned()
                 .unwrap_or_default()
+        }));
+        // A truncated cell shows its full text.
+        h.tip = Some(Box::new(move |r, c| {
+            tips.borrow()
+                .get(r)
+                .and_then(|row| row.cells.get(c))
+                .filter(|t| !t.is_empty())
+                .cloned()
         }));
         h.selected = Some(Box::new(move || {
             if let Some(app) = selected.upgrade() {

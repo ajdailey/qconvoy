@@ -2,6 +2,7 @@
 //! check and the watchdog thread.
 
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use log::{info, warn};
 use qconvoy_core::cancel::CancelToken;
@@ -83,8 +84,15 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         }
     }
 
-    /// Starts the check at startup when its setting is on.
-    pub fn startup_check(&mut self, view: &mut dyn WindowView) {
+    /// Prunes old debug logs on a worker, and starts the update check when
+    /// its setting is on.
+    pub fn startup_upkeep(&mut self, view: &mut dyn WindowView) {
+        let dir = self.settings.log_dir();
+        let started = self.tasks.start(Site::LogPrune, None, move |_| {
+            logfile::prune(&dir, SystemTime::now());
+            None
+        });
+        self.started(view, started);
         if self.prefs.check_updates_at_startup {
             self.check_updates(view, false);
         }

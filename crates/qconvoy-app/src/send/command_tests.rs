@@ -218,6 +218,30 @@ fn copy_details_and_show_in_folder_name_the_selected_row() {
 }
 
 #[test]
+fn copied_details_add_the_recent_log_lines_naming_the_row() {
+    let mut r = rig(false);
+    r.add(&["b", "bb"]);
+    r.c.select(&[0]);
+    let row = r.c.single().unwrap();
+    let details = super::rows::details(row);
+    let mut log: Vec<String> = vec![
+        "192.0.2.1:7655: sending 01ab b (5 bytes)".into(),
+        "192.0.2.1:7655: sending 02cd bb (5 bytes)".into(),
+        "fingerprint 1a2b".into(),
+    ];
+    log.extend((0..30).map(|i| format!("/src/b: retry {i}")));
+    let text = super::rows::copied_details(row, &log);
+    let (head, tail) = text.split_once("\n\nRecent log lines:\n").unwrap();
+    assert_eq!(head, details);
+    let lines: Vec<&str> = tail.lines().collect();
+    assert_eq!(lines.len(), super::rows::COPIED_LOG_LINES);
+    assert_eq!(lines.first(), Some(&"/src/b: retry 10"));
+    assert_eq!(lines.last(), Some(&"/src/b: retry 29"));
+    // No line naming the row: the details alone.
+    assert_eq!(super::rows::copied_details(row, &log[1..3]), details);
+}
+
+#[test]
 fn a_failed_test_connection_names_the_reason() {
     let mut engine = Arc::try_unwrap(FakeEngine::new(false))
         .ok()

@@ -73,6 +73,13 @@ pub fn label(control: Control) -> Label {
     Label { name, hint }
 }
 
+/// The accessible name of a Send table row: file, state and, while
+/// sending, the progress `fraction` from 0 to 1 ("report.pdf, Sending, 45%").
+pub fn send_row(name: &str, status: &str, fraction: Option<f64>) -> String {
+    let progress = fraction.map(catalog::fraction_text);
+    catalog::row_name(name, status, progress.as_deref())
+}
+
 /// The command a control runs, whose keys its tooltip shows.
 pub fn command(control: Control) -> Option<CommandId> {
     use CommandId as C;
@@ -223,5 +230,14 @@ mod tests {
             ),
             "Add a key to send"
         );
+    }
+
+    #[test]
+    fn a_send_row_reads_as_file_state_and_progress() {
+        assert_eq!(
+            send_row("report.pdf", "Sending", Some(0.45)),
+            "report.pdf, Sending, 45%"
+        );
+        assert_eq!(send_row("report.pdf", "Queued", None), "report.pdf, Queued");
     }
 }
