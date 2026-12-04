@@ -29,7 +29,7 @@ ENV HOME=/opt/qconvoy \
     QCONVOY_PKGTOOLS=/opt/pkgtools \
     PATH=/opt/qconvoy/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-COPY rust-toolchain.toml scripts/tools.env scripts/install-tools.sh \
+COPY rust-toolchain.toml scripts/tools.env scripts/fetch.sh scripts/install-tools.sh \
      scripts/install-llvm-cov.sh scripts/install-nightly.sh \
      scripts/install-cross.sh scripts/gtk-sysroot.txt scripts/install-package-tools.sh \
      scripts/semgrep-requirements.txt /tmp/setup/
@@ -37,7 +37,8 @@ COPY rust-toolchain.toml scripts/tools.env scripts/install-tools.sh \
 # rustup toolchain install reads rust-toolchain.toml: channel and components.
 RUN cd /tmp/setup \
  && . ./tools.env \
- && curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o rustup-init \
+ && . ./fetch.sh \
+ && fetch rustup-init \
       "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init" \
  && echo "${RUSTUP_SHA256}  rustup-init" | sha256sum -c - \
  && chmod 755 rustup-init \

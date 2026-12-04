@@ -10,6 +10,8 @@ set -euo pipefail
 scripts=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tools.env
 . "$scripts/tools.env"
+# shellcheck source=fetch.sh
+. "$scripts/fetch.sh"
 case "$(uname -s)-$(uname -m)" in
 Linux-x86_64) triple=x86_64-unknown-linux-musl sum=$CARGO_LLVM_COV_SHA256_LINUX_X86_64 ;;
 MINGW*-x86_64 | MSYS*-x86_64) triple=x86_64-pc-windows-msvc sum=$CARGO_LLVM_COV_SHA256_WINDOWS_X86_64 ;;
@@ -25,7 +27,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 
-curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o llvm-cov.tar.gz \
+fetch llvm-cov.tar.gz \
     "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v${CARGO_LLVM_COV_VERSION}/cargo-llvm-cov-${triple}.tar.gz"
 # macOS has shasum but not sha256sum.
 if command -v sha256sum >/dev/null; then

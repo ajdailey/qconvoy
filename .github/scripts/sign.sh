@@ -17,6 +17,8 @@
 #                      one expires with it. scripts/package.sh and makensis
 #                      call this form, with JAVA_HOME naming the JDK.
 set -euo pipefail
+# shellcheck source=../../scripts/fetch.sh
+. "$(dirname "$0")/../../scripts/fetch.sh"
 
 jsign_version=7.6
 jsign_sha256=6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5
@@ -33,10 +35,10 @@ if [ "${1:-}" = fetch ] || [ "${1:-}" = login ]; then
     else
         mkdir -p "${jar%/*}"
         # Central answers runners with HTTP 429 at times.
-        if ! curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$jar" \
+        if ! fetch "$jar" \
             "https://repo1.maven.org/maven2/net/jsign/jsign/$jsign_version/jsign-$jsign_version.jar"; then
             echo "::warning::Maven Central failed; fetching jsign $jsign_version from its GitHub release"
-            curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$jar" \
+            fetch "$jar" \
                 "https://github.com/ebourg/jsign/releases/download/$jsign_version/jsign-$jsign_version.jar"
         fi
     fi

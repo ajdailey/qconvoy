@@ -5,9 +5,11 @@
 set -euo pipefail
 # shellcheck source=tools.env
 . "$(dirname "$0")/tools.env"
+# shellcheck source=fetch.sh
+. "$(dirname "$0")/fetch.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$tmp/manifest.toml" \
+fetch "$tmp/manifest.toml" \
     "https://static.rust-lang.org/dist/${FUZZ_NIGHTLY#nightly-}/channel-rust-nightly.toml"
 echo "${FUZZ_NIGHTLY_MANIFEST_SHA256}  $tmp/manifest.toml" | sha256sum -c --quiet -
 rustup toolchain install "$FUZZ_NIGHTLY" --profile minimal --no-self-update

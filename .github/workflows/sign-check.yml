@@ -40,7 +40,7 @@ jobs:
           path: out
       - name: Fetch jsign
         run: |
-          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o jsign.jar "https://repo1.maven.org/maven2/net/jsign/jsign/${JSIGN_VERSION}/jsign-${JSIGN_VERSION}.jar"
+          curl -sSfL --retry 8 --retry-all-errors --retry-max-time 600 -o jsign.jar "https://repo1.maven.org/maven2/net/jsign/jsign/${JSIGN_VERSION}/jsign-${JSIGN_VERSION}.jar"
           echo "${JSIGN_SHA256}  jsign.jar" | sha256sum -c -
       - name: Azure token
         env:

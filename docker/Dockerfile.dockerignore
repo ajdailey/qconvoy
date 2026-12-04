@@ -2,6 +2,7 @@
 *
 !rust-toolchain.toml
 !scripts/tools.env
+!scripts/fetch.sh
 !scripts/install-tools.sh
 !scripts/install-llvm-cov.sh
 !scripts/install-nightly.sh

@@ -93,6 +93,10 @@ pub trait Host: Sync {
     /// The service's file locations.
     fn paths(&self) -> io::Result<Paths>;
 
+    /// Where `path`, one of [`Paths`], is in this process's file system:
+    /// under the test root on Linux, `path` itself elsewhere.
+    fn local(&self, path: &Path) -> PathBuf;
+
     /// True when the process can install a service: root on Linux, an
     /// elevated administrator on Windows.
     fn elevated(&self) -> io::Result<bool>;

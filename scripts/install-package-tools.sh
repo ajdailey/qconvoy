@@ -18,20 +18,21 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 
-fetch() {
-    curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$1" "$2"
-}
+# shellcheck source=fetch.sh
+. "$scripts/fetch.sh"
 
 central=https://repo1.maven.org/maven2
+# Second source for the jars when Central answers HTTP 429.
+mirror=https://maven-central.storage-download.googleapis.com/maven2
 rcodesign=apple-codesign-${RCODESIGN_VERSION}-x86_64-unknown-linux-musl
 fetch nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
-fetch nsis.deb "$NSIS_URL/$NSIS_DEB"
-fetch nsis-common.deb "$NSIS_URL/$NSIS_COMMON_DEB"
+fetch nsis.deb "$NSIS_URL/$NSIS_DEB" "$NSIS_MIRROR/$NSIS_DEB"
+fetch nsis-common.deb "$NSIS_URL/$NSIS_COMMON_DEB" "$NSIS_MIRROR/$NSIS_COMMON_DEB"
 fetch rcodesign.tar.gz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F${RCODESIGN_VERSION}/${rcodesign}.tar.gz"
 fetch jdk.tar.gz "$JDK_URL"
-fetch jsvg.jar "$central/com/github/weisj/jsvg/${JSVG_VERSION}/jsvg-${JSVG_VERSION}.jar"
-fetch commonmark.jar "$central/org/commonmark/commonmark/${COMMONMARK_VERSION}/commonmark-${COMMONMARK_VERSION}.jar"
-fetch commonmark-tables.jar "$central/org/commonmark/commonmark-ext-gfm-tables/${COMMONMARK_VERSION}/commonmark-ext-gfm-tables-${COMMONMARK_VERSION}.jar"
+fetch jsvg.jar "$central/com/github/weisj/jsvg/${JSVG_VERSION}/jsvg-${JSVG_VERSION}.jar" "$mirror/com/github/weisj/jsvg/${JSVG_VERSION}/jsvg-${JSVG_VERSION}.jar"
+fetch commonmark.jar "$central/org/commonmark/commonmark/${COMMONMARK_VERSION}/commonmark-${COMMONMARK_VERSION}.jar" "$mirror/org/commonmark/commonmark/${COMMONMARK_VERSION}/commonmark-${COMMONMARK_VERSION}.jar"
+fetch commonmark-tables.jar "$central/org/commonmark/commonmark-ext-gfm-tables/${COMMONMARK_VERSION}/commonmark-ext-gfm-tables-${COMMONMARK_VERSION}.jar" "$mirror/org/commonmark/commonmark-ext-gfm-tables/${COMMONMARK_VERSION}/commonmark-ext-gfm-tables-${COMMONMARK_VERSION}.jar"
 sha256sum -c - <<SUMS
 ${NFPM_SHA256}  nfpm.tar.gz
 ${NSIS_DEB_SHA256}  nsis.deb

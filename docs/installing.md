@@ -66,7 +66,8 @@ sudo qconvoy service install --generate-key --start
 ```
 
 It prints the key's fingerprint; copy `/etc/qconvoy/sender.key` to the
-senders. With `--landing` outside `/var/lib/qconvoy`, files arrive in a
+senders. Over an existing service key it replaces that key and prints a line
+with the old fingerprint: every sender then needs the new `sender.key`. With `--landing` outside `/var/lib/qconvoy`, files arrive in a
 hidden `.qconvoy-staging` folder inside the landing folder; a program that
 reads the landing folder must skip it. Removing the package removes the service and keeps `/etc/qconvoy`
 and `/var/lib/qconvoy`.
@@ -74,7 +75,8 @@ and `/var/lib/qconvoy`.
 On Windows the all-users setup has an optional Receive service component,
 unchecked. Its page takes the port, the landing folder, a new key or a key
 file to import, and Start the service now; the finish page shows the
-fingerprint and where `sender.key` is. For the current user the component
+fingerprint and where `sender.key` is, and the old fingerprint when the
+setup replaced an existing service key. For the current user the component
 is greyed with "Requires an install for all users", because a service
 running a `qconvoy.exe` that the user can replace would run that user's code
 with the service's rights. Silent setup takes `/SERVICE` with `/MACHINE`,

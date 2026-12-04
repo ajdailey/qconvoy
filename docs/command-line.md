@@ -41,8 +41,12 @@ account, prints the key's fingerprint, and with `--generate-key` writes a
 copy of the new key, `sender.key`, for the senders. `--key-file` copies an
 existing key instead. `--start` starts the service, enables it at boot and
 watches it for about 5 s; a service that stops or restarts in that time
-exits 1 with its state and the last error line from its log. The key itself
-is never an argument.
+exits 1 with its state and the last error line from its log, and every line
+of the run then goes to stderr in the order the steps ran. A key that
+differs from the existing service key replaces it, and the run prints a line
+with the old fingerprint and the file senders now need. The key itself is
+never an argument. `qconvoy service install --help`, `service remove --help` and
+`service run --help` print the help for that command.
 
 On Linux a landing folder outside `/var/lib/qconvoy` is opened to the
 service by a drop-in, `/etc/systemd/system/qconvoy-receive.service.d/landing.conf`,

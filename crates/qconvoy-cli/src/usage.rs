@@ -1,6 +1,9 @@
 //! Help text, exit codes and the default port.
 
+use std::path::Path;
 use std::process::ExitCode;
+
+use crate::args::ServiceAction;
 
 /// The port `send --peer` and `receive --listen` use when none is given.
 /// Unassigned in the IANA service-name and port registry and below every
@@ -31,8 +34,24 @@ impl From<Exit> for ExitCode {
     }
 }
 
+/// The `service install` options, shared by [`HELP`] and
+/// [`SERVICE_INSTALL_HELP`].
+macro_rules! install_options {
+    () => {
+        "  --port <n>              port to listen on (default 7655)
+  --landing <dir>         landing directory (default /var/lib/qconvoy/landing,
+                          or C:\\ProgramData\\QConvoy\\landing on Windows)
+  --key-file <file>       copy this key to the service
+  --generate-key          generate a key and export a copy for senders; an
+                          existing service key is replaced
+  --start                 start the service and enable it at boot
+"
+    };
+}
+
 /// `qconvoy --help`.
-pub const HELP: &str = "\
+pub const HELP: &str = concat!(
+    "\
 QConvoy moves files between two hosts with exactly-once delivery.
 
 Usage:
@@ -64,14 +83,12 @@ receive:
   --sessions <n>          concurrent sessions (default 16)
 
 service install (as root, or from an administrator prompt):
-  --port <n>              port to listen on (default 7655)
-  --landing <dir>         landing directory (default /var/lib/qconvoy/landing,
-                          or C:\\ProgramData\\QConvoy\\landing on Windows)
-  --key-file <file>       copy this key to the service
-  --generate-key          generate a key and export a copy for senders
-  --start                 start the service and enable it at boot
+",
+    install_options!(),
+    "\
 service remove stops and removes the service; its settings, key and landing
 directory stay.
+qconvoy service <install|remove|run> --help prints that command's help.
 
 Every command:
   --settings <dir>        settings directory
@@ -103,7 +120,72 @@ Exit codes:
   4  stopped before every file had an outcome, or an outcome is unknown;
      the next send with the same outbox resolves it
   5  the shutdown did not finish within 10 s, or a second stop request arrived
+"
+);
+
+/// `qconvoy service install --help`.
+pub const SERVICE_INSTALL_HELP: &str = concat!(
+    "\
+Installs the receiver as a system service: a systemd unit on Linux, a Windows
+service on Windows. Run it as root, or from an administrator prompt.
+
+Usage:
+  qconvoy service install [options] (--key-file <file> | --generate-key)
+
+Options:
+",
+    install_options!(),
+    "
+Prints the key's fingerprint and, for a generated key, the file to copy to
+the senders. A run that replaces an existing service key prints the old
+fingerprint. With --start, exits 1 with the service's state and last error
+line when the service is not running about 5 s later; every line then goes
+to stderr, in the order the steps ran.
+"
+);
+
+/// `qconvoy service remove --help`.
+pub const SERVICE_REMOVE_HELP: &str = "\
+Stops and removes the receive service with its Windows firewall rule, or the
+systemd unit files and binary copy that service install wrote. The
+configuration, key and landing directory stay. Run it as root, or from an
+administrator prompt. Without a service it prints so and exits 0.
+
+Usage:
+  qconvoy service remove
 ";
+
+/// `qconvoy service run --help`.
+pub const SERVICE_RUN_HELP: &str = "\
+The Windows service process. The service control manager starts it with the
+service's settings directory, and it runs the receiver until a stop request.
+It is not run from a prompt; on Linux the systemd unit runs qconvoy receive.
+
+Usage:
+  qconvoy service run --settings <dir>
+";
+
+/// The help page for `service <action> --help`.
+pub fn service_help(action: ServiceAction) -> &'static str {
+    match action {
+        ServiceAction::Install => SERVICE_INSTALL_HELP,
+        ServiceAction::Remove => SERVICE_REMOVE_HELP,
+        ServiceAction::Run => SERVICE_RUN_HELP,
+    }
+}
+
+/// The line `service install` prints when it replaces the key at
+/// `key_file`: `old` is the replaced key's fingerprint, or why it did not
+/// read as a key; `senders` holds the key senders need now.
+pub fn replaced_key(key_file: &Path, old: Result<&str, &str>, senders: &Path) -> String {
+    let (key_file, senders) = (key_file.display(), senders.display());
+    match old {
+        Ok(fp) => format!(
+            "replaced the key in {key_file}, fingerprint {fp}; senders need the new key in {senders}"
+        ),
+        Err(e) => format!("replaced an unusable key ({e}); senders need the new key in {senders}"),
+    }
+}
 
 #[cfg(test)]
 mod tests {

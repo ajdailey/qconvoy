@@ -34,6 +34,8 @@ struct Fake {
     started: Mutex<bool>,
     sampled: Mutex<usize>,
     removed: Mutex<bool>,
+    /// Where `local` puts the files of `paths`; `/svc` when `None`.
+    root: Option<PathBuf>,
 }
 
 /// No wait between samples.
@@ -60,6 +62,13 @@ impl Host for Fake {
             default_landing: base.join("landing"),
             log_file: self.log.clone().unwrap_or_else(|| base.join("qconvoy.log")),
         })
+    }
+
+    fn local(&self, path: &Path) -> PathBuf {
+        match (&self.root, path.strip_prefix("/svc")) {
+            (Some(root), Ok(rel)) => root.join(rel),
+            _ => path.to_path_buf(),
+        }
     }
 
     fn elevated(&self) -> io::Result<bool> {
@@ -336,5 +345,122 @@ fn remove_is_a_no_op_without_a_service_and_needs_elevation_with_one() {
     assert_eq!(
         command(&remove, None, exe(), &host, FAST).unwrap(),
         vec!["removed".to_string()]
+    );
+}
+
+#[test]
+fn installing_the_same_key_again_prints_no_replacement_and_a_bad_old_key_is_named() {
+    let dir = TempDir::new("svc-same");
+    let file = dir.path().join("mock.key");
+    let psk = Psk::from_bytes([9; 32]);
+    keyfile::write_key_file(&file, &psk).unwrap();
+    let host = Fake {
+        elevated: true,
+        root: Some(dir.path().to_path_buf()),
+        ..Fake::default()
+    };
+    std::fs::copy(&file, dir.path().join("receive.key")).unwrap();
+    let lines = command(&args(false, false), Some(&file), exe(), &host, FAST).unwrap();
+    assert!(
+        !lines.iter().any(|l| l.starts_with("replaced")),
+        "{lines:?}"
+    );
+    std::fs::write(dir.path().join("receive.key"), "not a key\n").unwrap();
+    let lines = command(&args(true, false), None, exe(), &host, FAST).unwrap();
+    let export = Path::new("/svc").join("sender.key");
+    assert_eq!(
+        lines.last(),
+        Some(&format!(
+            "replaced an unusable key (key file {}: {}); senders need the new key in {}",
+            dir.path().join("receive.key").display(),
+            Psk::parse("not a key").unwrap_err(),
+            export.display()
+        ))
+    );
+}
+
+#[test]
+fn a_failure_writes_every_line_to_stderr_in_step_order() {
+    let lines = vec![
+        "firewall rule".to_string(),
+        "key fingerprint mock".to_string(),
+    ];
+    assert_eq!(
+        report(Err(Failure(
+            Exit::Failed,
+            "not running".into(),
+            lines.clone()
+        ))),
+        Report {
+            exit: Exit::Failed,
+            stdout: String::new(),
+            stderr: "firewall rule\nkey fingerprint mock\nqconvoy: not running\n".into(),
+        }
+    );
+    assert_eq!(
+        report(Ok(lines)),
+        Report {
+            exit: Exit::Ok,
+            stdout: "firewall rule\nkey fingerprint mock\n".into(),
+            stderr: String::new(),
+        }
+    );
+}
+
+/// Accepts every command and ownership change; runs as root.
+#[cfg(target_os = "linux")]
+struct RootOps;
+
+#[cfg(target_os = "linux")]
+impl qconvoy_sys::service::Ops for RootOps {
+    fn run(&self, _program: &str, _args: &[&str]) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn output(&self, _program: &str, _args: &[&str]) -> io::Result<String> {
+        Ok(String::new())
+    }
+
+    fn chown(&self, _path: &Path, _owner: qconvoy_sys::service::Owner) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn euid(&self) -> u32 {
+        0
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_second_generated_key_names_the_replaced_fingerprint() {
+    let dir = TempDir::new("svc-twice");
+    let exe = dir.path().join("mock-qconvoy");
+    std::fs::write(&exe, b"mock binary").unwrap();
+    let host = qconvoy_sys::service::Linux::new(dir.path().join("root"), Box::new(RootOps));
+    let remove = ServiceArgs {
+        action: Some(ServiceAction::Remove),
+        ..ServiceArgs::default()
+    };
+    let fingerprint = |lines: &[String]| {
+        lines
+            .iter()
+            .find_map(|l| l.strip_prefix("key fingerprint "))
+            .unwrap()
+            .to_string()
+    };
+    let first = command(&args(true, false), None, &exe, &host, FAST).unwrap();
+    assert!(
+        !first.iter().any(|l| l.starts_with("replaced")),
+        "{first:?}"
+    );
+    command(&remove, None, &exe, &host, FAST).unwrap();
+    let second = command(&args(true, false), None, &exe, &host, FAST).unwrap();
+    let (old, new) = (fingerprint(&first), fingerprint(&second));
+    assert_ne!(old, new);
+    assert_eq!(
+        second.last(),
+        Some(&format!(
+            "replaced the key in /etc/qconvoy/receive.key, fingerprint {old}; senders need the new key in /etc/qconvoy/sender.key"
+        ))
     );
 }

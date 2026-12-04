@@ -39,6 +39,29 @@ fn help_lists_the_exit_codes_and_misuse_exits_with_2() {
     }
 }
 
+#[test]
+fn each_service_command_prints_its_own_help() {
+    let _watchdog = watchdog("each_service_command_prints_its_own_help");
+    for (action, first) in [
+        ("install", "Installs the receiver as a system service"),
+        ("remove", "Stops and removes the receive service"),
+        ("run", "The Windows service process"),
+    ] {
+        let out = bare()
+            .args(["service", action, "--help"])
+            .output()
+            .expect("run qconvoy");
+        assert!(out.status.success(), "{action}: {out:?}");
+        let text = String::from_utf8(out.stdout).expect("utf-8");
+        assert!(text.starts_with(first), "{action}: {text}");
+        assert!(
+            text.contains(&format!("  qconvoy service {action}")),
+            "{action}: {text}"
+        );
+        assert!(!text.contains("Exit codes:"), "{action}: {text}");
+    }
+}
+
 // Never `service install` here: a test run as root or an elevated
 // administrator would install a real service.
 #[test]

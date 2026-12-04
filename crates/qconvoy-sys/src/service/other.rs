@@ -13,6 +13,10 @@ impl Host for Other {
         Err(unsupported())
     }
 
+    fn local(&self, path: &Path) -> PathBuf {
+        path.to_path_buf()
+    }
+
     fn elevated(&self) -> io::Result<bool> {
         Err(unsupported())
     }

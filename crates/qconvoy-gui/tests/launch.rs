@@ -62,6 +62,16 @@ fn front_pid() -> Option<u32> {
     text.rsplit('=').next()?.trim().parse().ok()
 }
 
+/// The command `ps` shows for `pid`, to name a frontmost application that
+/// is not the one launched.
+fn command_name(pid: u32) -> String {
+    Command::new("ps")
+        .args(["-o", "comm=", "-p", &pid.to_string()])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
 fn takes_the_focus(exe: &str, tag: &str) -> Option<u32> {
     let dir = TempDir::new(tag);
     let child = Command::new(exe)
@@ -81,7 +91,8 @@ fn takes_the_focus(exe: &str, tag: &str) -> Option<u32> {
         std::thread::sleep(Duration::from_millis(100));
     }
     drop(running);
-    println!("launch: {tag} pid {pid}, frontmost {front:?}");
+    let name = front.map(command_name).unwrap_or_default();
+    println!("launch: {tag} pid {pid}, frontmost {front:?} {name}");
     front.filter(|f| *f == pid)
 }
 

@@ -23,6 +23,8 @@ pub enum Command {
     Keygen(PathBuf),
     Fingerprint,
     Service(ServiceArgs),
+    /// `service <action> --help`.
+    ServiceHelp(ServiceAction),
 }
 
 /// Options every subcommand takes.
@@ -123,6 +125,18 @@ where
         };
         let path = |v: OsString| cwd.join(v);
         match (flag.as_str(), &mut cli.command) {
+            (
+                "-h" | "--help",
+                Command::Service(ServiceArgs {
+                    action: Some(action),
+                    ..
+                }),
+            ) => {
+                return Ok(Cli {
+                    command: Command::ServiceHelp(*action),
+                    ..Cli::default()
+                });
+            }
             ("-h" | "--help", _) => return Ok(Cli::default()),
             ("-V" | "--version", _) => {
                 return Ok(Cli {
@@ -347,6 +361,25 @@ mod tests {
     fn help_and_version_win() {
         assert_eq!(run(&[]).unwrap().command, Command::Help);
         assert_eq!(run(&["send", "--help"]).unwrap().command, Command::Help);
+        assert_eq!(run(&["service", "--help"]).unwrap().command, Command::Help);
+        for (args, action) in [
+            (
+                &["service", "install", "--help"][..],
+                ServiceAction::Install,
+            ),
+            (
+                &["service", "install", "--port", "0", "-h"],
+                ServiceAction::Install,
+            ),
+            (&["service", "remove", "--help"], ServiceAction::Remove),
+            (&["service", "run", "--help"], ServiceAction::Run),
+        ] {
+            assert_eq!(
+                run(args).unwrap().command,
+                Command::ServiceHelp(action),
+                "{args:?}"
+            );
+        }
         assert_eq!(run(&["-V"]).unwrap().command, Command::Version);
         assert_eq!(
             run(&["keygen", "k"]).unwrap().command,

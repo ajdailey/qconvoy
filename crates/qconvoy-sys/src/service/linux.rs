@@ -365,6 +365,10 @@ impl Host for Linux {
         })
     }
 
+    fn local(&self, path: &Path) -> PathBuf {
+        self.at(path)
+    }
+
     fn elevated(&self) -> io::Result<bool> {
         Ok(self.ops.euid() == 0)
     }

@@ -11,14 +11,41 @@ use qconvoy_proto::key::Psk;
 use qconvoy_sys::service::{Host, Spec};
 
 use crate::args::{ServiceAction, ServiceArgs};
-use crate::usage::{DEFAULT_PORT, Exit};
+use crate::usage::{self, DEFAULT_PORT, Exit};
 
 mod watch;
 
 /// Why a `service` command stopped: the exit code, the message, and the
-/// lines for stdout from the steps that completed.
+/// lines from the steps that completed.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Failure(pub Exit, pub String, pub Vec<String>);
+
+/// What a `service` command writes to the standard streams.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Report {
+    pub exit: Exit,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// The lines on stdout after a success. After a failure every line goes to
+/// stderr, the completed steps first: two streams merged by a reader such as
+/// PowerShell's `2>&1` lose their relative order.
+pub fn report(result: Result<Vec<String>, Failure>) -> Report {
+    let text = |lines: &[String]| lines.iter().map(|l| format!("{l}\n")).collect::<String>();
+    match result {
+        Ok(lines) => Report {
+            exit: Exit::Ok,
+            stdout: text(&lines),
+            stderr: String::new(),
+        },
+        Err(Failure(exit, message, lines)) => Report {
+            exit,
+            stdout: String::new(),
+            stderr: format!("{}qconvoy: {message}\n", text(&lines)),
+        },
+    }
+}
 
 fn failed(what: &str, e: impl std::fmt::Display) -> Failure {
     Failure(Exit::Failed, format!("{what}: {e}"), Vec::new())
@@ -89,6 +116,8 @@ fn install(
             Vec::new(),
         ));
     }
+    // Read before `host.install` replaces it.
+    let old = old_fingerprint(&host.local(&paths.key_file));
     let (psk, warnings) = match key_file {
         Some(path) => {
             keyfile::read_key_file(path).map_err(|e| Failure(Exit::Key, e.0, Vec::new()))?
@@ -141,11 +170,20 @@ fn install(
         "installed the receive service on port {port}, landing in {}",
         landing.display()
     ));
-    lines.push(format!("key fingerprint {}", psk.fingerprint()));
+    let fingerprint = psk.fingerprint().to_string();
+    lines.push(format!("key fingerprint {fingerprint}"));
     if generated {
         lines.push(format!(
             "the key for senders is in {}",
             paths.export_file.display()
+        ));
+    }
+    if let Some(old) = old.filter(|old| old.as_deref() != Ok(fingerprint.as_str())) {
+        let senders = key_file.unwrap_or(&paths.export_file);
+        lines.push(usage::replaced_key(
+            &paths.key_file,
+            old.as_deref().map_err(String::as_str),
+            senders,
         ));
     }
     if args.start {
@@ -166,6 +204,21 @@ fn install(
         lines.push("started the receive service".into());
     }
     Ok(lines)
+}
+
+/// The fingerprint of the key at `path`; `None` when no file is there, the
+/// error text when one is there but does not read as a key.
+fn old_fingerprint(path: &Path) -> Option<Result<String, String>> {
+    if let Err(e) = path.symlink_metadata()
+        && e.kind() == std::io::ErrorKind::NotFound
+    {
+        return None;
+    }
+    Some(
+        keyfile::read_key_file(path)
+            .map(|(psk, _)| psk.fingerprint().to_string())
+            .map_err(|e| e.0),
+    )
 }
 
 fn remove(exe: &Path, host: &dyn Host) -> Result<Vec<String>, Failure> {

@@ -229,6 +229,10 @@ impl Host for Windows {
         })
     }
 
+    fn local(&self, path: &Path) -> PathBuf {
+        path.to_path_buf()
+    }
+
     fn elevated(&self) -> io::Result<bool> {
         let mut token: HANDLE = ptr::null_mut();
         // SAFETY: the pseudo handle needs no closing; `token` is closed below.

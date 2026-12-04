@@ -21,9 +21,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 
-fetch() {
-    curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$1" "$2"
-}
+# shellcheck source=fetch.sh
+. "$scripts/fetch.sh"
 
 xwin=xwin-${XWIN_VERSION}-x86_64-unknown-linux-musl
 fetch zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"

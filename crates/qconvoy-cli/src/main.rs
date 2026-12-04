@@ -65,6 +65,10 @@ fn main() -> ExitCode {
             output::out(HELP.as_bytes());
             Exit::Ok.into()
         }
+        Command::ServiceHelp(action) => {
+            output::out(usage::service_help(*action).as_bytes());
+            Exit::Ok.into()
+        }
         Command::Version => {
             // The packages' version, set by scripts/build.sh; the crate version otherwise.
             let version = option_env!("QCONVOY_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
@@ -85,21 +89,11 @@ fn main() -> ExitCode {
 fn service_command(args: &ServiceArgs, common: &Common) -> ExitCode {
     let exe = std::env::current_exe().unwrap_or_default();
     let host = qconvoy_sys::service::host();
-    match service::command(args, common.key_file.as_deref(), &exe, host, service::WATCH) {
-        Ok(lines) => {
-            for line in lines {
-                output::out_line(&line);
-            }
-            Exit::Ok.into()
-        }
-        Err(service::Failure(exit, text, lines)) => {
-            for line in lines {
-                output::out_line(&line);
-            }
-            output::err_line(&format!("qconvoy: {text}"));
-            exit.into()
-        }
-    }
+    let result = service::command(args, common.key_file.as_deref(), &exe, host, service::WATCH);
+    let report = service::report(result);
+    output::out(report.stdout.as_bytes());
+    output::err(report.stderr.as_bytes());
+    report.exit.into()
 }
 
 /// `service run`: the receiver under the Windows service control manager,

@@ -21,7 +21,7 @@ embeds `packaging/icons/qconvoy.ico` in `qconvoy.exe`.
 | `service` | `service install` and `remove` through `qconvoy_sys::service::Host`: elevation, the key, `qconvoy.toml`, the lines printed |
 | `logger` | The `log` backend: stderr and the log file, through `qconvoy_core::logfile` |
 | `output` | Every write to stdout and stderr; clippy `disallowed_methods` keeps `std::io::stdout` and `std::io::stderr` out of other modules |
-| `usage` | Help text, exit codes, the default port |
+| `usage` | Help text and the `service` command pages, the key replacement line, exit codes, the default port |
 
 ## Option precedence
 
@@ -54,9 +54,14 @@ staging directory `Host::staging` returns, the key file and the log file into
 not running, or running another process than the first, exits 1 with the
 state and a reason line. The reason is the last ERROR line the receiver
 wrote to the log file since the start, else from `Host::manager_log` the
-last ERROR line, the first line naming a failure, or the last line. The
-lines printed before the failure still go to stdout. The tests in
-`src/service/tests.rs` run it against a recording `Host` on every platform.
+last ERROR line, the first line naming a failure, or the last line.
+`service::report` writes a failed command's lines to stderr ahead of the
+failure, not to stdout: PowerShell's `2>&1` merges two streams out of order.
+`install` reads the fingerprint of the key at `Host::local(key_file)` before
+`Host::install` replaces it, and prints a line naming it when it differs from
+the new key. The tests in `src/service/tests.rs` run it against a recording
+`Host` on every platform, and on Linux against `Linux` under a temporary
+root.
 
 ## Core dumps
 

@@ -18,9 +18,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 
-fetch() {
-    curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$1" "$2"
-}
+# shellcheck source=fetch.sh
+. "$scripts/fetch.sh"
 
 deny="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
 about="cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl"

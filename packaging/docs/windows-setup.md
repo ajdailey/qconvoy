@@ -70,7 +70,7 @@ then a per-user one, then all users (the current user for `/S`).
   file, and Start the service now (checked). The section runs `"<folder>\qconvoy.exe"
   service install --port <n> --landing "<folder>" --generate-key|--key-file
   "<file>" [--start]` after the files, and the finish page shows its
-  output, with the fingerprint and where `sender.key` is, in a read-only box
+  output, with the fingerprint, where `sender.key` is and any replaced key's fingerprint, in a read-only box
   with a scroll bar between a one-line finish text and the check boxes. A
   failure shows the output in a message box, or the exit code when there is
   none; when the service is registered after a failure, the box names it

@@ -8,6 +8,8 @@
 # clones the tap anonymously and prints the diff instead. HOMEBREW_TAP_URL replaces the tap's
 # clone URL (a local test).
 set -euo pipefail
+# shellcheck source=../../scripts/fetch.sh
+. "$(dirname "$0")/../../scripts/fetch.sh"
 
 # Per app.
 app=qconvoy
@@ -53,7 +55,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 if [ -z "$sums" ]; then
     sums="$work/SHA256SUMS"
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$sums" \
+    fetch "$sums" \
         "https://github.com/$repo/releases/download/$tag/SHA256SUMS"
 fi
 

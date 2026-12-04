@@ -6,9 +6,10 @@ run repeats one named test or the multi-GB test
 ([building.md](building.md#repeating-a-test)). A newer run of the
 same event on the same ref cancels the running one. Actions are pinned by commit SHA,
 and every checkout sets `persist-credentials: false`. Every pinned tool is
-downloaded with `curl --retry 5 --retry-all-errors --retry-delay 10` and
-checked against a pinned SHA-256, from `scripts/tools.env` unless the workflow
-pins it.
+downloaded through `scripts/fetch.sh`, which retries a transient error or HTTP
+429 with a doubling wait or the `Retry-After` time and then tries a second
+source where one is given (the NSIS packages and the jars), and checked
+against a pinned SHA-256, from `scripts/tools.env` unless the workflow pins it.
 
 ```text
 gate --------------------------------+
