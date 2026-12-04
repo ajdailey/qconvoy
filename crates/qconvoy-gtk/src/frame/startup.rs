@@ -145,7 +145,7 @@ pub fn run<F: Fields, W: MainWindow>(
     {
         warn!("{e}");
     }
-    info!("{name} {} starting", env!("CARGO_PKG_VERSION"));
+    info!("{name} {} starting", qconvoy_app::about::build_version());
     let gtk_app = gtk4::Application::builder()
         .application_id(app_id)
         .flags(gio::ApplicationFlags::NON_UNIQUE)

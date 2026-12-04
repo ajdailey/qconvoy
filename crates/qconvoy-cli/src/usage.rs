@@ -42,6 +42,8 @@ Usage:
   qconvoy receive [options] --landing <dir>
   qconvoy keygen <key-file>
   qconvoy fingerprint [--key-file <file>]
+  qconvoy service install [options] (--key-file <file> | --generate-key)
+  qconvoy service remove
   qconvoy --help | --version
 
 send:
@@ -60,6 +62,16 @@ receive:
                           (default <landing>.staging)
   --max-file-size <bytes> largest file accepted, 0 for no limit (default 0)
   --sessions <n>          concurrent sessions (default 16)
+
+service install (as root, or from an administrator prompt):
+  --port <n>              port to listen on (default 7655)
+  --landing <dir>         landing directory (default /var/lib/qconvoy/landing,
+                          or C:\\ProgramData\\QConvoy\\landing on Windows)
+  --key-file <file>       copy this key to the service
+  --generate-key          generate a key and export a copy for senders
+  --start                 start the service and enable it at boot
+service remove stops and removes the service; its settings, key and landing
+directory stay.
 
 Every command:
   --settings <dir>        settings directory

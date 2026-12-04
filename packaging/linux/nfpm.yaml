@@ -78,3 +78,12 @@ contents:
   - src: "@ART@/hicolor"
     dst: /usr/share/icons/hicolor
     type: tree
+  # The receive service, disabled until `qconvoy service install`.
+  - src: "@SYSTEMD@/qconvoy-receive.service"
+    dst: /usr/lib/systemd/system/qconvoy-receive.service
+  - src: "@SYSTEMD@/qconvoy.sysusers"
+    dst: /usr/lib/sysusers.d/qconvoy.conf
+  - src: "@SYSTEMD@/qconvoy.tmpfiles"
+    dst: /usr/lib/tmpfiles.d/qconvoy.conf
+scripts:
+  preremove: "@SRC@/prerm.sh"

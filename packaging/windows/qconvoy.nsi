@@ -32,6 +32,16 @@
 ; portable mode, so a per-machine or per-user install refuses a folder holding
 ; either; only /PORTABLE writes portable.txt, and keeps an existing one.
 ;
+;
+; /SERVICE (all users only) selects the Receive service component: setup runs
+; "qconvoy service install" with /PORT=<n> (default 7655), /LANDING=<folder>
+; and /KEYFILE=<file> (none means a generated key), then starts the service.
+; A silent /SERVICE for the current user or portable exits 2 with a message;
+; a failed service install exits 6 the same way after the files are in place.
+; A service already registered keeps its settings, and is stopped while the
+; files change and started again. Every uninstaller runs "qconvoy service
+; remove" first.
+;
 ; A regular install adds its folder to the Path of its scope (HKCU\Environment
 ; for the current user, the system Path for all users) and the uninstaller
 ; removes that entry; path.ps1 edits the value, since an NSIS string holds at
@@ -54,6 +64,7 @@ SetCompressor /SOLID lzma
 !include LogicLib.nsh
 !include FileFunc.nsh
 !include nsDialogs.nsh
+!include Sections.nsh
 !include "${FILES}"
 !include "${ART}/art.nsh"
 
@@ -66,10 +77,17 @@ SetCompressor /SOLID lzma
 !define RECEIVE_LINK "QConvoy Receive.lnk"
 ; The exit code of a silent all-users install refused outside $PROGRAMFILES64.
 !define OUTSIDE_PROGRAM_FILES_EXIT 2
+; The exit code of a silent setup whose service install failed.
+!define SERVICE_EXIT 6
+!define SERVICE_NAME "QConvoyReceive"
+!define SERVICE_KEY "SYSTEM\CurrentControlSet\Services\QConvoyReceive"
 
 Name "QConvoy"
 OutFile "${OUTFILE}"
 BrandingText "QConvoy ${VERSION}"
+; The English defaults end the captions with a space.
+Caption "QConvoy Setup"
+UninstallCaption "QConvoy Uninstall"
 InstallDir ""
 ShowInstDetails show
 ShowUninstDetails show
@@ -123,6 +141,21 @@ Var WingetSwitch ; 1 when /WINGET was given
 Var Elevated ; 1 in the elevated instance the type page started
 Var UninstKey ; UNINSTKEY or USER_UNINSTKEY, for $Mode or the uninstaller's scope
 Var OutsidePF ; 1 when CheckDir refused an all-users folder outside $PROGRAMFILES64
+Var SvcSwitch ; 1 when /SERVICE was given
+Var SvcPort
+Var SvcLanding
+Var SvcKeyFile ; "" for a generated key
+Var SvcStart ; 1 to start the service at the end of setup
+Var SvcExists ; 1 when the service was registered before setup ran
+Var SvcWasRunning ; 1 when setup stopped the service
+Var SvcDesc ; the component's description for $Mode
+Var SvcOutput ; what "qconvoy service install" printed, for the finish page
+Var SvcPortField
+Var SvcLandingField
+Var SvcGenerate
+Var SvcImport
+Var SvcKeyField
+Var SvcStartBox
 
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenElevated
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW WelcomeShow
@@ -135,6 +168,10 @@ Page custom ScopePage ScopePageLeave
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW DirectoryShow
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
 !insertmacro MUI_PAGE_DIRECTORY
+!define MUI_PAGE_CUSTOMFUNCTION_PRE ComponentsPre
+!define MUI_COMPONENTSPAGE_SMALLDESC
+!insertmacro MUI_PAGE_COMPONENTS
+Page custom ServicePage ServicePageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShow
 !insertmacro MUI_PAGE_FINISH
@@ -176,6 +213,8 @@ FunctionEnd
 !macroend
 !insertmacro WRITE_STDERR ""
 !insertmacro WRITE_STDERR "un."
+
+!include "run.nsh"
 
 ; Pushes 1 when a process has loaded qconvoy.exe, qconvoy-send.exe or
 ; qconvoy-receive.exe from the folder on the stack, else 0. Windows refuses
@@ -422,32 +461,12 @@ Function ${UN}EditPath
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_ACTION", w "$0")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_SCOPE", w "$1")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_SCRIPT", w "$PLUGINSDIR\path.ps1")'
-  ; Invoke-Expression runs the text whatever the execution policy. On arm64
-  ; the native PowerShell started through nsExec from this x64 process exits
-  ; 0xC0000017 before running anything (measured on windows-11-arm), so a
-  ; start that ends with neither 0 nor 1 (the script's own failure) tries the
-  ; x86 PowerShell in SysWOW64, then the native one through ExecWait.
-  StrCpy $4 '-NoProfile -NonInteractive -Command "Invoke-Expression ([IO.File]::ReadAllText($$env:QCONVOY_PATH_SCRIPT))"'
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" $4'
+  ; Invoke-Expression runs the text whatever the execution policy.
+  Push '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Invoke-Expression ([IO.File]::ReadAllText($$env:QCONVOY_PATH_SCRIPT))"'
+  Call ${UN}RunHidden
   Pop $2
   Pop $3
-  StrCpy $5 "native PowerShell exit $2: $3"
-  ${If} $2 != 0
-  ${AndIf} $2 != 1
-    nsExec::ExecToStack '"$WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" $4'
-    Pop $2
-    Pop $3
-    StrCpy $5 "$5; x86 PowerShell exit $2: $3"
-  ${EndIf}
-  ${If} $2 != 0
-  ${AndIf} $2 != 1
-    ClearErrors
-    ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden $4' $2
-    ${If} ${Errors}
-      StrCpy $2 error
-    ${EndIf}
-    StrCpy $5 "$5; native PowerShell through ExecWait exit $2"
-  ${EndIf}
+  StrCpy $5 "PowerShell exit $2: $3"
   ${If} $2 != 0
     DetailPrint "Could not $0 $INSTDIR in the $1 Path ($5)"
     ${If} ${Silent}
@@ -678,6 +697,8 @@ Function .onInit
   !insertmacro SWITCH $DesktopSwitch "/DESKTOP"
   !insertmacro SWITCH $WingetSwitch "/WINGET"
   !insertmacro SWITCH $Elevated "/ELEVATED"
+  !insertmacro SWITCH $SvcSwitch "/SERVICE"
+  Call ServiceOptions
   ${If} $Mode != machine
   ${OrIf} $IsAdmin != 1
   ${OrIf} ${Silent}
@@ -723,12 +744,32 @@ Function .onInit
     Quit
   ${EndIf}
 
+  ${If} $SvcSwitch == 1
+  ${AndIf} $Mode != machine
+  ${AndIf} ${Silent}
+    Push "QConvoy setup: /SERVICE needs an install for all users (/MACHINE)."
+    Call WriteStderr
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+
   Call ApplyModeDir
+  Call ApplyServiceSwitch
   ${If} ${Silent}
     Call CheckDir
     Call QuitWhenRefused
+    ${If} $SvcSwitch == 1
+      Call CheckServiceOptions
+      ${If} $R9 != ""
+        Push "QConvoy setup: $R9"
+        Call WriteStderr
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
 FunctionEnd
+
 
 ; After CheckDir in silent setup: when $R9 holds a refusal, writes it to
 ; standard error and exits 2, or ${OUTSIDE_PROGRAM_FILES_EXIT} for a
@@ -835,13 +876,18 @@ Function DirectoryLeave
   ${EndIf}
 FunctionEnd
 
-; A portable copy gets no desktop shortcuts.
+; A portable copy gets no desktop shortcuts; a service install's output
+; follows the finish text.
 Function FinishShow
   Push $mui.FinishPage.Image
   Call SetWelcomeArt
   Pop $mui.FinishPage.Image.Bitmap
   ${If} $Mode == portable
     ShowWindow $mui.FinishPage.ShowReadme ${SW_HIDE}
+  ${EndIf}
+  ; The fingerprint and where the key for senders is.
+  ${If} $SvcOutput != ""
+    SendMessage $mui.FinishPage.Text ${WM_SETTEXT} 0 "STR:QConvoy has been installed on your computer.$\r$\n$\r$\n$SvcOutput"
   ${EndIf}
 FunctionEnd
 
@@ -868,6 +914,12 @@ Function Elevate
   ${EndIf}
   ${If} $WingetSwitch == 1
     StrCpy $0 "$0 /WINGET"
+  ${EndIf}
+  ${If} $SvcSwitch == 1
+    StrCpy $0 '$0 /SERVICE /PORT=$SvcPort /LANDING="$SvcLanding"'
+    ${If} $SvcKeyFile != ""
+      StrCpy $0 '$0 /KEYFILE="$SvcKeyFile"'
+    ${EndIf}
   ${EndIf}
   ${If} $DirGiven == 1
     StrCpy $0 "$0 /D=$INSTDIR"
@@ -916,6 +968,11 @@ Section "-QConvoy"
   ${If} $0 == $INSTDIR
   ${OrIfNot} ${FileExists} "$0\uninstall.exe"
     StrCpy $0 ""
+  ${EndIf}
+  StrCpy $SvcWasRunning 0
+  ${If} $Mode == machine
+  ${AndIf} $SvcExists == 1
+    Call StopService
   ${EndIf}
   Push $INSTDIR
   Call CloseRunning
@@ -981,7 +1038,16 @@ Section "-QConvoy"
   StrCpy $0 add
   Call EditPath
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ${If} $SvcWasRunning == 1
+    Push '"$SYSDIR\sc.exe" start ${SERVICE_NAME}'
+    Call RunHidden
+    Pop $1
+    Pop $2
+    DetailPrint "Started the receive service again (sc.exe exit $1)"
+  ${EndIf}
 SectionEnd
+
+!include "service.nsh"
 
 ; An all-users install's uninstaller starts itself elevated from the folder
 ; when it runs unelevated; a silent one exits 5 instead.
@@ -1091,7 +1157,9 @@ FunctionEnd
 ; file held after the checks is left to the next restart. Settings live
 ; outside $INSTDIR and stay. Run in place (_?=), the uninstaller leaves
 ; uninstall.exe and the folder to its caller.
+
 Section "Uninstall"
+  Call un.RemoveService
   Push $INSTDIR
   Call un.CloseRunning
   Push $INSTDIR

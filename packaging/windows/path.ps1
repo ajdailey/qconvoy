@@ -5,7 +5,8 @@
 #   QCONVOY_PATH_SCOPE   user (HKCU\Environment) or machine (the system Path)
 # The value is read and written through the registry API as stored: its type
 # (REG_EXPAND_SZ or REG_SZ) is kept, %variables% stay unexpanded, and no length
-# limit applies. Add appends the folder unless an entry already names it;
+# limit applies. Add appends the folder unless an entry already names it,
+# keeping a trailing ";" last so remove restores the value byte for byte;
 # remove drops only the entries that name it; every other entry, empty ones
 # included, stays as it was. Entries compare case-insensitively, ignoring a
 # trailing backslash.
@@ -28,7 +29,7 @@ try {
     if ($env:QCONVOY_PATH_ACTION -eq 'add') {
         if ($keep.Count -ne $parts.Count) { return }
         if ($old -eq '') { $new = $dir }
-        elseif ($old.EndsWith(';')) { $new = $old + $dir }
+        elseif ($old.EndsWith(';')) { $new = $old + $dir + ';' }
         else { $new = $old + ';' + $dir }
     } elseif ($env:QCONVOY_PATH_ACTION -eq 'remove') {
         if ($keep.Count -eq $parts.Count) { return }

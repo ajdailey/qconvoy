@@ -45,6 +45,7 @@ use crate::theme::{self, Current, Palette};
 use qconvoy_app::tasks::CancelToken;
 
 mod commands;
+pub mod dip;
 mod events;
 mod prerender;
 mod run;

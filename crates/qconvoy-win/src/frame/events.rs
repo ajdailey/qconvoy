@@ -194,8 +194,8 @@ impl<C: FrameController> Frame<C> {
     /// The logical (96 DPI) size of the window's client area.
     pub fn logical_size(&self) -> WindowSize {
         let (w, h) = self.window.client_size();
-        let dpi = i64::from(self.window.dpi());
-        let logical = |px: i32| u32::try_from(i64::from(px) * 96 / dpi.max(1)).unwrap_or(0);
+        let dpi = self.window.dpi();
+        let logical = |px: i32| super::dip::to_logical(px, dpi);
         WindowSize {
             width: logical(w),
             height: logical(h),

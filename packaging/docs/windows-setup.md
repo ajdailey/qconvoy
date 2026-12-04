@@ -58,6 +58,36 @@ then a per-user one, then all users (the current user for `/S`).
   beside the programs; the update check then points the user at WinGet. A
   regular install without `/WINGET` keeps a `package.txt` already there, a
   portable copy ignores the switch, and the uninstaller deletes the file.
+- Receive service (`service.nsh`): the components page, after the folder page and skipped
+  for portable, holds the optional section `SecService`, unchecked. For the
+  current user `ComponentsPre` greys it with the text "Receive service
+  (requires an install for all users)": a service running a `qconvoy.exe` the
+  user can replace runs that user's code with the service's rights. When the
+  service is registered (`HKLM\SYSTEM\CurrentControlSet\Services\QConvoyReceive`
+  has an `ImagePath`) the section shows selected and greyed, and its page is
+  skipped. The page takes Port (7655), Landing folder
+  (`C:\ProgramData\QConvoy\landing`), Generate a new key or Import a key
+  file, and Start the service now (checked). The section runs `"<folder>\qconvoy.exe"
+  service install --port <n> --landing "<folder>" --generate-key|--key-file
+  "<file>" [--start]` after the files, and the finish page shows its
+  output: the fingerprint and where `sender.key` is. A failure shows the
+  output in a message box, or the exit code when there is none. A trailing
+  backslash is stripped from the landing folder, since it would escape the
+  argument's closing quote.
+- `/SERVICE` selects the section for `/MACHINE`, with `/PORT=`, `/LANDING=`
+  and `/KEYFILE=` (none means a generated key) and Start the service now. The
+  type page's elevated restart passes them on. A silent `/SERVICE` for the
+  current user or portable exits 2, as does a `/PORT=` outside 1 to 65535 or
+  a `/KEYFILE=` file that does not exist; a failed `service install` exits 6
+  (`SERVICE_EXIT`) after the files are installed. Each writes the reason to
+  standard error.
+- Setup over an install with a registered service runs `sc.exe stop
+  QConvoyReceive` before the running-program check, waits up to 30 s for
+  `qconvoy.exe` to unload, and runs `sc.exe start QConvoyReceive` after the
+  files when the stop succeeded. Every uninstaller first runs `qconvoy.exe
+  service remove`, which removes the service only when this folder's
+  `qconvoy.exe` registered it; an all-users uninstaller logs a failure, and
+  in a silent run writes it to standard error, and goes on.
 - An existing install sets the default folder and the default choice. A
   regular install in another folder of the same scope is uninstalled first.
   Each scope reads only its own key (`UNINSTKEY`, `USER_UNINSTKEY`), and so
@@ -101,13 +131,17 @@ then a per-user one, then all users (the current user for `/S`).
   string holds 1024 characters, so `ReadRegStr` would cut a longer `Path`.
   The script reads and writes the value through the registry API as stored,
   keeping its type (`REG_EXPAND_SZ`) and every other entry unexpanded and
-  unchanged. On arm64 the native PowerShell started through `nsExec` from
-  the x64 setup exits `0xC0000017` before running anything (measured on
-  `windows-11-arm`), so a start that ends with neither 0 nor 1 tries the x86
-  PowerShell in `SysWOW64`, then the native one through `ExecWait`. A failure
-  is logged on the progress page, and in a silent run written to standard
-  error with each attempt's exit code; it does not stop setup or the
-  uninstaller.
+  unchanged. A failure is logged on the progress page, and in a silent run
+  written to standard error with the exit code and output; it does not stop
+  setup or the uninstaller.
+- `RunHidden` (`run.nsh`) runs every program setup and the uninstaller start
+  (`qconvoy.exe`, `sc.exe`, PowerShell): `CreateProcessW` with no window,
+  standard output and error to a file in `$PLUGINSDIR`, a 5-minute deadline,
+  and the exit code and output returned. Do not use `nsExec` for a native
+  program: on arm64 Windows, an arm64 program started through `nsExec` from
+  the x64 setup exits `0xC0000017` before its first line runs; the same
+  launch with a file in place of `nsExec`'s pipes runs it (measured on
+  `windows-11-arm`).
 - The directory page refuses a regular install into a folder holding
   `portable.txt` or `qconvoy.toml`, which would run portable, and a portable
   copy into a folder holding `uninstall.exe`, under `$PROGRAMFILES64`,

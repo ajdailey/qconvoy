@@ -4,7 +4,8 @@
 # +crt-static on Windows. The Linux desktop programs link glibc 2.35 and GTK 4
 # through scripts/cross/gnu-cc.sh. Linux and Windows targets build on Linux
 # x86_64 with the cross toolchain in QCONVOY_CROSS (scripts/install-cross.sh);
-# macOS targets build on macOS.
+# macOS targets build on macOS. The programs print the scripts/version.sh
+# version, through QCONVOY_BUILD_VERSION.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -115,6 +116,8 @@ done
 for triple in "$cli" "$gui"; do
     rustup target list --installed | grep -qx "$triple" || rustup target add "$triple"
 done
+QCONVOY_BUILD_VERSION=$(scripts/version.sh)
+export QCONVOY_BUILD_VERSION
 cargo build --release --locked -p qconvoy-cli --target "$cli"
 cargo build --release --locked -p qconvoy-gui --target "$gui"
 

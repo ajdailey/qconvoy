@@ -1,6 +1,7 @@
-# QConvoy receiver as a system service. /etc/qconvoy/qconvoy.toml holds the
-# [receive] settings, with landing_dir under /var/lib/qconvoy and key_file
-# pointing at a key file readable only by the qconvoy user.
+# QConvoy receiver as a system service; the packages install it disabled.
+# `qconvoy service install` writes /etc/qconvoy (qconvoy.toml and a key only
+# the qconvoy user reads) and, without a package, installs this unit with
+# ExecStart naming the binary it uses.
 [Unit]
 Description=QConvoy receiver
 Documentation=https://github.com/ajdailey/qconvoy
@@ -26,6 +27,7 @@ PrivateDevices=yes
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/qconvoy
+LogsDirectory=qconvoy
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

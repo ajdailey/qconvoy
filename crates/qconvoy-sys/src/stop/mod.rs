@@ -1,5 +1,6 @@
 //! Stop requests: Unix SIGINT, SIGTERM and SIGHUP; Windows console CTRL_C,
-//! CTRL_BREAK, CTRL_CLOSE, CTRL_LOGOFF and CTRL_SHUTDOWN.
+//! CTRL_BREAK, CTRL_CLOSE, CTRL_LOGOFF and CTRL_SHUTDOWN; the Windows service
+//! Stop and Preshutdown controls.
 //!
 //! [`StopListener::install`] replaces the default action of each, which ends
 //! the process without running destructors, with a request that
@@ -52,6 +53,10 @@ pub enum StopEvent {
     Logoff,
     /// Windows CTRL_SHUTDOWN.
     Shutdown,
+    /// The Windows service Stop control.
+    ServiceStop,
+    /// The Windows service Preshutdown control.
+    ServiceShutdown,
 }
 
 impl fmt::Display for StopEvent {
@@ -65,6 +70,8 @@ impl fmt::Display for StopEvent {
             StopEvent::Close => "CTRL_CLOSE",
             StopEvent::Logoff => "CTRL_LOGOFF",
             StopEvent::Shutdown => "CTRL_SHUTDOWN",
+            StopEvent::ServiceStop => "SERVICE_CONTROL_STOP",
+            StopEvent::ServiceShutdown => "SERVICE_CONTROL_PRESHUTDOWN",
         })
     }
 }
@@ -132,6 +139,20 @@ impl Waker {
 /// new process group on this console. Other events are `Unsupported`.
 pub fn request_stop(pid: u32, event: StopEvent) -> io::Result<()> {
     imp::request_stop(pid, event)
+}
+
+/// Queues `event` for the installed listener, as a console event is: the
+/// Windows service control handler's path into the ordered shutdown.
+#[cfg(windows)]
+pub(crate) fn deliver(event: StopEvent) {
+    imp::deliver(event);
+}
+
+/// Ignores console close, logoff and shutdown events from now on: Windows
+/// sends a service CTRL_LOGOFF whenever a user signs out.
+#[cfg(windows)]
+pub(crate) fn service_mode() {
+    imp::service_mode();
 }
 
 /// A child process on a console of its own, for tests of the Windows

@@ -25,6 +25,7 @@ pub mod dump;
 pub mod env;
 pub mod file;
 pub mod prompt;
+pub mod service;
 pub mod stop;
 #[cfg(windows)]
 pub mod windows_acl;

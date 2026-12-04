@@ -22,6 +22,7 @@ pub enum Command {
     Receive(ReceiveArgs),
     Keygen(PathBuf),
     Fingerprint,
+    Service(ServiceArgs),
 }
 
 /// Options every subcommand takes.
@@ -56,6 +57,26 @@ pub struct ReceiveArgs {
     pub sessions: Option<usize>,
 }
 
+/// `service` options.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ServiceArgs {
+    /// `install`, `remove` or `run`; `None` until the command line names one.
+    pub action: Option<ServiceAction>,
+    pub port: Option<u16>,
+    pub landing: Option<PathBuf>,
+    pub generate_key: bool,
+    pub start: bool,
+}
+
+/// What `service` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceAction {
+    Install,
+    Remove,
+    /// The Windows service process, started by the service control manager.
+    Run,
+}
+
 /// A command line that does not parse; the text is shown with the usage.
 #[derive(Debug, PartialEq, Eq)]
 pub struct UsageError(pub String);
@@ -77,6 +98,10 @@ where
             if name.is_none() {
                 name = Some(text);
                 cli.command = subcommand(name.as_deref())?;
+            } else if let Command::Service(s) = &mut cli.command
+                && s.action.is_none()
+            {
+                s.action = Some(service_action(&text)?);
             } else {
                 positional.push(cwd.join(arg));
             }
@@ -125,6 +150,10 @@ where
                 r.max_file_size = Some(number(&flag, value()?)?);
             }
             ("--sessions", Command::Receive(r)) => r.sessions = Some(number(&flag, value()?)?),
+            ("--port", Command::Service(s)) => s.port = Some(number(&flag, value()?)?),
+            ("--landing", Command::Service(s)) => s.landing = Some(path(value()?)),
+            ("--generate-key", Command::Service(s)) => s.generate_key = true,
+            ("--start", Command::Service(s)) => s.start = true,
             _ => return Err(UsageError(format!("unknown option: {flag}"))),
         }
     }
@@ -142,6 +171,7 @@ where
             [one] => *file = one.clone(),
             _ => return Err(UsageError("keygen takes one key file path".into())),
         },
+        Command::Service(s) => check_service(s, &cli.common, &positional)?,
         _ if let Some(first) = positional.first() => {
             return Err(UsageError(format!(
                 "unexpected argument: {}",
@@ -159,9 +189,44 @@ fn subcommand(name: Option<&str>) -> Result<Command, UsageError> {
         Some("receive") => Command::Receive(ReceiveArgs::default()),
         Some("keygen") => Command::Keygen(PathBuf::new()),
         Some("fingerprint") => Command::Fingerprint,
+        Some("service") => Command::Service(ServiceArgs::default()),
         Some("help") | None => Command::Help,
         Some(other) => return Err(UsageError(format!("unknown command: {other}"))),
     })
+}
+
+fn service_action(text: &str) -> Result<ServiceAction, UsageError> {
+    match text {
+        "install" => Ok(ServiceAction::Install),
+        "remove" => Ok(ServiceAction::Remove),
+        "run" => Ok(ServiceAction::Run),
+        other => Err(UsageError(format!(
+            "unknown service action: {other}; use install or remove"
+        ))),
+    }
+}
+
+fn check_service(s: &ServiceArgs, common: &Common, extra: &[PathBuf]) -> Result<(), UsageError> {
+    if let Some(first) = extra.first() {
+        return Err(UsageError(format!(
+            "unexpected argument: {}",
+            first.display()
+        )));
+    }
+    let install_only = s.port.is_some() || s.landing.is_some() || s.generate_key || s.start;
+    match s.action {
+        None => Err(UsageError("service takes install or remove".into())),
+        Some(ServiceAction::Install) if s.port == Some(0) => {
+            Err(UsageError("--port must be 1 to 65535".into()))
+        }
+        Some(ServiceAction::Install) if s.generate_key == common.key_file.is_some() => Err(
+            UsageError("service install takes --key-file <file> or --generate-key".into()),
+        ),
+        Some(ServiceAction::Remove | ServiceAction::Run) if install_only => Err(UsageError(
+            "--port, --landing, --generate-key and --start go with service install".into(),
+        )),
+        Some(_) => Ok(()),
+    }
 }
 
 fn text_of(flag: &str, value: OsString) -> Result<String, UsageError> {
@@ -218,6 +283,14 @@ mod tests {
             &["receive", "extra"],
             &["keygen"],
             &["fingerprint", "--save"],
+            &["service"],
+            &["service", "start"],
+            &["service", "install"],
+            &["service", "install", "--generate-key", "--key-file", "k"],
+            &["service", "install", "--generate-key", "--port", "0"],
+            &["service", "install", "--generate-key", "extra"],
+            &["service", "remove", "--start"],
+            &["receive", "--port", "1"],
             &["frobnicate"],
             &["send", "a", "--peer"],
         ] {
@@ -232,6 +305,42 @@ mod tests {
             panic!("{:?}", cli.command)
         };
         assert!(cli.common.save && s.paths.is_empty() && s.watch.is_none());
+    }
+
+    #[test]
+    fn service_install_takes_its_options_and_a_key_source() {
+        let cli = run(&[
+            "service",
+            "install",
+            "--port",
+            "7700",
+            "--landing",
+            "in",
+            "--generate-key",
+            "--start",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.command,
+            Command::Service(ServiceArgs {
+                action: Some(ServiceAction::Install),
+                port: Some(7700),
+                landing: Some(PathBuf::from("/w/in")),
+                generate_key: true,
+                start: true,
+            })
+        );
+        let cli = run(&["service", "install", "--key-file", "k"]).unwrap();
+        assert_eq!(cli.common.key_file, Some(PathBuf::from("/w/k")));
+        for (args, action) in [
+            (&["service", "remove"][..], ServiceAction::Remove),
+            (&["service", "run", "--settings", "s"], ServiceAction::Run),
+        ] {
+            let Command::Service(s) = run(args).unwrap().command else {
+                panic!("{args:?}")
+            };
+            assert_eq!(s.action, Some(action));
+        }
     }
 
     #[test]

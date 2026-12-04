@@ -1,7 +1,7 @@
 # qconvoy-cli
 
-`qconvoy-cli` builds the `qconvoy` binary: `send`, `receive`, `keygen` and
-`fingerprint` over `qconvoy-core`. Command-line use is in the root `README.md`;
+`qconvoy-cli` builds the `qconvoy` binary: `send`, `receive`, `keygen`,
+`fingerprint` and `service` over `qconvoy-core`. Command-line use is in the root `README.md`;
 `qconvoy --help` lists every option and exit code. On Windows `build.rs`
 embeds `packaging/icons/qconvoy.ico` in `qconvoy.exe`.
 
@@ -18,6 +18,7 @@ embeds `packaging/icons/qconvoy.ico` in `qconvoy.exe`.
 | `send` | File lists, the folder walk and the watched directory |
 | `receive` | Binds and starts the receiver; one `received` line per landed file, naming the sender except for a landing finished at start |
 | `keys` | The key for a command, `keygen` |
+| `service` | `service install` and `remove` through `qconvoy_sys::service::Host`: elevation, the key, `qconvoy.toml`, the lines printed |
 | `logger` | The `log` backend: stderr and the log file, through `qconvoy_core::logfile` |
 | `output` | Every write to stdout and stderr; clippy `disallowed_methods` keeps `std::io::stdout` and `std::io::stderr` out of other modules |
 | `usage` | Help text, exit codes, the default port |
@@ -37,6 +38,19 @@ reading the key.
 unless `--outbox` or `outbox_dir` names a directory. One outbox per receiver
 keeps an id that is outcome-unknown at one receiver from being finished by a
 landing at another.
+
+## Service mode
+
+`service run` is the command line of the Windows service. `main` hands it to
+`Host::dispatch`, which runs `run_command` as a `receive` from the
+`--settings` configuration on the service's thread; `receive_command` calls
+`Status::running` once the receiver listens, and the Stop control reaches
+`Run::wait` as a stop request, so the service stops through the same ordered
+shutdown. From a console, and on Linux and macOS, `service run` exits 2.
+`service install` writes `0.0.0.0:<port>`, the landing directory, the key
+file and the log file into `qconvoy.toml`; the key goes only into the key
+files. The tests in `src/service/tests.rs` run it against a recording `Host`
+on every platform.
 
 ## Core dumps
 

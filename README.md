@@ -49,7 +49,7 @@ release yet; the protocol, command line and settings may change before 0.1.0.
 | Resume | An interrupted transfer restarts from the last confirmed chunk | [Resume](PROTOCOL.md#resume) |
 | Mutual authentication | Both ends prove they hold the same pre-shared key through a Noise `XXpsk3` handshake; nothing on the wire can be replayed; operators compare keys by fingerprint | [Handshake](PROTOCOL.md#handshake) |
 | Streaming | Files of any size stream in authenticated chunks without being held in memory | [Framing](PROTOCOL.md#framing) |
-| Command line | `send` (files, walked folders, a watched directory), `receive`, `keygen`, `fingerprint`; a TOML configuration file under the command-line options; a systemd unit for the receiver | [Command line](#command-line) |
+| Command line | `send` (files, walked folders, a watched directory), `receive`, `keygen`, `fingerprint`; a TOML configuration file under the command-line options; `service install` runs the receiver as a systemd unit or a Windows service | [Command line](#command-line) |
 | QConvoy Send | A file table filled by Add Files, Add Folder or a drop; table order is send order, changed by row drag or the Move commands; a Text tab queued as one file; 1 to 4 parallel sessions; Test Connection, Cancel, row states and a Details panel; Export CLI Configuration | [Sending files](docs/user-guide.md#sending-files) |
 | QConvoy Receive | Receive and Stop, Receive at Startup, a Received log of the newest 10,000 landings with Show in Folder and Copy Path, Generate Key and Export Key | [Receiving files](docs/user-guide.md#receiving-files) |
 | Profiles | Named connections in both programs: a switcher, Save As, Rename, Delete, Manage Profiles, Export and Import of one profile; a profile stores the key file path, never the key | [Profiles](docs/user-guide.md#profiles) |
@@ -215,8 +215,10 @@ The key is read from `--key-file` or the configuration file, then from the
 never read from the command line. A key file other users can read is warned
 about. Logs show the key's fingerprint, never the key.
 
-`packaging/systemd/qconvoy-receive.service` runs the receiver as a system
-service with `--settings /etc/qconvoy`.
+`sudo qconvoy service install --generate-key --start`, or `qconvoy service
+install` from an administrator prompt on Windows, runs the receiver as a
+system service from startup
+([Receive service](docs/command-line.md#receive-service)).
 
 `qconvoy --help` prints every option. The user guide's
 [Command line](docs/user-guide.md#command-line) has the full table;
@@ -249,7 +251,7 @@ the files.
 | `fuzz/` | cargo-fuzz harnesses and kept crash inputs (`regressions/`) |
 | `.semgrep/` | Semgrep project rules, each with its test cases |
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
-| `packaging/` | Inputs of the setup, packages and disk images, the rendered `.ico` and `.icns` icons, the systemd unit ([packaging](packaging/README.md)) |
+| `packaging/` | Inputs of the setup, packages and disk images, the rendered `.ico` and `.icns` icons, the systemd unit and its account and state files ([packaging](packaging/README.md)) |
 | `scripts/` | The build gate, the pinned tool versions, `THIRD-PARTY.txt` generation, coverage, release builds, packaging and icon rendering, the container build and the GTK input harness (`gui-check/`) |
 | `.github/` | The `ci`, `codeql`, `packages`, `sign-check` and `winget` workflows, the scripts their steps run and the CodeQL configuration |
 | `docs/user-guide.md`, `docs/images/guide/` | The user guide and its screenshots; the package build converts it to the `guide.html` Help > User Guide opens |

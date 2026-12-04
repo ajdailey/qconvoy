@@ -1,0 +1,414 @@
+//! The systemd unit. Every path is joined to a root, `/` for the system and
+//! a temporary directory in tests, and every command and ownership change
+//! goes through [`Ops`].
+//!
+//! `install` uses the unit, `sysusers.d` and `tmpfiles.d` files a package
+//! put under `/usr/lib` when present, and otherwise writes them under `/etc`
+//! with `ExecStart` naming the binary. It lists each file it writes, the
+//! binary copy included, in `/etc/qconvoy/service-files`; `remove` deletes
+//! those and keeps the settings, key and landing directory.
+
+use std::fmt::Write as _;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+use super::{Host, Paths, ServiceMain, Spec, UNIT_NAME, unit_path_ok};
+
+const UNIT: &str = include_str!("../../../../packaging/systemd/qconvoy-receive.service");
+const SYSUSERS: &str = include_str!("../../../../packaging/systemd/qconvoy.sysusers");
+const TMPFILES: &str = include_str!("../../../../packaging/systemd/qconvoy.tmpfiles");
+const PACKAGE_EXEC: &str = "/usr/bin/qconvoy";
+const COPY: &str = "/usr/local/bin/qconvoy";
+const SETTINGS: &str = "/etc/qconvoy";
+const STATE: &str = "/var/lib/qconvoy";
+const RECORD: &str = "/etc/qconvoy/service-files";
+const ACCOUNT: &str = "qconvoy";
+
+/// Who owns a file `install` writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    /// root:root.
+    Root,
+    /// root:qconvoy.
+    RootGroup,
+    /// qconvoy:qconvoy.
+    Service,
+}
+
+/// The commands and ownership changes `install`, `start` and `remove` make.
+pub trait Ops: Sync + Send {
+    /// Runs `program` with `args`; a nonzero exit is an error.
+    fn run(&self, program: &str, args: &[&str]) -> io::Result<()>;
+    /// Sets the owner and group of `path`, not following a link.
+    fn chown(&self, path: &Path, owner: Owner) -> io::Result<()>;
+    /// The effective user id.
+    fn euid(&self) -> u32;
+}
+
+/// The systemd host under a root directory.
+pub struct Linux {
+    root: PathBuf,
+    ops: Box<dyn Ops>,
+}
+
+struct System;
+
+impl Ops for System {
+    fn run(&self, program: &str, args: &[&str]) -> io::Result<()> {
+        let status = Command::new(program)
+            .args(args)
+            .status()
+            .map_err(|e| io::Error::new(e.kind(), format!("{program}: {e}")))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "{program} {}: {status}",
+                args.join(" ")
+            )))
+        }
+    }
+
+    fn chown(&self, path: &Path, owner: Owner) -> io::Result<()> {
+        let (uid, gid) = match owner {
+            Owner::Root => (0, 0),
+            Owner::RootGroup => (0, lookup(Path::new("/etc/group"), ACCOUNT, 2)?),
+            Owner::Service => (
+                lookup(Path::new("/etc/passwd"), ACCOUNT, 2)?,
+                lookup(Path::new("/etc/group"), ACCOUNT, 2)?,
+            ),
+        };
+        std::os::unix::fs::lchown(path, Some(uid), Some(gid))
+    }
+
+    fn euid(&self) -> u32 {
+        rustix::process::geteuid().as_raw()
+    }
+}
+
+/// Field `field` of the `name` line of a colon-separated database such as
+/// `/etc/passwd`, as a number.
+fn lookup(db: &Path, name: &str, field: usize) -> io::Result<u32> {
+    let text = fs::read_to_string(db)?;
+    text.lines()
+        .map(|l| l.split(':').collect::<Vec<_>>())
+        .find(|f| f.first() == Some(&name))
+        .and_then(|f| f.get(field).and_then(|v| v.parse().ok()))
+        .ok_or_else(|| io::Error::other(format!("no {name} entry in {}", db.display())))
+}
+
+pub(super) fn system() -> &'static Linux {
+    static SYSTEM: OnceLock<Linux> = OnceLock::new();
+    SYSTEM.get_or_init(|| Linux::new(PathBuf::from("/"), Box::new(System)))
+}
+
+impl Linux {
+    /// The host under `root`, with `ops` for commands and ownership.
+    pub fn new(root: PathBuf, ops: Box<dyn Ops>) -> Linux {
+        Linux { root, ops }
+    }
+
+    /// `path`, absolute on the system, under the root.
+    fn at(&self, path: &Path) -> PathBuf {
+        let rel: PathBuf = path
+            .components()
+            .filter(|c| matches!(c, Component::Normal(_)))
+            .collect();
+        self.root.join(rel)
+    }
+
+    /// The first of `candidates` present under the root.
+    fn packaged(&self, candidates: &[&str]) -> Option<String> {
+        candidates
+            .iter()
+            .find(|p| self.at(Path::new(p)).is_file())
+            .map(|p| (*p).to_string())
+    }
+
+    fn install_steps(&self, spec: &Spec<'_>, written: &mut Vec<String>) -> io::Result<Vec<String>> {
+        let mut notes = Vec::new();
+        for dir in [spec.landing, spec.staging] {
+            if !unit_path_ok(dir)
+                || [Path::new("/home"), Path::new("/root")]
+                    .iter()
+                    .any(|h| dir.starts_with(h))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "{}: the service needs an absolute directory outside /home and /root, without spaces, quotes, \\, % or $",
+                        dir.display()
+                    ),
+                ));
+            }
+        }
+        let unit = self.packaged(&[
+            "/usr/lib/systemd/system/qconvoy-receive.service",
+            "/lib/systemd/system/qconvoy-receive.service",
+        ]);
+        let (sysusers, tmpfiles) = match unit {
+            Some(_) => (
+                self.packaged(&["/usr/lib/sysusers.d/qconvoy.conf"]),
+                self.packaged(&["/usr/lib/tmpfiles.d/qconvoy.conf"]),
+            ),
+            None => (None, None),
+        };
+        if unit.is_none() {
+            let exec = self.exec_path(spec.exe, written)?;
+            let text = UNIT.replacen(
+                &format!("ExecStart={PACKAGE_EXEC} "),
+                &format!("ExecStart={exec} "),
+                1,
+            );
+            let path = "/etc/systemd/system/qconvoy-receive.service";
+            self.write(path, text.as_bytes(), 0o644, Owner::Root, written)?;
+            notes.push(format!("wrote {path}, ExecStart {exec}"));
+        }
+        let sysusers = match sysusers {
+            Some(p) => p,
+            None => {
+                let p = "/etc/sysusers.d/qconvoy.conf";
+                self.write(p, SYSUSERS.as_bytes(), 0o644, Owner::Root, written)?;
+                p.to_string()
+            }
+        };
+        let tmpfiles = match tmpfiles {
+            Some(p) => p,
+            None => {
+                let p = "/etc/tmpfiles.d/qconvoy.conf";
+                self.write(p, TMPFILES.as_bytes(), 0o644, Owner::Root, written)?;
+                p.to_string()
+            }
+        };
+        self.ops.run("systemd-sysusers", &[&sysusers])?;
+        self.ops.run("systemd-tmpfiles", &["--create", &tmpfiles])?;
+        self.dir(Path::new(SETTINGS), 0o750, Owner::RootGroup)?;
+        let paths = self.paths()?;
+        self.write_at(
+            &paths.settings_dir.join("qconvoy.toml"),
+            spec.config,
+            0o640,
+            Owner::RootGroup,
+        )?;
+        self.write_at(&paths.key_file, spec.key, 0o600, Owner::Service)?;
+        if let Some(export) = spec.export {
+            self.write_at(&paths.export_file, export, 0o600, Owner::Root)?;
+        }
+        for dir in [spec.landing, spec.staging] {
+            if self.at(dir).exists() {
+                notes.push(format!(
+                    "{} exists: the {ACCOUNT} user must be able to write it",
+                    dir.display()
+                ));
+            } else {
+                self.dir(dir, 0o750, Owner::Service)?;
+            }
+        }
+        let outside: Vec<&Path> = [spec.landing, spec.staging]
+            .into_iter()
+            .filter(|d| !d.starts_with(STATE))
+            .collect();
+        if !outside.is_empty() {
+            let mut text = String::from("[Service]\nReadWritePaths=");
+            for d in &outside {
+                let _ = write!(text, "{} ", d.display());
+            }
+            text.push('\n');
+            let path = "/etc/systemd/system/qconvoy-receive.service.d/landing.conf";
+            self.write(path, text.as_bytes(), 0o644, Owner::Root, written)?;
+        }
+        self.ops.run("systemctl", &["daemon-reload"])?;
+        Ok(notes)
+    }
+
+    /// The binary the unit starts: `exe` itself when only root can change it
+    /// and the folders above it, else a copy at [`COPY`], root-owned 0755.
+    fn exec_path(&self, exe: &Path, written: &mut Vec<String>) -> io::Result<String> {
+        if !user_writable(exe)? && unit_path_ok(exe) {
+            return Ok(exe.display().to_string());
+        }
+        let target = self.at(Path::new(COPY));
+        if target.symlink_metadata().is_ok() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!(
+                    "{} can be changed by a user other than root and {COPY} exists; remove {COPY} or run qconvoy from a root-owned folder",
+                    exe.display()
+                ),
+            ));
+        }
+        let bytes = fs::read(exe)?;
+        self.write(COPY, &bytes, 0o755, Owner::Root, written)?;
+        Ok(COPY.to_string())
+    }
+
+    /// Creates `dir` and its parents with mode 0755 owned by root.
+    fn dir_plain(&self, dir: &Path) -> io::Result<()> {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o755)
+            .create(self.at(dir))
+    }
+
+    /// Creates `dir` (its parents 0755) with `mode` and `owner`.
+    fn dir(&self, dir: &Path, mode: u32, owner: Owner) -> io::Result<()> {
+        if let Some(parent) = dir.parent() {
+            self.dir_plain(parent)?;
+        }
+        let at = self.at(dir);
+        match DirBuilder::new().mode(mode).create(&at) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            other => other?,
+        }
+        if at.symlink_metadata()?.file_type().is_symlink() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} is a symbolic link", dir.display()),
+            ));
+        }
+        fs::set_permissions(&at, fs::Permissions::from_mode(mode))?;
+        self.ops.chown(&at, owner)
+    }
+
+    /// [`Self::write_at`] after creating the parents, then records `path`
+    /// for `remove`.
+    fn write(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        mode: u32,
+        owner: Owner,
+        written: &mut Vec<String>,
+    ) -> io::Result<()> {
+        if let Some(parent) = Path::new(path).parent() {
+            self.dir_plain(parent)?;
+        }
+        self.write_at(Path::new(path), bytes, mode, owner)?;
+        written.push(path.to_string());
+        Ok(())
+    }
+
+    /// Replaces `path` with `bytes`: a new file with `mode` and `owner`,
+    /// synced, renamed over it.
+    fn write_at(&self, path: &Path, bytes: &[u8], mode: u32, owner: Owner) -> io::Result<()> {
+        let at = self.at(path);
+        let mut name = at.file_name().unwrap_or_default().to_os_string();
+        name.push(".new");
+        let tmp = at.with_file_name(name);
+        let _ = fs::remove_file(&tmp);
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&tmp)?;
+        let done = f
+            .write_all(bytes)
+            .and_then(|()| f.sync_all())
+            .and_then(|()| self.ops.chown(&tmp, owner))
+            .and_then(|()| fs::rename(&tmp, &at));
+        if done.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        done
+    }
+
+    fn record(&self) -> PathBuf {
+        self.at(Path::new(RECORD))
+    }
+
+    fn delete(&self, written: &[String]) {
+        for path in written.iter().rev() {
+            let _ = fs::remove_file(self.at(Path::new(path)));
+        }
+        let _ = fs::remove_dir(self.at(Path::new("/etc/systemd/system/qconvoy-receive.service.d")));
+    }
+}
+
+/// True when a user other than root owns `exe` or one of the folders above
+/// it, or one of them is group- or world-writable.
+fn user_writable(exe: &Path) -> io::Result<bool> {
+    let mut path = Some(exe);
+    while let Some(p) = path {
+        let meta = fs::metadata(p)?;
+        if meta.uid() != 0 || meta.mode() & 0o022 != 0 {
+            return Ok(true);
+        }
+        path = p.parent();
+    }
+    Ok(false)
+}
+
+impl Host for Linux {
+    fn paths(&self) -> io::Result<Paths> {
+        let settings = PathBuf::from(SETTINGS);
+        Ok(Paths {
+            key_file: settings.join("receive.key"),
+            export_file: settings.join("sender.key"),
+            settings_dir: settings,
+            default_landing: Path::new(STATE).join("landing"),
+            log_file: PathBuf::from("/var/log/qconvoy/qconvoy.log"),
+        })
+    }
+
+    fn elevated(&self) -> io::Result<bool> {
+        Ok(self.ops.euid() == 0)
+    }
+
+    fn installed(&self) -> io::Result<bool> {
+        Ok(self.record().is_file())
+    }
+
+    fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>> {
+        let mut written = Vec::new();
+        let result = self.install_steps(spec, &mut written).and_then(|notes| {
+            let mut list = written.join("\n");
+            list.push('\n');
+            self.write_at(Path::new(RECORD), list.as_bytes(), 0o644, Owner::Root)?;
+            Ok(notes)
+        });
+        if result.is_err() {
+            self.delete(&written);
+        }
+        result
+    }
+
+    fn start(&self) -> io::Result<()> {
+        self.ops.run("systemctl", &["enable", "--now", UNIT_NAME])
+    }
+
+    fn remove(&self, _exe: &Path) -> io::Result<Vec<String>> {
+        let record = self.record();
+        let text = fs::read_to_string(&record)?;
+        let written: Vec<String> = text
+            .lines()
+            .filter(|l| l.starts_with('/') && !l.contains(".."))
+            .map(str::to_string)
+            .collect();
+        let mut notes = Vec::new();
+        if let Err(e) = self.ops.run("systemctl", &["disable", "--now", UNIT_NAME]) {
+            notes.push(format!("systemctl disable: {e}"));
+        }
+        self.delete(&written);
+        fs::remove_file(&record)?;
+        self.ops.run("systemctl", &["daemon-reload"])?;
+        for path in &written {
+            notes.push(format!("removed {path}"));
+        }
+        notes.push(format!("kept {SETTINGS} and {STATE}"));
+        Ok(notes)
+    }
+
+    fn dispatch(&self, _main: ServiceMain) -> io::Result<u8> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the systemd unit runs qconvoy receive",
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests;

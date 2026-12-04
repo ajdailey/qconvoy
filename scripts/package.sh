@@ -101,7 +101,8 @@ linux)
     sed -e "s|@ARCH@|$deb_arch|" -e "s|@VERSION@|$pkg_version|" \
         -e "s|@MTIME@|$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ)|" \
         -e "s|@STAGE@|$stage|" -e "s|@WORK@|$work|" -e "s|@ART@|$work/art|" \
-        -e "s|@SRC@|$PWD/packaging/linux|" -e "s|@ICONS@|$PWD/assets/icons/app|" \
+        -e "s|@SRC@|$PWD/packaging/linux|" -e "s|@SYSTEMD@|$PWD/packaging/systemd|" \
+        -e "s|@ICONS@|$PWD/assets/icons/app|" \
         packaging/linux/nfpm.yaml >"$work/nfpm.yaml"
     date_tree "$work"
     for format in deb rpm; do

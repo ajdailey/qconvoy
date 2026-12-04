@@ -304,8 +304,8 @@ pub fn build_with(startup: Startup<SendFields>, options: Options) -> Rc<App> {
             app.w.set_icons(&app.frame);
         }
     }));
-    let dpi = i64::from(hwnd.dpi());
-    let scale = |logical: u32| i32::try_from(i64::from(logical) * dpi / 96).unwrap_or(900);
+    let dpi = hwnd.dpi();
+    let scale = |logical: u32| crate::frame::dip::to_physical(logical, dpi);
     match size {
         Some(s) => hwnd.set_client_size(scale(s.width), scale(s.height)),
         None => hwnd.set_client_size(scale(900), scale(700)),

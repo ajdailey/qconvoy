@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -32,6 +33,13 @@ static STATE: Mutex<State> = Mutex::new(State {
     finished: false,
 });
 static CHANGED: Condvar = Condvar::new();
+static SERVICE: AtomicBool = AtomicBool::new(false);
+
+/// Marks the process as a Windows service: console close, logoff and
+/// shutdown events are then ignored.
+pub(super) fn service_mode() {
+    SERVICE.store(true, Ordering::SeqCst);
+}
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -46,9 +54,19 @@ extern "system" fn handler(ctrl: u32) -> BOOL {
         CTRL_SHUTDOWN_EVENT => StopEvent::Shutdown,
         _ => return 0,
     };
+    // A service gets CTRL_LOGOFF when any user signs out, and stops through
+    // its Stop and Preshutdown controls; returning 1 keeps the default
+    // handler from ending the process.
+    if SERVICE.load(Ordering::SeqCst)
+        && matches!(
+            event,
+            StopEvent::Close | StopEvent::Logoff | StopEvent::Shutdown
+        )
+    {
+        return 1;
+    }
+    deliver(event);
     let mut s = state();
-    s.events.push_back(event);
-    CHANGED.notify_all();
     if matches!(
         event,
         StopEvent::Close | StopEvent::Logoff | StopEvent::Shutdown
@@ -66,6 +84,11 @@ extern "system" fn handler(ctrl: u32) -> BOOL {
         }
     }
     1
+}
+
+pub(super) fn deliver(event: StopEvent) {
+    state().events.push_back(event);
+    CHANGED.notify_all();
 }
 
 fn set_handler(add: bool) -> io::Result<()> {

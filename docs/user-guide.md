@@ -54,6 +54,8 @@ portable copy keeps the settings in its folder.
 
 ![Windows setup: last page with Run QConvoy Send and the desktop shortcuts box](images/guide/installer-finish.png)
 
+![Windows setup for all users: the Receive service page with port, landing folder and key](images/guide/installer-service.png)
+
 QConvoy Send and QConvoy Receive on Linux need GTK 4.12 or later and exit
 with status 1 below it; a host with an older GTK runs the command line only.
 The oldest release of each distribution whose packaged GTK 4 meets the floor:
@@ -157,7 +159,10 @@ and Copy Path (`Ctrl+Shift+C`) act on the selected file, and Remove from Log
 received file.
 
 File > Receive at Startup (`Ctrl+Shift+R`) starts the receiver when the
-program starts. The indicator reads Stopped (grey), Starting (amber),
+program starts. To receive with no one signed in, an administrator installs
+the receive service instead: the Receive service component of the Windows
+setup for all users, or `qconvoy service install`
+([Command line](#command-line)). The indicator reads Stopped (grey), Starting (amber),
 Listening (green) or Failed (red), and the message after it the address and
 the number of transfers in progress.
 
@@ -309,6 +314,8 @@ qconvoy send [options] --save
 qconvoy receive [options] --landing <dir>
 qconvoy keygen <key-file>
 qconvoy fingerprint [--key-file <file>]
+qconvoy service install [options] (--key-file <file> | --generate-key)
+qconvoy service remove
 qconvoy-send [--settings <dir>]
 qconvoy-receive [--settings <dir>]
 ```
@@ -330,6 +337,8 @@ qconvoy-receive [--settings <dir>]
 | `receive --sessions <n>` | Senders received from at once; 16 by default |
 | `keygen <key-file>` | Write a new key file, readable by your account only |
 | `fingerprint` | Print the key's fingerprint |
+| `service install` | Run the receiver as a system service from startup, with no one signed in: `--port <n>` (7655 by default), `--landing <dir>`, `--key-file <file>` or `--generate-key`, `--start`. Needs `sudo` or an administrator command prompt; prints the key's fingerprint and, for a generated key, where the copy for senders is |
+| `service remove` | Stop and remove the service; its settings, key and landing folder stay |
 | `--settings <dir>` | [Settings directory](#settings-directory); the only option of `qconvoy-send` and `qconvoy-receive` |
 | `--config <file>` | Configuration file; `qconvoy.toml` in the settings directory by default |
 | `--key-file <file>` | Key file |

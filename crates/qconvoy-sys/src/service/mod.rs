@@ -1,0 +1,132 @@
+//! The receiver as a system service: a Windows service in the service
+//! control manager, or a systemd unit on Linux. [`host`] returns the one
+//! implementation for the build; macOS has none and every call there is
+//! `Unsupported`.
+//!
+//! | Platform | Account | Settings, key | Landing (default) |
+//! |---|---|---|---|
+//! | Windows | `NT SERVICE\QConvoyReceive` | `%ProgramData%\QConvoy` | `%ProgramData%\QConvoy\landing` |
+//! | Linux | `qconvoy` | `/etc/qconvoy` | `/var/lib/qconvoy/landing` |
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(not(any(windows, target_os = "linux")))]
+mod other;
+mod paths;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+mod windows_run;
+#[cfg(windows)]
+mod windows_scm;
+
+#[cfg(target_os = "linux")]
+pub use linux::{Linux, Ops, Owner};
+pub use paths::{is_under, unit_path_ok};
+
+/// The Windows service name; its account is `NT SERVICE\QConvoyReceive`.
+pub const SERVICE_NAME: &str = "QConvoyReceive";
+/// The systemd unit name.
+pub const UNIT_NAME: &str = "qconvoy-receive.service";
+
+/// Where an installed service keeps its files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paths {
+    /// The settings directory the service runs with (`--settings`).
+    pub settings_dir: PathBuf,
+    /// The key the service reads, readable by the service account only
+    /// (and on Windows by Administrators).
+    pub key_file: PathBuf,
+    /// A copy of a generated key for senders, readable by administrators.
+    pub export_file: PathBuf,
+    /// The landing directory when `--landing` is not given.
+    pub default_landing: PathBuf,
+    /// The log file the service writes.
+    pub log_file: PathBuf,
+}
+
+/// What `service install` registers.
+pub struct Spec<'a> {
+    /// The running `qconvoy` binary.
+    pub exe: &'a Path,
+    /// The TCP port the receiver listens on.
+    pub port: u16,
+    /// The landing directory, absolute.
+    pub landing: &'a Path,
+    /// The staging directory, absolute.
+    pub staging: &'a Path,
+    /// `qconvoy.toml` text.
+    pub config: &'a [u8],
+    /// Key text for [`Paths::key_file`].
+    pub key: &'a [u8],
+    /// Key text for [`Paths::export_file`], for a generated key.
+    pub export: Option<&'a [u8]>,
+}
+
+/// Reports a service's state to the service control manager.
+pub trait Status {
+    /// Reports the service running and accepting a stop.
+    fn running(&self);
+}
+
+/// The body of a service process: runs until a stop request and returns the
+/// exit code.
+pub type ServiceMain = Box<dyn FnOnce(&dyn Status) -> u8 + Send>;
+
+/// One implementation per platform, chosen once by [`host`].
+pub trait Host: Sync {
+    /// The service's file locations.
+    fn paths(&self) -> io::Result<Paths>;
+
+    /// True when the process can install a service: root on Linux, an
+    /// elevated administrator on Windows.
+    fn elevated(&self) -> io::Result<bool>;
+
+    /// True when a service is installed.
+    fn installed(&self) -> io::Result<bool>;
+
+    /// Writes the settings, key and directories and registers the service,
+    /// not started. Returns lines for the operator. A step that fails after
+    /// the registration removes it again.
+    fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>>;
+
+    /// Starts the installed service and enables it at boot.
+    fn start(&self) -> io::Result<()>;
+
+    /// Stops and removes the service this binary registered, with its
+    /// firewall rule or the unit files and binary copy it wrote; keeps the
+    /// settings, key and landing directory. Returns lines for the operator.
+    fn remove(&self, exe: &Path) -> io::Result<Vec<String>>;
+
+    /// Hands the process to the Windows service control manager, which runs
+    /// `main` on a thread of its own; returns `main`'s exit code once the
+    /// service stops. `Unsupported` outside Windows.
+    fn dispatch(&self, main: ServiceMain) -> io::Result<u8>;
+}
+
+/// The implementation for this build.
+pub fn host() -> &'static dyn Host {
+    #[cfg(windows)]
+    {
+        &windows::Windows
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::system()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        &other::Other
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn unsupported() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "a receive service is available on Linux and Windows",
+    )
+}

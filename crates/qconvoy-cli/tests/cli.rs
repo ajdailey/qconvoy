@@ -39,6 +39,24 @@ fn help_lists_the_exit_codes_and_misuse_exits_with_2() {
     }
 }
 
+// Never `service install` here: a test run as root or an elevated
+// administrator would install a real service.
+#[test]
+fn service_run_from_a_console_and_service_misuse_exit_2() {
+    let _watchdog = watchdog("service_run_from_a_console_and_service_misuse_exit_2");
+    for args in [
+        &["service", "run"][..],
+        &["service"],
+        &["service", "install"],
+        &["service", "install", "--generate-key", "--key-file", "k"],
+    ] {
+        let out = bare().args(args).output().expect("run qconvoy");
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(text.starts_with("qconvoy: "), "{args:?}: {text}");
+    }
+}
+
 #[test]
 fn keygen_writes_a_key_that_fingerprint_reads_from_the_environment() {
     let _watchdog = watchdog("keygen_writes_a_key_that_fingerprint_reads_from_the_environment");

@@ -1,0 +1,2 @@
+# The account qconvoy-receive.service runs as.
+u qconvoy - "QConvoy receiver" /var/lib/qconvoy

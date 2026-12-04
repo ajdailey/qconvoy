@@ -65,7 +65,7 @@ pub fn run<F: Fields, W: MainWindow>(program: Program, build: fn(Startup<F>) -> 
     {
         warn!("{e}");
     }
-    info!("{name} {} starting", env!("CARGO_PKG_VERSION"));
+    info!("{name} {} starting", qconvoy_app::about::build_version());
     process::init();
     startup.runtime = runtime();
     let app = build(startup);

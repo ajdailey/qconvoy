@@ -154,7 +154,7 @@ pub fn save(path: &Path, config: &Config) -> io::Result<()> {
 /// text over [`MAX_CONFIG`] is refused and the file is left as it was, since
 /// [`load_file`] would set it aside.
 pub fn save_file<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    let text = toml::to_string(value).map_err(io::Error::other)?;
+    let text = to_text(value)?;
     if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_CONFIG {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -165,6 +165,11 @@ pub fn save_file<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     write_atomic(path, text.as_bytes())
+}
+
+/// `value` as the TOML text [`save_file`] writes.
+pub fn to_text<T: Serialize>(value: &T) -> io::Result<String> {
+    toml::to_string(value).map_err(io::Error::other)
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {

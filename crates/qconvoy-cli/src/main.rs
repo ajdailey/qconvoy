@@ -25,6 +25,7 @@ mod output;
 mod receive;
 mod run;
 mod send;
+mod service;
 #[cfg(test)]
 mod testdir;
 mod usage;
@@ -36,7 +37,7 @@ use log::{error, info, warn};
 use qconvoy_core::config::{self, Config};
 use qconvoy_core::settings::{self, Settings};
 
-use args::{Cli, Command, Common};
+use args::{Cli, Command, Common, ReceiveArgs, ServiceAction, ServiceArgs};
 use logger::LogFile;
 use run::{Run, Shutdown};
 use usage::{Exit, HELP};
@@ -52,22 +53,67 @@ fn main() -> ExitCode {
             return Exit::Usage.into();
         }
     };
+    if let Command::Service(ServiceArgs {
+        action: Some(ServiceAction::Run),
+        ..
+    }) = &cli.command
+    {
+        return service_run(cli, dumps);
+    }
     match &cli.command {
         Command::Help => {
             output::out(HELP.as_bytes());
             Exit::Ok.into()
         }
         Command::Version => {
-            output::out_line(&format!("qconvoy {}", env!("CARGO_PKG_VERSION")));
+            // The packages' version, set by scripts/build.sh; the crate version otherwise.
+            let version = option_env!("QCONVOY_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+            output::out_line(&format!("qconvoy {version}"));
             Exit::Ok.into()
         }
+        Command::Service(args) => service_command(args, &cli.common),
         Command::Keygen(path) => {
             if let Err(e) = &dumps {
                 output::err_line(&format!("qconvoy: warning: {}", dump_warning(e)));
             }
             keygen(path)
         }
-        _ => run_command(&cli, &dumps).into(),
+        _ => run_command(&cli, &dumps, &|| {}).into(),
+    }
+}
+
+fn service_command(args: &ServiceArgs, common: &Common) -> ExitCode {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let host = qconvoy_sys::service::host();
+    match service::command(args, common.key_file.as_deref(), &exe, host) {
+        Ok(lines) => {
+            for line in lines {
+                output::out_line(&line);
+            }
+            Exit::Ok.into()
+        }
+        Err(service::Failure(exit, text)) => {
+            output::err_line(&format!("qconvoy: {text}"));
+            exit.into()
+        }
+    }
+}
+
+/// `service run`: the receiver under the Windows service control manager,
+/// which reports it running once it listens. A Stop or Preshutdown control
+/// enters the ordered shutdown.
+fn service_run(cli: Cli, dumps: std::io::Result<()>) -> ExitCode {
+    let main = Box::new(move |status: &dyn qconvoy_sys::service::Status| {
+        run_command(&cli, &dumps, &|| status.running()) as u8
+    });
+    match qconvoy_sys::service::host().dispatch(main) {
+        Ok(code) => ExitCode::from(code),
+        Err(e) => {
+            output::err_line(&format!(
+                "qconvoy: service run is for the Windows service control manager: {e}"
+            ));
+            Exit::Usage.into()
+        }
     }
 }
 
@@ -92,7 +138,8 @@ fn keygen(path: &Path) -> ExitCode {
 }
 
 /// Settings, configuration, logger and stop handlers, then the command.
-fn run_command(cli: &Cli, dumps: &std::io::Result<()>) -> Exit {
+/// `ready` runs once a receiver listens.
+fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit {
     let install_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -133,7 +180,8 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>) -> Exit {
     };
     let exit = match &cli.command {
         Command::Send(args) => send_command(args, &ctx, &mut run),
-        Command::Receive(args) => receive_command(args, &ctx, &mut run),
+        Command::Receive(args) => receive_command(args, &ctx, &mut run, ready),
+        Command::Service(_) => receive_command(&ReceiveArgs::default(), &ctx, &mut run, ready),
         Command::Fingerprint => fingerprint_command(&ctx, &mut run),
         _ => Exit::Usage,
     };
@@ -258,7 +306,7 @@ fn save_send_only(args: &args::SendArgs, ctx: &Ctx<'_>) -> Exit {
     }
 }
 
-fn receive_command(args: &args::ReceiveArgs, ctx: &Ctx<'_>, run: &mut Run) -> Exit {
+fn receive_command(args: &ReceiveArgs, ctx: &Ctx<'_>, run: &mut Run, ready: &dyn Fn()) -> Exit {
     let key_arg = ctx.common.key_file.as_deref();
     let plan = match options::receive_plan(args, key_arg, &ctx.file, &ctx.settings) {
         Ok(p) => p,
@@ -288,6 +336,7 @@ fn receive_command(args: &args::ReceiveArgs, ctx: &Ctx<'_>, run: &mut Run) -> Ex
         error!("receive: {e}");
         return Exit::Failed;
     }
+    ready();
     run.wait();
     Exit::Ok
 }

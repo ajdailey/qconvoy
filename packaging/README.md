@@ -13,11 +13,11 @@ built. Commands are in [Archives](../docs/building.md#archives).
 | `build/GuideRenderer.java` | Renders `docs/user-guide.md` to `guide.html` with commonmark-java: each image a `data:` URI, each heading the id its GitHub anchor has, a content security policy that blocks every other load. A link that leaves the page fails the build |
 | `build/InstallerArt.java` | Renders the hicolor PNGs and the NSIS bitmaps with jsvg ([Installers and packages](#installers-and-packages)) |
 | `build/java/` | The disk image writer, package `io.github.ajdailey.qlogg.dist.dmg` ([macOS disk images](#macos-disk-images)) |
-| `linux/nfpm.yaml`, `linux/*.desktop` | The `.deb` and `.rpm` configuration and the two desktop entries |
+| `linux/nfpm.yaml`, `linux/*.desktop`, `linux/prerm.sh` | The `.deb` and `.rpm` configuration, the two desktop entries and the removal script |
 | `macos/qconvoy-send.plist`, `macos/qconvoy-receive.plist` | Each bundle's `Info.plist`, with `@VERSION@` for the release number |
-| `windows/qconvoy.nsi` | The setup of both Windows targets ([Windows setup](docs/windows-setup.md)) |
+| `windows/qconvoy.nsi`, `windows/service.nsh` | The setup of both Windows targets, and its Receive service component ([Windows setup](docs/windows-setup.md)) |
 | `icons/` | `qconvoy.ico`, `qconvoy-receive.ico`, `qconvoy.icns` and `qconvoy-receive.icns`, rendered from the SVGs ([Icons](#icons)) |
-| `systemd/qconvoy-receive.service` | The receiver as a system service; no package installs it |
+| `systemd/qconvoy-receive.service`, `qconvoy.sysusers`, `qconvoy.tmpfiles` | The receive service's unit, its `qconvoy` account and `/var/lib/qconvoy`; the packages install them, not enabled, and `qconvoy service install` writes them under `/etc` without a package |
 
 The scripts live in `scripts/`:
 
@@ -72,7 +72,7 @@ text, so host fonts do not change them.
 | Output | Tool | Contents |
 |---|---|---|
 | `qconvoy-<version>-windows-<arch>-setup.exe` | `makensis` 3.09 from Ubuntu 24.04's `nsis` and `nsis-common` packages, unpacked with `dpkg-deb`; `windows/qconvoy.nsi` | The three programs, the notices and `guide.html`, installed per machine, per user or portable |
-| `qconvoy-<version>-linux-<arch>.deb`, `.rpm` | `nfpm` 2.48.0; `linux/nfpm.yaml` | `/opt/qconvoy` (the three programs, the notices, `guide.html`, `package.txt`), `/usr/bin` links to the programs, `/usr/share/applications/io.github.ajdailey.qconvoy.Send.desktop` and `.Receive.desktop`, `/usr/share/icons/hicolor/*/apps/qconvoy.png` and `qconvoy-receive.png`, and both in `scalable/apps/` as SVG |
+| `qconvoy-<version>-linux-<arch>.deb`, `.rpm` | `nfpm` 2.48.0; `linux/nfpm.yaml` | `/opt/qconvoy` (the three programs, the notices, `guide.html`, `package.txt`), `/usr/bin` links to the programs, `/usr/share/applications/io.github.ajdailey.qconvoy.Send.desktop` and `.Receive.desktop`, `/usr/share/icons/hicolor/*/apps/qconvoy.png` and `qconvoy-receive.png`, and both in `scalable/apps/` as SVG, `/usr/lib/systemd/system/qconvoy-receive.service`, `/usr/lib/sysusers.d/qconvoy.conf`, `/usr/lib/tmpfiles.d/qconvoy.conf` |
 | `qconvoy-<version>-macos-<arch>.dmg` | `DmgImage`, compiled by the packaging JDK | `QConvoy Send.app`, `QConvoy Receive.app`, an `Applications` link |
 
 ### Windows setup
@@ -93,9 +93,12 @@ rather than depending on them: a host below GTK 4.12 still runs the CLI.
 `package.txt` holds `apt` in the `.deb` and `yum` in the `.rpm`; Check for
 Updates reads it. Each desktop entry starts `/opt/qconvoy/<program>` and sets
 `StartupWMClass` to the program name and `Icon` to `qconvoy` (QConvoy Send)
-or `qconvoy-receive` (QConvoy Receive). The packages carry no scripts: the
-icon cache and desktop database update through the distributions' file
-triggers.
+or `qconvoy-receive` (QConvoy Receive). The one package script, `prerm.sh`,
+runs `qconvoy service remove` on a removal (deb `remove`, rpm `0`) and not on
+an upgrade. The icon cache and desktop database update through the
+distributions' file triggers. Nothing enables the unit or creates the
+`qconvoy` account at install: `qconvoy service install` runs
+`systemd-sysusers` and `systemd-tmpfiles` on the packaged files.
 
 ### macOS disk images
 
@@ -151,7 +154,9 @@ a git tree) unless it is set, and every stored time comes from it:
 The ad-hoc rcodesign signature holds no build time. The version is part of
 every file name, so two runs compare equal only with the same version:
 `scripts/version.sh` gives the workspace version plus `+<short commit>`, or
-`QCONVOY_VERSION`, which CI sets from a `v*` tag. The `release` job rebuilds
+`QCONVOY_VERSION`, which CI sets from a `v*` tag; `build.sh` builds it into the
+programs as `QCONVOY_BUILD_VERSION`, which `qconvoy --version` and About
+print, the crate version when it is unset. The `release` job rebuilds
 the Linux and Windows programs from source and packages all six targets
 again, then checks every file against the `package` job's unsigned hashes
 ([Rebuild and compare](../docs/ci.md#rebuild-and-compare)).

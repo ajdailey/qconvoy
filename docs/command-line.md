@@ -13,6 +13,8 @@ qconvoy send [options] --save
 qconvoy receive [options] --landing <dir>
 qconvoy keygen <key-file>
 qconvoy fingerprint [--key-file <file>]
+qconvoy service install [--port <n>] [--landing <dir>] (--key-file <file> | --generate-key) [--start]
+qconvoy service remove
 qconvoy --help | --version
 qconvoy-send [--settings <dir>]
 qconvoy-receive [--settings <dir>]
@@ -28,6 +30,33 @@ to stderr.
 ```text
 qconvoy send --peer=receiver.example.test --key-file send.key -- -report.pdf photos/
 ```
+
+## Receive service
+
+`qconvoy service install` sets the receiver up as a system service that runs
+from startup with no user signed in; it needs root (`sudo`) or an
+administrator command prompt, and otherwise exits 1 saying so. It writes the
+configuration and key into the service's folder, owned by the service
+account, prints the key's fingerprint, and with `--generate-key` writes a
+copy of the new key, `sender.key`, for the senders. `--key-file` copies an
+existing key instead. `--start` starts the service and enables it at boot.
+The key itself is never an argument.
+
+| | Linux | Windows |
+|---|---|---|
+| Runs as | systemd unit `qconvoy-receive.service`, user `qconvoy` | service `QConvoyReceive`, account `NT SERVICE\QConvoyReceive` |
+| Configuration and key | `/etc/qconvoy` (`qconvoy.toml`, `receive.key` readable by `qconvoy` only, `sender.key` by root only) | `C:\ProgramData\QConvoy`, readable by the service and Administrators only; `sender.key` by Administrators only |
+| Default landing folder | `/var/lib/qconvoy/landing` | `C:\ProgramData\QConvoy\landing` |
+| Log | `/var/log/qconvoy/qconvoy.log` | `C:\ProgramData\QConvoy\qconvoy.log` |
+| Also installs | without a `.deb` or `.rpm`, the unit and the `qconvoy` user and `/var/lib/qconvoy` through `sysusers.d` and `tmpfiles.d`; a `qconvoy` in a folder a user other than root can change is copied to `/usr/local/bin/qconvoy` first | an inbound Windows Firewall rule, `QConvoyReceive`, for the port and the service only |
+| Refuses | a landing folder under `/home` or `/root`, or with spaces, quotes, `\`, `%` or `$` in its path | a `qconvoy.exe` outside Program Files: install QConvoy for all users |
+
+`qconvoy service remove` stops and removes the service with the firewall rule,
+or the unit files and binary copy that `service install` wrote; the
+configuration, key and landing folder stay. Without a service it prints so
+and exits 0. On Windows it removes only a service that its own `qconvoy.exe`
+runs. A Stop from the service manager, or SIGTERM from systemd, enters the
+same ordered shutdown as a console stop.
 
 ## Exit status
 

@@ -1,0 +1,277 @@
+; The Receive service component of qconvoy.nsi: its section, components and
+; service pages, the /SERVICE options, the stop and start around an upgrade,
+; and the uninstaller's "qconvoy service remove". qconvoy.nsi includes it
+; after its main section.
+
+; Reads /PORT=, /LANDING= and /KEYFILE= from the parameters in $R0, with the
+; defaults for the ones not given, and whether the service is registered.
+Function ServiceOptions
+  StrCpy $SvcPort 7655
+  ClearErrors
+  ${GetOptions} $R0 "/PORT=" $1
+  ${IfNot} ${Errors}
+    StrCpy $SvcPort $1
+  ${EndIf}
+  SetShellVarContext all
+  StrCpy $SvcLanding "$APPDATA\QConvoy\landing"
+  SetShellVarContext current
+  ClearErrors
+  ${GetOptions} $R0 "/LANDING=" $1
+  ${IfNot} ${Errors}
+    StrCpy $SvcLanding $1
+  ${EndIf}
+  StrCpy $SvcKeyFile ""
+  ClearErrors
+  ${GetOptions} $R0 "/KEYFILE=" $1
+  ${IfNot} ${Errors}
+    StrCpy $SvcKeyFile $1
+  ${EndIf}
+  StrCpy $SvcStart 1
+  StrCpy $SvcExists 0
+  ReadRegStr $1 HKLM "${SERVICE_KEY}" "ImagePath"
+  ${If} $1 != ""
+    StrCpy $SvcExists 1
+  ${EndIf}
+FunctionEnd
+
+; Sets $R9 to why the service options cannot be used, or to "". Strips a
+; trailing backslash from the landing folder, which would otherwise escape
+; the closing quote of its argument.
+Function CheckServiceOptions
+  StrCpy $R9 ""
+  ; A number reads back unchanged through IntOp.
+  IntOp $1 $SvcPort + 0
+  ${If} "$1" != "$SvcPort"
+  ${OrIf} $SvcPort < 1
+  ${OrIf} $SvcPort > 65535
+    StrCpy $R9 "the port must be a number from 1 to 65535, not $SvcPort."
+    Return
+  ${EndIf}
+  ${Do}
+    StrCpy $1 $SvcLanding 1 -1
+    ${If} $1 != "\"
+      ${Break}
+    ${EndIf}
+    StrCpy $SvcLanding $SvcLanding -1
+  ${Loop}
+  ${If} $SvcLanding == ""
+    StrCpy $R9 "choose a landing folder."
+    Return
+  ${EndIf}
+  ${If} $SvcKeyFile != ""
+  ${AndIfNot} ${FileExists} $SvcKeyFile
+    StrCpy $R9 "the key file $SvcKeyFile does not exist."
+  ${EndIf}
+FunctionEnd
+
+; Runs "qconvoy service install" with the page's or the switches' choices. A
+; service registered before setup ran keeps its settings.
+Section /o "Receive service" SecService
+  ${If} $Mode != machine
+    Return
+  ${EndIf}
+  ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
+  ${If} $SvcExists == 1
+  ${AndIf} $0 != ""
+    DetailPrint "The receive service is registered; its settings stay."
+    Return
+  ${EndIf}
+  StrCpy $1 '"$INSTDIR\qconvoy.exe" service install --port $SvcPort --landing "$SvcLanding"'
+  ${If} $SvcKeyFile == ""
+    StrCpy $1 "$1 --generate-key"
+  ${Else}
+    StrCpy $1 '$1 --key-file "$SvcKeyFile"'
+  ${EndIf}
+  ${If} $SvcStart == 1
+    StrCpy $1 "$1 --start"
+  ${EndIf}
+  DetailPrint "Installing the receive service"
+  Push $1
+  Call RunHidden
+  Pop $2
+  Pop $3
+  DetailPrint "$3"
+  ${If} $2 == 0
+    StrCpy $SvcOutput $3
+  ${ElseIf} ${Silent}
+    Push "QConvoy setup: the receive service was not installed (exit $2): $3"
+    Call WriteStderr
+    SetErrorLevel ${SERVICE_EXIT}
+  ${Else}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "The receive service was not installed:$\r$\n$\r$\n$3"
+  ${EndIf}
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecService} $SvcDesc
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+; Selects the service component for a /SERVICE install for all users.
+Function ApplyServiceSwitch
+  ${If} $SvcSwitch == 1
+  ${AndIf} $Mode == machine
+    !insertmacro SelectSection ${SecService}
+  ${Else}
+    !insertmacro UnselectSection ${SecService}
+  ${EndIf}
+FunctionEnd
+
+; Portable copies skip the page. For the current user the component is
+; greyed; a registered service shows selected and greyed.
+Function ComponentsPre
+  ${If} $Mode == portable
+    Abort
+  ${EndIf}
+  ${If} $Mode != machine
+    !insertmacro UnselectSection ${SecService}
+    !insertmacro SetSectionFlag ${SecService} ${SF_RO}
+    SectionSetText ${SecService} "Receive service (requires an install for all users)"
+    StrCpy $SvcDesc "Requires an install for all users."
+  ${ElseIf} $SvcExists == 1
+    !insertmacro SelectSection ${SecService}
+    !insertmacro SetSectionFlag ${SecService} ${SF_RO}
+    SectionSetText ${SecService} "Receive service (installed)"
+    StrCpy $SvcDesc "The receive service is installed; setup keeps its settings and starts it again if it was running."
+  ${Else}
+    !insertmacro ClearSectionFlag ${SecService} ${SF_RO}
+    SectionSetText ${SecService} "Receive service"
+    StrCpy $SvcDesc "Runs the QConvoy receiver as a Windows service from startup, with no user signed in."
+  ${EndIf}
+FunctionEnd
+
+Function ServicePage
+  ${IfNot} ${SectionIsSelected} ${SecService}
+  ${OrIf} $Mode != machine
+  ${OrIf} $SvcExists == 1
+    Abort
+  ${EndIf}
+  !insertmacro MUI_HEADER_TEXT "Receive Service" "Choose the port, the landing folder and the key of the receive service."
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 2u 70u 10u "&Port:"
+  Pop $0
+  ${NSD_CreateNumber} 72u 0 50u 12u "$SvcPort"
+  Pop $SvcPortField
+  ${NSD_CreateLabel} 0 20u 70u 10u "&Landing folder:"
+  Pop $0
+  ${NSD_CreateText} 72u 18u -132u 12u "$SvcLanding"
+  Pop $SvcLandingField
+  ${NSD_CreateBrowseButton} -56u 17u 56u 14u "&Browse..."
+  Pop $0
+  ${NSD_OnClick} $0 BrowseLanding
+  ${NSD_CreateLabel} 0 40u 70u 10u "Key:"
+  Pop $0
+  ${NSD_CreateRadioButton} 72u 38u -72u 12u "&Generate a new key"
+  Pop $SvcGenerate
+  ${NSD_CreateRadioButton} 72u 54u -72u 12u "&Import a key file:"
+  Pop $SvcImport
+  ${NSD_CreateText} 84u 70u -144u 12u "$SvcKeyFile"
+  Pop $SvcKeyField
+  ${NSD_CreateBrowseButton} -56u 69u 56u 14u "B&rowse..."
+  Pop $0
+  ${NSD_OnClick} $0 BrowseKey
+  ${NSD_CreateCheckbox} 0 92u 100% 12u "&Start the service now"
+  Pop $SvcStartBox
+  ${NSD_CreateLabel} 0 112u 100% 26u "A generated key is also written to sender.key in the service's folder under ProgramData, for the senders. Windows Firewall gets an inbound rule for the port, for this service only."
+  Pop $0
+  ${If} $SvcKeyFile == ""
+    ${NSD_Check} $SvcGenerate
+  ${Else}
+    ${NSD_Check} $SvcImport
+  ${EndIf}
+  ${If} $SvcStart == 1
+    ${NSD_Check} $SvcStartBox
+  ${EndIf}
+  nsDialogs::Show
+FunctionEnd
+
+Function BrowseLanding
+  Pop $0
+  ${NSD_GetText} $SvcLandingField $0
+  nsDialogs::SelectFolderDialog "Choose the landing folder" $0
+  Pop $0
+  ${If} $0 != error
+    ${NSD_SetText} $SvcLandingField $0
+  ${EndIf}
+FunctionEnd
+
+Function BrowseKey
+  Pop $0
+  nsDialogs::SelectFileDialog open "" "Key files (*.key)|*.key|All files|*.*"
+  Pop $0
+  ${If} $0 != ""
+  ${AndIf} $0 != error
+    ${NSD_SetText} $SvcKeyField $0
+    ${NSD_Check} $SvcImport
+    ${NSD_Uncheck} $SvcGenerate
+  ${EndIf}
+FunctionEnd
+
+Function ServicePageLeave
+  ${NSD_GetText} $SvcPortField $SvcPort
+  ${NSD_GetText} $SvcLandingField $SvcLanding
+  StrCpy $SvcKeyFile ""
+  ${NSD_GetState} $SvcImport $0
+  ${If} $0 == ${BST_CHECKED}
+    ${NSD_GetText} $SvcKeyField $SvcKeyFile
+    ${If} $SvcKeyFile == ""
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Choose the key file to import, or generate a new key."
+      Abort
+    ${EndIf}
+  ${EndIf}
+  ${NSD_GetState} $SvcStartBox $0
+  StrCpy $SvcStart 0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $SvcStart 1
+  ${EndIf}
+  Call CheckServiceOptions
+  ${If} $R9 != ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "The receive service: $R9"
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; Stops the registered service, setting $SvcWasRunning when it ran, and
+; waits up to 30 s for qconvoy.exe in $INSTDIR to unload.
+Function StopService
+  Push '"$SYSDIR\sc.exe" stop ${SERVICE_NAME}'
+  Call RunHidden
+  Pop $1
+  Pop $2
+  ${If} $1 == 0
+    StrCpy $SvcWasRunning 1
+    DetailPrint "Stopped the receive service while the files change"
+  ${EndIf}
+  ${ForEach} $2 1 60 + 1
+    Push $INSTDIR
+    Call IsRunning
+    Pop $1
+    ${If} $1 == 0
+      ${Break}
+    ${EndIf}
+    Sleep 500
+  ${Next}
+FunctionEnd
+
+; Runs "qconvoy service remove", which removes the service only when this
+; folder's qconvoy.exe registered it. A failure of an all-users uninstall is
+; logged, and in a silent run written to standard error; the uninstall goes on.
+Function un.RemoveService
+  ${IfNot} ${FileExists} "$INSTDIR\qconvoy.exe"
+    Return
+  ${EndIf}
+  Push '"$INSTDIR\qconvoy.exe" service remove'
+  Call un.RunHidden
+  Pop $0
+  Pop $1
+  DetailPrint "$1"
+  ${If} $0 != 0
+  ${AndIf} $UninstKey == "${UNINSTKEY}"
+  ${AndIf} ${Silent}
+    Push "QConvoy uninstall: qconvoy service remove exited $0: $1"
+    Call un.WriteStderr
+  ${EndIf}
+FunctionEnd

@@ -68,8 +68,7 @@ if (-not $entry) { throw "winget install wrote no $key" }
 if ($entry.DisplayName -ne $displayName) { throw "$key DisplayName is $($entry.DisplayName), expected $displayName" }
 if ($entry.DisplayVersion -ne $version) { throw "$key DisplayVersion is $($entry.DisplayVersion), expected $version" }
 Write-Output "PASS: $Scope install wrote $dir and $key ($displayName $version)"
-
-# qconvoy --version prints the crate version, without the -rc<N> or +<commit> of the setup's.
+# qconvoy --version prints the setup's version or, from an older release, the crate version.
 $out = (& (Join-Path $dir 'qconvoy.exe') --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { throw "the $Scope install's qconvoy --version exited $LASTEXITCODE" }
 $base = $version -replace '[-+].*$', ''

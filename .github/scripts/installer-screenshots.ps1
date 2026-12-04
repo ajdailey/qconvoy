@@ -2,8 +2,10 @@
 # installer-screenshots\: a per-machine install that ticks the desktop
 # shortcuts box and leaves Run QConvoy Send checked, its uninstaller, then a
 # portable install into a temporary folder, then the elevated instance the
-# type page starts for all users (/MACHINE /ELEVATED), which must open on the
-# folder page with Back disabled. After each install the finish page must
+# type page starts for all users (/MACHINE /ELEVATED), here with /SERVICE,
+# which must open on the folder page with Back disabled, show the service
+# page and leave the QConvoyReceive service running, which its silent
+# uninstall removes. After each install the finish page must
 # have started qconvoy-send.exe from an explorer.exe, with its token elevation
 # equal to the shell's, and the per-machine install must have written both
 # common desktop shortcuts, which its uninstaller removes; QConvoy Send is
@@ -279,13 +281,20 @@ function Test-Loaded([string] $Dir) {
   $false
 }
 
-# Stops every process running an executable under $Dir and waits up to 120 s until Windows
-# releases its images.
+# The processes running an executable under $Dir, except the QConvoyReceive service, which the
+# /SERVICE walk leaves running for its own check and the uninstaller stops.
+function Get-QConvoyProcess([string] $Dir) {
+  $servicePid = (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'" -ErrorAction SilentlyContinue).ProcessId
+  @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Dir\", [StringComparison]::OrdinalIgnoreCase) -and $_.ProcessId -ne $servicePid })
+}
+
+# Stops every process Get-QConvoyProcess lists and waits up to 120 s until Windows releases
+# their images; with the service running, until they have exited.
 function Stop-QConvoy([string] $Dir) {
-  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Dir\", [StringComparison]::OrdinalIgnoreCase) } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Get-QConvoyProcess $Dir | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   $deadline = (Get-Date).AddSeconds(120)
-  while (Test-Loaded $Dir) {
+  $service = Get-Service QConvoyReceive -ErrorAction SilentlyContinue
+  while ($(if ($service) { (Get-QConvoyProcess $Dir).Count -gt 0 } else { Test-Loaded $Dir })) {
     if ((Get-Date) -gt $deadline) { throw "QConvoy from $Dir still holds its images" }
     Start-Sleep -Milliseconds 500
   }
@@ -430,7 +439,7 @@ function Invoke-Walk([string] $Title, [string] $Prefix, [scriptblock] $OnPage) {
 function Test-Launched([string] $Dir, [string] $Name) {
   $deadline = (Get-Date).AddSeconds(60)
   do {
-    $running = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Dir\", [StringComparison]::OrdinalIgnoreCase) })
+    $running = Get-QConvoyProcess $Dir
     if ($running.Count -gt 0) { break }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
@@ -527,9 +536,9 @@ while ($true) {
 
 # The elevated instance: this shell is elevated already, so it starts setup
 # with the switches the type page passes.
-Write-Host "starting $setup /MACHINE /ELEVATED"
+Write-Host "starting $setup /MACHINE /ELEVATED /SERVICE"
 Watch-Starts 'elevated-start'
-Start-Process -FilePath $setup -ArgumentList '/MACHINE', '/ELEVATED' | Out-Null
+Start-Process -FilePath $setup -ArgumentList '/MACHINE', '/ELEVATED', '/SERVICE' | Out-Null
 $script:elevatedPage = 0
 Invoke-Walk 'QConvoy Setup' 'elevated' {
   param($hwnd)
@@ -542,6 +551,12 @@ Invoke-Walk 'QConvoy Setup' 'elevated' {
   $false
 }
 Test-Launched $installed 'elevated-start'
+$service = Get-Service QConvoyReceive -ErrorAction SilentlyContinue
+if (-not $service -or $service.Status -ne 'Running') {
+  $info = Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'"
+  $log = Get-Content -LiteralPath (Join-Path $env:ProgramData 'QConvoy\qconvoy.log') -ErrorAction SilentlyContinue
+  throw "the service page left the QConvoyReceive service [$($service.Status)], exit $($info.ExitCode)/$($info.ServiceSpecificExitCode), log:`n$($log -join "`n")"
+}
 $process = Start-Process -FilePath (Join-Path $installed 'uninstall.exe') -ArgumentList '/S', "_?=$installed" -PassThru
 $null = $process.Handle
 if (-not $process.WaitForExit(300000)) { throw 'the silent uninstall did not exit within 300 s' }
@@ -557,5 +572,7 @@ while ($true) {
     Start-Sleep -Milliseconds 500
   }
 }
-Write-Output 'PASS: the elevated instance opened on the folder page with Back disabled and installed for all users'
+if (Get-Service QConvoyReceive -ErrorAction SilentlyContinue) { throw 'the silent uninstall left the QConvoyReceive service' }
+Remove-Item -Recurse -Force -LiteralPath (Join-Path $env:ProgramData 'QConvoy')
+Write-Output 'PASS: the elevated instance opened on the folder page with Back disabled, installed for all users with the receive service running, and its uninstall removed the service'
 Write-Output "PASS: saved $script:n installer pages in $out"

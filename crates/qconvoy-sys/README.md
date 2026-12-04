@@ -16,7 +16,8 @@ The crate has no GUI dependency and is inside the `scripts/check-mvc.sh` check.
 | `dump` | Linux, other Unix, Windows | `core_dumps().disable()`: no core or crash dump of this process |
 | `file` | Unix, Windows | `open_no_follow`: a source file opened without following a link; `open_regular`: a key or settings file opened only when regular; Windows `identity` (volume serial number and file id) |
 | `env` | Linux | `set_alone`: an environment variable set only while the process runs one thread (`/proc/self/task`); `Unsupported` elsewhere |
-| `windows_acl` | Windows | The key-file read check on an open handle and the owner-only DACL of a new key file |
+| `windows_acl` | Windows | The key-file read check on an open handle, the owner-only DACL of a new key file, and the receive service's DACLs and account SID |
+| `service` | Linux, Windows | `host()`: install, start and remove the receive service; Windows service mode (`dispatch`); `Unsupported` on macOS |
 
 The Unix modules use `signal-hook` and `rustix`; the one Unix `unsafe` block is
 `env`'s `set_var`.
@@ -66,6 +67,7 @@ returns them. One listener exists per process.
 |---|---|---|
 | Unix | SIGINT, SIGTERM, SIGHUP | sets the signal's flag and writes one byte to a socket pair the waiting thread reads |
 | Windows | CTRL_C, CTRL_BREAK, CTRL_CLOSE, CTRL_LOGOFF, CTRL_SHUTDOWN | queues the event; for CTRL_CLOSE, CTRL_LOGOFF and CTRL_SHUTDOWN then blocks until `StopListener::finished` or 20 s |
+| Windows service | the Stop and Preshutdown controls | the control handler queues `ServiceStop` or `ServiceShutdown` the same way; CTRL_CLOSE, CTRL_LOGOFF and CTRL_SHUTDOWN are ignored, since Windows sends a service CTRL_LOGOFF whenever a user signs out |
 
 Windows ends the process when the handler of the last three returns, and at
 its own limit regardless (5 s for CTRL_CLOSE). Callers must call `finished`
@@ -78,6 +80,64 @@ group on the same console. `ConsoleChild` starts a process on a Windows
 pseudoconsole; `close_console` closes it, and the console host sends the
 process CTRL_CLOSE. The caller must read `output` to the end on a thread of its
 own, or the console host blocks on a full pipe.
+
+## Receive service
+
+`service::host()` is the one `Host` of the build. `qconvoy-cli` checks
+elevation and builds the key and `qconvoy.toml`; the host writes them and
+registers the service. `paths.rs` holds the checks shared as text, tested on
+every platform: `is_under` (a path strictly inside Program Files, case-blind)
+and `unit_path_ok` (a path a unit file can name as one word).
+
+Windows (`windows.rs`, `windows_scm.rs`, `windows_run.rs`):
+
+- `install` refuses a `qconvoy.exe` that is not under the `ProgramFilesDir`
+  registry value, then creates `QConvoyReceive` (auto start, virtual account
+  `NT SERVICE\QConvoyReceive`, command `"<exe>" service run --settings
+  "<ProgramData>\QConvoy"`), with an unrestricted service SID, a 20 s
+  preshutdown time, and a restart after 5 s on the first two failures,
+  nonzero exits included. A step that fails after that deletes the service
+  and the rule.
+- The folder gets owner Administrators and the protected DACL
+  `D:P(A;OICI;FA;;;BA)(A;OICI;<modify>;;;<service SID>)`; an existing folder
+  that Administrators or SYSTEM do not own is refused, since its owner could
+  change the DACL back. `qconvoy.toml` and `receive.key` get
+  `D:P(A;;FA;;;BA)(A;;FR;;;<service SID>)`, read-only for the service, and
+  `sender.key` `D:P(A;;FA;;;BA)`, each set on the empty file before its
+  contents are written, then renamed into place. A landing or staging folder
+  outside the service folder keeps its DACL and gains an inherited modify ACE
+  for the service. A link or junction in place of any of them is refused.
+- `netsh advfirewall firewall` from the system folder adds the inbound rule
+  `QConvoyReceive`: TCP, the port, `program=` the binary and `service=` the
+  service.
+- `remove` reads the service's `ImagePath` and refuses when it names another
+  `qconvoy.exe`; it stops the service, waits up to 30 s for Stopped and 15 s
+  for the process to exit, deletes it and the rule.
+- `dispatch` hands the main thread to `StartServiceCtrlDispatcherW`. The
+  service main reports start pending, runs the CLI's receiver, and reports
+  stopped with its exit code (`ERROR_SERVICE_SPECIFIC_ERROR` and the code when
+  nonzero). The CLI reports running through `Status::running` once the
+  receiver listens; until then the service accepts no control.
+
+Linux (`linux.rs`) works under a root directory, `/` for the system, and
+makes every command and ownership change through `Ops`, so its tests run in
+a temporary root with systemd absent:
+
+- `install` uses the unit, `sysusers.d` and `tmpfiles.d` files a package put
+  under `/usr/lib`, and otherwise writes them under `/etc` from the files in
+  `packaging/systemd/`, with `ExecStart` naming the binary. A binary that a
+  user other than root owns, or under a folder that one owns or that is group-
+  or world-writable, is copied to `/usr/local/bin/qconvoy` (root, 0755)
+  first; an existing file there is refused. It then runs `systemd-sysusers`
+  and `systemd-tmpfiles --create` on those files, writes `/etc/qconvoy`
+  (0750 root:qconvoy), `qconvoy.toml` (0640 root:qconvoy), `receive.key`
+  (0600 qconvoy) and `sender.key` (0600 root), each through a new file
+  renamed into place, creates the landing and staging directories it does
+  not find (0750 qconvoy), adds a drop-in `ReadWritePaths=` for those outside
+  `/var/lib/qconvoy`, and runs `systemctl daemon-reload`.
+- Every file it writes, the binary copy included, is listed in
+  `/etc/qconvoy/service-files`; `remove` runs `systemctl disable --now` and
+  deletes those.
 
 ## Hidden prompt
 
@@ -97,6 +157,8 @@ it.
 (`GetSecurityInfo`) and reports whether an access-allowed ACE that applies to
 the file grants read access to anyone but the owner, the Owner Rights SID,
 SYSTEM or Administrators. A missing DACL counts as readable.
+The process's own account counts as trusted too: the receive service's
+virtual account reads a key it does not own.
 `windows_acl::restrict_to_owner` sets the protected DACL `D:P(A;;FA;;;OW)`,
 full access for the owner only. `qconvoy-core` applies it to a new key file
 before writing the key.
@@ -108,6 +170,14 @@ The stop paths are tested through the `qconvoy` binary in
 listener per process, a request, a wake and a timeout (Unix), the
 `request_stop` refusals and each event's name. The `ConsoleChild`
 command-line quoting has a unit test.
+
+`service/linux/tests.rs` installs and removes the Linux service in a
+temporary root with a recording `Ops`: a tarball install (unit, account and
+state files, binary copy, modes and owners, command order), a package
+install with a drop-in for another landing directory, and refused landing
+paths leaving nothing behind. CI's bundle job runs the Windows service
+(`check-service.ps1`) and the Linux one (`check-linux-packages.sh`) on the
+real service managers.
 
 `tests/prompt_pty.rs` (Linux and macOS) runs `read_hidden` in a child process
 whose controlling terminal is a pseudo-terminal: echo is off

@@ -265,6 +265,11 @@ jobs:
         run: |
           scripts/install-cross.sh "$RUNNER_TEMP/cross"
           echo "QCONVOY_CROSS=$RUNNER_TEMP/cross" >> "$GITHUB_ENV"
+      # The programs print the package version: the tag's on v*.
+      - name: Version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: echo "QCONVOY_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - shell: bash
         run: scripts/build.sh "${{ matrix.name }}" "bin/${{ matrix.name }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -389,13 +394,15 @@ jobs:
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
 
   # Each target's packages on its own platform. Linux: the portable archive's
-  # programs, then the .deb installed with apt and the .rpm with dnf in a
-  # Fedora container (check-linux-packages.sh). macOS: the disk image's
-  # volume, bundles and programs and the CLI zip (check-dmg.sh), and on main
-  # and v* the Developer ID signatures and stapled tickets
-  # (check-notarized.sh). Windows: the Authenticode signatures (signed on main
-  # and v* only), every setup page as a PNG, then silent installs, upgrades
-  # and uninstalls in both scopes, a portable install and the portable zip.
+  # programs and its receive service, then the .deb installed with apt with
+  # its receive service, and the .rpm with dnf in a Fedora container
+  # (check-linux-packages.sh). macOS: the disk image's volume, bundles and
+  # programs and the CLI zip (check-dmg.sh), and on main and v* the Developer
+  # ID signatures and stapled tickets (check-notarized.sh). Windows: the
+  # Authenticode signatures (signed on main and v* only), every setup page as
+  # a PNG, then silent installs, upgrades and uninstalls in both scopes, a
+  # portable install, the portable zip, and the receive service
+  # (check-service.ps1).
   bundle:
     name: Bundle (${{ matrix.target }})
     needs: package
@@ -452,6 +459,12 @@ jobs:
         shell: pwsh
         timeout-minutes: 25
         run: .github/scripts/check-installer.ps1
+      # Runs after a failed walk too, for its own diagnostics.
+      - name: Receive service
+        if: runner.os == 'Windows' && !cancelled()
+        shell: pwsh
+        timeout-minutes: 15
+        run: .github/scripts/check-service.ps1
 
   # A v* tag: check the tag against the workspace version, package again from
   # the same binaries, rebuild the Linux and Windows binaries from source and

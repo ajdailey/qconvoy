@@ -1,0 +1,3 @@
+# The receive service's state directory, which holds the landing and staging
+# directories unless `qconvoy service install --landing` names others.
+d /var/lib/qconvoy 0750 qconvoy qconvoy -

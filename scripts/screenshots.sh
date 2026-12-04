@@ -13,7 +13,8 @@
 # "screenshots.sh installer [<run-id>]" instead copies the Windows setup pages
 # the guide shows from the installer-screenshots-windows-x86_64 artifact of CI
 # run <run-id>, by default the latest successful CI run on main, into
-# docs/images/guide/installer-{type,folder,finish}.png. Needs gh and network.
+# docs/images/guide/installer-{type,folder,finish,service}.png. Needs gh and
+# network.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -28,11 +29,11 @@ if [[ "${1:-}" == installer ]]; then
     pages=$(mktemp -d)
     trap 'rm -rf "$pages"' EXIT
     gh run download "$run" -n installer-screenshots-windows-x86_64 -D "$pages"
-    # Setup walk pages: installation type, folder, and the finish page with
-    # its boxes ticked.
-    for pair in 3:type 4:folder 6-set:finish; do
+    # Setup walk pages: installation type, folder, the finish page with its
+    # boxes ticked; the /SERVICE walk's service page.
+    for pair in setup-3:type setup-4:folder setup-7-set:finish elevated-3:service; do
         shopt -s nullglob
-        found=("$pages"/[0-9][0-9]-setup-"${pair%%:*}".png)
+        found=("$pages"/[0-9][0-9]-"${pair%%:*}".png)
         shopt -u nullglob
         [[ ${#found[@]} -eq 1 ]] || {
             echo "screenshots: run $run has no setup page ${pair%%:*}" >&2

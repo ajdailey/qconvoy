@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the $TARGET Linux packages from dist/ on an Ubuntu runner of the
-# target's architecture: the portable archive's three programs (run-programs.sh),
-# then the .deb installed with apt (files, links, desktop entries, icons, the
-# apt package marker, the programs through /usr/bin) and removed, then the
+# target's architecture: the portable archive's three programs (run-programs.sh)
+# and its receive service, then the .deb installed with apt (files, links,
+# desktop entries, icons, the apt package marker, the programs through
+# /usr/bin, the disabled unit and the receive service on it) and removed, then the
 # .rpm installed with dnf in a Fedora container (rpm -V, the yum marker,
 # qconvoy --version) and removed. Run from the repository root.
 set -euo pipefail
@@ -27,6 +28,41 @@ work=$(mktemp -d)
 tar -xzf dist/qconvoy-*-"$TARGET"-portable.tar.gz -C "$work"
 [ -f "$work/qconvoy/portable.txt" ] || fail "the portable archive holds no portable.txt"
 .github/scripts/run-programs.sh "$work/qconvoy"
+
+# Sends a file over loopback to the running service on port $2 with the
+# sender key it exported, using the qconvoy at $1; the file must land and a
+# stop must end the service with status 0 and the log's last line.
+service_round() {
+    systemctl is-active --quiet qconvoy-receive.service || fail "qconvoy-receive.service is not running"
+    sudo install -m 600 -o "$(id -u)" /etc/qconvoy/sender.key "$work/sender.key"
+    echo "mock report" >"$work/mock-report.txt"
+    "$1" send --peer "127.0.0.1:$2" --key-file "$work/sender.key" --outbox "$work/outbox" \
+        "$work/mock-report.txt"
+    sudo test -f /var/lib/qconvoy/landing/mock-report.txt || fail "the sent file did not land"
+    sudo systemctl stop qconvoy-receive.service
+    [ "$(systemctl show -p ExecMainStatus --value qconvoy-receive.service)" = 0 ] \
+        || fail "the service stopped with status $(systemctl show -p ExecMainStatus --value qconvoy-receive.service)"
+    sudo tail -n 1 /var/log/qconvoy/qconvoy.log | grep -q 'stopped, exit code 0$' \
+        || fail "the service log does not end with a clean stop"
+}
+
+# From the archive, under /tmp, which root does not own: the service runs a
+# root-owned copy in /usr/local/bin, which service remove deletes.
+sudo "$work/qconvoy/qconvoy" service install --generate-key --start --port 7715
+grep -qx 'ExecStart=/usr/local/bin/qconvoy receive --settings /etc/qconvoy' \
+    /etc/systemd/system/qconvoy-receive.service || fail "the written unit does not start /usr/local/bin/qconvoy"
+cmp -s /usr/local/bin/qconvoy "$work/qconvoy/qconvoy" || fail "/usr/local/bin/qconvoy is not the archive's"
+[ "$(stat -c '%U %a' /usr/local/bin/qconvoy)" = "root 755" ] || fail "/usr/local/bin/qconvoy is not root 0755"
+[ "$(sudo stat -c '%U %a' /etc/qconvoy/receive.key)" = "qconvoy 600" ] || fail "receive.key is not qconvoy 0600"
+service_round "$work/qconvoy/qconvoy" 7715
+sudo "$work/qconvoy/qconvoy" service remove
+for path in /usr/local/bin/qconvoy /etc/systemd/system/qconvoy-receive.service /etc/sysusers.d/qconvoy.conf; do
+    [ ! -e "$path" ] || fail "service remove left $path"
+done
+! systemctl is-enabled --quiet qconvoy-receive.service 2>/dev/null || fail "service remove left the unit enabled"
+sudo test -f /etc/qconvoy/receive.key || fail "service remove deleted the key"
+sudo rm -rf /etc/qconvoy /var/lib/qconvoy "$work/outbox"
+echo "PASS: the archive's qconvoy installed the service with a copy in /usr/local/bin, a file landed, it stopped with status 0, and service remove deleted the copy and the unit"
 
 echo "--- $deb"
 dpkg-deb --info "$deb"
@@ -55,10 +91,18 @@ for program in Send:qconvoy-send:qconvoy Receive:qconvoy-receive:qconvoy-receive
     [ -f "/usr/share/icons/hicolor/scalable/apps/$icon.svg" ] || fail "no scalable $icon icon"
 done
 .github/scripts/run-programs.sh /usr/bin
+[ -f /usr/lib/systemd/system/qconvoy-receive.service ] || fail "the package installs no unit"
+! systemctl is-enabled --quiet qconvoy-receive.service 2>/dev/null || fail "the package enabled the unit"
+sudo qconvoy service install --generate-key --start --port 7716
+[ ! -e /etc/systemd/system/qconvoy-receive.service ] || fail "service install wrote a unit beside the package's"
+service_round /usr/bin/qconvoy 7716
+sudo systemctl start qconvoy-receive.service
 sudo apt-get remove -y qconvoy
-for path in /opt/qconvoy /usr/bin/qconvoy /usr/share/applications/io.github.ajdailey.qconvoy.Send.desktop; do
+for path in /opt/qconvoy /usr/bin/qconvoy /usr/share/applications/io.github.ajdailey.qconvoy.Send.desktop /etc/qconvoy/service-files; do
     [ ! -e "$path" ] || fail "$path remains after removal"
 done
+! systemctl is-active --quiet qconvoy-receive.service || fail "the service runs after the package removal"
+sudo test -f /etc/qconvoy/qconvoy.toml || fail "the package removal deleted /etc/qconvoy"
 echo "PASS: $deb installed, ran and removed cleanly"
 
 echo "--- $rpm"

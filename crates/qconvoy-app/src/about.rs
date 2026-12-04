@@ -8,7 +8,6 @@ use qconvoy_core::settings::{Mode, Settings};
 
 use crate::catalog::{self, Text};
 use crate::keymap::Program;
-use crate::update::version;
 
 /// The project page; the About link opens it and nothing else.
 pub const PROJECT_URL: &str = "https://github.com/ajdailey/qconvoy";
@@ -54,11 +53,9 @@ impl About {
             "macos" => "macOS",
             other => other,
         };
-        let version = version::current()
-            .map_or_else(|| env!("CARGO_PKG_VERSION").to_string(), |v| v.to_string());
         About {
             program,
-            version,
+            version: build_version().to_string(),
             os: [os, runtime.os_version.as_str(), std::env::consts::ARCH]
                 .iter()
                 .filter(|s| !s.is_empty())
@@ -108,6 +105,13 @@ impl About {
         lines.extend(self.facts());
         lines.join("\n")
     }
+}
+
+/// This build's full version, as the packages name it (`0.1.0-rc1`,
+/// `0.1.0+1a2b3c4`): `QCONVOY_BUILD_VERSION` at build time, which
+/// `scripts/build.sh` sets from `scripts/version.sh`, else the crate version.
+pub fn build_version() -> &'static str {
+    option_env!("QCONVOY_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
 /// The Licenses text: `LICENSE`, `NOTICE` and `THIRD-PARTY.txt`, each under

@@ -27,8 +27,8 @@ $ErrorActionPreference = 'Stop'
 
 $setup = (Get-Item "dist\qconvoy-*-$env:TARGET-setup.exe").FullName
 $version = (Split-Path -Leaf $setup) -replace '^qconvoy-', '' -replace "-$env:TARGET-setup\.exe$", ''
-# qconvoy --version prints the crate version, the numeric part of the package version.
-$cliVersion = "qconvoy $($version -replace '[-+].*$', '')"
+# qconvoy --version prints the package version the setup's name carries.
+$cliVersion = "qconvoy $version"
 $uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\QConvoy'
 $userUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\QConvoy.User'
 # OUTSIDE_PROGRAM_FILES_EXIT in qconvoy.nsi.
@@ -265,7 +265,7 @@ function Test-Scope([string] $Scope) {
   Assert-NotRunning $dir "silent $Scope setup"
   $pathAfter = Get-RawPath $Scope
   if ((Get-PathCount $Scope $dir) -ne 1) { throw "$Scope install left $(Get-PathCount $Scope $dir) entries for $dir in the $Scope Path; setup wrote [$setupText]" }
-  $expected = if ($pathBefore.Value -eq '') { $dir } elseif ($pathBefore.Value.EndsWith(';')) { $pathBefore.Value + $dir } else { $pathBefore.Value + ';' + $dir }
+  $expected = if ($pathBefore.Value -eq '') { $dir } elseif ($pathBefore.Value.EndsWith(';')) { $pathBefore.Value + $dir + ';' } else { $pathBefore.Value + ';' + $dir }
   if ($pathAfter.Value -ne $expected) { throw "$Scope install changed the $Scope Path other than appending $dir" }
   if ($pathBefore.Kind -and $pathAfter.Kind -ne $pathBefore.Kind) { throw "$Scope install changed the $Scope Path type from $($pathBefore.Kind) to $($pathAfter.Kind)" }
   $entry = Get-ItemProperty "$hive\$key"
@@ -373,6 +373,26 @@ try {
   } finally { $key.Close() }
 }
 Write-Output "PASS: a $($long.Length)-character user Path kept every entry and its type through install and uninstall"
+
+# A user Path ending in ";": setup keeps the ";" last and the uninstaller restores the value
+# byte for byte.
+$saved = Get-RawPath 'user'
+$semicolon = '%SystemRoot%\qconvoy-semicolon-check;'
+$key = Get-PathKey 'user'
+try { $key.SetValue('Path', $semicolon, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
+try {
+  $code = Invoke-Setup @('/S', '/USER')
+  if ($code -ne 0) { throw "setup /S /USER over a Path ending in ; exited $code" }
+  if ((Get-RawPath 'user').Value -ne "$semicolon$longDir;") { throw "setup wrote the user Path [$((Get-RawPath 'user').Value)] over [$semicolon]" }
+  Invoke-Uninstall $longDir 'per-user over a Path ending in ;'
+  if ((Get-RawPath 'user').Value -ne $semicolon) { throw "uninstall left the user Path [$((Get-RawPath 'user').Value)], expected [$semicolon]" }
+} finally {
+  $key = Get-PathKey 'user'
+  try {
+    if ($null -eq $saved.Kind) { $key.DeleteValue('Path', $false) } else { $key.SetValue('Path', $saved.Value, $saved.Kind) }
+  } finally { $key.Close() }
+}
+Write-Output 'PASS: a user Path ending in ; kept the ; through install and was restored byte for byte'
 
 
 # Both scopes side by side: the two entries have distinct names, and each uninstaller removes
