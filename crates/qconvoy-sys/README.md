@@ -133,8 +133,18 @@ a temporary root with systemd absent:
   (0750 root:qconvoy), `qconvoy.toml` (0640 root:qconvoy), `receive.key`
   (0600 qconvoy) and `sender.key` (0600 root), each through a new file
   renamed into place, creates the landing and staging directories it does
-  not find (0750 qconvoy), adds a drop-in `ReadWritePaths=` for those outside
-  `/var/lib/qconvoy`, and runs `systemctl daemon-reload`.
+  not find (0750 qconvoy), adds a drop-in `ReadWritePaths=<landing>` for a
+  landing directory outside `/var/lib/qconvoy`, and runs `systemctl
+  daemon-reload`.
+- `staging` returns `<landing>.staging` for a landing directory under
+  `/var/lib/qconvoy` and `<landing>/.qconvoy-staging` otherwise; `install`
+  refuses any other staging directory, and a path with a `.` or `..`
+  component. Under `ProtectSystem=strict` systemd bind-mounts each
+  `ReadWritePaths=` entry separately, so a rename between two entries fails
+  with `EXDEV` and the receiver's placement probe stops the unit.
+- `state` reads `systemctl show` (`ActiveState`, `SubState`, `MainPID`,
+  `Result`); `manager_log` reads the unit's journal since a time with
+  `journalctl -u`.
 - Every file it writes, the binary copy included, is listed in
   `/etc/qconvoy/service-files`; `remove` runs `systemctl disable --now` and
   deletes those.
@@ -174,8 +184,9 @@ command-line quoting has a unit test.
 `service/linux/tests.rs` installs and removes the Linux service in a
 temporary root with a recording `Ops`: a tarball install (unit, account and
 state files, binary copy, modes and owners, command order), a package
-install with a drop-in for another landing directory, and refused landing
-paths leaving nothing behind. CI's bundle job runs the Windows service
+install with a drop-in naming only another landing directory and staging
+inside it, refused landing and staging paths leaving nothing behind, and the
+`systemctl show` and `journalctl` calls. CI's bundle job runs the Windows service
 (`check-service.ps1`) and the Linux one (`check-linux-packages.sh`) on the
 real service managers.
 

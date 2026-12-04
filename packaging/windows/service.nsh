@@ -93,12 +93,22 @@ Section /o "Receive service" SecService
   DetailPrint "$3"
   ${If} $2 == 0
     StrCpy $SvcOutput $3
-  ${ElseIf} ${Silent}
-    Push "QConvoy setup: the receive service was not installed (exit $2): $3"
+    Return
+  ${EndIf}
+  ; With --start, exit 1 can follow a completed install.
+  ReadRegStr $4 HKLM "${SERVICE_KEY}" "ImagePath"
+  ${If} $4 != ""
+    StrCpy $4 "the receive service is installed but not running"
+    StrCpy $SvcOutput $3
+  ${Else}
+    StrCpy $4 "the receive service was not installed"
+  ${EndIf}
+  ${If} ${Silent}
+    Push "QConvoy setup: $4 (exit $2): $3"
     Call WriteStderr
     SetErrorLevel ${SERVICE_EXIT}
   ${Else}
-    MessageBox MB_OK|MB_ICONEXCLAMATION "The receive service was not installed:$\r$\n$\r$\n$3"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "QConvoy setup: $4:$\r$\n$\r$\n$3"
   ${EndIf}
 SectionEnd
 

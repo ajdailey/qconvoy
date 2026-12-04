@@ -2,39 +2,60 @@
 //! or a systemd unit, through [`Host`]. `service run` is in `main`.
 
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use qconvoy_core::clock::random_key;
 use qconvoy_core::config::{self, Config, LogSection, ReceiveSection};
 use qconvoy_core::keyfile;
-use qconvoy_core::receiver::default_staging_dir;
 use qconvoy_proto::key::Psk;
 use qconvoy_sys::service::{Host, Spec};
 
 use crate::args::{ServiceAction, ServiceArgs};
 use crate::usage::{DEFAULT_PORT, Exit};
 
-/// Why a `service` command stopped: the exit code and the message.
+mod watch;
+
+/// Why a `service` command stopped: the exit code, the message, and the
+/// lines for stdout from the steps that completed.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Failure(pub Exit, pub String);
+pub struct Failure(pub Exit, pub String, pub Vec<String>);
 
 fn failed(what: &str, e: impl std::fmt::Display) -> Failure {
-    Failure(Exit::Failed, format!("{what}: {e}"))
+    Failure(Exit::Failed, format!("{what}: {e}"), Vec::new())
 }
 
+/// How `install --start` samples the started service.
+#[derive(Debug, Clone, Copy)]
+pub struct Watch {
+    /// The number of samples.
+    pub samples: u32,
+    /// The time between samples.
+    pub poll: Duration,
+}
+
+/// About 5 s of samples.
+pub const WATCH: Watch = Watch {
+    samples: watch::SAMPLES,
+    poll: watch::POLL,
+};
+
 /// Runs `install` or `remove` on `host` and returns the lines for stdout.
-/// `key_file` is `--key-file`; `exe` is the running binary.
+/// `key_file` is `--key-file`; `exe` is the running binary; `install
+/// --start` samples the service as `watch` says.
 pub fn command(
     args: &ServiceArgs,
     key_file: Option<&Path>,
     exe: &Path,
     host: &dyn Host,
+    watch: Watch,
 ) -> Result<Vec<String>, Failure> {
     match args.action {
-        Some(ServiceAction::Install) => install(args, key_file, exe, host),
+        Some(ServiceAction::Install) => install(args, key_file, exe, host, watch),
         Some(ServiceAction::Remove) => remove(exe, host),
         _ => Err(Failure(
             Exit::Usage,
             "service takes install or remove".into(),
+            Vec::new(),
         )),
     }
 }
@@ -48,6 +69,7 @@ fn need_elevated(host: &dyn Host, action: &str) -> Result<(), Failure> {
         format!(
             "service {action} needs an elevated prompt: run it with sudo, or from a command prompt opened with Run as administrator"
         ),
+        Vec::new(),
     ))
 }
 
@@ -56,6 +78,7 @@ fn install(
     key_file: Option<&Path>,
     exe: &Path,
     host: &dyn Host,
+    watch: Watch,
 ) -> Result<Vec<String>, Failure> {
     let paths = host.paths().map_err(|e| failed("service install", e))?;
     need_elevated(host, "install")?;
@@ -63,10 +86,13 @@ fn install(
         return Err(Failure(
             Exit::Failed,
             "a receive service is installed; run qconvoy service remove first".into(),
+            Vec::new(),
         ));
     }
     let (psk, warnings) = match key_file {
-        Some(path) => keyfile::read_key_file(path).map_err(|e| Failure(Exit::Key, e.0))?,
+        Some(path) => {
+            keyfile::read_key_file(path).map_err(|e| Failure(Exit::Key, e.0, Vec::new()))?
+        }
         None => (
             Psk::from_bytes(*random_key().map_err(|e| failed("random source", e))?),
             Vec::new(),
@@ -77,11 +103,14 @@ fn install(
         .landing
         .clone()
         .unwrap_or_else(|| paths.default_landing.clone());
-    let staging = default_staging_dir(&landing);
+    let staging = host
+        .staging(&landing)
+        .map_err(|e| failed("service install", e))?;
     let config = Config {
         receive: ReceiveSection {
             address: Some(format!("0.0.0.0:{port}")),
             landing_dir: Some(landing.clone()),
+            staging_dir: Some(staging.clone()),
             key_file: Some(paths.key_file.clone()),
             ..ReceiveSection::default()
         },
@@ -120,8 +149,20 @@ fn install(
         ));
     }
     if args.start {
-        host.start()
-            .map_err(|e| failed("installed, but the service did not start", e))?;
+        let since = SystemTime::now();
+        let started = host
+            .start()
+            .map_err(|e| e.to_string())
+            .and_then(|()| watch::watch(host, watch.samples, watch.poll));
+        if let Err(state) = started {
+            let manager = host.manager_log(since).unwrap_or_default();
+            let mut text = format!("installed, but the receive service is not running: {state}");
+            if let Some(line) = watch::reason(&paths.log_file, since, &manager) {
+                text.push('\n');
+                text.push_str(&line);
+            }
+            return Err(Failure(Exit::Failed, text, lines));
+        }
         lines.push("started the receive service".into());
     }
     Ok(lines)

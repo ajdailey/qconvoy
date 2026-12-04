@@ -47,10 +47,16 @@ landing at another.
 `Status::running` once the receiver listens, and the Stop control reaches
 `Run::wait` as a stop request, so the service stops through the same ordered
 shutdown. From a console, and on Linux and macOS, `service run` exits 2.
-`service install` writes `0.0.0.0:<port>`, the landing directory, the key
-file and the log file into `qconvoy.toml`; the key goes only into the key
-files. The tests in `src/service/tests.rs` run it against a recording `Host`
-on every platform.
+`service install` writes `0.0.0.0:<port>`, the landing directory, the
+staging directory `Host::staging` returns, the key file and the log file into
+`qconvoy.toml`; the key goes only into the key files. With `--start`,
+`service/watch.rs` samples `Host::state` 20 times, 250 ms apart: a sample
+not running, or running another process than the first, exits 1 with the
+state and a reason line. The reason is the last ERROR line the receiver
+wrote to the log file since the start, else from `Host::manager_log` the
+last ERROR line, the first line naming a failure, or the last line. The
+lines printed before the failure still go to stdout. The tests in
+`src/service/tests.rs` run it against a recording `Host` on every platform.
 
 ## Core dumps
 

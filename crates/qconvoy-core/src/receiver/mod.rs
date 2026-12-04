@@ -73,9 +73,7 @@ impl ReceiverSettings {
 
 /// `<landing>.staging` beside the landing directory.
 pub fn default_staging_dir(landing: &std::path::Path) -> PathBuf {
-    let mut name = landing.file_name().unwrap_or_default().to_os_string();
-    name.push(".staging");
-    landing.with_file_name(name)
+    qconvoy_sys::service::beside(landing)
 }
 
 /// One received file, reported as it lands.

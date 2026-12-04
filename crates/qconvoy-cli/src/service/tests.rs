@@ -1,8 +1,10 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
 
-use qconvoy_sys::service::{Paths, ServiceMain};
+use qconvoy_core::logfile::utc;
+use qconvoy_sys::service::{Paths, ServiceMain, State};
 
 use super::*;
 use crate::testdir::TempDir;
@@ -22,9 +24,30 @@ struct Installed {
 struct Fake {
     elevated: bool,
     installed: bool,
+    /// The log file `paths` names; `/svc/qconvoy.log` when `None`.
+    log: Option<PathBuf>,
+    /// The states `state` returns in turn, the last one repeated.
+    states: Vec<State>,
+    /// What `manager_log` returns.
+    manager: Vec<String>,
     got: Mutex<Option<Installed>>,
     started: Mutex<bool>,
+    sampled: Mutex<usize>,
     removed: Mutex<bool>,
+}
+
+/// No wait between samples.
+const FAST: Watch = Watch {
+    samples: 4,
+    poll: Duration::ZERO,
+};
+
+fn running(pid: u32) -> State {
+    State {
+        running: true,
+        pid,
+        text: "active (running), result success".into(),
+    }
 }
 
 impl Host for Fake {
@@ -35,7 +58,7 @@ impl Host for Fake {
             key_file: base.join("receive.key"),
             export_file: base.join("sender.key"),
             default_landing: base.join("landing"),
-            log_file: base.join("qconvoy.log"),
+            log_file: self.log.clone().unwrap_or_else(|| base.join("qconvoy.log")),
         })
     }
 
@@ -45,6 +68,10 @@ impl Host for Fake {
 
     fn installed(&self) -> io::Result<bool> {
         Ok(self.installed)
+    }
+
+    fn staging(&self, landing: &Path) -> io::Result<PathBuf> {
+        Ok(landing.join(".mock-staging"))
     }
 
     fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>> {
@@ -63,6 +90,17 @@ impl Host for Fake {
     fn start(&self) -> io::Result<()> {
         *self.started.lock().unwrap() = true;
         Ok(())
+    }
+
+    fn state(&self) -> io::Result<State> {
+        let mut n = self.sampled.lock().unwrap();
+        let state = self.states.get(*n).or(self.states.last()).cloned();
+        *n += 1;
+        state.ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
+    fn manager_log(&self, _since: SystemTime) -> io::Result<Vec<String>> {
+        Ok(self.manager.clone())
     }
 
     fn remove(&self, _exe: &Path) -> io::Result<Vec<String>> {
@@ -94,11 +132,11 @@ fn a_generated_key_is_written_and_exported_and_the_config_names_it() {
         elevated: true,
         ..Fake::default()
     };
-    let lines = command(&args(true, false), None, exe(), &host).unwrap();
+    let lines = command(&args(true, false), None, exe(), &host, FAST).unwrap();
     let got = host.got.lock().unwrap().clone().unwrap();
     assert_eq!(got.port, DEFAULT_PORT);
     assert_eq!(got.landing, PathBuf::from("/svc/landing"));
-    assert_eq!(got.staging, PathBuf::from("/svc/landing.staging"));
+    assert_eq!(got.staging, PathBuf::from("/svc/landing/.mock-staging"));
     assert_eq!(got.export.as_deref(), Some(got.key.as_str()));
     let psk = Psk::parse(&got.key).unwrap();
     assert!(lines.contains(&format!("key fingerprint {}", psk.fingerprint())));
@@ -120,6 +158,7 @@ fn a_generated_key_is_written_and_exported_and_the_config_names_it() {
         config.receive.landing_dir,
         Some(PathBuf::from("/svc/landing"))
     );
+    assert_eq!(config.receive.staging_dir, Some(got.staging.clone()));
     assert_eq!(config.log.file, Some(PathBuf::from("/svc/qconvoy.log")));
     assert!(
         !got.config.contains(got.key.trim()),
@@ -136,19 +175,21 @@ fn an_imported_key_is_copied_without_an_export_and_start_starts() {
     keyfile::write_key_file(&file, &psk).unwrap();
     let host = Fake {
         elevated: true,
+        states: vec![running(41)],
         ..Fake::default()
     };
     let mut a = args(false, true);
     a.port = Some(7700);
     a.landing = Some(PathBuf::from("/srv/in"));
-    let lines = command(&a, Some(&file), exe(), &host).unwrap();
+    let lines = command(&a, Some(&file), exe(), &host, FAST).unwrap();
     let got = host.got.lock().unwrap().clone().unwrap();
     assert_eq!(got.key, *psk.to_key_line());
     assert_eq!(got.export, None);
     assert_eq!(got.port, 7700);
-    assert_eq!(got.staging, PathBuf::from("/srv/in.staging"));
+    assert_eq!(got.staging, PathBuf::from("/srv/in/.mock-staging"));
     assert!(got.config.contains("0.0.0.0:7700"));
     assert!(*host.started.lock().unwrap());
+    assert_eq!(*host.sampled.lock().unwrap(), 4);
     assert_eq!(
         lines.last().map(String::as_str),
         Some("started the receive service")
@@ -156,9 +197,99 @@ fn an_imported_key_is_copied_without_an_export_and_start_starts() {
 }
 
 #[test]
+fn start_fails_when_the_service_stops_or_restarts_in_the_window() {
+    let stopped = State {
+        running: false,
+        pid: 0,
+        text: "activating (auto-restart), result exit-code".into(),
+    };
+    for (states, shown) in [
+        (vec![stopped.clone()], stopped.text.clone()),
+        (vec![running(7), stopped.clone()], stopped.text.clone()),
+        (
+            vec![running(7), running(7), running(8)],
+            format!("{}, restarted: process 7, then 8", running(8).text),
+        ),
+    ] {
+        let host = Fake {
+            elevated: true,
+            states,
+            manager: vec![
+                "qconvoy-receive.service: Main process exited".into(),
+                "qconvoy-receive.service: Failed with result 'exit-code'.".into(),
+            ],
+            ..Fake::default()
+        };
+        let Failure(exit, text, lines) =
+            command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
+        assert_eq!(exit, Exit::Failed);
+        assert_eq!(
+            text,
+            format!(
+                "installed, but the receive service is not running: {shown}\nqconvoy-receive.service: Failed with result 'exit-code'."
+            )
+        );
+        assert!(
+            lines.iter().any(|l| l.starts_with("key fingerprint")),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.contains("started")), "{lines:?}");
+    }
+}
+
+#[test]
+fn the_reason_is_the_receivers_last_error_since_the_start() {
+    let dir = TempDir::new("svc-reason");
+    let log = dir.path().join("qconvoy.log");
+    let since = SystemTime::now();
+    let before = utc(since - Duration::from_secs(60));
+    // Later than the start `command` records below.
+    let after = utc(since + Duration::from_secs(60));
+    std::fs::write(
+        &log,
+        format!(
+            "{before} ERROR [main] qconvoy: an earlier run\n\
+             {after} INFO  [main] qconvoy: receiving\n\
+             {after} ERROR [main] qconvoy: placement probe: staging and landing must be on one file system\x1b[2J\n\
+             {after} WARN  [main] qconvoy: stopping\n"
+        ),
+    )
+    .unwrap();
+    let manager = vec!["mock ERROR [x] from the journal".to_string()];
+    assert_eq!(
+        watch::reason(&log, since, &manager).as_deref(),
+        Some(
+            format!(
+                "{after} ERROR [main] qconvoy: placement probe: staging and landing must be on one file system?[2J"
+            )
+            .as_str()
+        )
+    );
+    let missing = dir.path().join("none.log");
+    assert_eq!(
+        watch::reason(&missing, since, &manager).as_deref(),
+        Some("mock ERROR [x] from the journal")
+    );
+    assert_eq!(watch::reason(&missing, since, &[]), None);
+    let start_failed = State {
+        running: false,
+        pid: 0,
+        text: "failed (exit-code), result exit-code".into(),
+    };
+    let host = Fake {
+        elevated: true,
+        log: Some(log),
+        states: vec![start_failed],
+        ..Fake::default()
+    };
+    let Failure(_, text, _) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
+    assert!(text.ends_with("one file system?[2J"), "{text}");
+}
+
+#[test]
 fn install_without_elevation_or_over_a_service_changes_nothing() {
     let host = Fake::default();
-    let Failure(exit, text) = command(&args(true, true), None, exe(), &host).unwrap_err();
+    let Failure(exit, text, _) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert!(text.contains("needs an elevated prompt"), "{text}");
     let host = Fake {
@@ -166,7 +297,7 @@ fn install_without_elevation_or_over_a_service_changes_nothing() {
         installed: true,
         ..Fake::default()
     };
-    let Failure(_, text) = command(&args(true, true), None, exe(), &host).unwrap_err();
+    let Failure(_, text, _) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
     assert!(text.contains("service remove first"), "{text}");
     assert!(host.got.lock().unwrap().is_none());
     let missing = Path::new("/no/such/mock.key");
@@ -174,7 +305,8 @@ fn install_without_elevation_or_over_a_service_changes_nothing() {
         elevated: true,
         ..Fake::default()
     };
-    let Failure(exit, _) = command(&args(false, false), Some(missing), exe(), &host).unwrap_err();
+    let Failure(exit, _, _) =
+        command(&args(false, false), Some(missing), exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Key);
 }
 
@@ -186,14 +318,14 @@ fn remove_is_a_no_op_without_a_service_and_needs_elevation_with_one() {
     };
     let host = Fake::default();
     assert_eq!(
-        command(&remove, None, exe(), &host).unwrap(),
+        command(&remove, None, exe(), &host, FAST).unwrap(),
         vec!["no receive service is installed".to_string()]
     );
     let host = Fake {
         installed: true,
         ..Fake::default()
     };
-    let Failure(exit, _) = command(&remove, None, exe(), &host).unwrap_err();
+    let Failure(exit, _, _) = command(&remove, None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert!(!*host.removed.lock().unwrap());
     let host = Fake {
@@ -202,7 +334,7 @@ fn remove_is_a_no_op_without_a_service_and_needs_elevation_with_one() {
         ..Fake::default()
     };
     assert_eq!(
-        command(&remove, None, exe(), &host).unwrap(),
+        command(&remove, None, exe(), &host, FAST).unwrap(),
         vec!["removed".to_string()]
     );
 }

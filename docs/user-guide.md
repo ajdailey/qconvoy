@@ -340,7 +340,7 @@ qconvoy-receive [--settings <dir>]
 | `receive --sessions <n>` | Senders received from at once; 16 by default |
 | `keygen <key-file>` | Write a new key file, readable by your account only |
 | `fingerprint` | Print the key's fingerprint |
-| `service install` | Run the receiver as a system service from startup, with no one signed in: `--port <n>` (7655 by default), `--landing <dir>`, `--key-file <file>` or `--generate-key`, `--start`. Needs `sudo` or an administrator command prompt; prints the key's fingerprint and, for a generated key, where the copy for senders is |
+| `service install` | Run the receiver as a system service from startup, with no one signed in: `--port <n>` (7655 by default), `--landing <dir>`, `--key-file <file>` or `--generate-key`, `--start`. Needs `sudo` or an administrator command prompt; prints the key's fingerprint and, for a generated key, where the copy for senders is. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 s later |
 | `service remove` | Stop and remove the service; its settings, key and landing folder stay |
 | `--settings <dir>` | [Settings directory](#settings-directory); the only option of `qconvoy-send` and `qconvoy-receive` |
 | `--config <file>` | Configuration file; `qconvoy.toml` in the settings directory by default |

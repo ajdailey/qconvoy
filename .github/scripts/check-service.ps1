@@ -8,7 +8,8 @@
 # Stop ends the process with exit code 0 and the log's last line. The uninstaller removes the
 # service and the rule and keeps the settings. /KEYFILE= installs that key and writes no
 # sender.key, and a missing /KEYFILE= exits 2. A service install that fails exits 6 with the
-# message qconvoy wrote. Run with pwsh as an administrator from the
+# message qconvoy wrote, and so does one whose service stops after the start, with its state
+# and the log's error line. Run with pwsh as an administrator from the
 # repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
@@ -160,6 +161,16 @@ Set-Content -LiteralPath $blocked -Value 'mock'
 $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/LANDING=$blocked")
 if ($result.Code -ne 6 -or "$($result.Err)" -notlike '*was not installed (exit 1): qconvoy: service install: *') { throw "setup /SERVICE with a file as the landing folder exited $($result.Code): $($result.Err)" }
 Assert-NoService 'a failed service install'
+Write-Output 'PASS: a failed service install exited 6 with the message qconvoy service install wrote'
+
+Remove-Item -Recurse -Force -LiteralPath $data -ErrorAction SilentlyContinue
+$busy = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, 7714)
+$busy.Start()
+try { $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/PORT=7714') } finally { $busy.Stop() }
+if ($result.Code -ne 6 -or "$($result.Err)" -notlike '*installed but not running (exit 1): *receive service is not running: *bind 0.0.0.0:7714*') { throw "setup /SERVICE with its port in use exited $($result.Code): $($result.Err)" }
+if (-not (Get-Service QConvoyReceive -ErrorAction SilentlyContinue)) { throw 'setup /SERVICE with its port in use left no service' }
+& $qconvoy service remove | Out-Null
+Assert-NoService 'service remove after the port in use'
 Invoke-Uninstall
 Remove-Item -Recurse -Force -LiteralPath $data, $work -ErrorAction SilentlyContinue
-Write-Output 'PASS: a failed service install exited 6 with the message qconvoy service install wrote'
+Write-Output 'PASS: --start with the port in use exited 6 with the service state and the bind error, and the service stayed registered'

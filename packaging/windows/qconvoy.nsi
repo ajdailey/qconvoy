@@ -876,8 +876,20 @@ Function DirectoryLeave
   ${EndIf}
 FunctionEnd
 
-; A portable copy gets no desktop shortcuts; a service install's output
-; follows the finish text.
+; Moves control HWND to X Y with size W H, in dialog units. Uses $5 to $9.
+!macro PLACE_UNITS HWND X Y W H
+  System::Call "*(i ${X}, i ${Y}, i ${W}, i ${H}) p .r9"
+  System::Call "user32::MapDialogRect(p $HWNDPARENT, p r9)"
+  System::Call "*$9(i .r5, i .r6, i .r7, i .r8)"
+  System::Free $9
+  ; SWP_NOZORDER | SWP_NOACTIVATE
+  System::Call "user32::SetWindowPos(p ${HWND}, p 0, i r5, i r6, i r7, i r8, i 0x14)"
+!macroend
+
+; A portable copy gets no desktop shortcuts. A service install's output, with
+; the fingerprint and where the key for senders is, goes in a read-only box
+; with a scroll bar below a one-line finish text, and the check boxes move
+; below the box: the finish text holds four lines.
 Function FinishShow
   Push $mui.FinishPage.Image
   Call SetWelcomeArt
@@ -885,9 +897,43 @@ Function FinishShow
   ${If} $Mode == portable
     ShowWindow $mui.FinishPage.ShowReadme ${SW_HIDE}
   ${EndIf}
-  ; The fingerprint and where the key for senders is.
   ${If} $SvcOutput != ""
-    SendMessage $mui.FinishPage.Text ${WM_SETTEXT} 0 "STR:QConvoy has been installed on your computer.$\r$\n$\r$\n$SvcOutput"
+    Push $0
+    Push $1
+    Push $2
+    Push $5
+    Push $6
+    Push $7
+    Push $8
+    Push $9
+    SendMessage $mui.FinishPage.Text ${WM_SETTEXT} 0 "STR:QConvoy has been installed on your computer."
+    !insertmacro PLACE_UNITS $mui.FinishPage.Text 120 45 195 20
+    ; An edit control breaks lines only at CR LF.
+    StrCpy $0 ""
+    StrCpy $1 0
+    ${Do}
+      StrCpy $2 $SvcOutput 1 $1
+      ${IfThen} $2 == "" ${|} ${Break} ${|}
+      ${If} $2 == "$\n"
+        StrCpy $0 "$0$\r$\n"
+      ${ElseIf} $2 != "$\r"
+        StrCpy $0 "$0$2"
+      ${EndIf}
+      IntOp $1 $1 + 1
+    ${Loop}
+    nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${WS_VSCROLL}|${ES_MULTILINE}|${ES_READONLY}|${ES_AUTOVSCROLL} 0 120u 65u 195u 85u $0
+    Pop $0
+    SetCtlColors $0 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
+    !insertmacro PLACE_UNITS $mui.FinishPage.Run 120 155 195 10
+    !insertmacro PLACE_UNITS $mui.FinishPage.ShowReadme 120 170 195 10
+    Pop $9
+    Pop $8
+    Pop $7
+    Pop $6
+    Pop $5
+    Pop $2
+    Pop $1
+    Pop $0
   ${EndIf}
 FunctionEnd
 

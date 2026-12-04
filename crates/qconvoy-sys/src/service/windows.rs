@@ -11,6 +11,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr;
+use std::time::SystemTime;
 
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE};
 use windows_sys::Win32::Security::{
@@ -22,13 +23,14 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::System::Services::{
     ControlService, DeleteService, SERVICE_CONTROL_STOP, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
-    SERVICE_START, SERVICE_STATUS, SERVICE_STOP, SERVICE_STOPPED, StartServiceW,
+    SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STOP, SERVICE_STOP_PENDING,
+    SERVICE_STOPPED, StartServiceW,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 use super::windows_scm::{configure, create, service, status, wait_exit, wait_state};
-use super::{Host, Paths, SERVICE_NAME, ServiceMain, Spec, is_under};
+use super::{Host, Paths, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under};
 use crate::windows_acl;
 
 /// The service account, a virtual account.
@@ -134,6 +136,17 @@ fn write_file(path: &Path, bytes: &[u8], sddl: Option<&str>) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     done
+}
+
+/// The name of a `dwCurrentState` value.
+fn state_name(state: u32) -> String {
+    match state {
+        SERVICE_STOPPED => "stopped".into(),
+        SERVICE_START_PENDING => "start pending".into(),
+        SERVICE_STOP_PENDING => "stop pending".into(),
+        SERVICE_RUNNING => "running".into(),
+        other => format!("state {other}"),
+    }
 }
 
 /// Creates `dir` and its parents; refuses a link or junction in its place.
@@ -247,6 +260,12 @@ impl Host for Windows {
         Ok(service(SERVICE_QUERY_STATUS)?.is_some())
     }
 
+    /// Beside the landing folder: Windows has no per-folder mounts, so the
+    /// two share the parent's volume.
+    fn staging(&self, landing: &Path) -> io::Result<PathBuf> {
+        Ok(beside(landing))
+    }
+
     fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>> {
         let exe = fs::canonicalize(spec.exe)?;
         let program_files = registry(
@@ -288,6 +307,29 @@ impl Host for Windows {
             )));
         }
         Ok(())
+    }
+
+    fn state(&self) -> io::Result<State> {
+        let svc = service(SERVICE_QUERY_STATUS)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no service installed"))?;
+        let st = status(&svc)?;
+        let running = st.dwCurrentState == SERVICE_RUNNING;
+        Ok(State {
+            running,
+            pid: if running { st.dwProcessId } else { 0 },
+            text: format!(
+                "{}, exit code {}, service exit code {}",
+                state_name(st.dwCurrentState),
+                st.dwWin32ExitCode,
+                st.dwServiceSpecificExitCode
+            ),
+        })
+    }
+
+    /// Empty: the service control manager writes to the event log, and the
+    /// state's exit codes carry its result.
+    fn manager_log(&self, _since: SystemTime) -> io::Result<Vec<String>> {
+        Ok(Vec::new())
     }
 
     fn remove(&self, exe: &Path) -> io::Result<Vec<String>> {

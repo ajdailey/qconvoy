@@ -10,6 +10,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -25,7 +26,7 @@ mod windows_scm;
 
 #[cfg(target_os = "linux")]
 pub use linux::{Linux, Ops, Owner};
-pub use paths::{is_under, unit_path_ok};
+pub use paths::{beside, is_under, unit_path_ok};
 
 /// The Windows service name; its account is `NT SERVICE\QConvoyReceive`.
 pub const SERVICE_NAME: &str = "QConvoyReceive";
@@ -66,6 +67,17 @@ pub struct Spec<'a> {
     pub export: Option<&'a [u8]>,
 }
 
+/// The installed service's state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct State {
+    /// True when the service process runs.
+    pub running: bool,
+    /// The service process id, 0 when none runs.
+    pub pid: u32,
+    /// The state in the service manager's terms, for the operator.
+    pub text: String,
+}
+
 /// Reports a service's state to the service control manager.
 pub trait Status {
     /// Reports the service running and accepting a stop.
@@ -88,6 +100,9 @@ pub trait Host: Sync {
     /// True when a service is installed.
     fn installed(&self) -> io::Result<bool>;
 
+    /// The staging directory the service uses for `landing`, absolute.
+    fn staging(&self, landing: &Path) -> io::Result<PathBuf>;
+
     /// Writes the settings, key and directories and registers the service,
     /// not started. Returns lines for the operator. A step that fails after
     /// the registration removes it again.
@@ -95,6 +110,13 @@ pub trait Host: Sync {
 
     /// Starts the installed service and enables it at boot.
     fn start(&self) -> io::Result<()>;
+
+    /// The installed service's state.
+    fn state(&self) -> io::Result<State>;
+
+    /// Lines the service manager logged for the service since `since`,
+    /// oldest first; the receiver's own log file is not included.
+    fn manager_log(&self, since: SystemTime) -> io::Result<Vec<String>>;
 
     /// Stops and removes the service this binary registered, with its
     /// firewall rule or the unit files and binary copy it wrote; keeps the

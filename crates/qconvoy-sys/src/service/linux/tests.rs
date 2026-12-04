@@ -20,11 +20,13 @@ impl Drop for Root {
     }
 }
 
-/// Records commands and ownership changes; systemd is absent.
+/// Records commands and ownership changes; systemd is absent, and `output`
+/// returns `out`.
 #[derive(Clone, Default)]
 struct Fake {
     log: Arc<Mutex<Vec<String>>>,
     root: PathBuf,
+    out: String,
 }
 
 impl Ops for Fake {
@@ -34,6 +36,11 @@ impl Ops for Fake {
             .unwrap()
             .push(format!("{program} {}", args.join(" ")));
         Ok(())
+    }
+
+    fn output(&self, program: &str, args: &[&str]) -> io::Result<String> {
+        self.run(program, args)?;
+        Ok(self.out.clone())
     }
 
     fn chown(&self, path: &Path, owner: Owner) -> io::Result<()> {
@@ -52,8 +59,8 @@ impl Ops for Fake {
 
 fn host(root: &Root) -> (Linux, Fake) {
     let fake = Fake {
-        log: Arc::default(),
         root: root.0.clone(),
+        ..Fake::default()
     };
     (Linux::new(root.0.clone(), Box::new(fake.clone())), fake)
 }
@@ -81,7 +88,8 @@ fn a_tarball_install_writes_the_unit_and_copies_a_user_owned_binary() {
     fs::write(&exe, b"mock binary").unwrap();
     let (linux, fake) = host(&root);
     let landing = Path::new("/var/lib/qconvoy/landing");
-    let staging = Path::new("/var/lib/qconvoy/landing.staging");
+    let staging = &linux.staging(landing).unwrap();
+    assert_eq!(staging, Path::new("/var/lib/qconvoy/landing.staging"));
     assert!(!linux.installed().unwrap());
     linux.install(&spec(&exe, landing, staging)).unwrap();
     assert!(linux.installed().unwrap());
@@ -165,7 +173,7 @@ fn a_tarball_install_writes_the_unit_and_copies_a_user_owned_binary() {
 }
 
 #[test]
-fn a_package_install_uses_its_unit_and_a_drop_in_opens_another_landing() {
+fn a_package_install_uses_its_unit_and_a_drop_in_opens_another_landing_with_staging_inside() {
     let root = Root::new("package");
     for (path, text) in [
         ("usr/lib/systemd/system/qconvoy-receive.service", UNIT),
@@ -179,7 +187,9 @@ fn a_package_install_uses_its_unit_and_a_drop_in_opens_another_landing() {
     let exe = root.0.join("qconvoy");
     fs::write(&exe, b"mock binary").unwrap();
     let (linux, fake) = host(&root);
-    let (landing, staging) = (Path::new("/srv/in"), Path::new("/srv/in.staging"));
+    let landing = Path::new("/srv/in");
+    let staging = &linux.staging(landing).unwrap();
+    assert_eq!(staging, Path::new("/srv/in/.qconvoy-staging"));
     linux.install(&spec(&exe, landing, staging)).unwrap();
     assert!(
         !root
@@ -191,13 +201,20 @@ fn a_package_install_uses_its_unit_and_a_drop_in_opens_another_landing() {
     let drop_in = "etc/systemd/system/qconvoy-receive.service.d/landing.conf";
     assert_eq!(
         fs::read_to_string(root.0.join(drop_in)).unwrap(),
-        "[Service]\nReadWritePaths=/srv/in /srv/in.staging \n"
+        "[Service]\nReadWritePaths=/srv/in\n"
     );
+    assert_eq!(mode(&root.0.join("srv/in/.qconvoy-staging")), 0o750);
+    let log = fake.log.lock().unwrap().clone();
+    for line in [
+        "chown /srv/in Service",
+        "chown /srv/in/.qconvoy-staging Service",
+    ] {
+        assert!(log.iter().any(|l| l == line), "{line} not in {log:?}");
+    }
     assert_eq!(
         fs::read_to_string(root.0.join("etc/qconvoy/service-files")).unwrap(),
         format!("/{drop_in}\n")
     );
-    let log = fake.log.lock().unwrap().clone();
     assert!(log.contains(&"systemd-sysusers /usr/lib/sysusers.d/qconvoy.conf".to_string()));
     linux.remove(&exe).unwrap();
     assert!(!root.0.join(drop_in).exists());
@@ -214,11 +231,29 @@ fn a_landing_the_unit_cannot_name_or_reach_is_refused_and_nothing_stays() {
     let exe = root.0.join("qconvoy");
     fs::write(&exe, b"mock binary").unwrap();
     let (linux, _fake) = host(&root);
-    for landing in ["/srv/in box", "/home/a/in", "/srv/%h"] {
+    for landing in [
+        "/srv/in box",
+        "/home/a/in",
+        "/srv/%h",
+        "/var/lib/qconvoy/../../srv/in",
+    ] {
         let landing = Path::new(landing);
-        let staging = PathBuf::from(format!("{}.staging", landing.display()));
+        let staging = linux.staging(landing).unwrap();
         let e = linux.install(&spec(&exe, landing, &staging)).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{e}");
+    }
+    // A staging directory the landing directory's mount does not cover.
+    for (landing, staging) in [
+        ("/srv/in", "/srv/in.staging"),
+        ("/srv/in", "/srv/in"),
+        ("/srv/in", "/var/lib/qconvoy/staging"),
+        ("/var/lib/qconvoy/landing", "/srv/staging"),
+    ] {
+        let e = linux
+            .install(&spec(&exe, Path::new(landing), Path::new(staging)))
+            .unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{e}");
+        assert!(e.to_string().contains("must be inside landing"), "{e}");
     }
     assert!(!root.0.join("etc").exists());
     assert!(!linux.installed().unwrap());
@@ -237,6 +272,43 @@ fn start_enables_the_unit_and_root_is_elevated() {
     assert_eq!(
         linux.dispatch(Box::new(|_| 0)).unwrap_err().kind(),
         io::ErrorKind::Unsupported
+    );
+}
+
+#[test]
+fn the_state_reads_systemctl_show_and_the_manager_log_reads_the_journal() {
+    let root = Root::new("state");
+    let fake = Fake {
+        root: root.0.clone(),
+        out: "ActiveState=activating\nSubState=auto-restart\nMainPID=0\nResult=exit-code\n".into(),
+        ..Fake::default()
+    };
+    let linux = Linux::new(root.0.clone(), Box::new(fake.clone()));
+    assert_eq!(
+        linux.state().unwrap(),
+        State {
+            running: false,
+            pid: 0,
+            text: "activating (auto-restart), result exit-code".into(),
+        }
+    );
+    assert_eq!(
+        parse_show("MainPID=812\nActiveState=active\nSubState=running\nResult=success\n"),
+        State {
+            running: true,
+            pid: 812,
+            text: "active (running), result success".into(),
+        }
+    );
+    let since = UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    assert_eq!(linux.manager_log(since).unwrap().len(), 4);
+    let log = fake.log.lock().unwrap().clone();
+    assert_eq!(
+        log,
+        [
+            format!("systemctl show {UNIT_NAME} -p ActiveState -p SubState -p MainPID -p Result"),
+            format!("journalctl -u {UNIT_NAME} --since=@1700000000 -o cat -n 50 --no-pager -q"),
+        ]
     );
 }
 

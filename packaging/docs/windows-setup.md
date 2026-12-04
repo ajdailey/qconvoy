@@ -70,8 +70,11 @@ then a per-user one, then all users (the current user for `/S`).
   file, and Start the service now (checked). The section runs `"<folder>\qconvoy.exe"
   service install --port <n> --landing "<folder>" --generate-key|--key-file
   "<file>" [--start]` after the files, and the finish page shows its
-  output: the fingerprint and where `sender.key` is. A failure shows the
-  output in a message box, or the exit code when there is none. A trailing
+  output, with the fingerprint and where `sender.key` is, in a read-only box
+  with a scroll bar between a one-line finish text and the check boxes. A
+  failure shows the output in a message box, or the exit code when there is
+  none; when the service is registered after a failure, the box names it
+  installed but not running and the finish page shows the output too. A trailing
   backslash is stripped from the landing folder, since it would escape the
   argument's closing quote.
 - `/SERVICE` selects the section for `/MACHINE`, with `/PORT=`, `/LANDING=`

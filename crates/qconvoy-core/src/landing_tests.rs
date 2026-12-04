@@ -48,6 +48,41 @@ fn break_records(dir: &TempDir, kind: &str) {
 }
 
 #[test]
+fn a_name_equal_to_a_staging_directory_inside_the_landing_directory_lands_beside_it() {
+    for placement in [Placement::Link, Placement::Rename] {
+        let dir = TempDir::new("land-inside");
+        let landing_dir = dir.path().join("in");
+        let staging = landing_dir.join(".qconvoy-staging");
+        let records = Records::open(&staging).unwrap();
+        assert_eq!(probe(&staging, &landing_dir).unwrap(), Placement::Link);
+        let seen: Seen = Arc::default();
+        let s = Arc::clone(&seen);
+        let l = Lander {
+            landing_dir,
+            records,
+            registry: Arc::default(),
+            placement,
+            on_landed: Arc::new(move |e: &LandedEntry, _| {
+                s.lock().unwrap().push((e.landed_name.clone(), None));
+            }),
+        };
+        let base = qconvoy_proto::names::landed_name(b".qconvoy-staging").unwrap();
+        stage(&l, id(9), b"abc");
+        assert_eq!(
+            l.land(id(9), 3, &base, None, None),
+            Ok(".qconvoy-staging (1)".into())
+        );
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [(".qconvoy-staging (1)".to_string(), None)]
+        );
+        stage(&l, id(10), b"def");
+        assert!(l.place(&l.records.staging_file(id(10)), &staging).is_err());
+        assert!(staging.join("records").is_dir());
+    }
+}
+
+#[test]
 fn a_rename_placement_lands_under_a_free_name() {
     let dir = TempDir::new("land-rename");
     let (l, seen) = lander(&dir, Placement::Rename);

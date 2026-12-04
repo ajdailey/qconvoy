@@ -7,16 +7,25 @@
 //! with `ExecStart` naming the binary. It lists each file it writes, the
 //! binary copy included, in `/etc/qconvoy/service-files`; `remove` deletes
 //! those and keeps the settings, key and landing directory.
+//!
+//! A landing directory outside `/var/lib/qconvoy` gets a drop-in naming it in
+//! `ReadWritePaths=`, and the service stages in `.qconvoy-staging` inside it.
+//! Under `ProtectSystem=strict` systemd mounts each `ReadWritePaths=` entry
+//! separately, so a rename from a staging directory beside the landing
+//! directory fails with `EXDEV`.
 
-use std::fmt::Write as _;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{Host, Paths, ServiceMain, Spec, UNIT_NAME, unit_path_ok};
+use super::{Host, Paths, ServiceMain, Spec, State, UNIT_NAME, beside, unit_path_ok};
+
+mod checks;
+use checks::{check_dirs, parse_show};
 
 const UNIT: &str = include_str!("../../../../packaging/systemd/qconvoy-receive.service");
 const SYSUSERS: &str = include_str!("../../../../packaging/systemd/qconvoy.sysusers");
@@ -27,6 +36,10 @@ const SETTINGS: &str = "/etc/qconvoy";
 const STATE: &str = "/var/lib/qconvoy";
 const RECORD: &str = "/etc/qconvoy/service-files";
 const ACCOUNT: &str = "qconvoy";
+/// The staging directory inside a landing directory outside [`STATE`].
+pub const INSIDE_STAGING: &str = ".qconvoy-staging";
+/// The journal lines [`Host::manager_log`] reads at most.
+const JOURNAL_LINES: &str = "50";
 
 /// Who owns a file `install` writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +56,9 @@ pub enum Owner {
 pub trait Ops: Sync + Send {
     /// Runs `program` with `args`; a nonzero exit is an error.
     fn run(&self, program: &str, args: &[&str]) -> io::Result<()>;
+    /// Runs `program` with `args` and returns its standard output; a
+    /// nonzero exit is an error.
+    fn output(&self, program: &str, args: &[&str]) -> io::Result<String>;
     /// Sets the owner and group of `path`, not following a link.
     fn chown(&self, path: &Path, owner: Owner) -> io::Result<()>;
     /// The effective user id.
@@ -69,6 +85,23 @@ impl Ops for System {
             Err(io::Error::other(format!(
                 "{program} {}: {status}",
                 args.join(" ")
+            )))
+        }
+    }
+
+    fn output(&self, program: &str, args: &[&str]) -> io::Result<String> {
+        let out = Command::new(program)
+            .args(args)
+            .output()
+            .map_err(|e| io::Error::new(e.kind(), format!("{program}: {e}")))?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        } else {
+            Err(io::Error::other(format!(
+                "{program} {}: {}: {}",
+                args.join(" "),
+                out.status,
+                String::from_utf8_lossy(&out.stderr).trim()
             )))
         }
     }
@@ -131,21 +164,7 @@ impl Linux {
 
     fn install_steps(&self, spec: &Spec<'_>, written: &mut Vec<String>) -> io::Result<Vec<String>> {
         let mut notes = Vec::new();
-        for dir in [spec.landing, spec.staging] {
-            if !unit_path_ok(dir)
-                || [Path::new("/home"), Path::new("/root")]
-                    .iter()
-                    .any(|h| dir.starts_with(h))
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!(
-                        "{}: the service needs an absolute directory outside /home and /root, without spaces, quotes, \\, % or $",
-                        dir.display()
-                    ),
-                ));
-            }
-        }
+        check_dirs(spec.landing, spec.staging)?;
         let unit = self.packaged(&[
             "/usr/lib/systemd/system/qconvoy-receive.service",
             "/lib/systemd/system/qconvoy-receive.service",
@@ -208,16 +227,8 @@ impl Linux {
                 self.dir(dir, 0o750, Owner::Service)?;
             }
         }
-        let outside: Vec<&Path> = [spec.landing, spec.staging]
-            .into_iter()
-            .filter(|d| !d.starts_with(STATE))
-            .collect();
-        if !outside.is_empty() {
-            let mut text = String::from("[Service]\nReadWritePaths=");
-            for d in &outside {
-                let _ = write!(text, "{} ", d.display());
-            }
-            text.push('\n');
+        if !spec.landing.starts_with(STATE) {
+            let text = format!("[Service]\nReadWritePaths={}\n", spec.landing.display());
             let path = "/etc/systemd/system/qconvoy-receive.service.d/landing.conf";
             self.write(path, text.as_bytes(), 0o644, Owner::Root, written)?;
         }
@@ -362,6 +373,16 @@ impl Host for Linux {
         Ok(self.record().is_file())
     }
 
+    fn staging(&self, landing: &Path) -> io::Result<PathBuf> {
+        Ok(
+            if landing.starts_with(STATE) && landing != Path::new(STATE) {
+                beside(landing)
+            } else {
+                landing.join(INSIDE_STAGING)
+            },
+        )
+    }
+
     fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>> {
         let mut written = Vec::new();
         let result = self.install_steps(spec, &mut written).and_then(|notes| {
@@ -378,6 +399,47 @@ impl Host for Linux {
 
     fn start(&self) -> io::Result<()> {
         self.ops.run("systemctl", &["enable", "--now", UNIT_NAME])
+    }
+
+    fn state(&self) -> io::Result<State> {
+        let text = self.ops.output(
+            "systemctl",
+            &[
+                "show",
+                UNIT_NAME,
+                "-p",
+                "ActiveState",
+                "-p",
+                "SubState",
+                "-p",
+                "MainPID",
+                "-p",
+                "Result",
+            ],
+        )?;
+        Ok(parse_show(&text))
+    }
+
+    fn manager_log(&self, since: SystemTime) -> io::Result<Vec<String>> {
+        let secs = since
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let text = self.ops.output(
+            "journalctl",
+            &[
+                "-u",
+                UNIT_NAME,
+                &format!("--since=@{secs}"),
+                "-o",
+                "cat",
+                "-n",
+                JOURNAL_LINES,
+                "--no-pager",
+                "-q",
+            ],
+        )?;
+        Ok(text.lines().map(str::to_string).collect())
     }
 
     fn remove(&self, _exe: &Path) -> io::Result<Vec<String>> {

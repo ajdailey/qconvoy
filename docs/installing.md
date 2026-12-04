@@ -66,7 +66,9 @@ sudo qconvoy service install --generate-key --start
 ```
 
 It prints the key's fingerprint; copy `/etc/qconvoy/sender.key` to the
-senders. Removing the package removes the service and keeps `/etc/qconvoy`
+senders. With `--landing` outside `/var/lib/qconvoy`, files arrive in a
+hidden `.qconvoy-staging` folder inside the landing folder; a program that
+reads the landing folder must skip it. Removing the package removes the service and keeps `/etc/qconvoy`
 and `/var/lib/qconvoy`.
 
 On Windows the all-users setup has an optional Receive service component,
@@ -80,7 +82,8 @@ plus `/PORT=<n>`, `/LANDING=<folder>` and `/KEYFILE=<file>`; without
 `/KEYFILE=` it generates a key, and it starts the service. A silent
 `/SERVICE` for the current user or portable exits 2 with the reason on
 standard error, as does a bad `/PORT=` or a missing `/KEYFILE=`; a failed
-service install exits 6 the same way, after the files are installed. A setup
+service install, or a service that does not keep running after its start,
+exits 6 the same way, after the files are installed. A setup
 over an install with the service keeps the service's settings, stopping it
 while the files change and starting it again when it was running. Every
 uninstall runs `qconvoy service remove`.

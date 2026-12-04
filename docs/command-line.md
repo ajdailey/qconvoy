@@ -39,8 +39,17 @@ administrator command prompt, and otherwise exits 1 saying so. It writes the
 configuration and key into the service's folder, owned by the service
 account, prints the key's fingerprint, and with `--generate-key` writes a
 copy of the new key, `sender.key`, for the senders. `--key-file` copies an
-existing key instead. `--start` starts the service and enables it at boot.
-The key itself is never an argument.
+existing key instead. `--start` starts the service, enables it at boot and
+watches it for about 5 s; a service that stops or restarts in that time
+exits 1 with its state and the last error line from its log. The key itself
+is never an argument.
+
+On Linux a landing folder outside `/var/lib/qconvoy` is opened to the
+service by a drop-in, `/etc/systemd/system/qconvoy-receive.service.d/landing.conf`,
+and files arrive in a hidden `.qconvoy-staging` folder inside it, since
+systemd mounts each folder it opens separately and a file cannot move
+between two of them. Elsewhere the staging folder is `<landing>.staging`
+beside the landing folder.
 
 | | Linux | Windows |
 |---|---|---|

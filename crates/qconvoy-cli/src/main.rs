@@ -85,14 +85,17 @@ fn main() -> ExitCode {
 fn service_command(args: &ServiceArgs, common: &Common) -> ExitCode {
     let exe = std::env::current_exe().unwrap_or_default();
     let host = qconvoy_sys::service::host();
-    match service::command(args, common.key_file.as_deref(), &exe, host) {
+    match service::command(args, common.key_file.as_deref(), &exe, host, service::WATCH) {
         Ok(lines) => {
             for line in lines {
                 output::out_line(&line);
             }
             Exit::Ok.into()
         }
-        Err(service::Failure(exit, text)) => {
+        Err(service::Failure(exit, text, lines)) => {
+            for line in lines {
+                output::out_line(&line);
+            }
             output::err_line(&format!("qconvoy: {text}"));
             exit.into()
         }

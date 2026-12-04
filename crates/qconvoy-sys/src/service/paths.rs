@@ -1,7 +1,15 @@
 //! Path checks the service installers share, as text so every platform tests
 //! them.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// `<landing>.staging` beside `landing`, the receiver's default staging
+/// directory.
+pub fn beside(landing: &Path) -> PathBuf {
+    let mut name = landing.file_name().unwrap_or_default().to_os_string();
+    name.push(".staging");
+    landing.with_file_name(name)
+}
 
 /// True when the Windows path `path` names an entry strictly inside the
 /// folder `root`, compared without ASCII case. A `\\?\` prefix on either is

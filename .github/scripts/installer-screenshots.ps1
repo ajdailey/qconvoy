@@ -548,6 +548,8 @@ Invoke-Walk 'QConvoy Setup' 'elevated' {
     if (-not $text.Contains('Choose Install Location')) { throw "the elevated setup opened on another page than the folder page:`n$text" }
     if ([SetupUi]::BackEnabled($hwnd)) { throw 'the elevated setup left Back enabled on the folder page' }
   }
+  $text = [SetupUi]::Texts($hwnd)
+  if ($text.Contains('has been installed') -and -not ($text.Contains('key fingerprint ') -and $text.Contains('the key for senders is in '))) { throw "the finish page shows no fingerprint or sender key:`n$text" }
   $false
 }
 Test-Launched $installed 'elevated-start'
