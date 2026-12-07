@@ -28,6 +28,10 @@ impl super::Platform for Unix {
         Ok(FileId::new(meta.dev(), u128::from(meta.ino())))
     }
 
+    fn link_count(&self, file: &File) -> io::Result<u64> {
+        Ok(file.metadata()?.nlink())
+    }
+
     fn create_private(&self, path: &Path) -> io::Result<File> {
         OpenOptions::new()
             .write(true)

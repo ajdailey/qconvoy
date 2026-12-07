@@ -1,5 +1,6 @@
 //! `FILE_FLAG_OPEN_REPARSE_POINT`, the regular-file check, the `FileIdInfo`
-//! identity, `MoveFileExW` with write-through and the directory flush.
+//! identity, the link count, `MoveFileExW` with write-through and the
+//! directory flush.
 
 #![allow(unsafe_code, reason = "Win32 file information and move calls")]
 
@@ -12,9 +13,10 @@ use std::path::Path;
 
 use windows_sys::Win32::Foundation::{ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED};
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_ID_INFO, FILE_TYPE_DISK, FileIdInfo, GetFileInformationByHandleEx, GetFileType,
-    MOVE_FILE_FLAGS, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_TYPE_DISK, FileIdInfo,
+    GetFileInformationByHandle, GetFileInformationByHandleEx, GetFileType, MOVE_FILE_FLAGS,
+    MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 
 pub(super) fn open_no_follow(path: &Path) -> io::Result<File> {
@@ -139,6 +141,18 @@ pub fn identity(file: &File) -> io::Result<(u64, u128)> {
         info.VolumeSerialNumber,
         u128::from_le_bytes(info.FileId.Identifier),
     ))
+}
+
+/// The number of hard links to an open file (`nNumberOfLinks`).
+pub fn link_count(file: &File) -> io::Result<u64> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle belongs to `file`, open for the call; `info` is a
+    // writable BY_HANDLE_FILE_INFORMATION.
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut info) };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(u64::from(info.nNumberOfLinks))
 }
 
 #[cfg(test)]

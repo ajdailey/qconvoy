@@ -32,6 +32,9 @@ pub(crate) trait Platform: Sync {
     /// number and file id on Windows.
     fn file_id(&self, file: &File) -> io::Result<FileId>;
 
+    /// The number of hard links to an open file.
+    fn link_count(&self, file: &File) -> io::Result<u64>;
+
     /// Creates `path`, failing if it exists, readable and writable by its
     /// owner only.
     fn create_private(&self, path: &Path) -> io::Result<File>;

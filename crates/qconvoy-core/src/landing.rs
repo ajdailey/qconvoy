@@ -246,7 +246,9 @@ impl Lander {
 
     /// Completes, repeats or drops one interrupted landing. A missing staging
     /// file means placement happened, whether or not the landed file is
-    /// still there.
+    /// still there; so does a staging file with another hard link, which
+    /// under [`Placement::Link`] is the landed file under a name a consumer
+    /// gave it.
     fn recover_one(&self, intent: &IntentEntry) {
         let id = intent.id;
         if matches!(self.records.landed(id), Ok(Some(_))) {
@@ -274,6 +276,10 @@ impl Lander {
                 info!("recovering landed {id} as {name}");
                 let _ = self.complete(intent, None);
             }
+            Ok(_) if linked_elsewhere(&staging) => {
+                info!("recovering landed {id} as {name}, since moved to another name");
+                let _ = self.complete(intent, None);
+            }
             Ok(_) => {
                 info!("recovering the landing of {id}");
                 let outcome = self.land(
@@ -297,6 +303,13 @@ impl Lander {
         let target = self.landing_dir.join(&intent.landed_name);
         crate::source::identify(&target).is_ok_and(|file| file == intent.staged.file)
     }
+}
+
+/// True when the staging file at `path` has more than one hard link.
+fn linked_elsewhere(path: &Path) -> bool {
+    crate::source::open_regular(path)
+        .and_then(|file| crate::platform::platform().link_count(&file))
+        .is_ok_and(|links| links > 1)
 }
 
 /// True when the staging file at `path` is still `expect`; logs the

@@ -173,11 +173,13 @@ their landing records before it accepts a connection:
 | staging file absent | placement happened: sync, write the landed record, whether or not the landed file is still there |
 | staging file differs from the recorded identity or length | discard it and the records; nothing lands |
 | staging file is the file under the chosen name (Unix: device and inode; Windows: volume serial number and file id) | a hard link made before the staging name was removed: sync, write the landed record |
+| staging file has more than one hard link | a hard link made before the staging name was removed, since renamed by a consumer: sync, write the landed record |
 | staging file present, chosen name absent or another file | place it under the first free candidate of the offered base name |
 
 Under `Link`, a crash between the hard link and the staging removal followed
-by a consumer removing the landed file leaves the files of a crash before the
-link: recovery places the file again. `Rename` leaves no such state.
+by a consumer deleting the landed file, or moving it to another file system,
+leaves the files of a crash before the link: recovery places the file again.
+`Rename` leaves no such state.
 
 A landing whose landing-directory sync or landed record fails after placement
 answers `NAK` `LANDING_FAILED` and keeps its landing record. The landing

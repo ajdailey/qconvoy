@@ -26,6 +26,10 @@ impl super::Platform for Windows {
         Ok(FileId::new(volume, index))
     }
 
+    fn link_count(&self, file: &File) -> io::Result<u64> {
+        qconvoy_sys::file::link_count(file)
+    }
+
     // The empty file gets its owner-only DACL before the caller writes to it.
     fn create_private(&self, path: &Path) -> io::Result<File> {
         let file = OpenOptions::new().write(true).create_new(true).open(path)?;

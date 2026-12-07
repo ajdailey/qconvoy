@@ -228,30 +228,57 @@ fn an_unwritable_landed_record_keeps_the_landing_record_and_is_retried() {
     assert_eq!(*seen.lock().unwrap(), [("e.txt".to_string(), None)]);
 }
 
-// Under Link a crash between the hard link and the staging removal, followed
-// by the consumer taking the landed file, leaves the same files as a crash
-// before the link: recovery lands the staged file again. Under Rename the
-// staging name and the landed name never exist together.
-#[test]
-fn a_linked_pair_whose_landed_file_was_taken_is_landed_again_under_link() {
-    let dir = TempDir::new("land-linked");
-    let (l, _) = lander(&dir, Placement::Link);
-    let staged = stage(&l, id(11), b"abc");
+/// Records the intent of `id` landing `bytes` as `name`, hard-links the
+/// staging file to `name` and returns the landed path: a Link placement
+/// interrupted before the staging removal.
+fn linked_pair(l: &Lander, id: MessageId, name: &str, bytes: &[u8]) -> PathBuf {
+    let staged = stage(l, id, bytes);
     let intent = IntentEntry {
-        id: id(11),
-        size: 3,
-        landed_name: "k.txt".into(),
-        base_name: "k.txt".into(),
-        hash: *blake3::hash(b"abc").as_bytes(),
+        id,
+        size: staged.len,
+        landed_name: name.into(),
+        base_name: name.into(),
+        hash: *blake3::hash(bytes).as_bytes(),
         staged,
     };
     l.records.put_intent(&intent).unwrap();
-    let target = l.landing_dir.join("k.txt");
-    std::fs::hard_link(l.records.staging_file(id(11)), &target).unwrap();
+    let target = l.landing_dir.join(name);
+    std::fs::hard_link(l.records.staging_file(id), &target).unwrap();
+    target
+}
+
+// Under Link a crash between the hard link and the staging removal, followed
+// by the consumer deleting the landed file, leaves the same files as a crash
+// before the link: recovery lands the staged file again. Under Rename the
+// staging name and the landed name never exist together.
+#[test]
+fn a_linked_pair_whose_landed_file_was_deleted_is_landed_again_under_link() {
+    let dir = TempDir::new("land-linked");
+    let (l, _) = lander(&dir, Placement::Link);
+    let target = linked_pair(&l, id(11), "k.txt", b"abc");
     std::fs::remove_file(&target).unwrap();
     l.recover();
     assert_eq!(names(&l.landing_dir), ["k.txt"]);
     assert!(l.records.landed(id(11)).unwrap().is_some());
+}
+
+// A consumer that renamed the landed file leaves the staging file with a
+// second link: the landing is completed, not placed again.
+#[test]
+fn a_linked_pair_whose_landed_file_was_renamed_is_completed_under_link() {
+    let dir = TempDir::new("land-linked-moved");
+    let (l, seen) = lander(&dir, Placement::Link);
+    let target = linked_pair(&l, id(12), "m.txt", b"abc");
+    std::fs::rename(&target, l.landing_dir.join("taken.txt")).unwrap();
+    l.recover();
+    assert_eq!(names(&l.landing_dir), ["taken.txt"]);
+    assert_eq!(
+        l.records.landed(id(12)).unwrap().unwrap().landed_name,
+        "m.txt"
+    );
+    assert!(!l.records.has_intent(id(12)));
+    assert!(!l.records.staging_file(id(12)).exists());
+    assert_eq!(*seen.lock().unwrap(), [("m.txt".to_string(), None)]);
 }
 
 /// Lands one job through [`Lander::run`] and returns its outcome.

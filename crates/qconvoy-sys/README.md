@@ -14,7 +14,7 @@ The crate has no GUI dependency and is inside the `scripts/check-mvc.sh` check.
 | `stop` | Unix, Windows | `StopListener`: stop requests from signals and console events |
 | `prompt` | Unix, Windows | `read_hidden`: one line from the terminal with echo off |
 | `dump` | Linux, other Unix, Windows | `core_dumps().disable()`: no core or crash dump of this process |
-| `file` | Unix, Windows | `open_no_follow`: a source file opened without following a link; `open_or_create_no_follow`: a staging file; `open_regular`: a key or settings file opened only when regular; `rename_no_replace`: the landing placement; Windows `identity` (volume serial number and file id), `rename_replace` and `sync_dir` |
+| `file` | Unix, Windows | `open_no_follow`: a source file opened without following a link; `open_or_create_no_follow`: a staging file; `open_regular`: a key or settings file opened only when regular; `rename_no_replace`: the landing placement; Windows `identity` (volume serial number and file id), `link_count`, `rename_replace` and `sync_dir` |
 | `env` | Linux | `set_alone`: an environment variable set only while the process runs one thread (`/proc/self/task`); `Unsupported` elsewhere |
 | `windows_acl` | Windows | The key-file read check on an open handle, the owner-only DACL of a new key file, and the receive service's DACLs and account SID |
 | `service` | Linux, Windows | `host()`: install, start and remove the receive service; Windows service mode (`dispatch`); `Unsupported` on macOS |
@@ -47,7 +47,8 @@ it is a symbolic link or another reparse point. Unix opens with `O_NOFOLLOW`
 and `O_NONBLOCK`, so a FIFO put in the file's place does not block the open.
 Windows opens with `FILE_FLAG_OPEN_REPARSE_POINT` and rejects a handle whose
 attributes include `FILE_ATTRIBUTE_REPARSE_POINT`. `file::identity` reads
-`FileIdInfo` from the handle.
+`FileIdInfo` from the handle, `file::link_count` `nNumberOfLinks` from
+`GetFileInformationByHandle`.
 
 `file::open_or_create_no_follow` opens a staging file for reading and
 writing, creating it owner-only (0600 on Unix), with the same link refusal.

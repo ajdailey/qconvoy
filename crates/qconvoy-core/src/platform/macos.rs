@@ -29,6 +29,10 @@ impl Platform for MacOs {
         Unix.file_id(file)
     }
 
+    fn link_count(&self, file: &File) -> io::Result<u64> {
+        Unix.link_count(file)
+    }
+
     fn create_private(&self, path: &Path) -> io::Result<File> {
         Unix.create_private(path)
     }
