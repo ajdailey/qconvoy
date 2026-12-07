@@ -291,6 +291,6 @@ pub fn accessible_name(control: Hwnd) -> Option<String> {
         let uia: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
         let element = uia.ElementFromHandle(control.raw()).ok()?;
-        element.CurrentName().ok().map(|b| b.to_string())
+        element.CurrentName().ok().map(|b| b.display().to_string())
     }
 }

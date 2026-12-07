@@ -74,8 +74,9 @@ delay.
 Opening a URL or a folder uses `ShellExecuteExW` with `SEE_MASK_ASYNCOK`, and
 Show in Folder `SHOpenFolderAndSelectItems`; each shows the busy cursor for
 1 s and runs under the `Runner`, so a slow call logs its stall. OLE calls a
-drop target from the message loop of the UI thread; its drop reaches the
-controller through `Shell::with`. The crate starts no thread.
+drop target from the message loop of the UI thread, which holds its handler;
+a call on another thread refuses the drop. The drop reaches the controller
+through `Shell::with`. The crate starts no thread.
 
 ## Menus and keys
 

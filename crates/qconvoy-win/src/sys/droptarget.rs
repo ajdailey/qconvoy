@@ -5,6 +5,10 @@
 //! UI thread from the message loop while a drag from Explorer or another
 //! program is over the window. [`revoke`] removes it, and must run before
 //! the window is destroyed.
+//!
+//! `#[implement]` requires a `Send + Sync` object, so the COM object holds
+//! only the window handle; the handler stays in this thread's registry, and
+//! a call on any other thread finds no handler and refuses the drop.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,6 +16,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{GlobalFree, HGLOBAL, POINT, POINTL};
 use windows::Win32::System::Com::{
@@ -46,8 +51,27 @@ pub trait DropHandler {
 
 #[implement(IDropTarget)]
 struct Target {
+    hwnd: Hwnd,
+    has_files: AtomicBool,
+}
+
+impl Target {
+    /// The handler registered for this window on the calling thread.
+    fn handler(&self) -> Option<Rc<dyn DropHandler>> {
+        TARGETS
+            .try_with(|t| {
+                let t = t.try_borrow().ok()?;
+                t.get(&self.hwnd).map(|r| Rc::clone(&r.handler))
+            })
+            .ok()
+            .flatten()
+    }
+}
+
+/// A window's registered drop target and its handler.
+struct Registered {
+    target: IDropTarget,
     handler: Rc<dyn DropHandler>,
-    has_files: std::cell::Cell<bool>,
 }
 
 fn effect(out: *mut DROPEFFECT, accept: bool) {
@@ -117,8 +141,9 @@ impl IDropTarget_Impl for Target_Impl {
         out: *mut DROPEFFECT,
     ) -> windows_core::Result<()> {
         let files = has_files(data.as_ref());
-        self.has_files.set(files);
-        effect(out, files && self.handler.over(pt.x, pt.y));
+        self.has_files.store(files, Ordering::Relaxed);
+        let accept = files && self.handler().is_some_and(|h| h.over(pt.x, pt.y));
+        effect(out, accept);
         Ok(())
     }
 
@@ -128,12 +153,16 @@ impl IDropTarget_Impl for Target_Impl {
         pt: &POINTL,
         out: *mut DROPEFFECT,
     ) -> windows_core::Result<()> {
-        effect(out, self.has_files.get() && self.handler.over(pt.x, pt.y));
+        let accept = self.has_files.load(Ordering::Relaxed)
+            && self.handler().is_some_and(|h| h.over(pt.x, pt.y));
+        effect(out, accept);
         Ok(())
     }
 
     fn DragLeave(&self) -> windows_core::Result<()> {
-        self.handler.leave();
+        if let Some(h) = self.handler() {
+            h.leave();
+        }
         Ok(())
     }
 
@@ -144,25 +173,29 @@ impl IDropTarget_Impl for Target_Impl {
         pt: &POINTL,
         out: *mut DROPEFFECT,
     ) -> windows_core::Result<()> {
-        self.handler.leave();
+        let Some(h) = self.handler() else {
+            effect(out, false);
+            return Ok(());
+        };
+        h.leave();
         let found = data.as_ref().map(paths).unwrap_or_default();
         effect(out, !found.is_empty());
         if !found.is_empty() {
-            self.handler.dropped(found, pt.x, pt.y);
+            h.dropped(found, pt.x, pt.y);
         }
         Ok(())
     }
 }
 
 thread_local! {
-    static TARGETS: RefCell<HashMap<Hwnd, IDropTarget>> = RefCell::new(HashMap::new());
+    static TARGETS: RefCell<HashMap<Hwnd, Registered>> = RefCell::new(HashMap::new());
 }
 
 /// Makes `hwnd` a drop target for files and folders, handled by `handler`.
 pub fn register(hwnd: Hwnd, handler: Rc<dyn DropHandler>) -> Result<(), String> {
     let target: IDropTarget = Target {
-        handler,
-        has_files: std::cell::Cell::new(false),
+        hwnd,
+        has_files: AtomicBool::new(false),
     }
     .into();
     // SAFETY: OLE is initialized on this STA thread first; the window is
@@ -171,13 +204,14 @@ pub fn register(hwnd: Hwnd, handler: Rc<dyn DropHandler>) -> Result<(), String> 
         let _ = OleInitialize(None);
         RegisterDragDrop(hwnd.raw(), &target).map_err(|e| e.message())?;
     }
-    TARGETS.with(|t| t.borrow_mut().insert(hwnd, target));
+    TARGETS.with(|t| t.borrow_mut().insert(hwnd, Registered { target, handler }));
     Ok(())
 }
 
 /// Removes the drop target of `hwnd`; call before it is destroyed.
 pub fn revoke(hwnd: Hwnd) {
-    if TARGETS.with(|t| t.borrow_mut().remove(&hwnd)).is_some() {
+    let removed = TARGETS.with(|t| t.borrow_mut().remove(&hwnd));
+    if removed.is_some() {
         // SAFETY: the window was registered on this thread.
         let _ = unsafe { RevokeDragDrop(hwnd.raw()) };
     }
@@ -235,7 +269,7 @@ fn file_list(paths: &[PathBuf]) -> Option<IDataObject> {
 /// and drops them, through the target's COM interface as OLE calls it;
 /// false when `hwnd` has no target or the drop was refused.
 pub fn simulate(hwnd: Hwnd, paths: &[PathBuf], x: i32, y: i32) -> bool {
-    let Some(target) = TARGETS.with(|t| t.borrow().get(&hwnd).cloned()) else {
+    let Some(target) = TARGETS.with(|t| t.borrow().get(&hwnd).map(|r| r.target.clone())) else {
         return false;
     };
     let Some(data) = file_list(paths) else {

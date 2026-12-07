@@ -34,7 +34,7 @@ impl IUIAutomationNotificationEventHandler_Impl for Handler_Impl {
         _activity: &BSTR,
     ) -> windows::core::Result<()> {
         if let Ok(mut heard) = self.0.lock() {
-            heard.push(text.to_string());
+            heard.push(text.display().to_string());
         }
         Ok(())
     }

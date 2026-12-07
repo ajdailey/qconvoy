@@ -103,14 +103,7 @@ pub fn render(svg: &str, native: f32, side: i32) -> windows::core::Result<Pixels
         let scale = px as f32 / native;
         dc.BeginDraw();
         dc.Clear(Some(&D2D1_COLOR_F::default()));
-        dc.SetTransform(&Matrix3x2 {
-            M11: scale,
-            M12: 0.0,
-            M21: 0.0,
-            M22: scale,
-            M31: 0.0,
-            M32: 0.0,
-        });
+        dc.SetTransform(&Matrix3x2::scale(scale, scale));
         dc.DrawSvgDocument(&doc);
         dc.EndDraw(None, None)?;
         let stride = px.saturating_mul(4);
