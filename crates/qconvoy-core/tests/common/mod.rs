@@ -80,9 +80,14 @@ static CAPTURE: CaptureLog = CaptureLog(Mutex::new(Vec::new()));
 /// every test in the binary land here; filter by a peer address. Fails when
 /// another logger is installed first.
 pub fn capture_logs() -> &'static Mutex<Vec<String>> {
-    if log::set_logger(&CAPTURE).is_ok() {
-        log::set_max_level(log::LevelFilter::Info);
-    }
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    // Tests run in parallel: the level is set inside the `Once`, so no
+    // caller reads it between another's `set_logger` and `set_max_level`.
+    INSTALL.call_once(|| {
+        if log::set_logger(&CAPTURE).is_ok() {
+            log::set_max_level(log::LevelFilter::Info);
+        }
+    });
     assert_eq!(log::max_level(), log::LevelFilter::Info, "another logger");
     &CAPTURE.0
 }

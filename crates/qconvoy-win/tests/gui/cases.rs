@@ -101,6 +101,7 @@ pub fn main() -> ExitCode {
         .chain(super::send_cases::CASES)
         .chain(super::cap_cases::CASES)
         .chain(super::focus_cases::CASES)
+        .chain(super::edit_cases::CASES)
         .chain(super::indicator_cases::CASES)
         .chain(super::announce_cases::CASES);
     for (name, case) in all {

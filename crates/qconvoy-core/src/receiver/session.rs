@@ -18,6 +18,7 @@ use qconvoy_proto::receiver::{
 };
 
 use super::Ctx;
+use super::handshakes::{Ticket, failure, preamble_cause};
 use super::registry::{SessionNo, Slot, lock};
 use crate::cancel::CancelToken;
 use crate::clock::now_ms;
@@ -53,6 +54,11 @@ struct Driver<'a> {
     stopping: bool,
     write_failed: bool,
     closed: bool,
+    /// Held until authentication; counts the connection against the
+    /// handshake limits.
+    handshake: Option<Ticket>,
+    /// Why the handshake failed, once it has.
+    failed: Option<&'static str>,
 }
 
 /// Serves one accepted connection until its session ends. Staging sync
@@ -64,6 +70,7 @@ pub(super) fn run(
     workers: &Workers,
     no: SessionNo,
     token: &CancelToken,
+    ticket: Ticket,
 ) {
     let now = Instant::now();
     let mut d = Driver {
@@ -84,8 +91,13 @@ pub(super) fn run(
         stopping: false,
         write_failed: false,
         closed: false,
+        handshake: Some(ticket),
+        failed: None,
     };
     d.serve(token);
+    if let Some(cause) = d.failed.filter(|_| !d.stopping) {
+        ctx.handshake_failed(peer, cause);
+    }
     if d.admitted {
         let before = ctx.sessions.fetch_sub(1, Ordering::SeqCst);
         ctx.transfers_changed(before.saturating_sub(1));
@@ -115,6 +127,7 @@ impl Driver<'_> {
             }
             if self.deadline_passed() {
                 let out = self.session.deadline_expired();
+                self.note_failure(&out, "TIMEOUT");
                 self.apply(out);
                 continue;
             }
@@ -123,18 +136,33 @@ impl Driver<'_> {
             } else {
                 self.conn.poll_input().map(|i| i.map(Err))
             };
-            let out = match polled {
+            let (out, cause) = match polled {
                 Ok(None) => continue,
-                Ok(Some(Ok(preamble))) => self.session.on_preamble(&preamble),
-                Ok(Some(Err(Input::Refusal(r)))) => self.session.on_refusal(r),
-                Ok(Some(Err(Input::Message(m)))) => self.session.on_message(m),
+                Ok(Some(Ok(preamble))) => {
+                    let out = self.session.on_preamble(&preamble);
+                    let cause = preamble_cause(&out);
+                    (out, cause)
+                }
+                Ok(Some(Err(Input::Refusal(r)))) => {
+                    (self.session.on_refusal(r), "refusal from the sender")
+                }
+                Ok(Some(Err(Input::Message(m)))) => (self.session.on_message(m), "handshake error"),
                 Err(e) => {
                     debug!("{}: connection lost: {e}", self.peer);
-                    self.session.connection_lost()
+                    (self.session.connection_lost(), "connection closed")
                 }
             };
+            self.note_failure(&out, cause);
             self.last_input = Instant::now();
             self.apply(out);
+        }
+    }
+
+    /// Records why the handshake failed when `out` ends it before
+    /// authentication.
+    fn note_failure(&mut self, out: &[ReceiverOutput], cause: &'static str) {
+        if self.handshake.is_some() && self.failed.is_none() {
+            self.failed = failure(out, cause);
         }
     }
 
@@ -163,6 +191,7 @@ impl Driver<'_> {
                     Vec::new()
                 }
                 ReceiverOutput::Authenticated => {
+                    self.handshake = None;
                     let max = self.ctx.max_sessions;
                     let admitted =
                         self.ctx

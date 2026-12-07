@@ -177,9 +177,12 @@ pub fn warm_password_edit() {
     }
 }
 
-/// Sets the control's font.
+/// Sets the control's font; an edit's margins return to 0.
 pub fn set_font(control: Hwnd, font: &Font) {
     control.send(WM_SETFONT, font.raw() as usize, 1);
+    if is_edit(control) {
+        super::edits::zero_margins(control);
+    }
 }
 
 /// The default button of a dialog: `BS_DEFPUSHBUTTON` look.

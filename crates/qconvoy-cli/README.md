@@ -114,7 +114,9 @@ bytes)`, `receiving` on the receiver) and a resume (`<peer>: resuming <id> at
 chunk <n> of <count>`). A receiver stop logs one line for each authenticated
 session it ends (`<peer>: stop ended session <n>: <k> files landed,
 mid-transfer <id>`, or `idle`); the last line of a run is `stopped, exit code
-<n>`.
+<n>`. The receiver logs a failed handshake at WARN (`<peer>: handshake failed:
+AUTH_FAILED`), up to 10 a minute, and a connection closed at a connection or
+handshake limit at most once a minute; a later line counts the rest.
 `--log <file>` adds the file at INFO; `--debug` raises QConvoy's own crates to
 DEBUG and, without `--log`, writes `<settings>/logs/qconvoy-<pid>.log`, pruning
 `qconvoy-*.log` files older than 7 days at startup. Other crates log to the

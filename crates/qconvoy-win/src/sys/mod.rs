@@ -7,6 +7,7 @@ pub mod buttons;
 pub mod controls;
 pub mod dark;
 pub mod droptarget;
+pub mod edits;
 mod event;
 pub mod gdi;
 pub mod listener;

@@ -39,7 +39,7 @@ no network connection.
 
 `THIRD-PARTY.txt` lists each crate compiled into a shipped program, with its
 license, its crates.io source and the programs and platforms it ships in,
-then each distinct license text once; `about::licenses` embeds it under Help >
+then each distinct license text once; `about::licenses` embeds it under About >
 Licenses and `package.sh` puts it in every package. `scripts/third-party.sh`
 writes it from `Cargo.lock`: `cargo tree -e normal,no-proc-macro` per program
 and target in `scripts/third-party-targets` lists the crates, which leaves out

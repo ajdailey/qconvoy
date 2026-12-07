@@ -1,5 +1,5 @@
-//! The receiver: accept loop, connection and session limits, the landing
-//! thread and one thread per connection, all owned by a [`Workers`].
+//! The receiver: accept loop, connection, handshake and session limits, the
+//! landing thread and one thread per connection, all owned by a [`Workers`].
 
 use std::fs;
 use std::io;
@@ -23,10 +23,13 @@ use crate::landing::{LandJob, Lander, probe};
 use crate::records::{LandedEntry, Records};
 use crate::workers::Workers;
 
+mod handshakes;
 pub(crate) mod registry;
 mod session;
 mod stoplog;
 
+pub use handshakes::{FAILURE_WARNS, MAX_HANDSHAKES, MAX_HANDSHAKES_PER_SOURCE};
+use handshakes::{Handshakes, Limit, REFUSAL_WARNS, Ticket, WarnRate, shown};
 use registry::Registry;
 
 /// Landed records kept before a new id is refused `LANDED_RECORDS_FULL`.
@@ -99,6 +102,8 @@ pub(crate) struct Ctx {
     /// Set by the first refusal at the landed-record cap, cleared by the next
     /// offer under it, so one WARN covers a burst of refusals.
     pub landed_full_warned: AtomicBool,
+    /// Rate of the WARN lines for failed handshakes.
+    pub failures: Mutex<WarnRate>,
     pub sessions: AtomicUsize,
     pub next_session: AtomicU64,
     pub jobs: Mutex<Option<Sender<LandJob>>>,
@@ -106,6 +111,19 @@ pub(crate) struct Ctx {
 }
 
 impl Ctx {
+    /// Logs a failed handshake with `peer` and its `cause`, within
+    /// [`FAILURE_WARNS`] lines a minute.
+    pub fn handshake_failed(&self, peer: SocketAddr, cause: &str) {
+        let logged = self
+            .failures
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .admit(Instant::now());
+        if logged {
+            warn!("{}: handshake failed: {cause}", shown(peer));
+        }
+    }
+
     /// Reports `count` admitted sessions to the watcher, if one is set.
     pub fn transfers_changed(&self, count: usize) {
         if let Some(f) = self.on_transfers.get() {
@@ -218,6 +236,7 @@ impl Receiver {
             max_sessions: settings.sessions.max(1),
             max_landed: settings.max_landed_records,
             landed_full_warned: AtomicBool::new(false),
+            failures: Mutex::new(WarnRate::new(FAILURE_WARNS)),
             sessions: AtomicUsize::new(0),
             next_session: AtomicU64::new(1),
             jobs: Mutex::new(None),
@@ -317,8 +336,11 @@ fn accept_loop(
 ) {
     let connections = Arc::new(AtomicUsize::new(0));
     let max_connections = ctx.max_sessions.saturating_add(EXTRA_CONNECTIONS);
+    let handshakes = Handshakes::new(MAX_HANDSHAKES, MAX_HANDSHAKES_PER_SOURCE);
+    let mut refusals = WarnRate::new(REFUSAL_WARNS);
     let mut pruned = Instant::now();
     while !token.is_canceled() {
+        report_suppressed(ctx, &mut refusals);
         if pruned.elapsed() >= PRUNE_INTERVAL {
             let registry = Arc::clone(&ctx.registry);
             ctx.records.prune(
@@ -342,11 +364,21 @@ fn accept_loop(
                 continue;
             }
         };
-        if connections.load(Ordering::SeqCst) >= max_connections {
-            debug!("{peer}: connection limit reached; closed");
-            drop(stream);
-            continue;
-        }
+        let ticket = if connections.load(Ordering::SeqCst) >= max_connections {
+            Err(Limit::Connections(max_connections))
+        } else {
+            handshakes.enter(peer.ip())
+        };
+        let ticket = match ticket {
+            Ok(t) => t,
+            Err(limit) => {
+                drop(stream);
+                if refusals.admit(Instant::now()) {
+                    warn!("{}: closed at accept: {limit}", shown(peer));
+                }
+                continue;
+            }
+        };
         connections.fetch_add(1, Ordering::SeqCst);
         let guard = ConnGuard(Arc::clone(&connections));
         let ctx = Arc::clone(ctx);
@@ -354,13 +386,30 @@ fn accept_loop(
         let w = workers.clone();
         let spawned = workers.spawn(&format!("session-{no}"), move |token| {
             let _guard = guard;
-            serve(stream, peer, &ctx, &w, no, &token);
+            serve(stream, peer, &ctx, &w, no, &token, ticket);
         });
         if let Err(e) = spawned {
             error!("{peer}: {e}");
         }
     }
     info!("receiver stopped accepting");
+}
+
+/// Logs the counts of connections closed at accept and of failed handshakes
+/// left without a WARN line in a rate window that has ended.
+fn report_suppressed(ctx: &Ctx, refusals: &mut WarnRate) {
+    let now = Instant::now();
+    if let Some(n) = refusals.take_suppressed(now) {
+        warn!("{n} more connections closed at accept at a limit, not logged one by one");
+    }
+    let failures = ctx
+        .failures
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take_suppressed(now);
+    if let Some(n) = failures {
+        warn!("{n} more failed handshakes, not logged one by one");
+    }
 }
 
 fn serve(
@@ -370,9 +419,10 @@ fn serve(
     workers: &Workers,
     no: u64,
     token: &CancelToken,
+    ticket: Ticket,
 ) {
     match crate::wire::Conn::new(stream) {
-        Ok(conn) => session::run(conn, peer, ctx, workers, no, token),
+        Ok(conn) => session::run(conn, peer, ctx, workers, no, token, ticket),
         Err(e) => warn!("{peer}: socket setup failed: {e}"),
     }
 }

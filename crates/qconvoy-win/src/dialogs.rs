@@ -15,6 +15,7 @@ use crate::form::{self, Dialog};
 use crate::frame::{Frame, FrameController};
 use crate::layout::Width;
 use crate::sys::controls::{self, Kind};
+use crate::sys::edits;
 use crate::sys::shell::{self, Pick};
 use crate::sys::{Event, Handler, Hwnd};
 
@@ -339,7 +340,8 @@ pub fn text_window<C: FrameController>(frame: &Rc<Frame<C>>, title: &str, text: 
 /// Opens a text window over `owner`; returns its window.
 pub fn open_text(owner: Hwnd, look: form::Look, title: &str, text: &str) -> Hwnd {
     let d = Dialog::new(owner, title, true, look);
-    let body = d.add(Kind::Note, 100, &crlf(text));
+    let body = d.add(Kind::Note, 100, "");
+    edits::set_long_text(body, &crlf(text));
     let copy = d.add(Kind::Button, 101, catalog::DIALOG_COPY);
     let close = d.add(Kind::DefaultButton, form::OK, catalog::CLOSE);
     let t = Rc::new(TextWindow {

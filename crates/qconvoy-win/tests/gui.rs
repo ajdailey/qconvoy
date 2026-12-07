@@ -18,6 +18,9 @@ mod cap_cases;
 #[path = "gui/cases.rs"]
 mod cases;
 #[cfg(windows)]
+#[path = "gui/edit_cases.rs"]
+mod edit_cases;
+#[cfg(windows)]
 #[path = "gui/focus_cases.rs"]
 mod focus_cases;
 #[cfg(windows)]

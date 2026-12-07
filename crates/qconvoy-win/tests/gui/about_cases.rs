@@ -9,13 +9,15 @@ use qconvoy_app::keymap::{self, Program};
 use qconvoy_app::prefs::Channel;
 use qconvoy_app::view::UpdateAsk;
 use qconvoy_core::settings::{Mode, Settings};
+use qconvoy_win::dialogs::crlf;
 use qconvoy_win::form::Dialog;
 use qconvoy_win::icons;
-use qconvoy_win::sys::controls::Kind;
+use qconvoy_win::sys::controls::{self, Kind};
+use qconvoy_win::sys::shell;
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 3] = [
+pub const CASES: [(&str, fn()); 4] = [
     (
         "about_opens_inside_the_task_bound",
         about_opens_inside_the_task_bound,
@@ -23,6 +25,10 @@ pub const CASES: [(&str, fn()); 3] = [
     (
         "licenses_open_inside_the_task_bound",
         licenses_open_inside_the_task_bound,
+    ),
+    (
+        "licenses_show_and_copy_the_full_text",
+        licenses_show_and_copy_the_full_text,
     ),
     (
         "a_destroyed_update_dialog_clears_its_handle",
@@ -116,6 +122,51 @@ fn licenses_open_inside_the_task_bound() {
         w.close();
         pump(Duration::from_millis(20));
     }
+}
+
+const THIRD_PARTY: &str = include_str!("../../../../THIRD-PARTY.txt");
+
+/// The Licenses edit holds the whole text, past an edit's 32,767-character
+/// default limit, and Copy puts all of it on the clipboard. The clipboard's
+/// text is restored after.
+fn licenses_show_and_copy_the_full_text() {
+    let f = fixture("licenses-text");
+    let frame = &f.app.frame;
+    let text = about::licenses();
+    assert!(
+        text.contains(THIRD_PARTY),
+        "the bundle holds THIRD-PARTY.txt"
+    );
+    let shown = crlf(&text);
+    assert!(
+        shown.encode_utf16().count() > 32_767,
+        "past the default limit"
+    );
+    let title = keymap::display(catalog::LICENSES);
+    let w = qconvoy_win::dialogs::open_text(frame.window, frame.look(), &title, &text);
+    let children = w.children();
+    let body = children
+        .iter()
+        .copied()
+        .find(|c| controls::is_edit(*c))
+        .expect("the Licenses window has its text edit");
+    assert!(body.text() == shown, "the edit holds the full text");
+    let copy = children
+        .iter()
+        .copied()
+        .find(|c| c.id() == 101)
+        .expect("the Licenses window has Copy");
+    let saved = shell::clipboard_text(w);
+    controls::click(copy);
+    let copied = pump_until(Duration::from_secs(2), || {
+        shell::clipboard_text(w).is_some_and(|t| t == shown)
+    });
+    if let Some(saved) = saved {
+        shell::copy_text(w, &saved).unwrap();
+    }
+    assert!(copied, "Copy put the full text on the clipboard");
+    w.close();
+    pump(Duration::from_millis(20));
 }
 
 /// `Request::CloseUpdate` posts `WM_CLOSE` to the stored handle, so the

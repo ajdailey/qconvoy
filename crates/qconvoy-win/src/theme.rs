@@ -25,7 +25,7 @@ use crate::sys::gdi::{self, Brush, SysColor};
 use crate::sys::menubar::{self, BarColors};
 use crate::sys::theme::{self, ControlTheme};
 use crate::sys::window::{ColorKind, Dc};
-use crate::sys::{Hwnd, buttons, controls, query};
+use crate::sys::{Hwnd, buttons, controls, edits, query};
 
 const DARK_BG: u32 = 0x0020_2020;
 const DARK_FIELD: u32 = 0x002b_2b2b;
@@ -232,13 +232,18 @@ fn apply_control(control: Hwnd, dark: bool) {
     match class.as_str() {
         "button" => theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer)),
         // A multi-line edit and a list box scroll, and `DarkMode_CFD` has
-        // no dark scroll bar.
+        // no dark scroll bar. An edit's margins return to 0 after
+        // `WM_THEMECHANGED`, as after `WM_SETFONT`.
         "edit" if query::multiline(control) => {
             dark::set_edit_border(control, dark.then_some(DARK_LINE));
             theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer));
+            edits::zero_margins(control);
         }
         "listbox" => theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer)),
-        "edit" => theme::set_control_theme(control, pick(dark, ControlTheme::DarkFields)),
+        "edit" => {
+            theme::set_control_theme(control, pick(dark, ControlTheme::DarkFields));
+            edits::zero_margins(control);
+        }
         "combobox" => {
             theme::set_control_theme(control, pick(dark, ControlTheme::DarkFields));
             let list = dark::combo_list(control);

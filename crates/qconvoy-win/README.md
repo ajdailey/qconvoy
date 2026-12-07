@@ -16,6 +16,7 @@ module, and add only their own controls.
 | `sys::droptarget`, `sys::rows` | The OLE drop target for files from other programs; list view row geometry, the mouse capture, the tab control |
 | `sys::dark` | Dark header text and tab strip; owned tooltips and combo lists; the pixel read of the tests |
 | `sys::menubar` | The dark menu bar and the pop-up menu side, through undocumented Windows interfaces |
+| `sys::edits` | Long edit text past the 32,767-character default limit; edit margins, held at 0 across font and theme changes |
 | `frame` | `Frame`: what both windows share, every `WindowView` call, deferred UI work, the window messages both handle, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command |
 | `frame::run` | The program's `run`: settings, logger, process setup, message loop, exit code |
@@ -145,7 +146,10 @@ are right-aligned (`SS_RIGHT`) in one column. A row is the natural height of a s
 height plus, above and below, the 3D border at the window's DPI
 (`SM_CYEDGE`) and 1 px. An edit draws its text that far below its top at any
 height, and the border does not grow with the zoom, so labels and button
-text, centered in the row, sit on the edit's text line. After a zoom or DPI
+text, centered in the row, sit on the edit's text line. Edit margins stay 0
+through every font and theme change (`sys::edits::zero_margins`):
+`WM_SETFONT` derives margins from the font only on an edit wide enough for
+them, so a zoom would otherwise move the text right. After a zoom or DPI
 change the window grows to its minimum size, which on Receive fits the log
 row. Buttons, edits and drop-down lists (`set_combo_height`) take the
 row's height and the layout's gap. The rows with fields lay out as a grid:
@@ -354,6 +358,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 |---|---|
 | `about_opens_inside_the_task_bound` | Runs first, twice: renders the program icon, opens a dialog with a link, memo and button, and opens About, printing the time of each |
 | `licenses_open_inside_the_task_bound` | Opens Licenses, with the full `THIRD-PARTY.txt`, twice; prints the open time and the longest loop turn after it, each under 100 ms in a release build |
+| `licenses_show_and_copy_the_full_text` | The Licenses edit holds the whole text, over 32,767 characters, and Copy puts it on the clipboard |
 | `a_destroyed_update_dialog_clears_its_handle` | Two update dialogs open in turn; destroying the older keeps the newer one's handle, and destroying the newer clears it, so `Request::CloseUpdate` never posts to a reused handle |
 | `no_button_mnemonic_matches_a_menu_bar_mnemonic` | In both programs no button or check box has the mnemonic of File, Edit, View or Help, which Alt and the letter would otherwise press, or of another button; `every_window_and_dialog_keeps_the_layout_rules` checks the same among each dialog's buttons |
 | `menus_and_accelerators_cover_the_keymap` | Every keymap command has its menu item, text and id; every window-scope key is one accelerator, clipboard and table keys are not; table keys resolve to their commands; mnemonics are unique per menu |
@@ -402,6 +407,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `the_send_quit_leaves_no_thread` | Quit during a Test Connection to a silent listener is clean, leaves no worker and revokes the drop targets |
 | `no_send_task_passed_its_bound` | No UI task of the Send cases logged a stall past 100 ms |
 | `receive_and_stop_hand_the_focus_to_each_other`, `send_and_cancel_hand_the_focus_to_each_other` | Space on a focused Receive, Stop, Send or Cancel, posted through the loop: the focus ends on the other button; Cancel leaves the row Canceled, so the focus returns to Send, and the resend moves it to Cancel again |
+| `edit_margins_return_after_a_zoom_and_a_theme_switch` | In both programs, after Zoom In twice, Reset Zoom, Dark and Light, `EM_GETMARGINS` reads each edit's start margins |
 | `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add (first chunk, then the rest), Select All, the selection report, Move to Bottom, Move to Top, Move Down, a drag, cell text, a switch each way, Remove and Remove of every row each print their time, then every UI task past 100 ms; a release build fails on either. `scripts/slow-tests.sh` runs it in release on Windows |
 | `add_folder_at_the_row_cap_keeps_the_loop_answering` | Release build only (`scripts/slow-tests.sh`): Add Folder of 100,000 files from the chooser's answer on, while one thread times the window's answer to `WM_NULL` and another samples the breadcrumb every 2 ms; prints the five longest answers and each task's longest sampled time, and fails on a stall or an answer at 100 ms or more |
 | `each_change_reaches_a_screen_reader_once` | A UI Automation client in the process listens to both windows over a send of two files on loopback: "Receiver: Listening", "Connection: Connected" and "Connection: Not connected" arrive once, "Connection: Connecting" at most once, and each "Received <name>" and "<name>: Landed" at most once with at least one of each; the focus moves from Cancel to Test Connection when the batch ends; prints what each window's client heard and whether a notification on a static's host provider arrived |

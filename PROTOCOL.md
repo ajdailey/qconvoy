@@ -536,7 +536,9 @@ expired records frees space under the cap, so the sender retries.
 | Connections | sessions plus 8 | closed at accept with no reply |
 
 The connection limit counts every open connection, including those still in
-the preamble or handshake.
+the preamble or handshake. A receiver MAY also cap the connections still in the
+preamble or handshake, in total and per source address, and closes a connection
+past such a cap at accept with no reply.
 
 ## Deadlines
 
