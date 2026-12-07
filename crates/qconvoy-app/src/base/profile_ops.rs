@@ -23,9 +23,10 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             BaseEvent::UpdateChecked {
                 seq,
                 manual,
+                channel,
                 result,
                 install,
-            } => self.update_checked(view, seq, manual, result, install),
+            } => self.update_checked(view, seq, manual, channel, result, install),
             BaseEvent::Exported(Ok(path)) => {
                 let text = catalog::exported(&escape::path(&path));
                 self.set_status(view, text);

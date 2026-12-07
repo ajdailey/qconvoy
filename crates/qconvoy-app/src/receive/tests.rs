@@ -365,3 +365,22 @@ fn close_saves_the_last_used_fields_and_the_next_launch_restores_them() {
     assert_eq!(fields.landing_dir, None);
     assert!(third.close(Duration::from_secs(10)).is_clean());
 }
+
+#[test]
+fn a_successful_key_load_clears_the_key_error_it_supersedes() {
+    let mut r = rig();
+    let key = r.c.base.fields.key_file.clone();
+    r.c.set_key_file(Some(r.dir.path().join("missing.key")));
+    r.settle();
+    assert!(r.c.view().rec.status.contains("missing.key"));
+    r.c.set_key_file(key.clone());
+    r.settle();
+    assert!(r.c.view().rec.fingerprint.is_some());
+    assert_eq!(r.c.view().rec.status, "Ready");
+    r.c.set_key_file(Some(r.dir.path().join("missing.key")));
+    r.settle();
+    r.c.base.set_status(&mut r.c.view, "Other".into());
+    r.c.set_key_file(key);
+    r.settle();
+    assert_eq!(r.c.view().rec.status, "Other");
+}

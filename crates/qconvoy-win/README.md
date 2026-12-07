@@ -178,7 +178,8 @@ minimum size never exceeds its monitor's work area.
 `form::Dialog::lay` places a dialog's rows: a row with a spacer is the
 button row, two gaps below the content and right-aligned, affirmative button
 first (OK Cancel, Yes No); a label in a one-line row is centered on it and a
-drop-down list takes its height. Prompts and questions are wrapped statics
+drop-down list takes its height. The update dialog's Release channel is as
+wide as its widest item at the dialog's DPI and zoom (`Metrics::combo`). Prompts and questions are wrapped statics
 measured with `DrawText` (`DT_CALCRECT | DT_WORDBREAK`), so a long question
 never clips. A text button's icon carries half its side of transparent space
 on its right (`Icons::with_button`), which the button draws between the

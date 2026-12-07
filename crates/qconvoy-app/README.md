@@ -75,6 +75,11 @@ receiver, an add or a Test Connection. Cancel cancels the run and bumps the
 operation's generation, and a result of an older generation is dropped. Key
 reads, batches and receivers carry generations the same way.
 
+Every key load (a key file read, a typed or pasted key, a written key file)
+goes through `Base::key_loaded` or `Base::key_failed`. A successful load
+replaces a key error still on the status line with Ready; a status set after
+the error stays.
+
 `Tasks::close` refuses new work, cancels the owner and every live run, then
 joins all of them inside one bound. A controller's `close(bound)` publishes
 the settings (the window size and the last-used fields are published only
@@ -328,7 +333,9 @@ startup" is on (off by default), run `update::check` on a worker:
 offers the hybrid post-quantum group X25519MLKEM768 first: HTTPS only, the
 server verified against the operating system's trust store
 (`rustls-platform-verifier`), at most 3 redirects, 8 s for the whole request,
-the body read up to 1 MiB. A tag that does not parse as `vX.Y.Z` or
+the body read up to 1 MiB. Each request builds its own `ureq` agent and drops
+it on return, so its connection closes when the check ends instead of idling
+in the agent's pool. A tag that does not parse as `vX.Y.Z` or
 `vX.Y.Z-rcN` (`continuous` among them) is skipped, and so is a draft. Release
 notes are escaped line by line and cut at 16 KiB characters; the release page
 URL is built from the parsed tag. This build's version is `QCONVOY_VERSION`
@@ -336,8 +343,13 @@ at build time (CI sets it from a `v*` tag), else the crate version.
 
 A manual check opens `Ask::Update` with what it found, the failure included,
 and the two update options, which the dialog changes through
-`set_update_options`. The check at startup opens it only for a newer release
-and logs the rest. Each check reads the package marker on its worker
+`set_update_options`. Each Check for Updates makes a new request. A channel
+change sends `Request::CloseUpdate`, which closes the dialog showing the old
+channel's result, and checks the new channel; a check still running is
+superseded and its result dropped by generation. The check at startup opens
+the dialog only for a newer release and logs the rest. Every failed check
+logs a WARN naming the channel, the endpoint path and the error, escaped and
+cut at 200 characters (`update::failure_log`). Each check reads the package marker on its worker
 (`update::installed`): `package.txt` beside the binaries, holding `apt`,
 `yum` or `winget`, read up to 64 bytes. A package-managed install
 (`Install::Managed`) is told to update through its package manager and gets

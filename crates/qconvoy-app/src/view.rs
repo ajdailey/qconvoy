@@ -171,6 +171,9 @@ pub enum Request {
     ShowKeyText(Secret),
     /// Announce a change to a screen reader, politely.
     Announce(String),
+    /// Close the update dialog if one is open; it answers
+    /// [`Answer::Canceled`].
+    CloseUpdate,
     /// Close the main window; the frontend then calls the controller's
     /// `close`.
     CloseWindow,

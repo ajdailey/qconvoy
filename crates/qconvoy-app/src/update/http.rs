@@ -15,14 +15,24 @@ pub const TIMEOUT: Duration = Duration::from_secs(8);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// HTTPS GET only: a plain `http` URL or redirect is refused, a non-2xx
-/// status is an error, and the body is read up to the caller's limit.
+/// status is an error, and the body is read up to the caller's limit. Each
+/// [`Fetch::get`] runs on its own agent, so no connection outlives the
+/// request.
 pub struct HttpsFetch {
-    agent: Agent,
+    user_agent: String,
+    https_only: bool,
 }
 
 impl HttpsFetch {
     /// A client sending `qconvoy/<version>` as its user agent.
     pub fn new(version: &str) -> HttpsFetch {
+        HttpsFetch {
+            user_agent: format!("qconvoy/{version}"),
+            https_only: true,
+        }
+    }
+
+    fn agent(&self) -> Agent {
         let tls = TlsConfig::builder()
             .provider(TlsProvider::Rustls)
             .root_certs(RootCerts::PlatformVerifier)
@@ -30,24 +40,24 @@ impl HttpsFetch {
                 rustls::crypto::aws_lc_rs::default_provider(),
             ))
             .build();
-        let agent = Agent::config_builder()
+        Agent::config_builder()
             .tls_config(tls)
-            .https_only(true)
+            .https_only(self.https_only)
             .max_redirects(3)
             .timeout_global(Some(TIMEOUT))
             .timeout_connect(Some(CONNECT_TIMEOUT))
-            .user_agent(format!("qconvoy/{version}"))
+            .user_agent(self.user_agent.as_str())
             .accept("application/vnd.github+json")
             .build()
-            .new_agent();
-        HttpsFetch { agent }
+            .new_agent()
     }
 }
 
 impl Fetch for HttpsFetch {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
-        let mut response = self
-            .agent
+        // The agent and its pooled connection drop on return.
+        let agent = self.agent();
+        let mut response = agent
             .get(url)
             .header("X-GitHub-Api-Version", "2022-11-28")
             .call()
@@ -93,5 +103,33 @@ mod tests {
         assert!(HttpsFetch::new("0.0.0").get(&url, 1024).is_err());
         assert!(start.elapsed() < TIMEOUT + Duration::from_secs(2));
         server.join().unwrap();
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "a local server for the test")]
+    fn the_connection_is_closed_when_the_request_ends() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") {
+                assert_eq!(conn.read(&mut byte).unwrap(), 1, "request cut short");
+                request.push(byte[0]);
+            }
+            // A keep-alive response: the client may pool the connection.
+            conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .unwrap();
+            conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            conn.read(&mut byte)
+        });
+        let fetch = HttpsFetch {
+            https_only: false,
+            ..HttpsFetch::new("0.0.0")
+        };
+        assert_eq!(fetch.get(&url, 1024).unwrap(), b"{}");
+        // `fetch` is still alive; the client end is already closed.
+        assert_eq!(server.join().unwrap().unwrap(), 0, "the client closed");
     }
 }

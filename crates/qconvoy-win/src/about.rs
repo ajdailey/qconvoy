@@ -237,7 +237,7 @@ pub fn update<C: FrameController>(frame: &Rc<Frame<C>>, ask: &UpdateAsk, respond
     rows.push((
         vec![
             (channel_label, Width::Fixed(label_w)),
-            (channel, Width::Fixed(m.text.saturating_mul(8))),
+            (channel, Width::Fixed(m.combo(u.d.hwnd, &u.d.font, &names))),
         ],
         m.line,
     ));
@@ -250,6 +250,7 @@ pub fn update<C: FrameController>(frame: &Rc<Frame<C>>, ask: &UpdateAsk, respond
     let h = u.d.lay(w, &rows);
     u.d.show(w, h, close);
     frame.opened(u.d.hwnd);
+    frame.update_dialog.set(u.d.hwnd);
 }
 
 impl Update {

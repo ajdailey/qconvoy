@@ -97,8 +97,7 @@ impl<V: ReceiveView> ReceiveController<V> {
     pub(super) fn key_read(&mut self, result: Result<KeyInfo, String>) {
         match result {
             Ok(key) => {
-                self.view.set_fingerprint(Some(&key.fingerprint));
-                self.base.key = Some(key);
+                self.base.key_loaded(&mut self.view, key);
                 // The key read's own busy count may still be raised here.
                 let ready = matches!(
                     self.control_state(ReceiveControl::Receive),
@@ -110,7 +109,7 @@ impl<V: ReceiveView> ReceiveController<V> {
             }
             Err(e) => {
                 self.start_when_keyed = false;
-                self.base.fail(&mut self.view, e);
+                self.base.key_failed(&mut self.view, e);
             }
         }
     }

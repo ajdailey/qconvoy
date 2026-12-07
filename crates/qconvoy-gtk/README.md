@@ -187,7 +187,8 @@ width, and Send and Cancel another. Each table keeps at least `widgets::TABLE_MI
 height; `table::fit_columns_later` gives each column but the name column the
 width of its title or its `catalog::SAMPLE_*` cell, after the first frame and
 after each zoom. Dialog button rows put the default button last (Cancel OK, No Yes),
-per GNOME. The status row is the indicator's dot (a 16 px `Image` of a
+per GNOME. The update dialog's Release channel takes the width of its widest
+item (`widgets::fit_widest`), whichever is selected. The status row is the indicator's dot (a 16 px `Image` of a
 `MemoryTexture` holding the circle of `assets/icons/ui/dot.svg` in the
 state's color, drawn again at a theme switch) and word (as wide as the
 program's widest state word), the message, and the new-warning marker.
@@ -337,6 +338,7 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `context_keys_are_bound_and_open_the_menu` | The table binds Shift+F10, Menu and the table keys, and the Menu shortcut opens the row menu; the text fields bind Shift+F10 and Menu, and the field's menu points at the caret at the start and the end of the text; the table's scrolled window has the Group role |
 | `about_opens_with_the_program_icon` | The window's icon name is `qconvoy`; About opens modal with the same icon and the program image from the GResource |
 | `licenses_open_inside_the_task_bound` | Opens Licenses, with the full `THIRD-PARTY.txt`, twice; prints the open time and the longest loop turn after it, each under 100 ms in a release build |
+| `the_update_channel_fits_its_widest_item_and_a_change_rechecks` | The update dialog's Release channel is at least as wide as a drop-down showing only the Testing item; choosing Testing closes the dialog and opens a new one with Testing selected |
 | `row_drag_moves_rows_through_the_controller` | A `RowDrag` drop moves the row and announces its position; the drop position follows the row halves, row padding included; dropped files queue at the drop position; another value is refused |
 | `a_row_reads_as_file_state_and_progress` | Every shown Send row carries an accessible label, and a sending row's bar its value, range and value text |
 | `a_keyboard_move_announces_the_new_position` | Move Down moves the row and sets "Moved to 2 of 3" on the Label-role status line |

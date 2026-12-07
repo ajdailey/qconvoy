@@ -108,13 +108,13 @@ pub fn about(
 /// Opens the update dialog: the message, the notes of a newer release, the
 /// two update options and Open Release Page where offered. `options`
 /// receives each change of the options; `answer` the button, once (see
-/// `dialogs::once`).
+/// `dialogs::once`). Returns the dialog window.
 pub fn update(
     owner: &gtk4::Window,
     ask: &UpdateAsk,
     options: Rc<dyn Fn(bool, Channel)>,
     answer: Rc<dyn Fn(Answer)>,
-) {
+) -> gtk4::Window {
     let w = window(owner, catalog::UPDATE_TITLE);
     let body = content();
     let message = label(&ask.message());
@@ -160,10 +160,6 @@ pub fn update(
         }
     };
     let send = Rc::new(send);
-    let on = Rc::clone(&send);
-    startup.connect_toggled(move |_| on());
-    let on = Rc::clone(&send);
-    channel.connect_selected_notify(move |_| on());
     let close = button(catalog::CLOSE);
     let mut list = Vec::new();
     let release = ask
@@ -175,6 +171,11 @@ pub fn update(
     list.push(&close);
     body.append(&buttons(&w, &list));
     w.set_child(Some(&body));
+    crate::widgets::fit_widest(&channel, &names);
+    let on = Rc::clone(&send);
+    startup.connect_toggled(move |_| on());
+    let on = Rc::clone(&send);
+    channel.connect_selected_notify(move |_| on());
     if let Some(r) = &release {
         let on = Rc::clone(&answer);
         let shown = w.clone();
@@ -191,4 +192,5 @@ pub fn update(
     });
     w.present();
     close.grab_focus();
+    w
 }

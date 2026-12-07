@@ -24,6 +24,18 @@ pub fn same_height(list: &[&gtk4::Widget]) {
     }
 }
 
+/// Sets `dropdown`'s least width to show the widest of `items`, its
+/// strings, whichever is selected. Call once it is in its window, so it
+/// measures in the window's font.
+pub fn fit_widest(dropdown: &gtk4::DropDown, items: &[&str]) {
+    let text_w = |t: &str| dropdown.create_pango_layout(Some(t)).pixel_size().0;
+    let selected = usize::try_from(dropdown.selected()).unwrap_or(usize::MAX);
+    let shown = items.get(selected).map_or(0, |t| text_w(t));
+    let widest = items.iter().map(|t| text_w(t)).max().unwrap_or(0);
+    let (_, natural, _, _) = dropdown.measure(gtk4::Orientation::Horizontal, -1);
+    dropdown.set_width_request(natural.saturating_sub(shown).saturating_add(widest));
+}
+
 /// Makes `button` as wide as it is high from a later main-loop turn, once
 /// its row height is known; call again after a zoom.
 pub fn square_later(button: &gtk4::Button) {

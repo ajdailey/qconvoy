@@ -29,6 +29,38 @@ pub const STABLE_URL: &str = "https://api.github.com/repos/ajdailey/qconvoy/rele
 pub const TESTING_URL: &str = "https://api.github.com/repos/ajdailey/qconvoy/releases?per_page=10";
 /// The largest response read, in bytes.
 pub const MAX_RESPONSE: u64 = 1024 * 1024;
+/// The most characters of an error a failed check logs.
+const LOG_EXCERPT: usize = 200;
+
+/// The endpoint `channel` reads.
+pub fn url(channel: Channel) -> &'static str {
+    match channel {
+        Channel::Stable => STABLE_URL,
+        Channel::Testing => TESTING_URL,
+    }
+}
+
+/// The log text of a failed check of `channel`: the channel, the endpoint's
+/// path and the error, its first [`LOG_EXCERPT`] characters escaped.
+pub fn failure_log(channel: Channel, error: &str) -> String {
+    let url = url(channel);
+    let path = url
+        .split_once("://")
+        .and_then(|(_, rest)| rest.find('/').and_then(|i| rest.get(i..)))
+        .unwrap_or(url);
+    let name = match channel {
+        Channel::Stable => "stable",
+        Channel::Testing => "testing",
+    };
+    let excerpt: String = error.chars().take(LOG_EXCERPT).collect();
+    let more = if excerpt.len() < error.len() {
+        "..."
+    } else {
+        ""
+    };
+    let excerpt = qconvoy_core::escape::escape(excerpt.as_bytes());
+    format!("update check failed: channel {name}, GET {path}: {excerpt}{more}")
+}
 
 /// An HTTPS GET. Runs on a worker; tests supply a fake.
 pub trait Fetch: Send + Sync {
@@ -106,11 +138,7 @@ pub fn check(
     current: Option<Version>,
 ) -> Result<Found, String> {
     let current = current.ok_or("this build's version is not a release version")?;
-    let url = match channel {
-        Channel::Stable => STABLE_URL,
-        Channel::Testing => TESTING_URL,
-    };
-    let body = fetch.get(url, MAX_RESPONSE)?;
+    let body = fetch.get(url(channel), MAX_RESPONSE)?;
     Ok(match release::newest(&body, channel)? {
         Some(r) if r.version > current => Found::Newer(r),
         _ => Found::Current(current),
@@ -203,5 +231,19 @@ mod tests {
             Err("timed out".into())
         );
         assert!(check(&fake("{}"), Channel::Stable, None).is_err());
+    }
+
+    #[test]
+    fn a_failure_logs_the_channel_path_and_an_escaped_excerpt() {
+        assert_eq!(
+            failure_log(Channel::Stable, "http status: 404"),
+            "update check failed: channel stable, GET /repos/ajdailey/qconvoy/releases/latest: \
+             http status: 404"
+        );
+        let long = format!("bad\u{1b}[2J{}", "x".repeat(500));
+        let line = failure_log(Channel::Testing, &long);
+        assert!(line.contains("GET /repos/ajdailey/qconvoy/releases?per_page=10: bad\\u{1b}[2J"));
+        assert!(line.ends_with("x..."), "{line}");
+        assert!(line.len() < 320, "{}", line.len());
     }
 }

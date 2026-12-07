@@ -236,7 +236,7 @@ impl<V: ReceiveView> ReceiveController<V> {
                     self.key_read(Ok(key));
                     self.base.set_status(&mut self.view, text);
                 }
-                Err(e) => self.base.fail(&mut self.view, e),
+                Err(e) => self.base.key_failed(&mut self.view, e),
             },
             ReceiveMsg::KeyRead { .. } | ReceiveMsg::KeyWritten { .. } => {}
             ReceiveMsg::KeyExported(Ok(path)) => {

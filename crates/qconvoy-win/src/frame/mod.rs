@@ -192,6 +192,8 @@ pub struct Frame<C: FrameController> {
     pub headings: RefCell<Vec<Hwnd>>,
     /// The open dialogs.
     pub dialogs: RefCell<Vec<Hwnd>>,
+    /// The last update dialog opened.
+    pub update_dialog: Cell<Hwnd>,
     /// The open Manage Profiles dialog.
     pub manage: RefCell<Option<Weak<crate::manage::Manage<C>>>>,
     /// The open Show Log window.
@@ -275,6 +277,7 @@ impl<C: FrameController> Frame<C> {
             controls: RefCell::new(vec![profiles, fingerprint, word, status, warning]),
             headings: RefCell::new(Vec::new()),
             dialogs: RefCell::new(Vec::new()),
+            update_dialog: Cell::new(Hwnd::NONE),
             manage: RefCell::new(None),
             log_window: RefCell::new(None),
             names: RefCell::new(Vec::new()),

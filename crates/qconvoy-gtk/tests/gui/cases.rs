@@ -31,7 +31,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 31] = [
+    let cases: [(&str, fn()); 32] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -72,6 +72,10 @@ pub fn main() -> ExitCode {
         (
             "licenses_open_inside_the_task_bound",
             about_cases::licenses_open_inside_the_task_bound,
+        ),
+        (
+            "the_update_channel_fits_its_widest_item_and_a_change_rechecks",
+            about_cases::the_update_channel_fits_its_widest_item_and_a_change_rechecks,
         ),
         (
             "row_drag_moves_rows_through_the_controller",

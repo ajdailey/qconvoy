@@ -98,10 +98,9 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         }
     }
 
+    /// Starts a check of the current channel; a check still running is
+    /// superseded and its result dropped.
     fn check_updates(&mut self, view: &mut dyn WindowView, manual: bool) {
-        if self.checking {
-            return;
-        }
         self.update_gen = self.update_gen.wrapping_add(1);
         let seq = self.update_gen;
         let fetch = Arc::clone(&self.fetch);
@@ -114,6 +113,7 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             Some(wrap(super::BaseEvent::UpdateChecked {
                 seq,
                 manual,
+                channel,
                 result,
                 install,
             }))
@@ -138,9 +138,13 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         view: &mut dyn WindowView,
         seq: u64,
         manual: bool,
+        channel: Channel,
         result: Result<Found, String>,
         install: Install,
     ) {
+        if let Err(e) = &result {
+            warn!("{}", update::failure_log(channel, e));
+        }
         if seq != self.update_gen {
             return;
         }
@@ -153,10 +157,7 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
                 info!("update check: {v} is the newest");
                 return;
             }
-            (Err(e), false) => {
-                warn!("update check: {e}");
-                return;
-            }
+            (Err(_), false) => return,
             _ => {}
         }
         let managed = match self.install {
@@ -176,16 +177,22 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
         self.open(view, Ask::Update(ask), Purpose::Update(url));
     }
 
-    /// The update dialog's options changed.
+    /// The update dialog's options changed. A new channel closes the dialog,
+    /// which shows the old channel's result, and checks the new one.
     pub fn set_update_options(
         &mut self,
         view: &mut dyn WindowView,
         at_startup: bool,
         channel: Channel,
     ) {
+        let changed = channel != self.prefs.update_channel;
         self.prefs.check_updates_at_startup = at_startup;
         self.prefs.update_channel = channel;
         self.save_prefs(view);
+        if changed {
+            view.request(Request::CloseUpdate);
+            self.check_updates(view, true);
+        }
     }
 
     /// Starts the watchdog thread: it posts a probe through `post`, which

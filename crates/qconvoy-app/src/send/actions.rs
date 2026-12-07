@@ -341,11 +341,8 @@ impl<V: SendView> SendController<V> {
 
     pub(super) fn key_read(&mut self, result: Result<KeyInfo, String>) {
         match result {
-            Ok(key) => {
-                self.view.set_fingerprint(Some(&key.fingerprint));
-                self.base.key = Some(key);
-            }
-            Err(e) => self.base.fail(&mut self.view, e),
+            Ok(key) => self.base.key_loaded(&mut self.view, key),
+            Err(e) => self.base.key_failed(&mut self.view, e),
         }
     }
 

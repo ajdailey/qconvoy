@@ -417,6 +417,12 @@ impl<C: FrameController> Frame<C> {
                 self.status.set_text(&text);
                 self.announce(Kind::Status, text);
             }
+            Request::CloseUpdate => {
+                let dialog = self.update_dialog.get();
+                if dialog.exists() {
+                    dialog.post_close();
+                }
+            }
             Request::CloseWindow => {
                 // WM_CLOSE runs the ordered quit from the loop, as the close
                 // box does: outside this controller call, which the quit

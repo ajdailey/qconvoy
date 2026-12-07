@@ -119,6 +119,8 @@ pub struct Frame<C: FrameController> {
     pub manage: RefCell<Option<manage::Manage>>,
     /// The profile names, in order.
     pub names: RefCell<Vec<String>>,
+    /// The last update dialog opened.
+    pub update_dialog: RefCell<glib::WeakRef<gtk4::Window>>,
     busy: Cell<bool>,
     opening: Cell<u32>,
     seen_warnings: Cell<u64>,
@@ -164,6 +166,7 @@ impl<C: FrameController> Frame<C> {
             run,
             manage: RefCell::new(None),
             names: RefCell::new(Vec::new()),
+            update_dialog: RefCell::new(glib::WeakRef::new()),
             busy: Cell::new(false),
             opening: Cell::new(0),
             seen_warnings: Cell::new(logs::get().map_or(0, logs::Logs::warnings)),
@@ -322,7 +325,8 @@ impl<C: FrameController> Frame<C> {
                     });
                 }
             });
-            about::update(&owner, &update, options, dialogs::once(respond, id));
+            let dialog = about::update(&owner, &update, options, dialogs::once(respond, id));
+            *self.update_dialog.borrow_mut() = dialog.downgrade();
         } else {
             dialogs::ask(&owner, id, ask, respond);
         }
@@ -355,6 +359,12 @@ impl<C: FrameController> Frame<C> {
             Request::ManageProfiles => manage::open(self),
             Request::ShowKeyText(key) => dialogs::show_key(&self.owner(), key),
             Request::Announce(text) => self.status.set_text(&text),
+            Request::CloseUpdate => {
+                // Its answer must not re-enter this controller call.
+                if let Some(dialog) = self.update_dialog.borrow().upgrade() {
+                    glib::idle_add_local_once(move || dialog.close());
+                }
+            }
             Request::CloseWindow => {
                 // The close runs the ordered quit, which takes the controller;
                 // it must not run inside this controller call.

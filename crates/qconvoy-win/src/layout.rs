@@ -57,6 +57,21 @@ impl Metrics {
     pub fn label(&self, hwnd: Hwnd, font: &Font, text: &str) -> i32 {
         gdi::measure(hwnd, font, text).0.saturating_add(2)
     }
+
+    /// The width of a drop-down showing its widest item of `items`: the
+    /// text, the drop button and the borders at `hwnd`'s DPI.
+    pub fn combo(&self, hwnd: Hwnd, font: &Font, items: &[String]) -> i32 {
+        let widest = items
+            .iter()
+            .map(|t| self.label(hwnd, font, t))
+            .max()
+            .unwrap_or(0);
+        let edges = gdi::edge(hwnd.dpi()).saturating_mul(2);
+        widest
+            .saturating_add(gdi::scroll_width(hwnd.dpi()))
+            .saturating_add(edges)
+            .saturating_add(self.gap)
+    }
 }
 
 /// How wide one control in a row is.

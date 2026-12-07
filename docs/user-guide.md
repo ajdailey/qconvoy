@@ -137,7 +137,8 @@ shows the selected file in the file manager.
 
 The indicator at the left of the status row reads Not connected (grey),
 Connecting (amber), Connected (green) or Failed (red), and the message after
-it the run's counts or the last error.
+it the run's counts or the last error. Test Connection reports in that message
+and leaves the indicator unchanged.
 
 ## Receiving files
 
@@ -300,7 +301,8 @@ Each start deletes the `qconvoy-*.log` files in `logs/` older than 7 days.
 The Check for Updates dialog holds two settings. Check for updates at
 startup, off by default, checks at each start and opens the dialog only for a
 newer release. Release channel Stable offers final releases, and Testing
-release candidates too. In a copy installed by apt, yum or WinGet, the
+release candidates too; changing it closes the dialog and checks the new
+channel. In a copy installed by apt, yum or WinGet, the
 dialog names the package manager to update with and offers no release page.
 Check for Updates and the check at startup are the
 only connections QConvoy Send and QConvoy Receive make other than the one to

@@ -242,11 +242,11 @@ impl<V: SendView> SendController<V> {
                     self.view.set_fields(&self.base.fields);
                     self.key_read(Ok(key));
                 }
-                Err(e) => self.base.fail(&mut self.view, e),
+                Err(e) => self.base.key_failed(&mut self.view, e),
             },
             SendMsg::KeyRead { .. } | SendMsg::KeyWritten { .. } => {}
             SendMsg::KeyText(Ok(text)) => self.view.request(Request::ShowKeyText(text)),
-            SendMsg::KeyText(Err(e)) => self.base.fail(&mut self.view, e),
+            SendMsg::KeyText(Err(e)) => self.base.key_failed(&mut self.view, e),
             SendMsg::Tested { seq, result } if seq == self.op_gen => {
                 self.op = None;
                 let text = match result {

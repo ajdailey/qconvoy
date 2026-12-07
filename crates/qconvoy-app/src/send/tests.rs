@@ -174,6 +174,39 @@ fn busy_is_raised_while_work_runs_and_lowered_on_error() {
 }
 
 #[test]
+fn a_successful_key_load_clears_the_key_error_it_supersedes() {
+    let mut r = bare(false);
+    let (key, _) = key_file(r.dir.path());
+    r.c.set_key_file(Some(r.dir.path().join("missing.key")));
+    r.settle();
+    assert!(r.c.view().rec.status.contains("missing.key"));
+    // A dropped or chosen key file.
+    r.c.set_key_file(Some(key.clone()));
+    r.settle();
+    assert_eq!(r.c.view().rec.status, "Ready");
+    // A typed key, after a failed read.
+    r.c.set_key_file(Some(r.dir.path().join("missing.key")));
+    r.settle();
+    let text = qconvoy_proto::key::Psk::from_bytes([7; 32]).to_key_text();
+    r.c.command(CommandId::EnterKey);
+    let id = r.c.view().rec.last_ask();
+    r.c.answer(id, Answer::Secret(crate::view::Secret(text)));
+    let id = r.c.view().rec.last_ask();
+    r.c.answer(id, Answer::Path(r.dir.path().join("typed.key")));
+    r.settle();
+    assert!(r.c.view().rec.fingerprint.is_some());
+    assert_eq!(r.c.view().rec.status, "Ready");
+    // A status set after the error stays.
+    r.c.set_key_file(Some(r.dir.path().join("missing.key")));
+    r.settle();
+    r.c.base.set_status(&mut r.c.view, "Added 1 file".into());
+    r.c.set_key_file(Some(key));
+    r.settle();
+    assert!(r.c.view().rec.fingerprint.is_some());
+    assert_eq!(r.c.view().rec.status, "Added 1 file");
+}
+
+#[test]
 fn cancel_ends_a_test_connection_and_drops_its_result() {
     let mut r = rig(true);
     r.c.command(CommandId::TestConnection);

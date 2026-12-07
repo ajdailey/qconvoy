@@ -109,8 +109,10 @@ pub enum BaseEvent<F> {
     UpdateChecked {
         /// Check generation.
         seq: u64,
-        /// Started from the Help menu, not at startup.
+        /// Started from the Help menu or the update dialog, not at startup.
         manual: bool,
+        /// The channel checked.
+        channel: crate::prefs::Channel,
         /// What it found, or why not.
         result: Result<Found, String>,
         /// How this copy was installed, read from the package marker.
@@ -158,6 +160,8 @@ pub struct Base<M: Send + 'static, F: Fields, P> {
     pub key: Option<KeyInfo>,
     /// Generation of the key read; a result of an older read is dropped.
     pub key_gen: u64,
+    /// The status text of the last failed key load, cleared by a later load.
+    key_error: Option<String>,
     pub status: String,
     /// The indicator state the view shows; `None` before the first render.
     shown_connection: Option<Connection>,
@@ -177,6 +181,7 @@ pub struct Base<M: Send + 'static, F: Fields, P> {
 }
 
 mod help_ops;
+mod key_ops;
 mod profile_ops;
 
 fn writer<T: Send + 'static>(
@@ -243,6 +248,7 @@ impl<M: Send + 'static, F: Fields, P> Base<M, F, P> {
             fields,
             key: None,
             key_gen: 0,
+            key_error: None,
             status: catalog::text(Text::Ready).to_string(),
             shown_connection: None,
             fetch: startup.fetch,

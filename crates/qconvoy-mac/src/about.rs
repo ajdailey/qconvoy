@@ -72,13 +72,14 @@ pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
 
 /// Opens the update dialog: the message, the notes of a newer release, the
 /// two update options and Open Release Page where offered. `options`
-/// receives each change of the options; `answer` the button, once.
+/// receives each change of the options; `answer` the button, once. Returns
+/// the sheet.
 pub fn update(
     owner: &NSWindow,
     ask: &UpdateAsk,
     options: Rc<dyn Fn(bool, Channel)>,
     answer: Rc<dyn Fn(Answer)>,
-) {
+) -> Rc<Sheet> {
     let s = Sheet::new(owner, catalog::UPDATE_TITLE, 460.0, false);
     s.add(Row::View {
         view: view(&message(&ask.message(), 460.0)),
@@ -146,4 +147,5 @@ pub fn update(
         right,
     });
     s.present(Some(&close));
+    s
 }

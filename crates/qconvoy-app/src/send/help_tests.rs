@@ -2,7 +2,7 @@
 //! command palette, Export CLI Configuration and the close-time settings
 //! write with the last-used fields.
 
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use crate::about::ISSUES_URL;
@@ -15,7 +15,7 @@ use crate::prefs::{self, Channel, WindowSize};
 use crate::send::engine::SendEngine;
 use crate::send::{SendController, SendMsg};
 use crate::testkit::{FakeEngine, FakeFetch, FakeSend, TempDir, key_file, pump, startup};
-use crate::update::PACKAGE_MARKER;
+use crate::update::{self, Fetch, Found, PACKAGE_MARKER};
 use crate::view::{Answer, Ask, Request, UpdateAsk};
 
 struct Rig {
@@ -199,6 +199,106 @@ fn the_startup_check_is_silent_unless_a_release_is_newer() {
     r.settle();
     assert!(r.update_ask().is_none());
     assert_eq!(r.c().command_state(CommandId::CheckForUpdates), Ok(()));
+}
+
+/// A releases API that records each URL and holds the Stable answer until
+/// released.
+struct Gated {
+    urls: Mutex<Vec<String>>,
+    open: Mutex<bool>,
+    opened: Condvar,
+}
+
+impl Gated {
+    fn new(open: bool) -> Arc<Gated> {
+        Arc::new(Gated {
+            urls: Mutex::new(Vec::new()),
+            open: Mutex::new(open),
+            opened: Condvar::new(),
+        })
+    }
+
+    fn release(&self) {
+        *self.open.lock().unwrap() = true;
+        self.opened.notify_all();
+    }
+
+    fn urls(&self) -> Vec<String> {
+        self.urls.lock().unwrap().clone()
+    }
+}
+
+impl Fetch for Gated {
+    fn get(&self, url: &str, _limit: u64) -> Result<Vec<u8>, String> {
+        self.urls.lock().unwrap().push(url.to_string());
+        if url == update::STABLE_URL {
+            let open = self.open.lock().unwrap();
+            drop(self.opened.wait_while(open, |o| !*o).unwrap());
+            return Ok(NEWER.as_bytes().to_vec());
+        }
+        Ok(br#"[{"tag_name": "v0.0.1"}]"#.to_vec())
+    }
+}
+
+fn update_asks(r: &mut Rig) -> Vec<UpdateAsk> {
+    r.c()
+        .view()
+        .rec
+        .asks
+        .iter()
+        .filter_map(|(_, a)| match a {
+            Ask::Update(u) => Some(u.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn each_check_for_updates_and_channel_change_makes_a_fresh_request() {
+    let fetch = Gated::new(true);
+    let f = Arc::clone(&fetch);
+    let mut r = Rig::new(move |s| s.fetch = f);
+    r.c().command(CommandId::CheckForUpdates);
+    r.settle();
+    r.c().command(CommandId::CheckForUpdates);
+    r.settle();
+    assert_eq!(fetch.urls(), vec![update::STABLE_URL; 2]);
+    assert_eq!(update_asks(&mut r).len(), 2);
+    // The startup option alone makes no request.
+    r.c().set_update_options(true, Channel::Stable);
+    r.settle();
+    assert_eq!(fetch.urls().len(), 2);
+    // A channel change closes the dialog and checks the new channel.
+    r.c().set_update_options(true, Channel::Testing);
+    assert!(matches!(
+        r.c().view().rec.requests.last(),
+        Some(Request::CloseUpdate)
+    ));
+    assert!(r.c().view().rec.busy);
+    r.settle();
+    assert_eq!(fetch.urls().last().unwrap(), update::TESTING_URL);
+    let asks = update_asks(&mut r);
+    assert_eq!(asks.len(), 3);
+    assert_eq!(asks[2].channel, Channel::Testing);
+    assert!(matches!(asks[2].found, Ok(Found::Current(_))));
+}
+
+#[test]
+fn a_superseded_check_result_is_dropped() {
+    let fetch = Gated::new(false);
+    let f = Arc::clone(&fetch);
+    let mut r = Rig::new(move |s| s.fetch = f);
+    // A Stable check is held; a change to Testing supersedes it.
+    r.c().command(CommandId::CheckForUpdates);
+    r.c().set_update_options(false, Channel::Testing);
+    let d = Arc::clone(&r.d);
+    pump(&d, r.c(), SendController::handle, |c| !c.base.checking);
+    fetch.release();
+    r.settle();
+    let asks = update_asks(&mut r);
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert_eq!(asks[0].channel, Channel::Testing);
+    assert!(matches!(asks[0].found, Ok(Found::Current(_))));
 }
 
 #[test]

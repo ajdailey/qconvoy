@@ -129,6 +129,8 @@ pub struct Frame<C: FrameController> {
     pub log_window: RefCell<Option<help::LogWindow>>,
     /// The profile names, in order.
     pub names: RefCell<Vec<String>>,
+    /// The last update dialog opened.
+    pub update_dialog: RefCell<Weak<dialogs::Sheet>>,
     /// The last check state of each check and radio command.
     pub checks: RefCell<HashMap<CommandId, bool>>,
     /// The main window's focus handoff.
@@ -238,6 +240,7 @@ impl<C: FrameController> Frame<C> {
                 settings: RefCell::new(None),
                 log_window: RefCell::new(None),
                 names: RefCell::new(Vec::new()),
+                update_dialog: RefCell::new(Weak::new()),
                 checks: RefCell::new(HashMap::new()),
                 handoff: focus::Handoff::default(),
                 on_control: RefCell::new(None),
@@ -518,7 +521,8 @@ impl<C: FrameController> Frame<C> {
                         });
                     }
                 });
-                about::update(&owner, &update, options, dialogs::once(respond, id));
+                let sheet = about::update(&owner, &update, options, dialogs::once(respond, id));
+                *f.update_dialog.borrow_mut() = Rc::downgrade(&sheet);
             } else {
                 dialogs::ask(&owner, id, ask, respond);
             }
@@ -570,6 +574,15 @@ impl<C: FrameController> Frame<C> {
             Request::Announce(text) => {
                 widgets::set_text(&self.status, &text);
                 sys::announce(&self.status, &text);
+            }
+            Request::CloseUpdate => {
+                // Its answer must not re-enter this controller call.
+                let sheet = self.update_dialog.borrow().clone();
+                crate::wake::later(move || {
+                    if let Some(s) = sheet.upgrade() {
+                        s.close();
+                    }
+                });
             }
             Request::CloseWindow => {
                 // The ordered quit takes the controller; it must not run
