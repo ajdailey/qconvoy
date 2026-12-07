@@ -101,21 +101,9 @@ fn a_repeated_id_is_answered_from_the_landed_record() {
     let id = new_id().unwrap();
     let progress = |_: u64, _: u64| {};
     let first = link.deliver(id, &item(&a, "a.txt"), &workers, &token, &progress);
-    assert_eq!(
-        first,
-        Attempt::Done(Outcome::Landed {
-            name: b"a.txt".to_vec(),
-            earlier: false
-        })
-    );
+    assert_eq!(first, landed("a.txt", false, b"hello"));
     let again = link.deliver(id, &item(&a, "a.txt"), &workers, &token, &progress);
-    assert_eq!(
-        again,
-        Attempt::Done(Outcome::Landed {
-            name: b"a.txt".to_vec(),
-            earlier: true
-        })
-    );
+    assert_eq!(again, landed("a.txt", true, b"hello"));
     let conflict = link.deliver(id, &item(&b, "a.txt"), &workers, &token, &progress);
     assert_eq!(
         conflict,
@@ -142,12 +130,7 @@ fn past_the_landed_record_cap_a_new_id_is_refused_landed_records_full() {
     let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
     let id = new_id().unwrap();
     let progress = |_: u64, _: u64| {};
-    let landed = |earlier| {
-        Attempt::Done(Outcome::Landed {
-            name: b"a.txt".to_vec(),
-            earlier,
-        })
-    };
+    let landed = |earlier| landed("a.txt", earlier, b"hello");
     let first = link.deliver(id, &item(&a, "a.txt"), &workers, &token, &progress);
     assert_eq!(first, landed(false));
     let refused = Attempt::Done(Outcome::Retry(Some(Reason::LandedRecordsFull.into())));

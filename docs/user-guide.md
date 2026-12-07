@@ -2,9 +2,10 @@
 
 QConvoy moves files from a sender to a receiver: QConvoy Send and QConvoy
 Receive are the desktop programs, and `qconvoy` the command line. Each file is
-delivered exactly once and acknowledged only after it is on the receiver's
-disk. Both ends hold the same key file, and a transfer starts only when each
-proves it holds that key. QConvoy has no telemetry or account; its only
+delivered exactly once, under the conditions in
+[Delivery guarantees](#delivery-guarantees), and acknowledged only after it is
+on the receiver's disk. Both ends hold the same key file, and a transfer
+starts only when each proves it holds that key. QConvoy has no telemetry or account; its only
 connections are the transfers and Check for Updates. On macOS, `Ctrl` in
 this guide is `Cmd` and `Alt` is `Option`; Help > Keyboard Shortcuts lists
 every key for your platform. Menus on Linux show modifiers in GTK's order,
@@ -14,6 +15,7 @@ every key for your platform. Menus on Linux show modifiers in GTK's order,
 - [Keys](#keys)
 - [Sending files](#sending-files)
 - [Receiving files](#receiving-files)
+- [Delivery guarantees](#delivery-guarantees)
 - [Profiles](#profiles)
 - [Menus](#menus)
 - [Preferences](#preferences)
@@ -168,6 +170,46 @@ setup for all users, or `qconvoy service install`
 ([Command line](#command-line)). The indicator reads Stopped (grey), Starting (amber),
 Listening (green) or Failed (red), and the message after it the address and
 the number of transfers in progress.
+
+## Delivery guarantees
+
+The receiver lands each file once, by its message id, and the sender reports a
+file landed only when the receiver's hash of it matches its own. This holds
+while:
+
+- the receiver keeps its staging folder, which holds its records, and the
+  sender keeps its outbox ([Settings directory](#settings-directory));
+- the sender names the receiver the same way on every run: the outbox is kept
+  per receiver address, so `host.example` and `192.0.2.10` are two receivers;
+- the two clocks differ by less than 24 hours, and a file whose outcome is
+  unknown is sent again within 7 days of its first attempt. After 7 days the
+  receiver refuses the id and the sender reports the file failed, although it
+  may have landed.
+
+Exactly once covers placing the file in the landing folder. A program that
+processes landed files and must handle each once keeps its own record: a file
+sent again on purpose lands again, under a new name.
+
+### Landing folder
+
+A program may move or delete landed files: the receiver keeps its own record
+of each landed id for 7 days. Do not write in the staging folder.
+
+The receiver places each file with a rename that never replaces an existing
+file. Where the file system has no such rename (some network file systems), it
+uses a hard link. It logs the method at start, and does not start where
+neither works or where the landing, staging or records folder cannot be synced
+to disk. Tests cover the default file systems of Linux, Windows and macOS
+only.
+
+### Backup and restore
+
+Back up and restore the staging folder with the receiver stopped. A receiver
+that lost its records, or runs on an older copy of them, lands again each file
+a sender still holds as unconfirmed; confirmed files are not offered again.
+The sender's outbox records each file's identity, size and modification time,
+so a different file at a pending path gets a new id instead of being reported
+as landed earlier.
 
 ## Profiles
 
@@ -335,7 +377,7 @@ qconvoy-receive [--settings <dir>]
 | `send --sessions <n>` | Files sent at once, 1 to 16; 2 by default |
 | `send --retry-for <seconds>` | How long one file is retried without progress; 3600 by default |
 | `send --outbox <dir>` | Message ids of files not yet confirmed; `<settings>/outbox/<receiver>` by default |
-| `send --watch <dir>` | Send each file that appears in `<dir>` once it is unchanged for 2 s, and delete it after it lands; instead of files |
+| `send --watch <dir>` | Send each file that appears in `<dir>` once it is unchanged for 2 s, and delete it after it lands; instead of files ([Watched folder](#watched-folder)) |
 | `<file-or-folder>` | Sent under its own name; a folder sends every file under it, without following symbolic links |
 | `receive --listen <addr[:port]>` | Address to listen on; `0.0.0.0:7655` by default |
 | `receive --landing <dir>` | Folder files land in |
@@ -374,6 +416,20 @@ key_file = "receive.key"
 
 Exit statuses are in `docs/command-line.md`, at
 `github.com/ajdailey/qconvoy`.
+
+### Watched folder
+
+`send --watch` sends a file once its size and modification time are the same
+in two scans 2 s apart, and skips names that start with `.`. A program writing
+into the folder must write each file elsewhere on the same disk, or under a
+name starting with `.`, then rename it into place: a file written in place can
+stay unchanged for 2 s part way through.
+
+A file that changes after it was offered is not landed; the sender retries it
+from the start until it stops changing. A landed file is removed only while its size and modification time
+match the file sent; otherwise it stays, skipped until it changes. When the
+removal fails, the next `send --watch` with the same outbox removes the file
+without sending it again.
 
 ## Known issues
 

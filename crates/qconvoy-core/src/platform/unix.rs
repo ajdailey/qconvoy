@@ -1,7 +1,7 @@
 //! Linux, and the Unix operations macOS shares.
 
 use std::ffi::OsString;
-use std::fs::{DirBuilder, File, Metadata, OpenOptions};
+use std::fs::{DirBuilder, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -36,8 +36,12 @@ impl super::Platform for Unix {
             .open(path)
     }
 
-    fn create_log_dir(&self, dir: &Path) -> io::Result<()> {
+    fn create_private_dir(&self, dir: &Path) -> io::Result<()> {
         DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    }
+
+    fn open_staging(&self, path: &Path) -> io::Result<File> {
+        qconvoy_sys::file::open_or_create_no_follow(path)
     }
 
     fn open_log(&self, path: &Path) -> io::Result<File> {
@@ -52,6 +56,10 @@ impl super::Platform for Unix {
         std::fs::rename(from, to)
     }
 
+    fn rename_no_replace(&self, from: &Path, to: &Path) -> io::Result<()> {
+        qconvoy_sys::file::rename_no_replace(from, to)
+    }
+
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         std::fs::remove_file(path)
     }
@@ -61,10 +69,6 @@ impl super::Platform for Unix {
             std::env::var_os("XDG_CONFIG_HOME"),
             std::env::var_os("HOME"),
         )
-    }
-
-    fn same_file(&self, a: &Metadata, b: &Metadata) -> Option<bool> {
-        Some(a.dev() == b.dev() && a.ino() == b.ino())
     }
 
     fn open_denied_or_missing(&self, e: &io::Error) -> bool {

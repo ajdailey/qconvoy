@@ -12,7 +12,7 @@ use common::*;
 use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::clock::new_id;
 use qconvoy_core::receiver::{Receiver, ReceiverSettings};
-use qconvoy_core::records::{IntentEntry, Records};
+use qconvoy_core::records::Records;
 use qconvoy_core::sender::{Attempt, Item, ItemOutcome, Link, SendEvent, send};
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::limits::SYNC_INTERVAL_CHUNKS;
@@ -161,24 +161,11 @@ fn an_interrupted_landing_is_finished_at_the_next_start() {
     let records = Records::open(&s.staging_dir).unwrap();
     // Crash before placement: staging file and landing record present.
     let before = new_id().unwrap();
-    std::fs::write(records.staging_file(before), b"staged").unwrap();
-    records
-        .put_intent(&IntentEntry {
-            id: before,
-            size: 6,
-            landed_name: "a.txt".into(),
-        })
-        .unwrap();
+    plant_intent(&records, before, "a.txt", b"staged");
     // Crash after placement, before the landed record.
     let after = new_id().unwrap();
-    std::fs::write(s.landing_dir.join("b.txt"), b"placed").unwrap();
-    records
-        .put_intent(&IntentEntry {
-            id: after,
-            size: 6,
-            landed_name: "b.txt".into(),
-        })
-        .unwrap();
+    plant_intent(&records, after, "b.txt", b"placed");
+    std::fs::rename(records.staging_file(after), s.landing_dir.join("b.txt")).unwrap();
     let rx = start_with(s, psk());
     assert_eq!(std::fs::read(rx.landing.join("a.txt")).unwrap(), b"staged");
     assert_eq!(

@@ -99,13 +99,15 @@ fn accept_then_chunks_then_digest_then_ack() {
     let ack = enc(Frame::Ack {
         id: id(),
         landed: Landed::ThisSession,
+        hash: [9; 32],
         name: b"a.txt".to_vec(),
     });
     assert_eq!(
         m.on_plaintext(&ack),
         [SenderAction::Outcome(Outcome::Landed {
             name: b"a.txt".to_vec(),
-            earlier: false
+            earlier: false,
+            hash: [9; 32]
         })]
     );
     assert_eq!(m.state(), SenderState::Idle);
@@ -119,13 +121,15 @@ fn a_duplicate_ack_reports_landed_earlier() {
     let ack = enc(Frame::Ack {
         id: id(),
         landed: Landed::Earlier,
+        hash: [4; 32],
         name: b"b.txt".to_vec(),
     });
     assert_eq!(
         m.on_plaintext(&ack),
         [SenderAction::Outcome(Outcome::Landed {
             name: b"b.txt".to_vec(),
-            earlier: true
+            earlier: true,
+            hash: [4; 32]
         })]
     );
 }

@@ -1,6 +1,6 @@
 //! Windows.
 
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -9,10 +9,8 @@ use crate::source::FileId;
 pub(crate) struct Windows;
 
 impl super::Platform for Windows {
-    // std cannot open a directory handle for FlushFileBuffers; NTFS journals
-    // the rename itself.
-    fn sync_dir(&self, _dir: &Path) -> io::Result<()> {
-        Ok(())
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        qconvoy_sys::file::sync_dir(dir)
     }
 
     fn readable_by_others(&self, file: &File) -> io::Result<bool> {
@@ -39,9 +37,13 @@ impl super::Platform for Windows {
         Ok(file)
     }
 
-    // The log directory and files inherit the settings directory's ACL.
-    fn create_log_dir(&self, dir: &Path) -> io::Result<()> {
+    // A created directory and its files inherit the parent's ACL.
+    fn create_private_dir(&self, dir: &Path) -> io::Result<()> {
         std::fs::create_dir_all(dir)
+    }
+
+    fn open_staging(&self, path: &Path) -> io::Result<File> {
+        qconvoy_sys::file::open_or_create_no_follow(path)
     }
 
     fn open_log(&self, path: &Path) -> io::Result<File> {
@@ -49,7 +51,11 @@ impl super::Platform for Windows {
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        retry_held(|| std::fs::rename(from, to))
+        retry_held(|| qconvoy_sys::file::rename_replace(from, to))
+    }
+
+    fn rename_no_replace(&self, from: &Path, to: &Path) -> io::Result<()> {
+        retry_held(|| qconvoy_sys::file::rename_no_replace(from, to))
     }
 
     fn remove_file(&self, path: &Path) -> io::Result<()> {
@@ -58,11 +64,6 @@ impl super::Platform for Windows {
 
     fn user_settings_dir(&self) -> Option<PathBuf> {
         std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("QConvoy"))
-    }
-
-    // The file index is not available through stable std.
-    fn same_file(&self, _a: &Metadata, _b: &Metadata) -> Option<bool> {
-        None
     }
 
     // ERROR_FILE_NOT_FOUND (2), ERROR_PATH_NOT_FOUND (3) and

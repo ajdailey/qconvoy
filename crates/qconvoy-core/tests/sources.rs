@@ -123,8 +123,8 @@ fn recorder(events: &Events) -> OnEvent {
 }
 
 /// Sends `chosen` with the default 60 s retry window, expects it to fail at
-/// once naming the open of its path, and the receiver to count no session
-/// afterwards.
+/// once naming the open of its path, before or after a connection, and the
+/// receiver to count no session afterwards.
 fn fails_at_once(rx: &Rx, chosen: Item) {
     let path = chosen.path.clone();
     let events = Events::default();
@@ -136,12 +136,9 @@ fn fails_at_once(rx: &Rx, chosen: Item) {
     );
     let events = events.0.lock().unwrap();
     assert!(
-        events
+        !events
             .iter()
-            .any(|e| matches!(e, SendEvent::Connected { .. }))
-            && !events
-                .iter()
-                .any(|e| matches!(e, SendEvent::Retrying { .. })),
+            .any(|e| matches!(e, SendEvent::Retrying { .. })),
         "{events:?}"
     );
     assert!(wait_until(Duration::from_secs(10), || {
@@ -198,11 +195,10 @@ fn an_unreadable_source_fails_at_once_and_the_session_ends() {
 
 #[cfg(windows)]
 #[test]
-fn a_locked_source_retries_on_the_open_session_and_lands_after_the_unlock() {
+fn a_locked_source_retries_and_lands_after_the_unlock() {
     use std::os::windows::fs::OpenOptionsExt;
     use std::sync::Mutex;
-    let _watchdog =
-        watchdog("a_locked_source_retries_on_the_open_session_and_lands_after_the_unlock");
+    let _watchdog = watchdog("a_locked_source_retries_and_lands_after_the_unlock");
     let dir = TempDir::new("locked");
     let rx = start_receiver(dir.path(), psk());
     let a = dir.path().join("a.txt");
@@ -244,8 +240,7 @@ fn a_locked_source_retries_on_the_open_session_and_lands_after_the_unlock() {
     assert!(
         retried[0]
             .0
-            .starts_with(&format!("open {}: ", escape::path(&a)))
-            && retried[0].1,
+            .starts_with(&format!("open {}: ", escape::path(&a))),
         "{retried:?}"
     );
     assert!(wait_until(Duration::from_secs(10), || {

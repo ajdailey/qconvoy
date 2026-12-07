@@ -181,6 +181,7 @@ fn transport_frames(st: &mut Transport, lt: &mut Transport, content: &[u8]) -> V
         Frame::Ack {
             id: id(1),
             landed: Landed::ThisSession,
+            hash: *blake3::hash(content).as_bytes(),
             name: b"report.bin".to_vec(),
         },
         offer(2, 10, "a:b.txt"),
@@ -287,7 +288,7 @@ fn negative_cases(i: &Inputs, welcome_wire: &[u8]) -> Value {
 
 fn names() -> Value {
     let long_device = format!("CON.{}", "x".repeat(251));
-    let offered: [&[u8]; 23] = [
+    let offered: [&[u8]; 28] = [
         b"report.txt",
         b"a:b.txt",
         b"<>|?*\"",
@@ -301,6 +302,11 @@ fn names() -> Value {
         b"COM1.tar.gz",
         b"lpt9",
         b"COM0",
+        b"lpt0.log",
+        "COM\u{b9}.txt".as_bytes(),
+        "lpt\u{b3}".as_bytes(),
+        b"CONIN$",
+        b"conout$.txt",
         b"aux.",
         b"",
         b".",

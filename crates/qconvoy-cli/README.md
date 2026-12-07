@@ -99,9 +99,11 @@ after Enter.
 size and modification time are unchanged since the previous scan, skipping
 links and names that start with `.`. Each file's identity is taken when it is
 chosen; a path replaced since then, by a link or another file, is neither sent
-nor removed. A landed file is removed with `source::remove`. A file that fails
-or cannot be removed is skipped until it changes; one with an unknown outcome
-is offered again under its outbox id.
+nor removed. `watch` sets `SenderSettings::remove_landed`, so the sender
+removes each landed file while it matches the stamp sent and keeps the
+outbox's landed mark until then. A file that fails, or is still there after it
+landed, is skipped until it changes; one with an unknown outcome is offered
+again under its outbox id.
 
 A file named on the command line that is a link is followed once, when the
 list is collected; the item then holds its target.

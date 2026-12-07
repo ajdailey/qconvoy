@@ -57,6 +57,12 @@ Caller requirements:
   issued, a staging failure is a `LandingFailure::StagingFailed` instead.
 - A landing continues after its session ends. `landing_finished` then returns
   nothing, and the caller records the outcome itself.
+- `OfferRecords::landed` carries the recorded hash, which `ACK` "landed
+  earlier" sends. Report `Elsewhere::Landing` also for an id whose placement
+  began and is not yet recorded, so the offer is answered `IN_PROGRESS`.
+- `Outcome::Landed` carries the receiver's hash. The sender compares it with
+  the `DIGEST` hash, or for "landed earlier" with its own hash of the file,
+  before it reports the file landed or removes it.
 - Read `deadline()` after every input and re-arm the timer from it; call
   `deadline_expired()` on expiry. The receiver handshake deadline runs from
   accept and the sender `WELCOME` deadline from connect; neither is re-armed.

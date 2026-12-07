@@ -16,12 +16,15 @@ QConvoy moves files between two hosts on Linux, Windows and macOS, through a
 command-line program, `qconvoy`, and two desktop programs, QConvoy Send
 (`qconvoy-send`) and QConvoy Receive (`qconvoy-receive`). The sender gives
 each file a message id that survives a reconnect, and the receiver lands each
-id exactly once. The receiver acknowledges a file only after it is durably landed. Both ends prove to each
+id exactly once, under the conditions in
+[Delivery guarantees](docs/user-guide.md#delivery-guarantees). The receiver
+acknowledges a file only after it is durably landed. Both ends prove to each
 other that they hold the same pre-shared key, and nothing on the wire can be
-replayed. Multi-gigabyte files stream in integrity-checked chunks, and an
-interrupted transfer resumes from the last confirmed chunk. It needs no account
-and has no telemetry; it connects only to the peer the operator configures,
-plus an update check that is off by default.
+replayed; the key proves membership, not which host a peer is
+([Security model](#security-model)). Multi-gigabyte files stream in
+integrity-checked chunks, and an interrupted transfer resumes from the last
+confirmed chunk. It needs no account and has no telemetry; it connects only to
+the peer the operator configures, plus an update check that is off by default.
 
 QConvoy is written in Rust. QConvoy Send and QConvoy Receive are native GTK
 4, Win32 and AppKit programs ([Targets](#targets)). QConvoy is a file mover,
@@ -43,7 +46,7 @@ connection the operator configures and that update request.
 
 | Area | Summary | Details |
 |---|---|---|
-| Exactly once | The sender assigns each file a message id that survives a reconnect; the receiver lands a repeated id once | [Duplicate rule](PROTOCOL.md#duplicate-rule) |
+| Exactly once | The sender assigns each file a message id that survives a reconnect; the receiver lands a repeated id once, and the sender checks the receiver's hash of a landed file against its own | [Delivery guarantees](docs/user-guide.md#delivery-guarantees), [Duplicate rule](PROTOCOL.md#duplicate-rule) |
 | Durable acknowledgement | The receiver acknowledges a file only after it is synced to disk under its final name | [Landing](PROTOCOL.md#landing-and-acknowledgement) |
 | Resume | An interrupted transfer restarts from the last confirmed chunk | [Resume](PROTOCOL.md#resume) |
 | Mutual authentication | Both ends prove they hold the same pre-shared key through a Noise `XXpsk3` handshake; nothing on the wire can be replayed; operators compare keys by fingerprint | [Handshake](PROTOCOL.md#handshake) |
@@ -203,7 +206,9 @@ under its own name; the receiver lands a repeated name as `name (1).ext` and
 prints `received <name> (<size> bytes) from <address>:<port>` for each file;
 a landing finished at start, after a crash, has no `from`.
 `send --watch` sends each file that appears in the directory once it is
-unchanged for 2 s, and removes it after it lands. `receive` runs until SIGINT,
+unchanged for 2 s, and removes it after it lands; a producer writes each file
+elsewhere and renames it in ([Watched folder](docs/user-guide.md#watched-folder)).
+`receive` runs until SIGINT,
 SIGTERM, SIGHUP or a console close, then finishes the landing in progress
 and exits 0. The default port is 7655, for `--peer` and `--listen` alike;
 it is unassigned in the IANA service name and port number registry and below
@@ -232,6 +237,21 @@ the binary when `portable.txt` or `qconvoy.toml` is there, or in
 `--settings <dir>`. The user guide's
 [Settings directory](docs/user-guide.md#settings-directory) has the rules and
 the files.
+
+## Security model
+
+The pre-shared key proves that a peer holds the key, not which host it is.
+Every holder can send to and receive from every other holder, so give each
+receiver and its senders their own key ([Protection](PROTOCOL.md#protection)).
+
+QConvoy trusts the local accounts that can write its directories:
+
+| Directory | A local user who can write it can |
+|---|---|
+| Staging folder (`<landing>.staging`) and its `records/` | change staged data before it lands, or forge records so an id is answered "landed earlier" or never lands. Created owner-only (0700) on Unix; on Windows it takes the parent's ACL |
+| Landing folder | add files that look received, or take landed files |
+| Watched folder (`send --watch`) | have any file sent, and have it removed after it lands |
+| Settings directory: key file, `qconvoy.toml`, `outbox/` | read the key (a key file others can read is warned about), point a send elsewhere, or make the sender skip or resend files |
 
 ## Layout
 

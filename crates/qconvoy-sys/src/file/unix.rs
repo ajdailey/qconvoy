@@ -1,10 +1,11 @@
-//! `open(2)` with `O_NOFOLLOW` or `O_NONBLOCK` through rustix.
+//! `open(2)` with `O_NOFOLLOW` or `O_NONBLOCK`, and the no-replace rename,
+//! through rustix.
 
 use std::fs::File;
 use std::io;
 use std::path::Path;
 
-use rustix::fs::{Mode, OFlags, fcntl_getfl, fcntl_setfl, open};
+use rustix::fs::{CWD, Mode, OFlags, RenameFlags, fcntl_getfl, fcntl_setfl, open, renameat_with};
 use rustix::io::Errno;
 
 pub(super) fn open_no_follow(path: &Path) -> io::Result<File> {
@@ -13,6 +14,28 @@ pub(super) fn open_no_follow(path: &Path) -> io::Result<File> {
     match open(path, flags, Mode::empty()) {
         Ok(fd) => Ok(File::from(fd)),
         Err(Errno::LOOP) => Err(super::link_error()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub(super) fn open_or_create_no_follow(path: &Path) -> io::Result<File> {
+    let flags = OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    match open(path, flags, Mode::from_raw_mode(0o600)) {
+        Ok(fd) => Ok(File::from(fd)),
+        Err(Errno::LOOP) => Err(super::link_error()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub(super) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Ok(()) => Ok(()),
+        Err(e) if [Errno::INVAL, Errno::NOSYS, Errno::NOTSUP, Errno::OPNOTSUPP].contains(&e) => {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("no-replace rename: {}", io::Error::from(e)),
+            ))
+        }
         Err(e) => Err(e.into()),
     }
 }
@@ -96,6 +119,35 @@ mod tests {
             let err = open_regular(path).unwrap_err();
             assert_eq!(err.to_string(), "not a regular file", "{}", path.display());
         }
+    }
+
+    #[test]
+    fn a_no_replace_rename_keeps_an_existing_target() {
+        let d = dir("rename");
+        let (from, to) = (d.0.join("from"), d.0.join("to"));
+        std::fs::write(&from, b"new").unwrap();
+        std::fs::write(&to, b"old").unwrap();
+        let err = rename_no_replace(&from, &to).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&to).unwrap(), b"old");
+        std::fs::remove_file(&to).unwrap();
+        rename_no_replace(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"new");
+        assert!(!from.exists());
+    }
+
+    #[test]
+    fn a_staging_open_creates_owner_only_and_refuses_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir("staging");
+        let path = d.0.join("x.part");
+        drop(open_or_create_no_follow(&path).unwrap());
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "{mode:o}");
+        let link = d.0.join("y.part");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        let err = open_or_create_no_follow(&link).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]

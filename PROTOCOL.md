@@ -3,7 +3,9 @@
 This document specifies the QConvoy wire protocol. The key words MUST, MUST
 NOT, SHOULD and MAY are used as described in RFC 2119.
 
-Status: implemented by QConvoy 0.1.0, from release candidate `v0.1.0-rc1`.
+Status: implemented by QConvoy 0.1.0. Release candidate `v0.1.0-rc1`
+implements a draft of version 1 with another `ACK` layout and does not
+interoperate with it.
 
 ## Roles and transport
 
@@ -253,12 +255,20 @@ message in flight is `UNEXPECTED_FRAME`.
 | 0 | 1 | type `0x15` |
 | 1 | 16 | message id |
 | 17 | 1 | 0 landed by this session, 1 landed earlier |
-| 18 | 2 | landed name length `n` |
-| 20 | `n` | landed name |
+| 18 | 32 | BLAKE3 hash of the landed file |
+| 50 | 2 | landed name length `n` |
+| 52 | `n` | landed name |
 
 The landed name is the file name in the landing directory, which can differ
-from the offered name ([Names](#names)). Another landed value is
+from the offered name ([Names](#names)). The hash is the one the receiver
+verified at landing step 1, recorded with the id. Another landed value is
 `MALFORMED_FRAME`.
+
+Before a sender reports the file landed, or removes its source, it MUST
+compare the `ACK` hash with its own BLAKE3 hash of the file: the hash it sent
+in `DIGEST`, or for "landed earlier" a hash of the file as it reads it now. On
+a difference it reports a conflict, keeps the source and does not offer the id
+again.
 
 ### `NAK`
 
@@ -338,7 +348,7 @@ Sender actions on each reply:
 | Reply | Sender action |
 |---|---|
 | `ACCEPT` | send chunks from the first chunk named, then `DIGEST`, then wait for the outcome |
-| `ACK` | report landed under the landed name; the message is finished |
+| `ACK` | compare the `ACK` hash ([`ACK`](#ack)); report landed under the landed name, or a conflict; the message is finished |
 | `NAK`, retryable reason | retry the same id later, on this session or a new one |
 | `NAK`, other reason | report failed; the message is finished |
 | retryable `ERROR`, `STAGING_FAILED` included, or connection loss, before `DIGEST` | reconnect and offer the same id; the transfer resumes from the receiver's confirmed count |
@@ -347,8 +357,10 @@ Sender actions on each reply:
 
 A sender MUST reuse a message id for every attempt to deliver the same file,
 including after a reconnect and after a restart of the sender, until it
-receives `ACK` or a non-retryable `NAK`, even when the file changed between
-attempts. It MUST NOT reuse an id for a different file. A retrying sender
+receives `ACK` or a non-retryable `NAK`. It MUST NOT reuse an id for a
+different file. A file whose content changes between attempts MAY keep its
+id: the `DIGEST` hash and the `ACK` hash detect the change ([Resume](#resume),
+[`ACK`](#ack)). A retrying sender
 SHOULD wait 1 s before the first reconnect and double the wait on each failure
 up to 60 s.
 
@@ -391,7 +403,7 @@ fault and the sender reports failed.
 |---|---|
 | `INSUFFICIENT_SPACE` | the staging or landing file system cannot hold the remaining bytes, checked at `OFFER` |
 | `ID_CONFLICT` | the id is landed with a different size |
-| `IN_PROGRESS` | the id is in `LANDING` on another session |
+| `IN_PROGRESS` | the id is in `LANDING` on another session, or its landing is placed and not yet recorded ([Landing and acknowledgement](#landing-and-acknowledgement)) |
 | `HASH_MISMATCH` | the staged bytes do not hash to the hash in `DIGEST` |
 | `STAGING_FAILED` | in `ERROR`: writing or syncing the staging file failed in `RECEIVING` or `AWAITING_DIGEST`; in `NAK`: a staging failure detected after `DIGEST`, including the sync in landing step 2 |
 | `LANDING_FAILED` | placing the file in the landing directory failed, or the staging file changed after its hash verified |
@@ -410,14 +422,22 @@ and the id is durably recorded as landed. After `DIGEST` the receiver:
    fails rather than replace an existing file;
 4. makes the new directory entry durable (on POSIX, `fsync` of the landing
    directory);
-5. records the id as landed, durably, with the file size and landed name;
+5. records the id as landed, durably, with the file size, landed name and
+   hash;
 6. sends `ACK`.
 
 A receiver MUST be able to tell after a crash at any point in steps 3 to 5
-whether placement completed, and MUST NOT land the id twice. Recording the id,
-the staging file and the chosen landed name durably before step 3 is
-sufficient: after a restart, a missing staging file and a present landed file
-mean placement completed.
+whether placement completed, and MUST NOT land the id twice. It records the
+id, the staging file and the chosen landed name durably before step 3. When
+the placement removes the staging name in the same step as it creates the
+landed name, a missing staging file means placement completed, whether or not
+the landed file is still in the landing directory: a consumer can have taken
+it.
+
+Until the id is recorded as landed, the receiver answers an offer of an id
+whose placement began with `NAK` `IN_PROGRESS`, also after a failed step 4 or
+5 answered `NAK` `LANDING_FAILED`. It completes steps 4 and 5 later, while
+running or at its next start, and never places the file a second time.
 
 The work after `DIGEST` MUST NOT be proportional to the file size, so the
 outcome arrives within the sender's reply deadline. The receiver MUST start a
@@ -438,7 +458,7 @@ supported platform, applying the same mapping on every platform:
 | U+0001 to U+001F, U+007F, `<` `>` `:` `"` `\|` `?` `*` | replaced by `_` |
 | Unicode format characters (general category Cf) | replaced by `_` |
 | trailing spaces and periods | removed |
-| Windows device stem (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, any case, with or without an extension) | prefixed with `_` |
+| Windows device stem (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM0`-`COM9`, `LPT0`-`LPT9`, and `COM` or `LPT` followed by a superscript 1, 2 or 3 (U+00B9, U+00B2, U+00B3), any case, with or without an extension) | prefixed with `_` |
 | name empty after mapping | `NAK` `NAME_INVALID` |
 
 The character set follows the Windows file naming rules, which are the
@@ -499,21 +519,30 @@ prefix happens after `ACCEPT`.
 ## Duplicate rule
 
 Duplicate detection compares the message id only. The receiver keeps a landed
-record per landed id: id, size, landed name and landing time. An offer of a
-landed id with the same size is answered `ACK` with "landed earlier" and the
-recorded landed name; nothing is landed again. A different size is `NAK`
-`ID_CONFLICT`, since an `ACK` would report as delivered a file that never
-landed. File content is not compared. A deliberate resend of the same file
-carries a new id and lands under a unique name ([Names](#names)).
+record per landed id: id, size, landed name, hash and landing time. An offer
+of a landed id with the same size is answered `ACK` with "landed earlier", the
+recorded hash and the recorded landed name; nothing is landed again. A
+different size is `NAK` `ID_CONFLICT`, since an `ACK` would report as
+delivered a file that never landed. The receiver does not compare content; the
+sender compares the `ACK` hash with its own ([`ACK`](#ack)). A deliberate
+resend of the same file carries a new id and lands under a unique name
+([Names](#names)).
 
 The landed-record retention is 7 days. A record is kept until both its landing
 time and its id timestamp are more than 7 days old. The receiver answers `NAK`
 `ID_OUT_OF_WINDOW` to an offer whose id timestamp is more than 7 days old or
 more than 24 hours ahead of its own clock. The window does not exceed the
 retention, so an offer either finds the id's landed record or is refused, and
-no id lands twice. A
-transfer still unfinished when its id leaves the window is refused at its next
-offer, and its staged data expires with the resume record.
+no id lands twice while the receiver keeps its landed records and its clock
+is not set back past a pruned record. A receiver that loses its records lands
+a re-offered id again. A transfer still unfinished when its id leaves the
+window is refused at its next offer, and its staged data expires with the
+resume record. An id whose outcome is unknown and that is re-offered after it
+leaves the window is refused `ID_OUT_OF_WINDOW` whether or not it landed.
+
+Duplicate detection covers placement in the landing directory. A consumer of
+the landing directory that needs to process each file once keeps its own
+record.
 
 A receiver MAY cap the number of landed records it keeps. At the cap it answers
 an offer of an id that is not landed with `NAK` `LANDED_RECORDS_FULL`, and it
@@ -587,6 +616,11 @@ closing, so the frame is not lost to a TCP reset.
 An observer sees the preambles, frame lengths, timing and so the approximate
 file sizes. File names, metadata and content are encrypted and authenticated.
 The static keys reveal nothing, because each is fresh per connection.
+
+The handshake proves that the peer holds the PSK, not which host it is. Every
+holder of the PSK can act as a sender or a receiver for every other holder:
+offer any id, fill the landed-record cap, or accept a sender's files when it
+can take the receiver's address.
 
 The `psk` token mixes the PSK into the chaining key, and `Split` derives both
 transport keys from it, so the transport keys depend on the PSK as well as on

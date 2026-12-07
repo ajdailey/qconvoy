@@ -55,6 +55,8 @@ pub struct LandedRecord {
     pub size: u64,
     /// Name in the landing directory.
     pub landed_name: String,
+    /// BLAKE3 hash of the landed file.
+    pub hash: [u8; 32],
 }
 
 /// The resume record of a staged id.
@@ -177,7 +179,7 @@ enum St {
     Offered(Offer),
     Receiving(Active),
     AwaitingDigest(Active),
-    Landing(MessageId),
+    Landing(MessageId, [u8; 32]),
     Closed,
 }
 
@@ -210,7 +212,7 @@ impl ReceiverMachine {
             St::Idle | St::Offered(_) => ReceiverState::Idle,
             St::Receiving(_) => ReceiverState::Receiving,
             St::AwaitingDigest(_) => ReceiverState::AwaitingDigest,
-            St::Landing(_) => ReceiverState::Landing,
+            St::Landing(..) => ReceiverState::Landing,
             St::Closed => ReceiverState::Closed,
         }
     }
@@ -246,7 +248,7 @@ impl ReceiverMachine {
                 t,
                 FrameType::Digest | FrameType::Abort | FrameType::Error | FrameType::Data
             ),
-            St::Offered(_) | St::Landing(_) => t == FrameType::Error,
+            St::Offered(_) | St::Landing(..) => t == FrameType::Error,
             St::Closed => false,
         }
     }
@@ -279,7 +281,7 @@ impl ReceiverMachine {
             (St::Receiving(a), Frame::Data(data)) => self.data(a, data),
             (St::AwaitingDigest(a), Frame::Digest(hash)) => {
                 let id = a.transfer.id;
-                self.st = St::Landing(id);
+                self.st = St::Landing(id, hash);
                 self.deadline = None;
                 vec![Action::Land { id, hash }]
             }
@@ -356,6 +358,7 @@ impl ReceiverMachine {
             return vec![Action::Send(Frame::Ack {
                 id,
                 landed: Landed::Earlier,
+                hash: landed.hash,
                 name: landed.landed_name.clone().into_bytes(),
             })];
         }
@@ -405,7 +408,7 @@ impl ReceiverMachine {
     /// After the session has ended the outcome is recorded by the caller and
     /// nothing is sent.
     pub fn landing_finished(&mut self, outcome: Result<String, LandingFailure>) -> Vec<Action> {
-        let St::Landing(id) = self.st else {
+        let St::Landing(id, hash) = self.st else {
             return Vec::new();
         };
         self.st = St::Idle;
@@ -414,6 +417,7 @@ impl ReceiverMachine {
             Ok(name) => vec![Action::Send(Frame::Ack {
                 id,
                 landed: Landed::ThisSession,
+                hash,
                 name: name.into_bytes(),
             })],
             Err(failure) => {

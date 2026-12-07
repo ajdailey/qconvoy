@@ -156,6 +156,8 @@ pub enum Frame {
         id: MessageId,
         /// Which session landed it.
         landed: Landed,
+        /// BLAKE3 hash of the landed file, as verified at landing.
+        hash: [u8; 32],
         /// Name in the landing directory.
         name: Vec<u8>,
     },
@@ -290,12 +292,18 @@ impl Frame {
                     Disposition::Retain => 1,
                 });
             }
-            Frame::Ack { id, landed, name } => {
+            Frame::Ack {
+                id,
+                landed,
+                hash,
+                name,
+            } => {
                 out.extend_from_slice(&id.0);
                 out.push(match landed {
                     Landed::ThisSession => 0,
                     Landed::Earlier => 1,
                 });
+                out.extend_from_slice(hash);
                 put_u16_bytes(&mut out, name, "landed name")?;
             }
             Frame::Nak { id, reason, text } => {
@@ -382,10 +390,13 @@ impl Frame {
                     1 => Landed::Earlier,
                     _ => return Err(DecodeError::Malformed("ack landed flag")),
                 };
+                let mut hash = [0u8; 32];
+                hash.copy_from_slice(r.take(32)?);
                 let len = usize::from(r.u16()?);
                 Frame::Ack {
                     id,
                     landed,
+                    hash,
                     name: r.take(len)?.to_vec(),
                 }
             }

@@ -45,10 +45,9 @@ pub fn create_private(path: &Path) -> io::Result<File> {
     platform().create_private(path)
 }
 
-/// Creates the log directory `dir` and its parents; on Unix a created
-/// directory is 0700.
-pub(crate) fn create_log_dir(dir: &Path) -> io::Result<()> {
-    platform().create_log_dir(dir)
+/// Creates `dir` and its parents; on Unix a created directory is 0700.
+pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
+    platform().create_private_dir(dir)
 }
 
 /// Opens the log file `path` for appending, creating it; on Unix a created
@@ -62,10 +61,17 @@ pub(crate) fn hard_link(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::hard_link(from, to)
 }
 
-/// Renames `from` to `to`, replacing `to`. On Windows a move refused because
-/// another process holds a file is retried for up to 2 s.
+/// Renames `from` to `to`, replacing `to`. On Windows the move is written
+/// through to disk, and a move refused because another process holds a file
+/// is retried for up to 2 s.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     platform().rename(from, to)
+}
+
+/// Renames `from` to `to`, failing with `AlreadyExists` when `to` exists and
+/// with `Unsupported` where the file system cannot rename that way.
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    platform().rename_no_replace(from, to)
 }
 
 /// Removes `path` and syncs its directory; a missing file is not an error.

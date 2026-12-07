@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use log::{debug, error, info, warn};
+use log::{error, info, warn};
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::limits::{
     DEFAULT_RESUME_RETENTION_SECS, DEFAULT_SESSIONS, EXTRA_CONNECTIONS, ID_WINDOW_PAST_MS,
@@ -19,7 +19,7 @@ use qconvoy_proto::receiver::ReceiverConfig;
 
 use crate::cancel::CancelToken;
 use crate::clock::now_ms;
-use crate::landing::{LandJob, Lander, probe};
+use crate::landing::{LandJob, Lander, Placement, probe};
 use crate::records::{LandedEntry, Records};
 use crate::workers::Workers;
 
@@ -191,11 +191,21 @@ impl Receiver {
         let landing = &settings.landing_dir;
         let staging = &settings.staging_dir;
         setup("landing directory", fs::create_dir_all(landing))?;
-        setup("staging directory", fs::create_dir_all(staging))?;
+        setup(
+            "staging directory",
+            crate::durable::create_private_dir(staging),
+        )?;
         let records = setup("record directories", Records::open(staging))?;
         let lock = lock_staging(staging)?;
-        let placement = setup("placement probe", probe(staging, landing))?;
-        debug!("placement mode {placement:?}");
+        let placement = setup("placement probe", probe(staging, landing, &records.dirs()))?;
+        info!(
+            "placement into {}: {}",
+            crate::escape::path(landing),
+            match placement {
+                Placement::Rename => "no-replace rename",
+                Placement::Link => "hard link (no-replace rename unsupported)",
+            }
+        );
         let registry = Arc::new(Registry::default());
         let landing_dir = landing.clone();
         let lander = Lander {
@@ -210,6 +220,7 @@ impl Receiver {
                     peer,
                 });
             }),
+            stuck: Mutex::default(),
         };
         lander.recover();
         let resume_retention_ms = u64::from(settings.resume_retention_secs) * 1000;

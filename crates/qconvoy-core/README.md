@@ -7,8 +7,9 @@ files and the worker threads. `qconvoy-proto` supplies the frames and the
 session state machines; `PROTOCOL.md` is the specification.
 
 The crate has no GUI dependency and no `unsafe` (`#![forbid(unsafe_code)]`).
-It calls `qconvoy-sys` to open source files without following a link, and on
-Windows for key-file ACLs and file identity.
+It calls `qconvoy-sys` to open source and staging files without following a
+link and for the no-replace rename, and on Windows for key-file ACLs, file
+identity, write-through renames and the directory flush.
 
 ---
 
@@ -22,11 +23,13 @@ Windows for key-file ACLs and file identity.
 | `receiver::stoplog` | The INFO line for each session a stop ends |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
 | `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 2048 chunks and the resume record update on the file's sync thread |
-| `landing` | The landing thread: create-only placement, the landed record, crash recovery; `probe` chooses the placement mode |
+| `landing` | The landing thread: the landing record, placement, the landed record, crash recovery, the retry of a placed landing left unrecorded |
+| `placement` | `Placement::place`, create-only; `probe` chooses the mode and checks directory sync |
 | `records` | Landed, resume and landing records, one checked text file per id, and pruning |
 | `sender` | `send`: items over N sessions, retry with backoff, outcomes and events |
 | `sender::link` | `Link`: one connection, `deliver` of one file, the second-read prefix hash |
-| `sender::outbox` | Pending message ids by source path, kept across sender restarts |
+| `sender::verify` | The end-of-file and stamp check before `DIGEST`, the source hash compared with the `ACK` hash |
+| `sender::outbox` | Pending message ids by source path and stamp, and the landed mark until the source is removed, kept across sender restarts |
 | `sender::collect` | The files a send names: files as given, folders walked without following links, up to a cap; `default_outbox`, one outbox per peer |
 | `wire` | `Conn`: tick-bounded reads, the 2-byte framing, the lingering close |
 | `workers`, `cancel` | `Workers`, `CancelToken`, `BusyGuard` |
@@ -36,9 +39,9 @@ Windows for key-file ACLs and file identity.
 | `escape` | Escaping of peer-supplied text for logs and screens |
 | `oplog` | The INFO lines for a transfer's start and resume, on both sides |
 | `logfile` | Log lines, the appended log file with its roll at 10 MiB, the owner-only log directory and the 7-day prune, for the CLI and the GUI programs |
-| `source` | `FileId`; opening and removing a source file only while it is the file chosen |
-| `durable` | File creation (every file the crate creates), atomic replace, rename and remove with the held-file retry, directory sync, capped reads |
-| `platform` | Directory sync, rename and remove, key-file permission check, private file creation, the log directory and log file, opening without following a link, file identity, the per-user settings directory, the connect-error hint, per platform |
+| `source` | `FileId` and `Stamp`; opening a source file only while it is the file chosen, and removing it only while it matches the stamp sent |
+| `durable` | File creation (every file the crate creates), owner-only directories, atomic replace, rename, no-replace rename and remove with the held-file retry, directory sync, capped reads |
+| `platform` | Directory sync, rename, no-replace rename and remove, key-file permission check, private file and directory creation, the staging file open, the log file, opening without following a link, file identity, the per-user settings directory, the connect-error hint, per platform |
 | `fuzzing` | Fuzz target bodies for records and the settings file; test and fuzz builds only |
 
 ## Threads
@@ -55,7 +58,7 @@ and a panic is recorded by name (`take_panicked`).
 | `accept` | 1 | the socket, polled each 50 ms tick, and the cancel token |
 | `session-N` | one per connection | its socket (one tick per read), the registry slot of its id, the previous staging sync when the next is due, the reply of the landing thread |
 | `staging-sync` | one per open staging file | its sync requests; it ends when the staging file closes, and the close waits for it |
-| `landing` | 1 | the job queue; it ends when every job sender is dropped |
+| `landing` | 1 | the job queue for up to 2 s, then retries the placed landings left unrecorded; it ends when every job sender is dropped |
 | `send-N` | `SenderSettings::sessions` | its socket and the backoff wait |
 | `prefix-hash` | one per resumed transfer | the source file |
 
@@ -94,15 +97,21 @@ order.
 ## Placement
 
 The landing thread places a file with a create-only operation chosen at
-startup by `landing::probe`:
+`Receiver::bind` by `placement::probe`. Both modes fail with `AlreadyExists`
+on an existing landed name, and the landing thread tries the next candidate.
 
-| Mode | Used when | Operation | Exposure |
+| Mode | Used when | Operation | Names after a crash |
 |---|---|---|---|
-| `Link` | the file system supports hard links | `hard_link(staging, landed)`, then remove the staging name | none: the link fails when the name exists |
-| `Rename` | hard links fail | existence check, then `durable::rename` | a file another process creates under the chosen name between the check and the rename is replaced |
+| `Rename` | the no-replace rename works between the two directories and refuses an existing target | `qconvoy_sys::file::rename_no_replace`: Linux `renameat2(RENAME_NOREPLACE)`, macOS `renameatx_np(RENAME_EXCL)`, Windows `MoveFileExW(MOVEFILE_WRITE_THROUGH)` without `MOVEFILE_REPLACE_EXISTING` | the staging name or the landed name |
+| `Link` | that rename is `Unsupported` (`EINVAL`, `ENOSYS`, `EOPNOTSUPP`, `ENOTSUP`; Windows `ERROR_INVALID_FUNCTION`, `ERROR_NOT_SUPPORTED`) or replaced the probe's target, and a hard link works | `hard_link(staging, landed)`, then remove the staging name | both, between the two calls |
 
-`Receiver::bind` fails when the staging and landing directories are on
-different file systems, since placement would then copy the file.
+`probe` then syncs the landing, staging and record directories and logs the
+mode at INFO. `Receiver::bind` fails when neither operation works (the two
+directories on different file systems, or a file system with neither call) or
+a directory sync fails. A `placement` test asserts `Rename` on the temp
+directory of each test platform. Other file systems are assumed: `Rename` on
+ext4, xfs, btrfs, APFS and NTFS, `Link` on NFS, whose client rejects
+`RENAME_NOREPLACE`.
 
 Before placement the landing thread compares the staging file with the
 identity (Unix: device and inode; Windows: volume serial number and file id)
@@ -123,8 +132,11 @@ of the bytes before it.
 | Record | Written | Removed |
 |---|---|---|
 | resume | at `Begin`, then after each sync of the staging file (every 2048 chunks and after the last) | on landing, `ABORT` discard, `HASH_MISMATCH`, a size change, or pruning after the advertised resume retention since the last chunk |
-| landing | after the hash check and the final sync, before placement | after the landed record |
-| landed | after placement and the landing directory sync | by pruning, once the landing time and the id timestamp are both more than 7 days old |
+| landing | after the hash check and the final sync, before placement: id, size, chosen name, offered base name, hash, staging identity and length | after the landed record; at once when the landing fails before placement |
+| landed | after placement and the landing directory sync: id, size, landed name, hash, landing time | by pruning, once the landing time and the id timestamp are both more than 7 days old |
+
+The header is `qconvoy-record-v2`; a record with another header fails its
+parse.
 
 ### Staging directory lock
 
@@ -148,17 +160,30 @@ by pruning.
 |---|---|
 | resume | discarded with its staging file; the next offer starts from chunk 0 |
 | landed | kept; every offer of the id is answered `NAK` `ID_CONFLICT`, so the id never lands twice |
-| landing | kept and logged as an error at each start |
+| landing | kept and logged as an error at each start; its id is answered `IN_PROGRESS` until the record is removed |
 
-`Receiver::bind` finishes interrupted landings from their landing records
-before it accepts a connection:
+While a landing record exists without a landed record, an offer of the id is
+answered `NAK` `IN_PROGRESS`, so a landing that failed after placement never
+restarts the transfer. `Receiver::bind` finishes interrupted landings from
+their landing records before it accepts a connection:
 
 | Found at start | Action |
 |---|---|
 | landed record present | remove the staging file and the records left behind |
-| landed file present, staging file absent or the same file (Unix: device and inode; Windows: equal sizes) | sync, write the landed record |
-| staging file present with the full size, no landed file | place it again |
-| neither file | log an error, remove the records |
+| staging file absent | placement happened: sync, write the landed record, whether or not the landed file is still there |
+| staging file differs from the recorded identity or length | discard it and the records; nothing lands |
+| staging file is the file under the chosen name (Unix: device and inode; Windows: volume serial number and file id) | a hard link made before the staging name was removed: sync, write the landed record |
+| staging file present, chosen name absent or another file | place it under the first free candidate of the offered base name |
+
+Under `Link`, a crash between the hard link and the staging removal followed
+by a consumer removing the landed file leaves the files of a crash before the
+link: recovery places the file again. `Rename` leaves no such state.
+
+A landing whose landing-directory sync or landed record fails after placement
+answers `NAK` `LANDING_FAILED` and keeps its landing record. The landing
+thread retries it every 2 s and before each job, so the next re-offer after
+the retry succeeds is answered "landed earlier"; the sender sees
+`IN_PROGRESS` until then.
 
 ### Intact prefix
 
@@ -207,15 +232,29 @@ already synced.
   (`source::FileId`) without following a link. Every open of the source
   (`Link::deliver` and the second read of a resume) checks that identity; a
   path that names a link, a non-regular file or another file fails the item
-  with `ItemOutcome::Failed`, nothing offered. So does a source that
-  `Link::deliver` cannot open because it is not found or access is denied
+  with `ItemOutcome::Failed`, nothing offered. So does a source that cannot be
+  opened because it is not found or access is denied
   (`source::is_denied_or_missing`); a sharing or lock violation (Windows) and
-  a source that changes during a transfer are retried. Remove a landed source
-  with `source::remove`, which checks the identity again.
-- Give each source file one outbox entry: `send` reuses a pending id for a path
-  until the file lands or fails, even when the content changed. Use the same
-  `outbox_dir` across sender runs; without one, ids live in memory only and a
-  restarted sender can land a file a second time after an unknown outcome.
+  a source that changes during a transfer are retried.
+- `Link::deliver` takes the source's `source::Stamp` (identity, size,
+  modification time) from the open handle at `OFFER`. It sends `DIGEST` only
+  when a read past the last chunk returns nothing and the handle's stamp is
+  unchanged; otherwise it sends `ABORT` with discard and returns
+  `Attempt::SourceChanged`, retried. It reports a landing only when the `ACK`
+  hash equals the `DIGEST` hash, or for "landed earlier" a hash of the open
+  file read to the offered size; a difference is `Attempt::Conflict`,
+  `ItemOutcome::Failed`, source kept.
+- Remove a landed source only through `SenderSettings::remove_landed` or
+  `source::remove_sent`: it renames the file to a hidden name beside it,
+  checks the stamp sent there, then removes it, so a file changed after the
+  send or renamed into the path during the check stays.
+- `send` keeps one outbox record per source path with the stamp of the file
+  its id was minted for; a file at the path with another stamp gets a new id.
+  With `remove_landed`, the record is marked landed until the removal
+  succeeds, and a later send of the unchanged file removes it without sending.
+  Use the same `outbox_dir` across sender runs; without one, ids live in
+  memory only and a restarted sender can land a file a second time after an
+  unknown outcome.
 - Call `Workers::close` on every stop path, and only after it returns, remove
   the directories the threads use.
 - Escape peer-supplied text with `escape::escape`, and a path another user
@@ -280,8 +319,12 @@ On Windows a rename or removal fails while another process (a scanner, an
 indexer) holds the file. `durable::rename` and `durable::remove` retry such a
 failure every 50 ms for up to 2 s; on Unix they try once. Every rename and
 removal in the crate goes through them, and callers outside it removing a file
-another program may hold must use them too. On Windows directory sync is a
-no-op: `std` cannot open a directory handle for `FlushFileBuffers`.
+another program may hold must use them too.
+
+On Windows every rename, placement included, uses `MoveFileExW` with
+`MOVEFILE_WRITE_THROUGH`, and directory sync is `FlushFileBuffers` on a handle
+opened with `FILE_FLAG_BACKUP_SEMANTICS`. Their cost and whether the flush
+persists the directory entries are not measured.
 
 ## Local Network hint on macOS
 
@@ -307,6 +350,7 @@ user has not allowed; Linux and Windows give none.
 | Sender reads | one chunk per frame; prefix hash through a 1 MiB buffer |
 | Sender retries | `retry_for` without progress, with backoff from 1 s doubling to 60 s; the window restarts when an attempt resumes from a later chunk than every earlier one, and an attempt that sent data gets one more attempt past the window, because only the next offer's reply shows whether the receiver kept it |
 | Records, configuration, key files | read with a cap: 4 KiB, 1 MiB, 4 KiB |
+| Landings placed and not recorded | retried every 2 s until recorded |
 | Landed records | one per id landed in the last 7 days, at most `max_landed_records` (default 1,000,000); past it an id not landed is refused `NAK` `LANDED_RECORDS_FULL`, with one WARN per run of refusals, until pruning removes records. A record is 202 bytes with a 21-byte name and 436 bytes with a 255-byte name (measured); each takes a 4 KiB block on ext4, about 4 GiB at the cap |
 
 Pruning (at start and hourly) and the prefix hash check their cancel token per
@@ -314,7 +358,7 @@ record or per read.
 
 ## Testing
 
-`cargo test -p qconvoy-core` runs the unit tests and eight integration suites
+`cargo test -p qconvoy-core` runs the unit tests and nine integration suites
 on loopback with ephemeral ports and temp directories removed by `Drop`. Each
 integration test runs under a watchdog that aborts the test process with the
 test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
@@ -323,10 +367,11 @@ test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
 |---|---|
 | `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and the sync interval plus 4 MiB; `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; the landed-record cap; a source replaced after it was chosen; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
 | `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; the stop's INFO line for an idle session and one mid-transfer; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement, reported with no sender; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
-| `tests/recovery.rs` | landing recovery at start: a hard-linked file completed, a record already landed, both files missing, a short staging file, a corrupt landing record left in place |
+| `tests/recovery.rs` | landing recovery at start, each with the files a crash and a consumer leave: renamed and taken, renamed and present, hard-linked, already recorded, a foreign file of the same size at the chosen name, a second candidate (no stacked suffix), a rewritten staging file, a corrupt landing record left in place; a landed record that fails at the live landing, `IN_PROGRESS` to the re-offer, then "landed earlier" once recorded, one file landed |
+| `tests/source_safety.rs` | a source that grows after the offer lands whole and is then removed; "landed earlier" with other content is a conflict and keeps the source; a landed source whose removal failed is removed by the next run without a send (Unix: a read-only directory, skipped as root; Windows: a handle without delete sharing) |
 | `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up at `retry_for`; an unreachable receiver; a peer that is not a receiver; no common version; a corrupt landed record answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; the text of each session end |
 | `tests/limits.rs` | the connection cap and the per-source handshake cap, each closing at accept, with one WARN for a burst; a flood of 64 silent connections from one source while a sender connects; a silent connection closed at the handshake deadline (10 s) with its `TIMEOUT` WARN; a malformed preamble's WARN; `FAILURE_WARNS` lines for more wrong-key handshakes; a landed name with no free suffix retried as `LANDING_FAILED`, then resumed once a name is free. The cases holding connections from 127.0.0.2 to 127.0.0.4 do not run on macOS, which configures 127.0.0.1 only |
-| `tests/sources.rs` | `collect` errors for a missing path, a socket, a non-UTF-8 name (Linux) and an unreadable folder (Unix); a canceled walk; `hash_file`; a deleted and an unreadable source failing at once with the receiver's session count back to 0; a locked source retried on the open session and landed after the unlock (Windows) |
+| `tests/sources.rs` | `collect` errors for a missing path, a socket, a non-UTF-8 name (Linux) and an unreadable folder (Unix); a canceled walk; `hash_file`; a deleted and an unreadable source failing at once with the receiver's session count back to 0; a locked source retried and landed after the unlock (Windows) |
 | `tests/sessions.rs` | the admitted-session count and its watcher return to 0 after a clean end and after a sender process is killed mid-transfer (the test binary runs itself as the child sender) |
 | `tests/stress.rs` | receiver and sender stopped in a random order after a random delay, then restarted until each file lands exactly once; a stop right after `Receiver::start` and right after `send` starts. Each close must leave no thread, no busy count and no panic; on Linux the descriptor count must return to its start value |
 | `tests/slow.rs` | ignored: a 3 GiB transfer with a cut halfway, and the two deadline measurements |
@@ -346,17 +391,24 @@ found by it.
 `durable` has a Windows-only test that holds a file open without sharing and
 replaces and removes it once released, and a Unix test that a link at the
 `.tmp` name is not followed. `source` tests a file replaced by another file
-and by a link (skipped where the account cannot create links) and, on Unix, a
+and by a link (skipped where the account cannot create links), a source that
+grew after it was sent (not removed, no hidden name left) and, on Unix, a
 FIFO. The key-file tests run on every platform (a FIFO key path on Unix); on
 Windows they exercise the owner-only DACL and the ACL check.
 
-`landing` unit tests drive `Lander` directly: `Placement::Rename` under a
-free name and refusing a name taken after the check, a missing staging file,
-and a record directory replaced by a file, before placement (no file placed)
-and after it (the landing record kept for recovery), and a staging file
-replaced or extended after verification under both placements (nothing placed,
-the resume record kept, the next landing succeeds). `logfile` tests a roll
-that fails on a directory at `<name>.1`: one WARN line, appending continues.
+`landing` unit tests drive `Lander` directly under both placements: a free
+name and the recorded hash; a name another process creates between the check
+and the placement, through a test hook in `Placement::place`, kept and the
+file landed under the next name; a missing staging file; a record directory
+replaced by a file, before placement (no file placed) and after it (the
+landing record kept, then recorded by the retry once writable); a hard-linked
+pair whose landed file was taken (`Link`); and a staging file replaced or
+extended after verification (nothing placed, the resume record kept, the next
+landing succeeds). `placement` tests the probe's choice, a directory that
+cannot be synced, and that both modes refuse an existing target. `outbox`
+tests a different file at a pending path and the landed mark. `logfile` tests
+a roll that fails on a directory at `<name>.1`: one WARN line, appending
+continues.
 
 Run the slow tests in release mode, as CI and `scripts/container.sh slow` do:
 

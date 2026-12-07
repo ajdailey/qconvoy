@@ -132,6 +132,7 @@ fn an_accepted_offer_receives_every_chunk_and_lands() {
         [Action::Send(Frame::Ack {
             id: id(),
             landed: Landed::ThisSession,
+            hash: [1; 32],
             name: b"a (1).txt".to_vec()
         })]
     );
@@ -152,6 +153,7 @@ fn a_landed_id_with_the_same_size_is_acked_as_landed_earlier() {
         landed: Some(LandedRecord {
             size: 10,
             landed_name: "a.txt".to_string(),
+            hash: [3; 32],
         }),
         ..records()
     };
@@ -160,6 +162,7 @@ fn a_landed_id_with_the_same_size_is_acked_as_landed_earlier() {
         [Action::Send(Frame::Ack {
             id: id(),
             landed: Landed::Earlier,
+            hash: [3; 32],
             name: b"a.txt".to_vec()
         })]
     );
@@ -174,6 +177,7 @@ fn refused_offers_are_naked_and_stay_idle() {
                 landed: Some(LandedRecord {
                     size: 11,
                     landed_name: "a.txt".to_string(),
+                    hash: [3; 32],
                 }),
                 ..records()
             },

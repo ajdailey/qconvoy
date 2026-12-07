@@ -71,7 +71,7 @@ impl Staging {
     /// the file's sync thread on `workers`.
     pub fn begin(records: &Records, t: &Transfer, workers: &Workers) -> io::Result<Staging> {
         let path = records.staging_file(t.id);
-        let mut file = crate::durable::open_or_create(&path)?;
+        let mut file = platform().open_staging(&path)?;
         // A resume past the last chunk starts at the file size, not the
         // chunk boundary, so `set_len` never pads the file.
         let start = t.first_chunk.saturating_mul(CHUNK_SIZE).min(t.size);
@@ -137,7 +137,7 @@ impl Staging {
         if self.hashed >= end {
             return Ok(true);
         }
-        let mut reader = File::open(self.records.staging_file(self.id))?;
+        let mut reader = platform().open_no_follow(&self.records.staging_file(self.id))?;
         reader.seek(SeekFrom::Start(self.hashed))?;
         let mut left = end.saturating_sub(self.hashed).min(budget);
         let mut buf = vec![0u8; CATCH_UP_BUFFER];
@@ -188,7 +188,8 @@ pub fn prefix_intact(records: &Records, id: MessageId) -> bool {
         return false;
     };
     let need = entry.confirmed.saturating_mul(CHUNK_SIZE).min(entry.size);
-    File::open(records.staging_file(id))
+    platform()
+        .open_no_follow(&records.staging_file(id))
         .and_then(|f| f.metadata())
         .is_ok_and(|m| m.is_file() && m.len() >= need)
 }

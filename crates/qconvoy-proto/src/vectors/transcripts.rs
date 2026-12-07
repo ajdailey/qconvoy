@@ -172,6 +172,7 @@ pub fn transcripts() -> Value {
         landed: Some(LandedRecord {
             size: FILE_SIZE,
             landed_name: "report.bin".to_string(),
+            hash: *blake3::hash(&original).as_bytes(),
         }),
         ..records()
     });

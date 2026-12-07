@@ -71,7 +71,8 @@ send:
   --retry-for <seconds>   how long one file is retried without progress (default 3600)
   --outbox <dir>          pending message ids (default <settings>/outbox)
   --watch <dir>           send each file that appears in <dir> and stays
-                          unchanged for 2 s, then remove it once it lands
+                          unchanged for 2 s, then remove it once it lands;
+                          write each file elsewhere, then rename it in
   Folders are walked; symbolic links inside them are skipped.
 
 receive:

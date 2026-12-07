@@ -61,9 +61,10 @@ fn every_frame_type_matches_its_layout() {
         &Frame::Ack {
             id: ID,
             landed: Landed::Earlier,
+            hash: [7; 32],
             name: b"x".to_vec(),
         },
-        &with_id(&[0x15], &[1, 0, 1, b'x']),
+        &with_id(&[0x15], &[&[1][..], &[7; 32], &[0, 1, b'x']].concat()),
     );
     round_trip(
         &Frame::Nak {
@@ -168,6 +169,7 @@ fn encode_refuses_frames_past_the_limits() {
     let ack = Frame::Ack {
         id: ID,
         landed: Landed::ThisSession,
+        hash: [0; 32],
         name: vec![b'a'; 65_500],
     };
     assert!(ack.encode().is_err());

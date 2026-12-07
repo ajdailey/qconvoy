@@ -2,7 +2,7 @@
 //! `~/Library/Application Support` and a Local Network privacy hint on a
 //! failed connect.
 
-use std::fs::{File, Metadata};
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -33,8 +33,12 @@ impl Platform for MacOs {
         Unix.create_private(path)
     }
 
-    fn create_log_dir(&self, dir: &Path) -> io::Result<()> {
-        Unix.create_log_dir(dir)
+    fn create_private_dir(&self, dir: &Path) -> io::Result<()> {
+        Unix.create_private_dir(dir)
+    }
+
+    fn open_staging(&self, path: &Path) -> io::Result<File> {
+        Unix.open_staging(path)
     }
 
     fn open_log(&self, path: &Path) -> io::Result<File> {
@@ -45,6 +49,10 @@ impl Platform for MacOs {
         Unix.rename(from, to)
     }
 
+    fn rename_no_replace(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Unix.rename_no_replace(from, to)
+    }
+
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         Unix.remove_file(path)
     }
@@ -52,10 +60,6 @@ impl Platform for MacOs {
     fn user_settings_dir(&self) -> Option<PathBuf> {
         let home = std::env::var_os("HOME")?;
         Some(PathBuf::from(home).join("Library/Application Support/QConvoy"))
-    }
-
-    fn same_file(&self, a: &Metadata, b: &Metadata) -> Option<bool> {
-        Unix.same_file(a, b)
     }
 
     fn open_denied_or_missing(&self, e: &io::Error) -> bool {

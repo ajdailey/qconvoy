@@ -32,6 +32,7 @@ pub mod keyfile;
 pub mod landing;
 pub mod logfile;
 mod oplog;
+mod placement;
 mod platform;
 pub mod receiver;
 pub mod records;

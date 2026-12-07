@@ -60,6 +60,9 @@ pub enum Outcome {
         name: Vec<u8>,
         /// True when an earlier session landed it.
         earlier: bool,
+        /// The receiver's BLAKE3 hash of the landed file. The caller compares
+        /// it with its own hash of the file before it reports the file landed.
+        hash: [u8; 32],
     },
     /// Failed; the message is finished.
     Failed(Failure),
@@ -328,12 +331,18 @@ impl SenderMachine {
             }
             (
                 St::AwaitingReply(msg) | St::AwaitingOutcome(msg),
-                Frame::Ack { id, landed, name },
+                Frame::Ack {
+                    id,
+                    landed,
+                    hash,
+                    name,
+                },
             ) if id == msg.id => {
                 self.st = St::Idle;
                 vec![SenderAction::Outcome(Outcome::Landed {
                     name,
                     earlier: landed == Landed::Earlier,
+                    hash,
                 })]
             }
             (St::AwaitingReply(msg) | St::AwaitingOutcome(msg), Frame::Nak { id, reason, .. })

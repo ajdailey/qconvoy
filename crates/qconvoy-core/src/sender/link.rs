@@ -18,8 +18,9 @@ use qconvoy_proto::preamble::SUPPORTED;
 use qconvoy_proto::sender::{Outcome, SenderAction, SenderOutput, SenderSession, SessionEnd};
 
 use super::Item;
+use super::verify;
 use crate::cancel::CancelToken;
-use crate::source;
+use crate::source::{self, Stamp};
 use crate::wire::{Conn, Input};
 use crate::workers::Workers;
 
@@ -47,8 +48,11 @@ pub enum Attempt {
     Canceled,
     /// Canceled after `DIGEST`, before the outcome.
     CanceledUnknown,
-    /// The file changed size or could not be read during the attempt.
+    /// The file changed or could not be read during the attempt.
     SourceChanged(String),
+    /// `ACK` carried a hash other than the sender's: the id landed with other
+    /// content. The message is finished and the source is kept.
+    Conflict(String),
     /// The path names nothing, a link, a non-regular file or a file other
     /// than the one chosen, or access to it is denied; nothing was offered
     /// and the item is not retried.
@@ -67,6 +71,8 @@ pub struct Link {
     ended: Option<SessionEnd>,
     accepted: Option<u64>,
     outcome: Option<Outcome>,
+    digest: Option<[u8; 32]>,
+    sent: Option<Stamp>,
 }
 
 impl Link {
@@ -109,6 +115,8 @@ impl Link {
             ended: None,
             accepted: None,
             outcome: None,
+            digest: None,
+            sent: None,
         };
         link.write(&preamble);
         while link.ended.is_none() {
@@ -173,6 +181,11 @@ impl Link {
     /// Why the session ended, if it has.
     pub fn end(&self) -> Option<SessionEnd> {
         self.ended
+    }
+
+    /// The stamp of the file the last [`Self::deliver`] reported landed.
+    pub fn sent(&self) -> Option<Stamp> {
+        self.sent
     }
 
     fn write(&mut self, bytes: &[u8]) {
@@ -256,7 +269,10 @@ impl Link {
 
     /// Delivers one file under `id`: `OFFER`, chunks from the `ACCEPT`
     /// position, `DIGEST`, then the outcome. Every open of the source goes
-    /// through [`crate::source::open`] against `item.file`.
+    /// through [`crate::source::open`] against `item.file`. `DIGEST` is sent
+    /// only when the read ended at the offered size and the file's [`Stamp`]
+    /// is unchanged since the offer; a landed outcome only when the `ACK`
+    /// hash equals the sender's.
     pub fn deliver(
         &mut self,
         id: MessageId,
@@ -267,6 +283,8 @@ impl Link {
     ) -> Attempt {
         self.accepted = None;
         self.outcome = None;
+        self.digest = None;
+        self.sent = None;
         let path = item.path.as_path();
         let mut file = match source::open(path, item.file) {
             Ok(f) => f,
@@ -280,12 +298,13 @@ impl Link {
                 return Attempt::SourceChanged(format!("open {}: {e}", crate::escape::path(path)));
             }
         };
-        let size = match file.metadata() {
-            Ok(m) => m.len(),
+        let stamp = match Stamp::of(&file) {
+            Ok(s) => s,
             Err(e) => {
                 return Attempt::SourceChanged(format!("stat {}: {e}", crate::escape::path(path)));
             }
         };
+        let size = stamp.size;
         let offer = Offer {
             id,
             size,
@@ -301,14 +320,15 @@ impl Link {
             return Attempt::Canceled;
         }
         let Some(first) = self.accepted.take() else {
-            return self.finished();
+            return self.finished(&mut file, &stamp, token);
         };
         crate::oplog::resume(self.peer, id, first, size);
-        if let Err(changed) = self.stream(&mut file, item, size, first, workers, token, progress) {
+        if let Err(changed) = self.stream(&mut file, item, &stamp, first, workers, token, progress)
+        {
             return changed;
         }
         if self.ended.is_some() || self.outcome.is_some() {
-            return self.finished();
+            return self.finished(&mut file, &stamp, token);
         }
         let since = Instant::now();
         let limit = Deadline::new(DeadlineKind::Outcome, 0).after;
@@ -319,11 +339,20 @@ impl Link {
             }
             self.step(since, limit);
         }
-        self.finished()
+        self.finished(&mut file, &stamp, token)
     }
 
-    fn finished(&mut self) -> Attempt {
+    /// The outcome of the attempt. A landed outcome is checked against the
+    /// `DIGEST` hash, or for a file landed earlier against a hash of the
+    /// open file.
+    fn finished(&mut self, file: &mut File, stamp: &Stamp, token: &CancelToken) -> Attempt {
         let outcome = self.outcome.take().unwrap_or(Outcome::Retry(None));
+        if let Outcome::Landed { name, hash, .. } = &outcome {
+            if let Err(failed) = verify::landed(name, hash, self.digest, file, stamp, token) {
+                return failed;
+            }
+            self.sent = Some(*stamp);
+        }
         Attempt::Done(outcome)
     }
 
@@ -332,15 +361,16 @@ impl Link {
         &mut self,
         file: &mut File,
         item: &Item,
-        size: u64,
+        stamp: &Stamp,
         first: u64,
         workers: &Workers,
         token: &CancelToken,
         progress: Progress<'_>,
     ) -> Result<(), Attempt> {
         let path = item.path.as_path();
+        let size = stamp.size;
         let prefix = if first > 0 {
-            Some(hash_on_second_read(item, workers)?)
+            Some(hash_on_second_read(item, size, workers)?)
         } else {
             None
         };
@@ -417,10 +447,18 @@ impl Link {
                 }
             },
         };
+        if let Err(e) = verify::at_end(file, stamp) {
+            self.abort(Disposition::Discard);
+            return Err(Attempt::SourceChanged(format!(
+                "{}: {e}",
+                crate::escape::path(path)
+            )));
+        }
         match self.session.digest(hash) {
             Ok(wire) => self.write(&wire),
             Err(e) => return Err(Attempt::SourceChanged(e.to_string())),
         }
+        self.digest = Some(hash);
         Ok(())
     }
 
@@ -445,9 +483,10 @@ type HashResult = Result<[u8; 32], String>;
 
 /// Hashes the whole file on a worker, through a second open checked against
 /// the item's identity, while the caller sends the chunks after the resumed
-/// prefix.
+/// prefix. A read that does not end at `size` fails.
 fn hash_on_second_read(
     item: &Item,
+    size: u64,
     workers: &Workers,
 ) -> Result<mpsc::Receiver<HashResult>, Attempt> {
     let (tx, rx) = mpsc::channel();
@@ -455,9 +494,18 @@ fn hash_on_second_read(
     let expect = item.file;
     workers
         .spawn("prefix-hash", move |token| {
-            let opened = source::open(&path, expect)
-                .map_err(|e| format!("open {}: {e}", crate::escape::path(&path)));
-            let _ = tx.send(opened.and_then(|f| hash_open(f, &path, &token)));
+            let shown = crate::escape::path(&path);
+            let hashed = source::open(&path, expect)
+                .map_err(|e| format!("open {shown}: {e}"))
+                .and_then(|mut f| {
+                    verify::hash_to_end(&mut f, &token).map_err(|e| format!("read {shown}: {e}"))
+                })
+                .and_then(|(hash, len)| {
+                    (len == size)
+                        .then_some(hash)
+                        .ok_or_else(|| format!("{shown}: read {len} bytes, offered {size}"))
+                });
+            let _ = tx.send(hashed);
         })
         .map_err(|e| Attempt::SourceChanged(e.to_string()))?;
     Ok(rx)
@@ -465,25 +513,17 @@ fn hash_on_second_read(
 
 /// The BLAKE3 hash of a whole file, stopping when `token` is canceled.
 pub fn hash_file(path: &Path, token: &CancelToken) -> HashResult {
-    let file = File::open(path).map_err(|e| format!("open {}: {e}", crate::escape::path(path)))?;
-    hash_open(file, path, token)
-}
-
-fn hash_open(mut file: File, path: &Path, token: &CancelToken) -> HashResult {
-    let mut hasher = blake3::Hasher::new();
-    let mut buf = vec![0u8; 1024 * 1024];
-    loop {
-        if token.is_canceled() {
-            return Err("canceled".into());
-        }
-        let n = file
-            .read(&mut buf)
-            .map_err(|e| format!("read {}: {e}", crate::escape::path(path)))?;
-        if n == 0 {
-            return Ok(*hasher.finalize().as_bytes());
-        }
-        hasher.update(buf.get(..n).unwrap_or_default());
-    }
+    let shown = crate::escape::path(path);
+    let mut file = File::open(path).map_err(|e| format!("open {shown}: {e}"))?;
+    verify::hash_to_end(&mut file, token)
+        .map(|(hash, _)| hash)
+        .map_err(|e| {
+            if e == "canceled" {
+                e
+            } else {
+                format!("read {shown}: {e}")
+            }
+        })
 }
 
 fn retryable(text: String) -> LinkError {

@@ -15,10 +15,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use log::warn;
 use qconvoy_proto::id::MessageId;
 
-use crate::durable::{read_capped, remove, write_atomic};
+use crate::durable::{create_private_dir, read_capped, remove, write_atomic};
 use crate::hex;
+use crate::source::FileId;
+use crate::staging::StagedFile;
 
-const HEADER: &str = "qconvoy-record-v1";
+const HEADER: &str = "qconvoy-record-v2";
 const MAX_RECORD: u64 = 4096;
 
 /// The landed record of an id.
@@ -59,6 +61,12 @@ pub struct IntentEntry {
     pub size: u64,
     /// Chosen name in the landing directory.
     pub landed_name: String,
+    /// Landed name before collision handling, the base for another candidate.
+    pub base_name: String,
+    /// BLAKE3 hash of the file, verified against `DIGEST`.
+    pub hash: [u8; 32],
+    /// The staging file when its hash verified.
+    pub staged: StagedFile,
 }
 
 /// A record file whose check line does not match or whose fields do not parse.
@@ -91,15 +99,16 @@ impl Kind {
 }
 
 impl Records {
-    /// Opens or creates the record directories under `staging`.
-    /// Counts the landed records.
+    /// Opens or creates the staging directory and the record directories
+    /// under it; on Unix a created directory is 0700. Counts the landed
+    /// records.
     pub fn open(staging: &Path) -> io::Result<Records> {
         let records = Records {
             staging: staging.to_path_buf(),
             landed_count: Arc::new(AtomicUsize::new(0)),
         };
         for kind in [Kind::Landed, Kind::Resume, Kind::Landing] {
-            fs::create_dir_all(records.dir(kind))?;
+            create_private_dir(&records.dir(kind))?;
         }
         let count = records.ids(Kind::Landed).len();
         records.landed_count.store(count, Ordering::SeqCst);
@@ -122,6 +131,13 @@ impl Records {
         self.staging.join(format!("{id}.part"))
     }
 
+    /// The record directories: `records` and each kind under it.
+    pub fn dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = vec![self.staging.join("records")];
+        dirs.extend([Kind::Landed, Kind::Resume, Kind::Landing].map(|k| self.dir(k)));
+        dirs
+    }
+
     fn dir(&self, kind: Kind) -> PathBuf {
         self.staging.join("records").join(kind.dir())
     }
@@ -132,31 +148,41 @@ impl Records {
 
     /// The landed record of `id`.
     pub fn landed(&self, id: MessageId) -> Result<Option<LandedEntry>, Corrupt> {
+        self.landed_with_hash(id).map(|e| e.map(|(entry, _)| entry))
+    }
+
+    /// The landed record of `id` and the file's BLAKE3 hash it holds.
+    pub fn landed_with_hash(
+        &self,
+        id: MessageId,
+    ) -> Result<Option<(LandedEntry, [u8; 32])>, Corrupt> {
         let path = self.path(Kind::Landed, id);
         let Some(fields) = read_fields(&path)? else {
             return Ok(None);
         };
         let entry = (|| {
-            Some(LandedEntry {
+            let entry = LandedEntry {
                 id: field_id(&fields)?,
                 size: field(&fields, "size")?.parse().ok()?,
                 landed_name: field(&fields, "name")?.to_string(),
                 landed_ms: field(&fields, "landed_ms")?.parse().ok()?,
-            })
+            };
+            Some((entry, field_hash(&fields)?))
         })();
         match entry {
-            Some(e) if e.id == id => Ok(Some(e)),
+            Some(e) if e.0.id == id => Ok(Some(e)),
             _ => Err(Corrupt(path)),
         }
     }
 
-    /// Writes the landed record durably.
-    pub fn put_landed(&self, e: &LandedEntry) -> io::Result<()> {
+    /// Writes the landed record durably, with the file's BLAKE3 `hash`.
+    pub fn put_landed(&self, e: &LandedEntry, hash: &[u8; 32]) -> io::Result<()> {
         let fields = [
             ("id", e.id.to_string()),
             ("size", e.size.to_string()),
             ("name", e.landed_name.clone()),
             ("landed_ms", e.landed_ms.to_string()),
+            ("hash", hex::encode(hash)),
         ];
         let path = self.path(Kind::Landed, e.id);
         let new = path.symlink_metadata().is_err();
@@ -227,8 +253,17 @@ impl Records {
             ("id", e.id.to_string()),
             ("size", e.size.to_string()),
             ("name", e.landed_name.clone()),
+            ("base", e.base_name.clone()),
+            ("hash", hex::encode(&e.hash)),
+            ("staged", e.staged.file.to_text()),
+            ("staged_len", e.staged.len.to_string()),
         ];
         write_atomic(&self.path(Kind::Landing, e.id), &encode("landing", &fields))
+    }
+
+    /// True when a landing record of `id` exists, readable or not.
+    pub fn has_intent(&self, id: MessageId) -> bool {
+        self.path(Kind::Landing, id).symlink_metadata().is_ok()
     }
 
     /// Removes the landing record of `id`.
@@ -252,6 +287,12 @@ impl Records {
                         id: field_id(&fields)?,
                         size: field(&fields, "size")?.parse().ok()?,
                         landed_name: field(&fields, "name")?.to_string(),
+                        base_name: field(&fields, "base")?.to_string(),
+                        hash: field_hash(&fields)?,
+                        staged: StagedFile {
+                            file: FileId::parse(field(&fields, "staged")?)?,
+                            len: field(&fields, "staged_len")?.parse().ok()?,
+                        },
                     })
                 })();
                 Some(entry.filter(|e| e.id == id).ok_or(Corrupt(path)))
@@ -408,6 +449,10 @@ pub(crate) fn field<'a>(fields: &'a [(String, String)], key: &str) -> Option<&'a
 
 pub(crate) fn field_id(fields: &[(String, String)]) -> Option<MessageId> {
     parse_id(field(fields, "id")?)
+}
+
+fn field_hash(fields: &[(String, String)]) -> Option<[u8; 32]> {
+    hex::decode(field(fields, "hash")?)?.try_into().ok()
 }
 
 #[cfg(test)]

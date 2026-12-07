@@ -19,7 +19,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use qconvoy_core::receiver::{Received, Receiver, ReceiverSettings, Transfers};
-use qconvoy_core::sender::{Item, ItemOutcome, SendEvent, SenderSettings};
+use qconvoy_core::records::{IntentEntry, Records};
+use qconvoy_core::sender::{Attempt, Item, ItemOutcome, SendEvent, SenderSettings};
+use qconvoy_core::staging::StagedFile;
 use qconvoy_core::wire::{Conn, Input};
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::frame::Offer;
@@ -27,7 +29,7 @@ use qconvoy_proto::id::MessageId;
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::limits::{CHUNK_SIZE, SYNC_INTERVAL_CHUNKS};
 use qconvoy_proto::preamble::SUPPORTED;
-use qconvoy_proto::sender::{SenderAction, SenderOutput, SenderSession, SessionEnd};
+use qconvoy_proto::sender::{Outcome, SenderAction, SenderOutput, SenderSession, SessionEnd};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -171,6 +173,32 @@ pub fn item(path: &Path, name: &str) -> Item {
 
 pub fn psk() -> Psk {
     Psk::from_bytes([0x5a; 32])
+}
+
+/// The attempt result for `content` landed as `name`.
+pub fn landed(name: &str, earlier: bool, content: &[u8]) -> Attempt {
+    Attempt::Done(Outcome::Landed {
+        name: name.as_bytes().to_vec(),
+        earlier,
+        hash: *blake3::hash(content).as_bytes(),
+    })
+}
+
+/// Writes `content` as the staging file of `id` and a landing record naming
+/// `name`, as the landing thread leaves them before placement.
+pub fn plant_intent(records: &Records, id: MessageId, name: &str, content: &[u8]) -> IntentEntry {
+    let staging = records.staging_file(id);
+    std::fs::write(&staging, content).unwrap();
+    let intent = IntentEntry {
+        id,
+        size: content.len() as u64,
+        landed_name: name.into(),
+        base_name: name.into(),
+        hash: *blake3::hash(content).as_bytes(),
+        staged: StagedFile::at(&staging).unwrap(),
+    };
+    records.put_intent(&intent).unwrap();
+    intent
 }
 
 /// Writes `size` bytes of seeded pseudo-random content.
@@ -368,6 +396,7 @@ pub fn sender_settings(peer: SocketAddr) -> SenderSettings {
         sessions: 1,
         retry_for: Duration::from_secs(60),
         outbox_dir: None,
+        remove_landed: false,
     }
 }
 

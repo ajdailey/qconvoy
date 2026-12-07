@@ -27,7 +27,7 @@ const ROLL_RETRY: u64 = 1024 * 1024;
 
 /// Creates `dir` and its parents; on Unix a created directory is 0700.
 pub fn create_dir(dir: &Path) -> io::Result<()> {
-    durable::create_log_dir(dir)
+    durable::create_private_dir(dir)
 }
 
 /// An appended log file.

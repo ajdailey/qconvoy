@@ -89,6 +89,7 @@ pub fn send_plan(
             sessions,
             retry_for: Duration::from_secs(retry),
             outbox_dir: Some(outbox),
+            remove_landed: false,
         },
         key_file: key_file
             .map(Path::to_path_buf)

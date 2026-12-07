@@ -1,17 +1,20 @@
-//! `FILE_FLAG_OPEN_REPARSE_POINT`, the regular-file check and the
-//! `FileIdInfo` identity.
+//! `FILE_FLAG_OPEN_REPARSE_POINT`, the regular-file check, the `FileIdInfo`
+//! identity, `MoveFileExW` with write-through and the directory flush.
 
-#![allow(unsafe_code, reason = "Win32 file information calls")]
+#![allow(unsafe_code, reason = "Win32 file information and move calls")]
 
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
+use windows_sys::Win32::Foundation::{ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED};
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_TYPE_DISK,
-    FileIdInfo, GetFileInformationByHandleEx, GetFileType,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_ID_INFO, FILE_TYPE_DISK, FileIdInfo, GetFileInformationByHandleEx, GetFileType,
+    MOVE_FILE_FLAGS, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 
 pub(super) fn open_no_follow(path: &Path) -> io::Result<File> {
@@ -19,10 +22,88 @@ pub(super) fn open_no_follow(path: &Path) -> io::Result<File> {
         .read(true)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
+    reject_reparse_point(file)
+}
+
+pub(super) fn open_or_create_no_follow(path: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    reject_reparse_point(file)
+}
+
+fn reject_reparse_point(file: File) -> io::Result<File> {
     if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(super::link_error());
     }
     Ok(file)
+}
+
+pub(super) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    let unsupported = [ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED];
+    match move_file(from, to, MOVEFILE_WRITE_THROUGH) {
+        Err(e)
+            if e.raw_os_error()
+                .and_then(|c| u32::try_from(c).ok())
+                .is_some_and(|c| unsupported.contains(&c)) =>
+        {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("no-replace rename: {e}"),
+            ))
+        }
+        other => other,
+    }
+}
+
+/// Renames `from` to `to`, replacing `to`, and returns after the move is
+/// flushed to disk (`MOVEFILE_WRITE_THROUGH`).
+pub fn rename_replace(from: &Path, to: &Path) -> io::Result<()> {
+    move_file(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
+}
+
+fn move_file(from: &Path, to: &Path, flags: MOVE_FILE_FLAGS) -> io::Result<()> {
+    let (from, to) = (verbatim(from)?, verbatim(to)?);
+    // SAFETY: `from` and `to` are NUL-terminated UTF-16 paths that outlive
+    // the call.
+    let ok = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), flags) };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// `path` made absolute in the `\\?\` form, which lifts the `MAX_PATH`
+/// limit, as NUL-terminated UTF-16.
+fn verbatim(path: &Path) -> io::Result<Vec<u16>> {
+    let abs: Vec<u16> = std::path::absolute(path)?
+        .as_os_str()
+        .encode_wide()
+        .collect();
+    let wide = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let mut out = if abs.starts_with(&wide(r"\\?\")) {
+        abs
+    } else if let Some(share) = abs.strip_prefix(wide(r"\\").as_slice()) {
+        [wide(r"\\?\UNC\").as_slice(), share].concat()
+    } else {
+        [wide(r"\\?\").as_slice(), abs.as_slice()].concat()
+    };
+    out.push(0);
+    Ok(out)
+}
+
+/// Flushes the directory entries of `dir`: `FlushFileBuffers` on a handle
+/// opened with `FILE_FLAG_BACKUP_SEMANTICS` and write access.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    OpenOptions::new()
+        .write(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(dir)?
+        .sync_all()
 }
 
 // std's `is_file` holds for any handle that is neither a directory nor a
@@ -121,5 +202,54 @@ mod tests {
         let opened = open_regular(&path).map(drop);
         std::fs::remove_file(&path).unwrap();
         opened.unwrap();
+    }
+
+    struct Dir(std::path::PathBuf);
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn dir(tag: &str) -> Dir {
+        let d = std::env::temp_dir().join(format!("qconvoy-sys-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+
+    #[test]
+    fn a_no_replace_rename_keeps_an_existing_target_past_max_path() {
+        let d = dir("rename");
+        // Past MAX_PATH (260), which `\\?\` lifts.
+        let deep = d.0.join("d".repeat(200)).join("e".repeat(100));
+        std::fs::create_dir_all(&deep).unwrap();
+        let (from, to) = (deep.join("from"), deep.join("to"));
+        std::fs::write(&from, b"new").unwrap();
+        std::fs::write(&to, b"old").unwrap();
+        let err = rename_no_replace(&from, &to).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&to).unwrap(), b"old");
+        std::fs::remove_file(&to).unwrap();
+        rename_no_replace(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"new");
+        std::fs::write(&from, b"newer").unwrap();
+        rename_replace(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"newer");
+        sync_dir(&deep).unwrap();
+    }
+
+    #[test]
+    fn a_staging_open_refuses_a_link() {
+        let d = dir("staging");
+        let path = d.0.join("x.part");
+        drop(open_or_create_no_follow(&path).unwrap());
+        let link = d.0.join("y.part");
+        // Creating a link needs a privilege an unelevated account lacks.
+        if std::os::windows::fs::symlink_file(&path, &link).is_ok() {
+            let err = open_or_create_no_follow(&link).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        }
     }
 }

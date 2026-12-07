@@ -8,14 +8,19 @@ use unicode_general_category::{GeneralCategory, get_general_category};
 use crate::limits::MAX_NAME;
 use crate::reason::Reason;
 
-const DEVICE_STEMS: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+const DEVICE_STEMS: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
+
+/// The digits that follow `COM` or `LPT` in a device name: 0 to 9 and the
+/// superscripts 1, 2 and 3 (U+00B9, U+00B2, U+00B3).
+const PORT_DIGITS: &str = "0123456789\u{b9}\u{b2}\u{b3}";
 
 /// Maps an offered name to its landed name, or `NAME_INVALID`.
 ///
 /// Refuses invalid UTF-8, an empty name, `.`, `..` and a name containing `/`,
 /// `\` or U+0000. Replaces control characters, `<>:"|?*` and Unicode format
 /// characters with `_`, removes trailing spaces and periods, and prefixes a
-/// Windows device stem with `_`, shortening the stem when the prefix takes the
+/// Windows device stem (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, and
+/// `COM` or `LPT` followed by a digit 0 to 9 or a superscript 1 to 3) with `_`, shortening the stem when the prefix takes the
 /// name past 255 bytes. A name empty after the mapping is refused.
 pub fn landed_name(offered: &[u8]) -> Result<String, Reason> {
     let name = std::str::from_utf8(offered).map_err(|_| Reason::NameInvalid)?;
@@ -49,13 +54,13 @@ fn is_device_stem(name: &str) -> bool {
     if DEVICE_STEMS.iter().any(|d| d.eq_ignore_ascii_case(stem)) {
         return true;
     }
-    match stem.as_bytes() {
-        [a, b, c, b'1'..=b'9'] => {
-            let prefix = [*a, *b, *c];
-            prefix.eq_ignore_ascii_case(b"COM") || prefix.eq_ignore_ascii_case(b"LPT")
-        }
-        _ => false,
-    }
+    let (Some(prefix), Some(port)) = (stem.get(..3), stem.get(3..)) else {
+        return false;
+    };
+    let mut digits = port.chars();
+    (prefix.eq_ignore_ascii_case("COM") || prefix.eq_ignore_ascii_case("LPT"))
+        && digits.next().is_some_and(|d| PORT_DIGITS.contains(d))
+        && digits.next().is_none()
 }
 
 /// The `n`th name to try for `landed`: `landed` itself for 0, then
@@ -137,9 +142,18 @@ mod tests {
             ("Com1.tar.gz", "_Com1.tar.gz"),
             ("lpt9", "_lpt9"),
             ("aux.", "_aux"),
-            ("COM0", "COM0"),
+            ("COM0", "_COM0"),
+            ("lpt0.log", "_lpt0.log"),
+            ("COM\u{b9}", "_COM\u{b9}"),
+            ("com\u{b2}.txt", "_com\u{b2}.txt"),
+            ("LPT\u{b3}", "_LPT\u{b3}"),
+            ("CONIN$", "_CONIN$"),
+            ("conout$.txt", "_conout$.txt"),
             ("CONSOLE", "CONSOLE"),
             ("LPT10", "LPT10"),
+            ("COM\u{b4}", "COM\u{b4}"),
+            ("COM\u{b9}\u{b9}", "COM\u{b9}\u{b9}"),
+            ("CONIN", "CONIN"),
         ] {
             assert_eq!(
                 landed_name(offered.as_bytes()).as_deref(),

@@ -62,6 +62,7 @@ fn sender(rx: &Rx, outbox: &Path) -> SenderSettings {
         sessions: 2,
         retry_for: Duration::from_secs(30),
         outbox_dir: Some(outbox.to_path_buf()),
+        remove_landed: false,
     }
 }
 

@@ -276,13 +276,7 @@ fn a_name_with_no_free_suffix_is_retried_and_resumes_once_one_is_free() {
     let first = std::cell::Cell::new(u64::MAX);
     let progress = |_: u64, f: u64| first.set(f);
     let got = link.deliver(id, &item(&a, "a.txt"), &workers, &token, &progress);
-    assert_eq!(
-        got,
-        Attempt::Done(Outcome::Landed {
-            name: freed.clone().into_bytes(),
-            earlier: false,
-        })
-    );
+    assert_eq!(got, landed(&freed, false, b"payload"));
     assert_eq!(first.get(), 1, "the staged chunk is kept for the resume");
     link.close();
     workers.close(Duration::from_secs(5)).unwrap();

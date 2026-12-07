@@ -1,11 +1,9 @@
 //! The landing thread: places verified, synced staging files into the landing
 //! directory under a free name and records each id as landed.
 //!
-//! Placement is create-only. [`Placement::Link`] hard-links the staging file
-//! under the landed name, which fails when the name exists, then removes the
-//! staging name. [`Placement::Rename`] serves file systems without hard links:
-//! it renames after checking that the name is free, so a file another process
-//! creates under that name in between is replaced.
+//! The lander writes a landing record (the intent) before placement and
+//! removes it after the landed record. While an intent exists, an offer of its
+//! id is answered `IN_PROGRESS`. Placement is create-only ([`Placement`]).
 //!
 //! Before placement the lander compares the staging path with the identity
 //! and length taken when the hash verified, and fails the landing on a
@@ -13,19 +11,21 @@
 
 use std::io;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender};
+use std::path::Path;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use log::{error, info, warn};
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::names::candidate;
 use qconvoy_proto::receiver::LandingFailure;
 
+pub use crate::placement::{Placement, probe};
+
 use crate::clock::now_ms;
-use crate::durable::{self, remove, sync_parent};
+use crate::durable::sync_parent;
 use crate::escape::escape;
-use crate::platform::platform;
 use crate::receiver::registry::Registry;
 use crate::records::{IntentEntry, LandedEntry, Records};
 use crate::staging::StagedFile;
@@ -33,14 +33,9 @@ use crate::staging::StagedFile;
 /// Collision suffixes tried before a landing fails.
 const MAX_CANDIDATES: u64 = 10_000;
 
-/// How a staged file is placed under its landed name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Placement {
-    /// Hard link, then remove the staging name.
-    Link,
-    /// Rename after an existence check.
-    Rename,
-}
+/// How often the landing thread retries a placed landing whose landed record
+/// could not be written.
+pub const RETRY_PLACED: Duration = Duration::from_secs(2);
 
 /// A file verified against its `DIGEST` hash and synced.
 pub struct LandJob {
@@ -50,6 +45,8 @@ pub struct LandJob {
     pub size: u64,
     /// Landed name before collision handling.
     pub base_name: String,
+    /// The verified BLAKE3 hash.
+    pub hash: [u8; 32],
     /// The staging file when its hash verified.
     pub staged: StagedFile,
     /// The sending peer.
@@ -65,7 +62,7 @@ pub type OnLanded = Arc<dyn Fn(&LandedEntry, Option<SocketAddr>) + Send + Sync>;
 /// Placement settings and shared state for the landing thread.
 pub struct Lander {
     /// The landing directory.
-    pub landing_dir: PathBuf,
+    pub landing_dir: std::path::PathBuf,
     /// The record store.
     pub records: Records,
     /// The id registry.
@@ -74,18 +71,32 @@ pub struct Lander {
     pub placement: Placement,
     /// Called with each landed record.
     pub on_landed: OnLanded,
+    /// Landings whose intent stayed after a failure, retried every
+    /// [`RETRY_PLACED`].
+    pub stuck: Mutex<Vec<IntentEntry>>,
 }
 
 impl Lander {
     /// Runs jobs until every sender of `jobs` is dropped. Jobs queued when
-    /// the receiver stops are still landed.
+    /// the receiver stops are still landed. Between jobs, and every
+    /// [`RETRY_PLACED`], retries the landings left with an intent.
     pub fn run(&self, jobs: Receiver<LandJob>) {
-        for job in jobs {
+        loop {
+            let job = match jobs.recv_timeout(RETRY_PLACED) {
+                Ok(job) => job,
+                Err(RecvTimeoutError::Timeout) => {
+                    self.retry_stuck();
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            self.retry_stuck();
             let outcome = self.land(
                 job.id,
                 job.size,
                 &job.base_name,
-                Some(job.staged),
+                job.hash,
+                job.staged,
                 Some(job.peer),
             );
             if outcome.is_err() {
@@ -94,16 +105,17 @@ impl Lander {
             }
             let _ = job.reply.send(outcome);
         }
+        self.retry_stuck();
     }
 
-    /// Places the staging file of `id`, which must still match `staged`
-    /// when given; recovery after a restart has no identity to compare.
+    /// Places the staging file of `id`, which must still match `staged`.
     fn land(
         &self,
         id: MessageId,
         size: u64,
         base: &str,
-        staged: Option<StagedFile>,
+        hash: [u8; 32],
+        staged: StagedFile,
         peer: Option<SocketAddr>,
     ) -> Result<String, LandingFailure> {
         let staging = self.records.staging_file(id);
@@ -115,6 +127,7 @@ impl Lander {
                 n = n.saturating_add(1);
                 if n > MAX_CANDIDATES {
                     error!("landing {id}: no free name for {}", escape(base.as_bytes()));
+                    let _ = self.records.remove_intent(id);
                     return Err(LandingFailure::LandingFailed);
                 }
                 continue;
@@ -123,22 +136,28 @@ impl Lander {
                 id,
                 size,
                 landed_name: name.clone(),
+                base_name: base.to_string(),
+                hash,
+                staged,
             };
             if let Err(e) = self.records.put_intent(&intent) {
                 error!("landing {id}: cannot write the landing record: {e}");
-                return Err(LandingFailure::LandingFailed);
-            }
-            if let Some(expect) = staged
-                && !unchanged(id, &staging, expect)
-            {
                 let _ = self.records.remove_intent(id);
                 return Err(LandingFailure::LandingFailed);
             }
-            match self.place(&staging, &target) {
+            if !unchanged(id, &staging, staged) {
+                let _ = self.records.remove_intent(id);
+                return Err(LandingFailure::LandingFailed);
+            }
+            match self.placement.place(&staging, &target) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                     n = n.saturating_add(1);
                     continue;
+                }
+                // A rename that moved the file and still reported an error.
+                Err(e) if staging.symlink_metadata().is_err() => {
+                    warn!("landing {id}: placement reported {e} after the move");
                 }
                 Err(e) => {
                     error!(
@@ -153,27 +172,9 @@ impl Lander {
         }
     }
 
-    /// The create-only placement. Once the file is under `target`, a failure
-    /// to remove or sync the staging name is logged, not returned, so the
-    /// landing is completed and never repeated under another name.
-    fn place(&self, staging: &Path, target: &Path) -> io::Result<()> {
-        match self.placement {
-            Placement::Link => crate::durable::hard_link(staging, target)?,
-            Placement::Rename => {
-                if target.symlink_metadata().is_ok() {
-                    return Err(io::ErrorKind::AlreadyExists.into());
-                }
-                crate::durable::rename(staging, target)?;
-            }
-        }
-        if let Err(e) = remove(staging) {
-            warn!("cannot remove {}: {e}", staging.display());
-        }
-        Ok(())
-    }
-
     /// Steps 4 and 5 after placement: sync the landing directory, record the
-    /// id, then remove the resume and landing records.
+    /// id, then remove the resume and landing records. On a failure the
+    /// intent stays and the landing joins [`Self::stuck`].
     fn complete(
         &self,
         intent: &IntentEntry,
@@ -187,13 +188,13 @@ impl Lander {
                 landed_name: intent.landed_name.clone(),
                 landed_ms: now_ms(),
             };
-            self.records.put_landed(&entry)?;
+            self.records.put_landed(&entry, &intent.hash)?;
             (self.on_landed)(&entry, peer);
             Ok(())
         });
         if let Err(e) = durable {
-            // The landing record stays; recovery at the next start finishes it.
-            error!("landing {id}: placed but not recorded: {e}");
+            error!("landing {id}: placed but not recorded: {e}; retried every {RETRY_PLACED:?}");
+            self.add_stuck(intent);
             return Err(LandingFailure::LandingFailed);
         }
         self.registry.finish_landing(id);
@@ -205,6 +206,25 @@ impl Lander {
         Ok(())
     }
 
+    fn add_stuck(&self, intent: &IntentEntry) {
+        let mut stuck = self.stuck.lock().unwrap_or_else(PoisonError::into_inner);
+        if !stuck.iter().any(|i| i.id == intent.id) {
+            stuck.push(intent.clone());
+        }
+    }
+
+    /// Retries each landing in [`Self::stuck`]; one that leaves no intent
+    /// behind is dropped from the list.
+    fn retry_stuck(&self) {
+        let stuck = std::mem::take(&mut *self.stuck.lock().unwrap_or_else(PoisonError::into_inner));
+        for intent in stuck {
+            self.recover_one(&intent);
+            if self.records.has_intent(intent.id) {
+                self.add_stuck(&intent);
+            }
+        }
+    }
+
     /// Finishes landings a crash interrupted, from their landing records.
     /// Runs before the receiver accepts connections.
     pub fn recover(&self) {
@@ -212,7 +232,11 @@ impl Lander {
             let intent = match intent {
                 Ok(i) => i,
                 Err(c) => {
-                    error!("corrupt landing record {}; left in place", c.0.display());
+                    error!(
+                        "corrupt landing record {}; left in place, and its id is refused \
+                         IN_PROGRESS until it is removed",
+                        c.0.display()
+                    );
                     continue;
                 }
             };
@@ -220,6 +244,9 @@ impl Lander {
         }
     }
 
+    /// Completes, repeats or drops one interrupted landing. A missing staging
+    /// file means placement happened, whether or not the landed file is
+    /// still there.
     fn recover_one(&self, intent: &IntentEntry) {
         let id = intent.id;
         if matches!(self.records.landed(id), Ok(Some(_))) {
@@ -228,33 +255,47 @@ impl Lander {
             return;
         }
         let staging = self.records.staging_file(id);
-        let target = self.landing_dir.join(&intent.landed_name);
-        let staged = staging.metadata().ok();
-        let placed = target.metadata().ok();
-        let completed = match (&staged, &placed) {
-            (None, Some(_)) => true,
-            (Some(s), Some(t)) => platform()
-                .same_file(s, t)
-                .unwrap_or(s.len() == t.len() && t.len() == intent.size),
-            _ => false,
-        };
-        if completed {
-            info!(
-                "recovering landed {id} as {}",
-                escape(intent.landed_name.as_bytes())
-            );
-            let _ = self.complete(intent, None);
-        } else if staged.is_some_and(|s| s.len() == intent.size) {
-            info!("recovering the landing of {id}");
-            let outcome = self.land(id, intent.size, &intent.landed_name, None, None);
-            if outcome.is_err() {
-                self.registry.finish_landing(id);
+        let name = escape(intent.landed_name.as_bytes());
+        match StagedFile::at(&staging) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                info!("recovering landed {id} as {name}");
+                let _ = self.complete(intent, None);
             }
-        } else {
-            error!("landing {id}: staging and landed file both missing; record removed");
-            self.records.discard(id);
-            let _ = self.records.remove_intent(id);
+            Err(e) => {
+                error!("landing {id}: cannot read the staging file: {e}; record kept");
+                self.add_stuck(intent);
+            }
+            Ok(now) if now != intent.staged => {
+                error!("landing {id}: staging file differs from the one verified; discarded");
+                self.records.discard(id);
+                let _ = self.records.remove_intent(id);
+            }
+            Ok(_) if self.placed_under(intent) => {
+                info!("recovering landed {id} as {name}");
+                let _ = self.complete(intent, None);
+            }
+            Ok(_) => {
+                info!("recovering the landing of {id}");
+                let outcome = self.land(
+                    id,
+                    intent.size,
+                    &intent.base_name,
+                    intent.hash,
+                    intent.staged,
+                    None,
+                );
+                if outcome.is_err() {
+                    self.registry.finish_landing(id);
+                }
+            }
         }
+    }
+
+    /// True when the intent's landed name holds the verified staging file: a
+    /// hard link made before the staging name was removed.
+    fn placed_under(&self, intent: &IntentEntry) -> bool {
+        let target = self.landing_dir.join(&intent.landed_name);
+        crate::source::identify(&target).is_ok_and(|file| file == intent.staged.file)
     }
 }
 
@@ -276,34 +317,6 @@ fn unchanged(id: MessageId, path: &Path, expect: StagedFile) -> bool {
             false
         }
     }
-}
-
-/// Chooses the placement mode: [`Placement::Link`] when a probe file in
-/// `staging` can be hard-linked into `landing`, [`Placement::Rename`] when it
-/// can only be renamed there. Fails when the two directories are on different
-/// file systems, since placement would then copy the file.
-pub fn probe(staging: &Path, landing: &Path) -> io::Result<Placement> {
-    let key = crate::clock::random_key()?;
-    let token = crate::hex::encode(key.get(..8).unwrap_or_default());
-    let src = staging.join(format!(".probe-{token}"));
-    let dst = landing.join(format!(".qconvoy-probe-{token}"));
-    drop(durable::create_new(&src)?);
-    let mode = match durable::hard_link(&src, &dst) {
-        Ok(()) => Ok(Placement::Link),
-        Err(_) => durable::rename(&src, &dst).map(|()| Placement::Rename),
-    };
-    let _ = durable::remove(&src);
-    let _ = durable::remove(&dst);
-    mode.map_err(|e| {
-        io::Error::new(
-            e.kind(),
-            format!(
-                "staging {} and landing {} must be on one file system: {e}",
-                staging.display(),
-                landing.display()
-            ),
-        )
-    })
 }
 
 #[cfg(test)]

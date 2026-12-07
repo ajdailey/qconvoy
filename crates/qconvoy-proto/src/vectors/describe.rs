@@ -58,13 +58,19 @@ pub fn fields(frame: &Frame) -> Value {
                 Disposition::Retain => "retain",
             },
         }),
-        Frame::Ack { id, landed, name } => json!({
+        Frame::Ack {
+            id,
+            landed,
+            hash,
+            name,
+        } => json!({
             "type": "ACK",
             "id": id.to_string(),
             "landed": match landed {
                 Landed::ThisSession => "this_session",
                 Landed::Earlier => "earlier",
             },
+            "hash": hex(hash),
             "name": text(name),
         }),
         Frame::Nak {

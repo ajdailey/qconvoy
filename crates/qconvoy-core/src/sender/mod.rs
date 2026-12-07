@@ -9,23 +9,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
+use qconvoy_proto::id::MessageId;
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::sender::{Failure, Outcome};
 
 use crate::cancel::CancelToken;
 use crate::escape::escape;
-use crate::source::FileId;
+use crate::source::{self, FileId, Stamp};
 use crate::workers::Workers;
 use window::{RetryWindow, Seen, Verdict};
 
 mod collect;
 mod link;
 mod outbox;
+mod verify;
 mod window;
 
 pub use collect::{collect, default_outbox, named_item};
 pub use link::{Attempt, Link, LinkError, describe_code, describe_end, hash_file};
-pub use outbox::Outbox;
+pub use outbox::{Outbox, Pending};
 
 /// First wait before a reconnect; doubled on each failure up to [`MAX_BACKOFF`].
 pub const FIRST_BACKOFF: Duration = Duration::from_secs(1);
@@ -43,6 +45,10 @@ pub struct SenderSettings {
     pub retry_for: Duration,
     /// Directory keeping pending message ids across sender restarts.
     pub outbox_dir: Option<PathBuf>,
+    /// Remove each landed source through [`source::remove_sent`]. The outbox
+    /// keeps the landed id until the removal succeeds, and a later send of
+    /// the unchanged file retries the removal without sending it.
+    pub remove_landed: bool,
 }
 
 /// A file to send.
@@ -217,30 +223,56 @@ fn deliver(
     let Some(item) = shared.items.get(index) else {
         return ItemOutcome::Failed("no such item".into());
     };
-    let id = match shared.outbox.id_for(&item.path) {
-        Ok(id) => id,
-        Err(e) => return ItemOutcome::Failed(format!("outbox: {e}")),
-    };
     let mut window = RetryWindow::new(Instant::now());
     let mut wait = FIRST_BACKOFF;
     let mut unknown = false;
+    let mut pending: Option<Pending> = None;
     loop {
         let seen = Cell::new(Seen::default());
-        let reason = match attempt(shared, index, link, id, workers, token, &seen) {
-            Step::Final(outcome) => {
-                if !matches!(outcome, ItemOutcome::Canceled | ItemOutcome::Unknown(_)) {
-                    shared.outbox.finish(&item.path);
+        let step = match &pending {
+            Some(p) => attempt(shared, index, link, p.id, workers, token, &seen),
+            None => match pend(shared, item) {
+                Ok(Pending {
+                    id,
+                    landed: Some(name),
+                }) => {
+                    let outcome = ItemOutcome::Landed {
+                        name: name.clone(),
+                        earlier: true,
+                    };
+                    return settle_landed(shared, item, id, &name, outcome, None);
                 }
-                if let ItemOutcome::Landed { name, earlier } = &outcome {
-                    info!(
-                        "{}: landed {id} as {name}{}",
-                        crate::escape::path(&item.path),
-                        if *earlier { " (earlier)" } else { "" }
-                    );
+                Ok(p) => {
+                    pending = Some(p);
+                    continue;
                 }
-                return match outcome {
-                    ItemOutcome::Canceled if unknown => ItemOutcome::Unknown("canceled".into()),
-                    other => other,
+                Err(step) => step,
+            },
+        };
+        let reason = match step {
+            Step::Final(outcome, sent) => {
+                return match (outcome, pending) {
+                    (ItemOutcome::Landed { name, earlier }, Some(p)) => {
+                        info!(
+                            "{}: landed {} as {name}{}",
+                            crate::escape::path(&item.path),
+                            p.id,
+                            if earlier { " (earlier)" } else { "" }
+                        );
+                        let outcome = ItemOutcome::Landed {
+                            name: name.clone(),
+                            earlier,
+                        };
+                        settle_landed(shared, item, p.id, &name, outcome, sent)
+                    }
+                    (ItemOutcome::Canceled, _) if unknown => {
+                        ItemOutcome::Unknown("canceled".into())
+                    }
+                    (outcome @ (ItemOutcome::Canceled | ItemOutcome::Unknown(_)), _) => outcome,
+                    (outcome, _) => {
+                        shared.outbox.finish(&item.path);
+                        outcome
+                    }
                 };
             }
             Step::Retry {
@@ -290,21 +322,91 @@ fn deliver(
 }
 
 enum Step {
-    Final(ItemOutcome),
-    Retry { reason: String, after_digest: bool },
+    /// The final outcome, with the stamp of the file sent when it landed.
+    Final(ItemOutcome, Option<Stamp>),
+    Retry {
+        reason: String,
+        after_digest: bool,
+    },
+}
+
+/// The outbox entry of `item`, for the stamp of the file at its path; a file
+/// that cannot be read is a [`Step`].
+fn pend(shared: &Shared, item: &Item) -> Result<Pending, Step> {
+    let shown = crate::escape::path(&item.path);
+    let stamp = match source::stamp(&item.path, item.file) {
+        Ok(s) => s,
+        Err(e) if source::is_replaced(&e) || source::is_denied_or_missing(&e) => {
+            return Err(Step::Final(
+                ItemOutcome::Failed(format!("open {shown}: {e}")),
+                None,
+            ));
+        }
+        Err(e) => {
+            return Err(Step::Retry {
+                reason: format!("open {shown}: {e}"),
+                after_digest: false,
+            });
+        }
+    };
+    shared
+        .outbox
+        .id_for(&item.path, &stamp)
+        .map_err(|e| Step::Final(ItemOutcome::Failed(format!("outbox: {e}")), None))
+}
+
+/// Finishes `item`, landed as `name` under `id`, and returns `outcome`. With
+/// [`SenderSettings::remove_landed`] it marks the id landed in the outbox,
+/// removes the source through [`source::remove_sent`] and then forgets the
+/// id; a failed removal keeps the mark. `sent` is the stamp of the file sent;
+/// `None` for an id the outbox already marked landed, whose file at the path
+/// matched the recorded stamp.
+fn settle_landed(
+    shared: &Shared,
+    item: &Item,
+    id: MessageId,
+    name: &str,
+    outcome: ItemOutcome,
+    sent: Option<Stamp>,
+) -> ItemOutcome {
+    if !shared.settings.remove_landed {
+        shared.outbox.finish(&item.path);
+        return outcome;
+    }
+    let stamp = match sent.map_or_else(|| source::stamp(&item.path, item.file), Ok) {
+        Ok(s) => s,
+        Err(e) => {
+            warn!(
+                "{}: landed but not removed: {e}",
+                crate::escape::path(&item.path)
+            );
+            return outcome;
+        }
+    };
+    if let Err(e) = shared.outbox.mark_landed(&item.path, id, &stamp, name) {
+        warn!("{}: outbox: {e}", crate::escape::path(&item.path));
+    }
+    match source::remove_sent(&item.path, &stamp) {
+        Ok(()) => shared.outbox.finish(&item.path),
+        Err(e) => warn!(
+            "{}: landed but not removed: {e}",
+            crate::escape::path(&item.path)
+        ),
+    }
+    outcome
 }
 
 fn attempt(
     shared: &Shared,
     index: usize,
     link: &mut Option<Link>,
-    id: qconvoy_proto::id::MessageId,
+    id: MessageId,
     workers: &Workers,
     token: &CancelToken,
     seen: &Cell<Seen>,
 ) -> Step {
     let Some(item) = shared.items.get(index) else {
-        return Step::Final(ItemOutcome::Failed("no such item".into()));
+        return Step::Final(ItemOutcome::Failed("no such item".into()), None);
     };
     if link.as_ref().is_none_or(|l| !l.alive()) {
         *link = None;
@@ -321,13 +423,13 @@ fn attempt(
             }
             Err(LinkError { text, .. }) if token.is_canceled() => {
                 debug!("{text}");
-                return Step::Final(ItemOutcome::Canceled);
+                return Step::Final(ItemOutcome::Canceled, None);
             }
-            Err(LinkError { text, .. }) => return Step::Final(ItemOutcome::Failed(text)),
+            Err(LinkError { text, .. }) => return Step::Final(ItemOutcome::Failed(text), None),
         }
     }
     let Some(l) = link.as_mut() else {
-        return Step::Final(ItemOutcome::Failed("no connection".into()));
+        return Step::Final(ItemOutcome::Failed("no connection".into()), None);
     };
     let on_event = &shared.on_event;
     let progress = |sent: u64, first: u64| {
@@ -349,16 +451,21 @@ fn attempt(
         None => format!("{peer}: {what}"),
     };
     match result {
-        Attempt::Done(Outcome::Landed { name, earlier }) => Step::Final(ItemOutcome::Landed {
-            name: escape(&name),
-            earlier,
-        }),
-        Attempt::Done(Outcome::Failed(Failure::Refused(code))) => Step::Final(ItemOutcome::Failed(
-            why(format!("refused {}", describe_code(code))),
-        )),
-        Attempt::Done(Outcome::Failed(Failure::Protocol(r))) => {
-            Step::Final(ItemOutcome::Failed(why(format!("protocol error {r}"))))
-        }
+        Attempt::Done(Outcome::Landed { name, earlier, .. }) => Step::Final(
+            ItemOutcome::Landed {
+                name: escape(&name),
+                earlier,
+            },
+            l.sent(),
+        ),
+        Attempt::Done(Outcome::Failed(Failure::Refused(code))) => Step::Final(
+            ItemOutcome::Failed(why(format!("refused {}", describe_code(code)))),
+            None,
+        ),
+        Attempt::Done(Outcome::Failed(Failure::Protocol(r))) => Step::Final(
+            ItemOutcome::Failed(why(format!("protocol error {r}"))),
+            None,
+        ),
         Attempt::Done(Outcome::Retry(code)) => Step::Retry {
             reason: why(code.map_or("no reply".into(), describe_code)),
             after_digest: false,
@@ -370,16 +477,17 @@ fn attempt(
             )),
             after_digest: true,
         },
-        Attempt::Canceled => Step::Final(ItemOutcome::Canceled),
+        Attempt::Canceled => Step::Final(ItemOutcome::Canceled, None),
         Attempt::CanceledUnknown => {
             *link = None;
-            Step::Final(ItemOutcome::Unknown("canceled after DIGEST".into()))
+            Step::Final(ItemOutcome::Unknown("canceled after DIGEST".into()), None)
         }
         Attempt::SourceChanged(text) => Step::Retry {
             reason: text,
             after_digest: false,
         },
-        Attempt::Unusable(text) => Step::Final(ItemOutcome::Failed(text)),
+        Attempt::Conflict(text) => Step::Final(ItemOutcome::Failed(why(text)), None),
+        Attempt::Unusable(text) => Step::Final(ItemOutcome::Failed(text), None),
     }
 }
 

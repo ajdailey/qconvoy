@@ -1,7 +1,7 @@
 //! File-system and connect-error operations that differ by platform, behind
 //! [`Platform`].
 
-use std::fs::{File, Metadata};
+use std::fs::File;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -37,16 +37,29 @@ pub(crate) trait Platform: Sync {
     fn create_private(&self, path: &Path) -> io::Result<File>;
 
     /// Creates `dir` and its parents; on Unix a created directory is 0700.
-    fn create_log_dir(&self, dir: &Path) -> io::Result<()>;
+    /// On Windows a created directory inherits its parent's ACL.
+    fn create_private_dir(&self, dir: &Path) -> io::Result<()>;
+
+    /// Opens the staging file `path` for reading and writing, creating it
+    /// owner-only, without following a symbolic link or another reparse
+    /// point; such a path is `InvalidInput`.
+    fn open_staging(&self, path: &Path) -> io::Result<File>;
 
     /// Opens `path` for appending, creating it; on Unix a created file is
     /// 0600.
     fn open_log(&self, path: &Path) -> io::Result<File>;
 
-    /// Renames `from` to `to`, replacing `to`. On Windows a move refused
-    /// because another process holds either file (a scanner, an indexer) is
-    /// retried for up to 2 s; elsewhere it is tried once.
+    /// Renames `from` to `to`, replacing `to`. On Windows the move is
+    /// written through to disk, and a move refused because another process
+    /// holds either file (a scanner, an indexer) is retried for up to 2 s;
+    /// elsewhere it is tried once.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// Renames `from` to `to` in one step that fails with `AlreadyExists`
+    /// when `to` exists, through [`qconvoy_sys::file::rename_no_replace`];
+    /// `Unsupported` where the file system lacks the call. Retried on Windows
+    /// as [`Self::rename`] is.
+    fn rename_no_replace(&self, from: &Path, to: &Path) -> io::Result<()>;
 
     /// Removes the file `path`, retried as [`Self::rename`] is.
     fn remove_file(&self, path: &Path) -> io::Result<()>;
@@ -54,10 +67,6 @@ pub(crate) trait Platform: Sync {
     /// The per-user settings directory, from the environment; `None` when
     /// the variables it needs are unset.
     fn user_settings_dir(&self) -> Option<PathBuf>;
-
-    /// True when `a` and `b` are the same file; `None` when the platform
-    /// cannot tell from metadata.
-    fn same_file(&self, a: &Metadata, b: &Metadata) -> Option<bool>;
 
     /// True when an open of a source failed because the path is not found or
     /// access is denied; false for a sharing or lock violation and any other

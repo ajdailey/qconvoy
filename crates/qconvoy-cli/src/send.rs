@@ -119,11 +119,12 @@ fn scan(dir: &Path) -> io::Result<HashMap<PathBuf, Stamp>> {
 }
 
 /// Sends each file that appears in `dir` and is unchanged for one
-/// [`WATCH_INTERVAL`], then removes it once it lands. A file that fails, or
-/// cannot be removed, is skipped until it changes. Runs on a worker until
+/// [`WATCH_INTERVAL`], then removes it once it lands
+/// ([`SenderSettings::remove_landed`]). A file that fails, or is still there
+/// after it landed, is skipped until it changes. Runs on a worker until
 /// `token` is canceled.
 pub fn watch(
-    settings: SenderSettings,
+    mut settings: SenderSettings,
     psk: Psk,
     dir: &Path,
     workers: &Workers,
@@ -131,6 +132,7 @@ pub fn watch(
 ) -> Exit {
     let mut last: HashMap<PathBuf, Stamp> = HashMap::new();
     let mut skip: HashMap<PathBuf, Stamp> = HashMap::new();
+    settings.remove_landed = true;
     info!("watching {}", escape::path(dir));
     loop {
         let now = match scan(dir) {
@@ -180,8 +182,8 @@ pub fn watch(
     }
 }
 
-/// Removes a landed source when the path still names the file sent, and
-/// records a file to skip until it changes.
+/// Records a file to skip until it changes: one that failed, or one still at
+/// its path after it landed, which the sender did not remove.
 fn settle(
     chosen: &Item,
     stamp: Option<Stamp>,
@@ -190,13 +192,7 @@ fn settle(
 ) {
     let path = chosen.path.as_path();
     let keep = match outcome {
-        ItemOutcome::Landed { .. } => match source::remove(path, chosen.file) {
-            Ok(()) => false,
-            Err(e) => {
-                warn!("{}: landed but not removed: {e}", escape::path(path));
-                true
-            }
-        },
+        ItemOutcome::Landed { .. } => source::identify(path).is_ok_and(|f| f == chosen.file),
         ItemOutcome::Failed(_) => true,
         ItemOutcome::Unknown(_) | ItemOutcome::Canceled => false,
     };

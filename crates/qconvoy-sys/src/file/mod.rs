@@ -1,5 +1,6 @@
 //! Source-file opening without following a symbolic link, key and
-//! settings files opened only when regular, and Windows file identity.
+//! settings files opened only when regular, the no-replace rename that places
+//! a landed file, and Windows file identity and directory flush.
 
 use std::fs::File;
 use std::io;
@@ -15,7 +16,7 @@ mod windows;
 use windows as imp;
 
 #[cfg(windows)]
-pub use windows::identity;
+pub use windows::{identity, rename_replace, sync_dir};
 
 /// Opens `path` for reading without following it when it is a symbolic link
 /// or another reparse point: such a path is `InvalidInput`. Unix opens with
@@ -34,6 +35,28 @@ pub fn open_no_follow(path: &Path) -> io::Result<File> {
 /// pipe, a console or another device) and a directory.
 pub fn open_regular(path: &Path) -> io::Result<File> {
     imp::open_regular(path)
+}
+
+/// Opens `path` for reading and writing, creating it owner-only (0600 on
+/// Unix) when absent and keeping its content, without following it when it is
+/// a symbolic link or another reparse point: such a path is `InvalidInput`.
+pub fn open_or_create_no_follow(path: &Path) -> io::Result<File> {
+    imp::open_or_create_no_follow(path)
+}
+
+/// Renames `from` to `to` in one step that fails with `AlreadyExists` rather
+/// than replace an existing `to`. A file system or kernel without the call
+/// returns `Unsupported`.
+///
+/// | Platform | Call | `Unsupported` for |
+/// |---|---|---|
+/// | Linux | `renameat2(RENAME_NOREPLACE)` | `EINVAL`, `ENOSYS`, `EOPNOTSUPP` |
+/// | macOS | `renameatx_np(RENAME_EXCL)` | `EINVAL`, `ENOTSUP` |
+/// | Windows | `MoveFileExW(MOVEFILE_WRITE_THROUGH)`, no `MOVEFILE_REPLACE_EXISTING` | `ERROR_INVALID_FUNCTION`, `ERROR_NOT_SUPPORTED` |
+///
+/// On Windows the call returns after the move is flushed to disk.
+pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    imp::rename_no_replace(from, to)
 }
 
 fn not_regular() -> io::Error {

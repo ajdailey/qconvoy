@@ -13,7 +13,7 @@ use qconvoy_proto::deadline::DeadlineKind;
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::preamble::SUPPORTED;
 use qconvoy_proto::receiver::{
-    Action, LandedRecord, LandingFailure, OfferRecords, ReceiverOutput, ReceiverSession,
+    Action, Elsewhere, LandedRecord, LandingFailure, OfferRecords, ReceiverOutput, ReceiverSession,
     ReceiverState, StagedRecord, Transfer,
 };
 
@@ -250,10 +250,11 @@ impl Driver<'_> {
 
     fn look_up(&self, id: MessageId, size: u64) -> OfferRecords {
         let records = &self.ctx.records;
-        let landed = match records.landed(id) {
-            Ok(entry) => entry.map(|e| LandedRecord {
+        let landed = match records.landed_with_hash(id) {
+            Ok(entry) => entry.map(|(e, hash)| LandedRecord {
                 size: e.size,
                 landed_name: e.landed_name,
+                hash,
             }),
             Err(c) => {
                 // A size that cannot match answers ID_CONFLICT, so an id whose
@@ -262,6 +263,7 @@ impl Driver<'_> {
                 Some(LandedRecord {
                     size: size.wrapping_add(1),
                     landed_name: String::new(),
+                    hash: [0; 32],
                 })
             }
         };
@@ -273,11 +275,17 @@ impl Driver<'_> {
                 confirmed_chunks: r.confirmed,
             });
         let landed_full = landed.is_none() && self.landed_full();
+        // A landing record without a landed record: a placement not yet
+        // recorded, answered IN_PROGRESS until the landing thread records it.
+        let elsewhere = match self.ctx.registry.elsewhere(id, self.no) {
+            Elsewhere::None if landed.is_none() && records.has_intent(id) => Elsewhere::Landing,
+            other => other,
+        };
         OfferRecords {
             now_unix_ms: now_ms(),
             landed,
             staged,
-            elsewhere: self.ctx.registry.elsewhere(id, self.no),
+            elsewhere,
             free_bytes: free_bytes(records.staging_dir()),
             landed_full,
         }
@@ -399,6 +407,7 @@ impl Driver<'_> {
                     id,
                     size: active.size,
                     base_name: active.base_name,
+                    hash,
                     staged,
                     peer: self.peer,
                     reply,

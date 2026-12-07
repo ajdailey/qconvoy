@@ -154,8 +154,28 @@
         "offered": "6c707439"
       },
       {
-        "landed": "COM0",
+        "landed": "_COM0",
         "offered": "434f4d30"
+      },
+      {
+        "landed": "_lpt0.log",
+        "offered": "6c7074302e6c6f67"
+      },
+      {
+        "landed": "_COM¹.txt",
+        "offered": "434f4dc2b92e747874"
+      },
+      {
+        "landed": "_lpt³",
+        "offered": "6c7074c2b3"
+      },
+      {
+        "landed": "_CONIN$",
+        "offered": "434f4e494e24"
+      },
+      {
+        "landed": "_conout$.txt",
+        "offered": "636f6e6f7574242e747874"
       },
       {
         "landed": "_aux",
@@ -390,10 +410,11 @@
               "actions": [
                 {
                   "send": {
+                    "hash": "58b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d",
                     "id": "01a21f73-9c00-7100-8000-000000000001",
                     "landed": "this_session",
                     "name": "report.bin",
-                    "plaintext": "1501a21f739c007100800000000000000100000a7265706f72742e62696e",
+                    "plaintext": "1501a21f739c00710080000000000000010058b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d000a7265706f72742e62696e",
                     "type": "ACK"
                   }
                 }
@@ -514,10 +535,11 @@
               "actions": [
                 {
                   "send": {
+                    "hash": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
                     "id": "01a21f73-9c00-7200-8000-000000000002",
                     "landed": "this_session",
                     "name": "empty.txt",
-                    "plaintext": "1501a21f739c0072008000000000000002000009656d7074792e747874",
+                    "plaintext": "1501a21f739c007200800000000000000200af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f32620009656d7074792e747874",
                     "type": "ACK"
                   }
                 }
@@ -577,10 +599,11 @@
               "actions": [
                 {
                   "send": {
+                    "hash": "58b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d",
                     "id": "01a21f73-9c00-7100-8000-000000000001",
                     "landed": "earlier",
                     "name": "report.bin",
-                    "plaintext": "1501a21f739c007100800000000000000101000a7265706f72742e62696e",
+                    "plaintext": "1501a21f739c00710080000000000000010158b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d000a7265706f72742e62696e",
                     "type": "ACK"
                   }
                 }
@@ -928,10 +951,11 @@
               "actions": [
                 {
                   "send": {
+                    "hash": "58b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d",
                     "id": "01a21f73-9c00-7400-8000-000000000004",
                     "landed": "this_session",
                     "name": "report.bin",
-                    "plaintext": "1501a21f739c007400800000000000000400000a7265706f72742e62696e",
+                    "plaintext": "1501a21f739c00740080000000000000040058b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d000a7265706f72742e62696e",
                     "type": "ACK"
                   }
                 }
@@ -1291,10 +1315,11 @@
               "actions": [
                 {
                   "send": {
+                    "hash": "cecb060a3658ab799c077a944ca27e224168a260b1bcf390a0bcbfdbb6196989",
                     "id": "01a21f73-9c00-7500-8000-000000000005",
                     "landed": "this_session",
                     "name": "report.bin",
-                    "plaintext": "1501a21f739c007500800000000000000500000a7265706f72742e62696e",
+                    "plaintext": "1501a21f739c007500800000000000000500cecb060a3658ab799c077a944ca27e224168a260b1bcf390a0bcbfdbb6196989000a7265706f72742e62696e",
                     "type": "ACK"
                   }
                 }
@@ -1546,10 +1571,11 @@
               "actions": [
                 {
                   "send": {
+                    "hash": "09e4c0f1fd05b4f140cbfdb26faceee748c11a36b2b365a9dd574f43ddb19bf3",
                     "id": "01a21f73-9c00-7600-8000-000000000006",
                     "landed": "this_session",
                     "name": "report.bin",
-                    "plaintext": "1501a21f739c007600800000000000000600000a7265706f72742e62696e",
+                    "plaintext": "1501a21f739c00760080000000000000060009e4c0f1fd05b4f140cbfdb26faceee748c11a36b2b365a9dd574f43ddb19bf3000a7265706f72742e62696e",
                     "type": "ACK"
                   }
                 }
@@ -1791,10 +1817,11 @@
               "actions": [
                 {
                   "send": {
+                    "hash": "58b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d",
                     "id": "01a21f73-9c00-7700-8000-000000000007",
                     "landed": "this_session",
                     "name": "report.bin",
-                    "plaintext": "1501a21f739c007700800000000000000700000a7265706f72742e62696e",
+                    "plaintext": "1501a21f739c00770080000000000000070058b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d000a7265706f72742e62696e",
                     "type": "ACK"
                   }
                 }
@@ -2052,10 +2079,11 @@
               "actions": [
                 {
                   "send": {
+                    "hash": "58b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d",
                     "id": "01a21f73-9c00-7800-8000-000000000008",
                     "landed": "this_session",
                     "name": "report.bin",
-                    "plaintext": "1501a21f739c007800800000000000000800000a7265706f72742e62696e",
+                    "plaintext": "1501a21f739c00780080000000000000080058b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d000a7265706f72742e62696e",
                     "type": "ACK"
                   }
                 }
@@ -2218,14 +2246,15 @@
     {
       "direction": "receiver_to_sender",
       "fields": {
+        "hash": "58b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d",
         "id": "01a21f73-9c00-7100-8000-000000000001",
         "landed": "this_session",
         "name": "report.bin",
         "type": "ACK"
       },
       "nonce": 2,
-      "plaintext": "1501a21f739c007100800000000000000100000a7265706f72742e62696e",
-      "wire": "002e46cbae11d0a98d46bd6212c31050ad22acfb8fd2a10f77f10c0f940c7d449a4d5f3acdbfd28bd03889d23dee4aa7"
+      "plaintext": "1501a21f739c00710080000000000000010058b9ff29ae9622e675a979ad8f522678c849349ee8ffcf1f3b7a0d57e67fe71d000a7265706f72742e62696e",
+      "wire": "004e46cbae11d0a98d46bd6212c31050ad22acfbd7612c43a9085c9dcfc76d87e5fe30113edb37874c19e48d2f46529641a6c5e1182ec1929491c66194c9967a46b00936fabe6656d6d8266b303a3abf"
     },
     {
       "direction": "sender_to_receiver",

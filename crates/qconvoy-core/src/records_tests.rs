@@ -17,7 +17,7 @@ fn records_round_trip_and_a_flipped_byte_is_corrupt() {
         landed_name: "a b (1).txt".into(),
         landed_ms: 2_000,
     };
-    records.put_landed(&e).unwrap();
+    records.put_landed(&e, &[5; 32]).unwrap();
     assert_eq!(records.landed(e.id).unwrap(), Some(e.clone()));
     let path = dir.path().join("records/landed").join(e.id.to_string());
     let mut bytes = std::fs::read(&path).unwrap();
@@ -41,7 +41,7 @@ fn a_corrupt_resume_record_reads_as_absent_and_is_removed() {
     std::fs::write(records.staging_file(e.id), b"x").unwrap();
     assert_eq!(records.resume(e.id), Some(e.clone()));
     let path = dir.path().join("records/resume").join(e.id.to_string());
-    std::fs::write(&path, b"qconvoy-record-v1 resume\nid=").unwrap();
+    std::fs::write(&path, b"qconvoy-record-v2 resume\nid=").unwrap();
     assert_eq!(records.resume(e.id), None);
     assert!(!path.exists());
     assert!(!records.staging_file(e.id).exists());
@@ -64,8 +64,8 @@ fn prune_keeps_a_landed_record_until_both_times_are_old() {
         landed_name: "b".into(),
         landed_ms: day,
     };
-    records.put_landed(&fresh_id).unwrap();
-    records.put_landed(&old).unwrap();
+    records.put_landed(&fresh_id, &[5; 32]).unwrap();
+    records.put_landed(&old, &[5; 32]).unwrap();
     std::fs::write(dir.path().join("stray.part.tmp"), b"").unwrap();
     let removed = records.prune(12 * day, 7 * day, day, &|_| false, &|| false);
     assert_eq!(removed, 1);
@@ -93,8 +93,8 @@ fn the_landed_count_follows_writes_prunes_and_reopens() {
             landed_name: "a".into(),
             landed_ms: ms,
         };
-        records.put_landed(&e).unwrap();
-        records.put_landed(&e).unwrap();
+        records.put_landed(&e, &[5; 32]).unwrap();
+        records.put_landed(&e, &[5; 32]).unwrap();
     }
     assert_eq!(records.landed_count(), 2);
     assert_eq!(Records::open(dir.path()).unwrap().landed_count(), 2);
@@ -175,4 +175,19 @@ fn a_resume_record_filed_under_another_id_is_discarded() {
     assert_eq!(records.resume(other), None);
     assert!(!resume.join(other.to_string()).exists());
     assert_eq!(records.resume(e.id), Some(e));
+}
+
+// Staging and record directories another local user can read expose staged
+// content and landed names.
+#[cfg(unix)]
+#[test]
+fn created_staging_and_record_directories_are_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("rec-mode");
+    let staging = dir.path().join("in.staging");
+    let records = Records::open(&staging).unwrap();
+    for d in std::iter::once(staging.clone()).chain(records.dirs()) {
+        let mode = std::fs::metadata(&d).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{}: {mode:o}", d.display());
+    }
 }

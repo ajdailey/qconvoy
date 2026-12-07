@@ -70,6 +70,7 @@ impl SendEngine for CoreSend {
             sessions: 1,
             retry_for: RETRY_FOR,
             outbox_dir: Some(job.outbox.to_path_buf()),
+            remove_landed: false,
         };
         let on_event = Arc::new(move |e: SendEvent| match e {
             SendEvent::Connected { .. } => progress(Progress::Connected),
