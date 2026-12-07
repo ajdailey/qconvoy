@@ -26,7 +26,8 @@ scripts/screenshots.sh # README and user guide images into docs/images (Screensh
 
 `scripts/check.sh` needs `cargo-deny`, `cargo-about`, `taplo`, `shfmt`,
 `yamlfmt`, `semgrep` and `python3` on `PATH` and fails when one is missing.
-`scripts/tools.env` pins all but `python3`, and `cargo-fuzz`, the fuzz
+`scripts/tools.env` pins all but `python3`, and the gate fails when one prints
+another version; it also pins `cargo-fuzz`, the fuzz
 nightly, `cargo-llvm-cov`, `cargo-cyclonedx`, the cross toolchain and the packaging tools. On Linux
 x86_64, `scripts/install-tools.sh DIR` installs the tools into `DIR`, and Semgrep into
 a Python virtual environment in `DIR/../lib/qconvoy-semgrep`;
