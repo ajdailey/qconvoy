@@ -20,6 +20,7 @@ pub enum Reason {
     NoLanding,
     NoKey,
     NoKeyFile,
+    KeyNotLoaded,
     NothingToSend,
     NothingToCancel,
     NoSelection,
@@ -37,7 +38,7 @@ pub enum Reason {
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Reason; 25] = [
+    pub const ALL: [Reason; 26] = [
         Reason::Busy,
         Reason::Sending,
         Reason::Receiving,
@@ -50,6 +51,7 @@ impl Reason {
         Reason::NoLanding,
         Reason::NoKey,
         Reason::NoKeyFile,
+        Reason::KeyNotLoaded,
         Reason::NothingToSend,
         Reason::NothingToCancel,
         Reason::NoSelection,

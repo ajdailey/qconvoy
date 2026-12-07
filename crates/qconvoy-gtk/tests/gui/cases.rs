@@ -31,7 +31,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 32] = [
+    let cases: [(&str, fn()); 33] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -104,6 +104,10 @@ pub fn main() -> ExitCode {
         (
             "a_busy_worker_shows_busy_with_receive_disabled",
             receive_cases::a_busy_worker_shows_busy_with_receive_disabled,
+        ),
+        (
+            "a_key_file_dropped_on_the_key_field_is_read",
+            receive_cases::a_key_file_dropped_on_the_key_field_is_read,
         ),
         (
             "a_receive_menu_item_returns_the_focus",

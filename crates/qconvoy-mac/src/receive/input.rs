@@ -21,6 +21,7 @@ fn reset_staging(app: &App) {
 /// Connects every input of the window to the controller.
 pub fn connect(app: &Rc<App>) {
     let f = &app.frame;
+    crate::keydrop::connect(f, &app.w.key);
     let weak = Rc::downgrade(app);
     f.on_control(move |t| {
         let Some(app) = weak.upgrade() else { return };

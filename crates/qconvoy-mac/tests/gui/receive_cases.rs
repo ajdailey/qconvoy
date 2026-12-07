@@ -100,14 +100,13 @@ pub fn receive_fields_and_enablement_render_from_the_controller() {
     );
     w.bind.setStringValue(&NSString::from_str(""));
     assert!(sys::type_text(&f.app.frame.window, &w.bind, "127.0.0.1"));
-    // A key file read on a worker fills the fingerprint and enables Receive.
+    // A key file dropped on the key field is read on a worker; it fills the
+    // fingerprint and enables Receive.
     let key = key_file(f.dir.path());
-    f.app
-        .frame
-        .shell
-        .with("test-key", |c| c.set_key_file(Some(key.clone())));
+    assert!(w.key.drop_file(key.clone()));
     assert!(pump_until(Duration::from_secs(5), || w.receive.isEnabled()));
     assert!(!text(&f.app.frame.fingerprint).is_empty());
+    assert_eq!(text(&w.key), key.to_string_lossy());
     assert_eq!(tooltip(&w.receive), "Start receiving (Cmd+R)");
     // Receive at Startup: the check box and the menu item share the state.
     assert_ne!(w.at_startup.state(), NSControlStateValueOn);

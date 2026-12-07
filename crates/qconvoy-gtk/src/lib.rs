@@ -17,6 +17,7 @@ pub mod frame;
 pub mod help;
 pub mod icons;
 pub mod indicator;
+pub mod keydrop;
 pub mod keys;
 pub mod lifecycle;
 pub mod manage;

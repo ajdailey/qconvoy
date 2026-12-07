@@ -5,6 +5,7 @@
 //! what the controller sends back through [`view::GtkReceiveView`]. Landing
 //! times show in local time through GLib's clock ([`GlibTime`]).
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -118,6 +119,10 @@ impl FrameController for Controller {
 
     fn palette(&self, form: KeyForm) -> Vec<Entry> {
         ReceiveController::palette(self, form)
+    }
+
+    fn set_key_file(&mut self, path: Option<PathBuf>) {
+        ReceiveController::set_key_file(self, path);
     }
 
     fn run_entry(&mut self, target: Target) {

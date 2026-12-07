@@ -142,6 +142,7 @@ pub fn reason(r: Reason) -> &'static str {
         Reason::NoLanding => "Choose a landing folder",
         Reason::NoKey => "Add a key to send",
         Reason::NoKeyFile => "Choose a key file",
+        Reason::KeyNotLoaded => "The key file did not load; choose a valid key file",
         Reason::NothingToSend => "Add files to send; only Queued and Canceled rows are sent",
         Reason::NothingToCancel => "Nothing is running",
         Reason::NoSelection => "Select a row",

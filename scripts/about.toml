@@ -16,24 +16,46 @@ ignore-build-dependencies = true
 ignore-dev-dependencies = true
 private = { ignore = true }
 
-# Each package's LICENSE holds every license text that applies, with its
-# copyright lines, so each license in the expression reads that file. Where a
-# part offers a choice, Apache-2.0 is used.
+# Each package's LICENSE holds every license text that applies, so cargo-about
+# would repeat the whole file once per license. scripts/licenses holds it split
+# into one text per license, the copyright notices in the Apache-2.0 part;
+# third-party.py fails when the package's LICENSE no longer matches the split.
+# Where a part offers a choice, Apache-2.0 is used.
 [aws-lc-rs.clarify]
 license = "Apache-2.0 AND ISC"
 
 [[aws-lc-rs.clarify.files]]
-path = "LICENSE"
-license = "Apache-2.0 AND ISC"
-checksum = "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7"
+path = '@LICENSES@/aws-lc-rs-Apache-2.0'
+license = "Apache-2.0"
+checksum = "c1346bf438dab7e2ca49380e0078fe054ee49da3da1caf6248f7880588156091"
+
+[[aws-lc-rs.clarify.files]]
+path = '@LICENSES@/aws-lc-rs-ISC'
+license = "ISC"
+checksum = "545bfe039977ebc637009eb455e17a65d5be6c2a5bfa342fd5ea3032024a48e1"
 
 [aws-lc-sys.clarify]
 license = "Apache-2.0 AND BSD-3-Clause AND ISC AND MIT"
 
 [[aws-lc-sys.clarify.files]]
-path = "LICENSE"
-license = "Apache-2.0 AND BSD-3-Clause AND ISC AND MIT"
-checksum = "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e"
+path = '@LICENSES@/aws-lc-sys-Apache-2.0'
+license = "Apache-2.0"
+checksum = "3127e828b2a2deccb0be06642c567b08d50516a3d1ac152eee9f5fe9752b0ec4"
+
+[[aws-lc-sys.clarify.files]]
+path = '@LICENSES@/aws-lc-sys-BSD-3-Clause'
+license = "BSD-3-Clause"
+checksum = "b6a99464f6c45534a99b01a0aa4f2b91e44fff9ce57495221cefb0c4f8bdecaa"
+
+[[aws-lc-sys.clarify.files]]
+path = '@LICENSES@/aws-lc-sys-ISC'
+license = "ISC"
+checksum = "8b593b96e2c73863c7921ffd73bb6023ffb1d519bbaa51751f047c0aab7e3094"
+
+[[aws-lc-sys.clarify.files]]
+path = '@LICENSES@/aws-lc-sys-MIT'
+license = "MIT"
+checksum = "f99ecdc838e7a93ed8e731616d0062d0bf86515310863ceba413eeb9abe4dd5e"
 
 # The windows-rs crates name their MIT file license-mit, which cargo-about
 # does not read; without these it ships the MIT template with no copyright line.

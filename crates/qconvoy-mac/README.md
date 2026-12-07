@@ -21,6 +21,7 @@ no domain state. On Linux and Windows the crate holds only `svg`.
 | `wake` | `Waker`, `MacDispatcher`, `later` and `after`: the path to the main thread |
 | `menus` | The menu bar with the application menu, context menus, key equivalents, the table-scope keys |
 | `dialogs` | `Sheet`, the helper every dialog is built on; the `Ask` dialogs, Show Key, text windows |
+| `keydrop` | The key field's drop handler in both programs |
 | `about`, `help`, `palette`, `manage`, `settings` | About and the update dialog; Show Log and Keyboard Shortcuts; the command palette; Manage Profiles; Preferences |
 | `table` | Cell-based tables: the Send table, the Received log and the dialog lists; the keyboard-opened row menu |
 | `widgets` | Control builders, the zoomed fonts, accessible names, enabled-state rendering, frame placement |
@@ -162,9 +163,9 @@ program and nothing outside, and the drag carries a private pasteboard type.
 Every drop lands between rows (`setDropRow:dropOperation:` with Above), where
 AppKit draws the drop line and scrolls near the edges. A drop of the table's
 own rows moves them through the controller's `drag`; files and folders from
-Finder queue at the drop position through `add_paths`. The key field
-(`sys::DropField`) takes the first file dropped on it as the key file while it
-is enabled.
+Finder queue at the drop position through `add_paths`. In both programs the
+key field (`sys::DropField`) takes the first file dropped on it while it is
+enabled and `keydrop` passes it to the controller's `set_key_file`.
 
 ## Received log
 

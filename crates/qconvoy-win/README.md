@@ -26,6 +26,7 @@ module, and add only their own controls.
 | `menus` | The menu bar, context menus and accelerators from the keymap |
 | `icons` | UI icons inked for the theme; the program icons |
 | `indicator` | The connection indicator: the dot and the state word |
+| `keydrop` | The key field's drop target in both programs |
 | `theme` | Light, Dark and System: colors, control themes, the live switch |
 | `layout` | Row layout sized from the font |
 | `focus` | The focus handoff when a render disables the focused control |
@@ -179,7 +180,10 @@ minimum size never exceeds its monitor's work area.
 button row, two gaps below the content and right-aligned, affirmative button
 first (OK Cancel, Yes No); a label in a one-line row is centered on it and a
 drop-down list takes its height. The update dialog's Release channel is as
-wide as its widest item at the dialog's DPI and zoom (`Metrics::combo`). Prompts and questions are wrapped statics
+wide as its widest item at the dialog's DPI and zoom (`Metrics::combo`). The
+frame holds the open update dialog's handle until the dialog's `WM_DESTROY`
+clears it, so `Request::CloseUpdate` posts `WM_CLOSE` only to that dialog and
+never to a reused handle. Prompts and questions are wrapped statics
 measured with `DrawText` (`DT_CALCRECT | DT_WORDBREAK`), so a long question
 never clips. A text button's icon carries half its side of transparent space
 on its right (`Icons::with_button`), which the button draws between the
@@ -212,11 +216,13 @@ the controller's `drag`, a release outside it, Escape (the `IDCANCEL` that
 `IsDialogMessageW` sends) or a lost capture ends the drag with no move. A
 drag from another program reaches the table's OLE drop target, which accepts
 a copy of a `CF_HDROP` list while Add Files is enabled and passes at most
-100,000 paths to `add_paths` at the drop line; the key field's target reads
-the first file dropped as the key file. During either drag the drop line is
+100,000 paths to `add_paths` at the drop line. During either drag the drop line is
 drawn in the list's post-paint stage at the gap nearest the pointer, and
 within 24 logical px of the top or bottom edge a 30 ms timer scrolls the rows.
-The drop targets are revoked at the main window's `WM_DESTROY`.
+In both programs the key field's target (`keydrop::KeyDrop`) passes the first
+file dropped while the field is enabled to the controller's `set_key_file`,
+which reads it on a worker. The drop targets are revoked at the main window's
+`WM_DESTROY`.
 
 ## Theme
 
@@ -243,8 +249,10 @@ undocumented interfaces the menu bar and scroll bars use, are in
 The process is per-monitor DPI aware (v2). Fonts are the system message font
 at the window's DPI, scaled by the zoom; the layout is in multiples of the
 font's height, so zoom and DPI scale every row. `WM_DPICHANGED` moves the
-window to the suggested rectangle and rebuilds fonts and icons; a dialog moved
-to another monitor keeps its font. Each main window and dialog is shrunk to
+window to the suggested rectangle and rebuilds fonts and icons, the window
+icons included, and reapplies the theme; a zoom rebuilds the fonts only and
+repaints, since the window icons and the control themes depend on the DPI. A
+dialog moved to another monitor keeps its font. Each main window and dialog is shrunk to
 its monitor's work area and moved inside it when it opens, and the main
 window again after `WM_DPICHANGED`: a 900 by 640 logical client area at
 150 % is taller than a 1080 px screen's work area.
@@ -346,6 +354,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 |---|---|
 | `about_opens_inside_the_task_bound` | Runs first, twice: renders the program icon, opens a dialog with a link, memo and button, and opens About, printing the time of each |
 | `licenses_open_inside_the_task_bound` | Opens Licenses, with the full `THIRD-PARTY.txt`, twice; prints the open time and the longest loop turn after it, each under 100 ms in a release build |
+| `a_destroyed_update_dialog_clears_its_handle` | Two update dialogs open in turn; destroying the older keeps the newer one's handle, and destroying the newer clears it, so `Request::CloseUpdate` never posts to a reused handle |
 | `no_button_mnemonic_matches_a_menu_bar_mnemonic` | In both programs no button or check box has the mnemonic of File, Edit, View or Help, which Alt and the letter would otherwise press, or of another button; `every_window_and_dialog_keeps_the_layout_rules` checks the same among each dialog's buttons |
 | `menus_and_accelerators_cover_the_keymap` | Every keymap command has its menu item, text and id; every window-scope key is one accelerator, clipboard and table keys are not; table keys resolve to their commands; mnemonics are unique per menu |
 | `icons_render_on_menus_and_buttons` | Every menu item has a bitmap; a UI icon and the program icon render with ink |
@@ -368,6 +377,7 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `system_follows_an_app_mode_change` | Under System, a simulated app mode and `WM_SETTINGCHANGE` turn both programs and an open palette each way; Light holds under a dark app mode |
 | `enablement_and_tooltips_render_from_the_controller` | Receive's state and disabled-reason tooltip follow the fields and the key read; the enabled tooltip has Windows keys; the Receive at Startup check box follows the controller |
 | `a_busy_worker_shows_the_busy_cursor` | A held update check shows the busy cursor and the Busy reason, and its end clears both |
+| `a_key_file_dropped_on_the_key_field_is_read` | A key file dropped through Receive's key field target is read and its fingerprint shown; while a held update check disables the field the target refuses a drop |
 | `the_received_log_keeps_its_cap_and_its_menu` | 10,001 posted landings keep 10,000 rows with local time and sender; one row enables Copy Path; Select All and Remove from Log empty the log |
 | `every_frame_command_opens_its_window` | The palette, Keyboard Shortcuts, Show Log, Command-Line Options, About and Manage Profiles open modal and re-enable the window on close; User Guide reports the missing guide |
 | `a_dialog_answer_reaches_the_controller` | Save Profile As opens its modal name dialog; OK adds the profile to the switcher and re-enables the window |

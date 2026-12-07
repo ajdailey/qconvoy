@@ -3,10 +3,13 @@
 //! [`run`] starts the program through [`frame::run`]. The window forwards
 //! every input to the controller through the frame's `Shell` and renders
 //! what the controller sends back through [`view::WinReceiveView`]. Landing
-//! times show in local time through Windows' time zone ([`WinTime`]).
+//! times show in local time through Windows' time zone ([`WinTime`]). A key
+//! file dropped on the key field is read as the key file
+//! ([`crate::keydrop::KeyDrop`]).
 
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -27,11 +30,12 @@ use qconvoy_app::{CloseReport, Startup};
 
 use crate::form::Late;
 use crate::frame::{self, Frame, FrameController, MainWindow};
+use crate::keydrop::KeyDrop;
 use crate::menus;
 use crate::shell::Stop;
-use crate::sys::controls;
 use crate::sys::window::{self, Accel};
 use crate::sys::{Event, Handler, Hwnd, Notify, process};
+use crate::sys::{controls, droptarget};
 
 mod layout;
 pub(crate) mod view;
@@ -120,6 +124,10 @@ impl FrameController for Controller {
 
     fn switch_profile(&mut self, index: usize) {
         ReceiveController::switch_profile(self, index);
+    }
+
+    fn set_key_file(&mut self, path: Option<PathBuf>) {
+        ReceiveController::set_key_file(self, path);
     }
 
     fn palette(&self, form: KeyForm) -> Vec<Entry> {
@@ -366,6 +374,10 @@ impl Handler for App {
                 self.table_menu(at);
                 Some(0)
             }
+            Event::Destroy => {
+                droptarget::revoke(self.w.key);
+                self.frame.event(hwnd, Event::Destroy)
+            }
             other => self.frame.event(hwnd, other),
         }
     }
@@ -444,6 +456,10 @@ pub fn build_with(startup: Startup<ReceiveFields>, options: Options) -> Rc<App> 
     }
     hwnd.fit_to_work_area();
     crate::theme::apply(hwnd, app.frame.dark());
+    let key = KeyDrop::new(&app.frame, app.w.key);
+    if let Err(e) = droptarget::register(app.w.key, key) {
+        log::warn!("drop target not registered: {e}");
+    }
     let dispatcher = app.frame.dispatcher();
     let view = WinReceiveView::new(Rc::downgrade(&app));
     let controller =

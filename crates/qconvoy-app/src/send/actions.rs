@@ -127,6 +127,7 @@ impl<V: SendView> SendController<V> {
                 self.base.shared_command(&mut self.view, other);
             }
         }
+        crate::parts::mark("command");
         self.refresh();
         crate::parts::mark("refresh");
     }

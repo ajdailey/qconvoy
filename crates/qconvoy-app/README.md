@@ -185,7 +185,9 @@ frontend's `LocalTime`, since local time needs the toolkit's clock. Show in Fold
 view carries out; the controller never opens a received file.
 
 Generate Key and Export Key write owner-only files and never replace an
-existing file, even after a chooser confirmed the replacement.
+existing file, even after a chooser confirmed the replacement. Export Key is
+enabled only while a valid key is loaded (`Reason::KeyNotLoaded` after a
+failed read).
 
 ## Connection indicator
 

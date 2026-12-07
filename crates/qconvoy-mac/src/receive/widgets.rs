@@ -22,7 +22,7 @@ use qconvoy_app::receive::{MAX_LOG, ReceiveControl};
 use super::Controller;
 use crate::frame::Frame;
 use crate::icons::Icon;
-use crate::sys::{self, Table};
+use crate::sys::{self, DropField, Table};
 use crate::widgets::{self, Weight, place, unit};
 use crate::{menus, table};
 
@@ -79,7 +79,7 @@ pub struct Widgets {
     pub staging: Retained<NSTextField>,
     pub staging_reset: Retained<NSButton>,
     pub browse_staging: Retained<NSButton>,
-    pub key: Retained<NSTextField>,
+    pub key: Retained<DropField>,
     pub browse_key: Retained<NSButton>,
     pub generate_key: Retained<NSButton>,
     pub export_key: Retained<NSButton>,
@@ -156,7 +156,8 @@ impl Widgets {
             Some(Icon::Open),
             tag::BROWSE_STAGING,
         );
-        let key = widgets::read_only();
+        let key = DropField::new();
+        widgets::read_only_field(&key);
         let browse_key = plain_button(frame, catalog::BROWSE, Some(Icon::Open), tag::BROWSE_KEY);
         let generate_key = command_button(frame, CommandId::GenerateKey, Some(Icon::Add));
         let export_key = command_button(frame, CommandId::ExportKey, Some(Icon::Save));

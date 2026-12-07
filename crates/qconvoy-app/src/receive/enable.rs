@@ -74,9 +74,11 @@ impl<V: ReceiveView> ReceiveController<V> {
             | ReceiveControl::KeyField
             | ReceiveControl::BrowseKey
             | ReceiveControl::GenerateKey => first(&[not_busy, stopped]),
-            ReceiveControl::ExportKey => {
-                first(&[not_busy, (f.key_file.is_some(), Reason::NoKeyFile)])
-            }
+            ReceiveControl::ExportKey => first(&[
+                not_busy,
+                (f.key_file.is_some(), Reason::NoKeyFile),
+                (self.base.key.is_some(), Reason::KeyNotLoaded),
+            ]),
             ReceiveControl::ReceiveAtStartup => Ok(()),
             ReceiveControl::ProfileSwitcher => first(&[not_busy]),
             ReceiveControl::Receive => first(&[

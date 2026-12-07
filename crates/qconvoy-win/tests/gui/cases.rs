@@ -14,15 +14,15 @@ use qconvoy_app::receive::{MAX_LOG, ReceiveControl};
 use qconvoy_win::frame::{CommandHandler, handler};
 use qconvoy_win::menus::{self, Commands};
 use qconvoy_win::shell::Stop;
-use qconvoy_win::sys::controls;
 use qconvoy_win::sys::menu::{ItemState, Menu};
 use qconvoy_win::sys::{Hwnd, process, theme};
+use qconvoy_win::sys::{controls, droptarget};
 
 use super::harness::*;
 
 type Case = (&'static str, fn());
 
-const CASES: [Case; 13] = [
+const CASES: [Case; 15] = [
     (
         "menus_and_accelerators_cover_the_keymap",
         menus_and_accelerators_cover_the_keymap,
@@ -54,6 +54,14 @@ const CASES: [Case; 13] = [
     (
         "a_dialog_answer_reaches_the_controller",
         a_dialog_answer_reaches_the_controller,
+    ),
+    (
+        "a_key_file_dropped_on_the_key_field_is_read",
+        a_key_file_dropped_on_the_key_field_is_read,
+    ),
+    (
+        "a_zoom_keeps_the_window_icons_and_the_task_bound",
+        a_zoom_keeps_the_window_icons_and_the_task_bound,
     ),
     (
         "the_receiver_runs_and_the_ordered_quit_leaves_no_thread",
@@ -483,6 +491,68 @@ fn the_receiver_runs_and_the_ordered_quit_leaves_no_thread() {
     );
 }
 
+/// The Receive key field takes a dropped key file through the controller,
+/// as Send's does, and refuses one while the field is disabled.
+fn a_key_file_dropped_on_the_key_field_is_read() {
+    let f = fixture("receive-key-drop");
+    let w = &f.app.w;
+    assert!(droptarget::registered(w.key));
+    let key = key_file(f.dir.path());
+    let (kx, ky) = w.key.to_screen(4, 4);
+    assert!(droptarget::simulate(
+        w.key,
+        std::slice::from_ref(&key),
+        kx,
+        ky
+    ));
+    assert!(pump_until(Duration::from_secs(5), || !f
+        .app
+        .frame
+        .fingerprint
+        .text()
+        .is_empty()));
+    assert_eq!(w.key.text(), key.to_string_lossy());
+    // A held update check keeps a worker busy, which disables the field.
+    f.app.run_command(CommandId::CheckForUpdates);
+    assert!(pump_until(Duration::from_secs(5), || !w.key.enabled()));
+    let other = f.dir.path().join("other.key");
+    std::fs::copy(&key, &other).unwrap();
+    assert!(
+        !droptarget::simulate(w.key, std::slice::from_ref(&other), kx, ky),
+        "a disabled key field refuses the drop"
+    );
+    assert_eq!(w.key.text(), key.to_string_lossy());
+    f.fetch.release();
+}
+
+/// A zoom at the same DPI rebuilds the fonts only: the window keeps its
+/// icon handles. Prints each zoom task's parts; the 100 ms bound is
+/// asserted in a release build.
+fn a_zoom_keeps_the_window_icons_and_the_task_bound() {
+    let f = fixture("zoom-parts");
+    let window = f.app.frame.window;
+    let icons = qconvoy_win::sys::gdi::window_icons(window);
+    assert_ne!(icons, (0, 0), "the window has its icons");
+    let before = stalls().len();
+    for id in [CommandId::ZoomIn, CommandId::ZoomIn, CommandId::ZoomReset] {
+        let t = Instant::now();
+        f.app.run_command(id);
+        println!("  {id:?}: {} ms", t.elapsed().as_millis());
+        pump(Duration::from_millis(20));
+        assert_eq!(qconvoy_win::sys::gdi::window_icons(window), icons);
+    }
+    for line in qconvoy_app::parts::recent()
+        .iter()
+        .filter(|l| l.contains("Zoom"))
+    {
+        println!("  {line}");
+    }
+    let s: Vec<String> = stalls().into_iter().skip(before).collect();
+    if !cfg!(debug_assertions) {
+        assert!(s.is_empty(), "{s:#?}");
+    }
+}
+
 fn quit_from_the_menu_is_ordered_and_idempotent() {
     let f = fixture("quit");
     let joins = || {
@@ -492,6 +562,7 @@ fn quit_from_the_menu_is_ordered_and_idempotent() {
             .count()
     };
     let before = joins();
+    assert!(droptarget::registered(f.app.w.key));
     f.app.run_command(CommandId::Quit);
     assert!(pump_until(Duration::from_secs(5), || !f
         .app
@@ -499,6 +570,10 @@ fn quit_from_the_menu_is_ordered_and_idempotent() {
         .window
         .exists()));
     assert!(f.app.frame.quitting());
+    assert!(
+        !droptarget::registered(f.app.w.key),
+        "the key field's drop target is revoked"
+    );
     assert_eq!(joins(), before, "the worker join ran inside a timed task");
     f.app.quit();
     assert_eq!(f.app.frame.shell.stop(), Stop::Clean);

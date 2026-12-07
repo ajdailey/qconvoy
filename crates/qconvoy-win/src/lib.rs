@@ -19,6 +19,7 @@ pub mod frame;
 pub mod help;
 pub mod icons;
 pub mod indicator;
+pub mod keydrop;
 pub mod layout;
 pub mod manage;
 pub mod menus;

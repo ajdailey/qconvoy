@@ -52,6 +52,8 @@ pub trait FrameController: 'static {
     fn manage_profile(&mut self, index: usize, command: CommandId);
     /// The enabled state of a Manage Profiles button.
     fn manage_state(&self, command: CommandId, index: Option<usize>) -> Enabled;
+    /// The key file changed; it is read on a worker.
+    fn set_key_file(&mut self, path: Option<PathBuf>);
     /// The command palette's entries.
     fn palette(&self, form: KeyForm) -> Vec<Entry>;
     /// Runs a palette entry.

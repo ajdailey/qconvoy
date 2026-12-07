@@ -119,6 +119,7 @@ pub fn connect(app: &Rc<App>) {
         &w.context,
         Rc::clone(&f.run),
     );
+    crate::keydrop::connect(&app.frame, &w.key);
     for field in [
         &w.bind,
         &w.port,

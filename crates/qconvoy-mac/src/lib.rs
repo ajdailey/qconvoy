@@ -21,6 +21,8 @@ pub mod icons;
 #[cfg(target_os = "macos")]
 pub mod indicator;
 #[cfg(target_os = "macos")]
+pub mod keydrop;
+#[cfg(target_os = "macos")]
 pub mod lifecycle;
 #[cfg(target_os = "macos")]
 pub mod manage;

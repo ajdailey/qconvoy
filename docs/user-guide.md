@@ -73,11 +73,12 @@ The oldest release of each distribution whose packaged GTK 4 meets the floor:
 
 The sender and the receiver use the same key file. Make one with File >
 Generate Key (`Ctrl+G`) in QConvoy Receive or `qconvoy keygen <file>`, then
-copy it to the other host:
+copy it to the other host. In either program, choose the key file with Browse
+or drop it on the Key file field.
 
 | Item | Action |
 |---|---|
-| Export Key (QConvoy Receive, `Ctrl+Shift+G`) | Writes a copy of the key file |
+| Export Key (QConvoy Receive, `Ctrl+Shift+G`) | Writes a copy of the key file; enabled while a valid key is loaded |
 | Show Key (QConvoy Send, `Ctrl+K`) | Shows the key text, with Copy Key |
 | Enter Key (QConvoy Send, `Ctrl+Shift+K`) | Saves pasted key text as a key file |
 
@@ -302,7 +303,8 @@ The Check for Updates dialog holds two settings. Check for updates at
 startup, off by default, checks at each start and opens the dialog only for a
 newer release. Release channel Stable offers final releases, and Testing
 release candidates too; changing it closes the dialog and checks the new
-channel. In a copy installed by apt, yum or WinGet, the
+channel. Check for Updates stays disabled while a check runs; a check ends
+within 8 seconds. In a copy installed by apt, yum or WinGet, the
 dialog names the package manager to update with and offers no release page.
 Check for Updates and the check at startup are the
 only connections QConvoy Send and QConvoy Receive make other than the one to

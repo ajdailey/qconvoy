@@ -202,6 +202,49 @@ pub fn a_busy_worker_shows_busy_with_receive_disabled() {
     }
 }
 
+/// The Receive key field takes a dropped key file through the controller,
+/// as Send's does, and refuses one while the field is insensitive.
+pub fn a_key_file_dropped_on_the_key_field_is_read() {
+    let held = held_fetch();
+    let fetch = held.clone();
+    let f = fixture_with("recv-key-drop", |s| s.fetch = fetch);
+    let (frame, w) = (&f.app.frame, &f.app.w);
+    let controllers = w.key.observe_controllers();
+    assert!(
+        (0..controllers.n_items()).any(|i| controllers
+            .item(i)
+            .and_downcast::<gtk4::DropTarget>()
+            .is_some()),
+        "the key field has a drop target"
+    );
+    let key = key_file(f.dir.path());
+    let list = gtk4::gdk::FileList::from_array(&[gio::File::for_path(&key)]);
+    assert!(qconvoy_gtk::keydrop::dropped(frame, &w.key, &list));
+    assert!(pump_until(Duration::from_secs(5), || !frame
+        .fingerprint
+        .text()
+        .is_empty()));
+    assert_eq!(w.key.text().as_str(), key.to_string_lossy());
+    // A held update check keeps a worker busy, which makes the field
+    // insensitive.
+    WidgetExt::activate_action(&frame.window, "win.check-for-updates", None).unwrap();
+    assert!(pump_until(Duration::from_secs(5), || !w.key.is_sensitive()));
+    let other = f.dir.path().join("other.key");
+    std::fs::copy(&key, &other).unwrap();
+    let list = gtk4::gdk::FileList::from_array(&[gio::File::for_path(&other)]);
+    assert!(!qconvoy_gtk::keydrop::dropped(frame, &w.key, &list));
+    assert_eq!(w.key.text().as_str(), key.to_string_lossy());
+    held.release();
+    assert!(pump_until(Duration::from_secs(5), || w.key.is_sensitive()));
+    for t in gtk4::Window::list_toplevels() {
+        if let Ok(t) = t.downcast::<gtk4::Window>()
+            && t != *frame.window.upcast_ref::<gtk4::Window>()
+        {
+            t.destroy();
+        }
+    }
+}
+
 pub fn a_receive_menu_item_returns_the_focus() {
     let f = fixture("recv-bar-focus");
     assert!(menu_item_returns_the_focus(

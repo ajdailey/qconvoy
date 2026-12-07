@@ -4,6 +4,7 @@ package and target (<package>.<target>), for the targets in TARGETS. The Rust
 standard library and musl are added by hand: they are in no Cargo.lock. The
 musl text is read from LICENSES."""
 
+import hashlib
 import json
 import re
 import sys
@@ -23,6 +24,12 @@ MUSL_SOURCE = "https://git.musl-libc.org/cgit/musl/tree/?h=v1.2.5"
 # The placeholder form of the SPDX license templates, as in
 # "Copyright (c) <year> <copyright holders>".
 PLACEHOLDER = re.compile(r"<[a-z][a-z ]*>")
+# Packages whose LICENSE scripts/licenses holds split into one text per
+# license (scripts/about.toml), with the SHA-256 of the LICENSE split.
+SPLIT = {
+    "aws-lc-rs": "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7",
+    "aws-lc-sys": "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e",
+}
 
 
 def fail(message):
@@ -118,6 +125,19 @@ def main():
     for c in about["crates"]:
         p = c["package"]
         declared[(p["name"], p["version"])] = c["license"]
+    for c in about["crates"]:
+        p = c["package"]
+        if p["name"] not in SPLIT or (p["name"], p["version"]) not in where:
+            continue
+        digest = hashlib.sha256(
+            (Path(p["manifest_path"]).parent / "LICENSE").read_bytes()
+        ).hexdigest()
+        if digest != SPLIT[p["name"]]:
+            fail(
+                f"the LICENSE of {p['name']} {p['version']} (sha256 {digest}) is not the one "
+                "split in scripts/licenses; split it again and update SOURCES, "
+                "scripts/about.toml and SPLIT in scripts/third-party.py"
+            )
     missing = sorted(set(where) - set(declared))
     if missing:
         fail(f"cargo-about has no license for {', '.join(f'{n} {v}' for n, v in missing)}")

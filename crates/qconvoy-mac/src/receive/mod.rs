@@ -5,6 +5,7 @@
 //! what the controller sends back through [`view::MacReceiveView`].
 //! Landing times show in local time ([`MacTime`]).
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -137,6 +138,10 @@ impl FrameController for Controller {
 
     fn switch_profile(&mut self, index: usize) {
         ReceiveController::switch_profile(self, index);
+    }
+
+    fn set_key_file(&mut self, path: Option<PathBuf>) {
+        ReceiveController::set_key_file(self, path);
     }
 
     fn resized(&mut self, size: WindowSize) {

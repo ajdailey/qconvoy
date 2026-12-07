@@ -183,6 +183,8 @@ struct Update {
     channel: Hwnd,
     release: Hwnd,
     options: Box<dyn Fn(bool, Channel)>,
+    /// Clears the frame's `update_dialog` while it still names this dialog.
+    forget: Box<dyn Fn(Hwnd)>,
     respond: RefCell<Option<Respond>>,
 }
 
@@ -211,6 +213,7 @@ pub fn update<C: FrameController>(frame: &Rc<Frame<C>>, ask: &UpdateAsk, respond
     };
     let close = d.add(Kind::DefaultButton, form::OK, catalog::CLOSE);
     let weak = Rc::downgrade(frame);
+    let gone = Rc::downgrade(frame);
     let u = Rc::new(Update {
         d,
         startup,
@@ -221,6 +224,13 @@ pub fn update<C: FrameController>(frame: &Rc<Frame<C>>, ask: &UpdateAsk, respond
                 f.shell.with("update-options", |c| {
                     c.set_update_options(at_startup, channel)
                 });
+            }
+        }),
+        forget: Box::new(move |dialog| {
+            if let Some(f) = gone.upgrade()
+                && f.update_dialog.get() == dialog
+            {
+                f.update_dialog.set(Hwnd::NONE);
             }
         }),
         respond: RefCell::new(Some(respond)),
@@ -303,6 +313,7 @@ impl Handler for Update {
                 Some(0)
             }
             Event::Destroy => {
+                (self.forget)(self.d.hwnd);
                 if let Some(r) = self.respond.borrow_mut().take() {
                     r(Answer::Canceled);
                 }

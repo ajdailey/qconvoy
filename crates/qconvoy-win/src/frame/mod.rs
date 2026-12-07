@@ -26,6 +26,7 @@ use qconvoy_app::keymap::{CommandId, KeyForm, Program};
 use qconvoy_app::labels::{self, Control};
 use qconvoy_app::logs;
 use qconvoy_app::palette::{Entry, Target};
+use qconvoy_app::parts;
 use qconvoy_app::prefs::{Channel, Theme, WindowSize};
 use qconvoy_app::view::{Answer, AskId};
 use qconvoy_app::watchdog::{Breadcrumb, Probe};
@@ -74,6 +75,8 @@ pub trait FrameController: 'static {
     fn manage_state(&self, command: CommandId, index: Option<usize>) -> Enabled;
     /// Switches profile; asks first when the program needs to.
     fn switch_profile(&mut self, index: usize);
+    /// The key file changed; it is read on a worker.
+    fn set_key_file(&mut self, path: Option<PathBuf>);
     /// The command palette's entries.
     fn palette(&self, form: KeyForm) -> Vec<Entry>;
     /// Runs a palette entry.
@@ -131,26 +134,43 @@ pub struct Ui {
     pub m: Metrics,
     /// Zoom in percent.
     pub zoom: u16,
-    _window_icons: (Option<HIcon>, Option<HIcon>),
+    /// The DPI the fonts and window icons are made for.
+    dpi: u32,
+    window_icons: (Option<HIcon>, Option<HIcon>),
 }
 
 impl Ui {
-    fn new(program: Program, window: Hwnd, zoom: u16) -> Ui {
+    /// Fonts and metrics for the window's DPI and `zoom`. The window icons
+    /// are `kept`, or rendered and set when `kept` is `None`: they depend
+    /// on the DPI only.
+    fn new(
+        program: Program,
+        window: Hwnd,
+        zoom: u16,
+        kept: Option<(Option<HIcon>, Option<HIcon>)>,
+    ) -> Ui {
         let dpi = window.dpi();
         let font = Font::message(dpi, zoom, false);
         let bold = Font::message(dpi, zoom, true);
+        parts::mark("fonts");
         let m = Metrics::of(window, &font);
-        let small = icons::app_icon(program, false, gdi::small_icon(dpi));
-        let large = icons::app_icon(program, false, gdi::large_icon(dpi));
-        if let (Some(s), Some(l)) = (&small, &large) {
-            gdi::set_window_icons(window, s, l);
-        }
+        parts::mark("metrics");
+        let window_icons = kept.unwrap_or_else(|| {
+            let small = icons::app_icon(program, false, gdi::small_icon(dpi));
+            let large = icons::app_icon(program, false, gdi::large_icon(dpi));
+            if let (Some(s), Some(l)) = (&small, &large) {
+                gdi::set_window_icons(window, s, l);
+            }
+            parts::mark("window-icons");
+            (small, large)
+        });
         Ui {
             font,
             bold,
             m,
             zoom,
-            _window_icons: (small, large),
+            dpi,
+            window_icons,
         }
     }
 }
@@ -192,7 +212,8 @@ pub struct Frame<C: FrameController> {
     pub headings: RefCell<Vec<Hwnd>>,
     /// The open dialogs.
     pub dialogs: RefCell<Vec<Hwnd>>,
-    /// The last update dialog opened.
+    /// The open update dialog; its `WM_DESTROY` sets it back to
+    /// `Hwnd::NONE`.
     pub update_dialog: Cell<Hwnd>,
     /// The open Manage Profiles dialog.
     pub manage: RefCell<Option<Weak<crate::manage::Manage<C>>>>,
@@ -237,7 +258,7 @@ impl<C: FrameController> Frame<C> {
         let system_dark = theme::system_dark();
         let dark = theme::is_dark(theme, system_dark);
         theme::menus_follow(dark);
-        let ui = Ui::new(program, window, 100);
+        let ui = Ui::new(program, window, 100, None);
         let current = Current::new(
             Palette::new(dark),
             Icons::new(dark, theme::menus_dark(), window.dpi()),

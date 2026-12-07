@@ -16,6 +16,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use qconvoy_app::parts;
 use qconvoy_app::prefs::Theme;
 
 use crate::icons::Icons;
@@ -206,15 +207,20 @@ impl Current {
 /// tooltips, then repaints it.
 pub fn apply(window: Hwnd, dark: bool) {
     menubar::set_bar_colors(window, dark.then_some(&DARK_BAR));
+    parts::mark("theme-bar");
     theme::set_dark_title(window, dark);
+    parts::mark("theme-title");
     buttons::set_disabled_text(window, dark.then_some(DARK_DISABLED));
     for child in window.children() {
         apply_control(child, dark);
     }
+    parts::mark("theme-controls");
     for tip in dark::owned_tooltips(window) {
         theme::set_control_theme(tip, pick(dark, ControlTheme::DarkExplorer));
     }
+    parts::mark("theme-tips");
     window.redraw();
+    parts::mark("theme-redraw");
 }
 
 fn pick(dark: bool, t: ControlTheme) -> ControlTheme {

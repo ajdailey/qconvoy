@@ -18,3 +18,19 @@ musl-COPYRIGHT
   https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT?h=v1.2.5
   Tag v1.2.5, commit 0784374d561435f7c787a555aeab8ede699ed298: the musl
   release the Rust toolchain's musl targets link.
+
+aws-lc-rs-Apache-2.0, aws-lc-rs-ISC
+  LICENSE in the aws-lc-rs 1.19.0 crate package (sha256
+  b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7),
+  packaged from https://github.com/aws/aws-lc-rs at commit
+  5d496f88b40f327e28315deecc1a5a1fd1e81e95, path aws-lc-rs/LICENSE.
+  Lines 1-185 and 186-202.
+
+aws-lc-sys-Apache-2.0, aws-lc-sys-ISC, aws-lc-sys-MIT, aws-lc-sys-BSD-3-Clause
+  LICENSE in the aws-lc-sys 0.47.0 crate package (sha256
+  728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e),
+  packaged from https://github.com/aws/aws-lc-rs at commit
+  5d496f88b40f327e28315deecc1a5a1fd1e81e95, path aws-lc-sys/LICENSE.
+  Lines 1-246 (every copyright notice, then the Apache-2.0 text), 247-261,
+  262-282 and 283-311. The MIT-0 text (lines 312-316) is left out: the
+  part it covers is also offered under Apache-2.0, which is used.

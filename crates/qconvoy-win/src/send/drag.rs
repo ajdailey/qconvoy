@@ -6,7 +6,7 @@
 //! mouse capture until the button is released, Escape is pressed or the
 //! capture is lost. Files and folders dragged from Explorer reach the table
 //! through its OLE drop target ([`FileDrop`]); a key file dropped on the
-//! key field is read as the key file ([`KeyDrop`]). While either drag is
+//! key field is read as the key file ([`KeyDrop`], shared with Receive). While either drag is
 //! over the table, a line drawn after the list paints shows the drop
 //! position, the nearest gap between rows, and within [`EDGE`] logical
 //! pixels of the top or bottom edge the rows scroll every
@@ -21,6 +21,7 @@ use std::rc::{Rc, Weak};
 use qconvoy_app::keymap::CommandId;
 
 use super::App;
+use crate::keydrop::KeyDrop;
 use crate::sys::controls::{self, CustomDraw};
 use crate::sys::droptarget::DropHandler;
 use crate::sys::{Hwnd, Rect, rows};
@@ -263,27 +264,6 @@ impl DropHandler for FileDrop {
     }
 }
 
-/// The key field's drop target: the first file dropped is the key file.
-pub struct KeyDrop(Weak<App>);
-
-impl DropHandler for KeyDrop {
-    fn over(&self, _x: i32, _y: i32) -> bool {
-        self.0.upgrade().is_some_and(|app| app.w.key.enabled())
-    }
-
-    fn leave(&self) {}
-
-    fn dropped(&self, paths: Vec<PathBuf>, _x: i32, _y: i32) {
-        let Some(app) = self.0.upgrade() else { return };
-        let Some(path) = paths.into_iter().next() else {
-            return;
-        };
-        app.frame
-            .shell
-            .with("drop-key", |c| c.set_key_file(Some(path)));
-    }
-}
-
 /// The windows that take drops: the table and the key field.
 pub fn target_windows(app: &App) -> [Hwnd; 2] {
     [app.w.table, app.w.key]
@@ -295,6 +275,6 @@ pub fn targets(app: &Rc<App>) -> Vec<(Hwnd, Rc<dyn DropHandler>)> {
     let [table, key] = target_windows(app);
     vec![
         (table, Rc::new(FileDrop(weak.clone()))),
-        (key, Rc::new(KeyDrop(weak))),
+        (key, KeyDrop::new(&app.frame, key)),
     ]
 }

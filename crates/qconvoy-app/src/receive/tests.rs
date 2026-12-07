@@ -104,6 +104,29 @@ fn receive_is_enabled_by_address_landing_and_key() {
 }
 
 #[test]
+fn export_key_needs_a_loaded_key() {
+    let dir = TempDir::new("recv");
+    let s = startup(dir.path());
+    let mut r = build(dir, s);
+    assert_eq!(r.state(ReceiveControl::ExportKey), Err(Reason::NoKeyFile));
+    let corrupt = r.dir.path().join("corrupt.key");
+    std::fs::write(&corrupt, "not a key").unwrap();
+    r.c.set_key_file(Some(corrupt));
+    r.settle();
+    assert_eq!(
+        r.state(ReceiveControl::ExportKey),
+        Err(Reason::KeyNotLoaded)
+    );
+    let asks = r.c.view().rec.asks.len();
+    r.c.command(CommandId::ExportKey);
+    assert_eq!(r.c.view().rec.asks.len(), asks, "no save dialog");
+    let (key, _) = key_file(r.dir.path());
+    r.c.set_key_file(Some(key));
+    r.settle();
+    assert_eq!(r.state(ReceiveControl::ExportKey), Ok(()));
+}
+
+#[test]
 fn receive_and_stop_toggle_and_fields_lock_while_running() {
     let mut r = rig();
     r.c.command(CommandId::Receive);

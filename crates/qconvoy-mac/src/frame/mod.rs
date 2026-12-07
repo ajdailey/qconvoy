@@ -70,6 +70,8 @@ pub trait FrameController: 'static {
     fn run_entry(&mut self, target: PaletteTarget);
     /// Switches to profile `index`.
     fn switch_profile(&mut self, index: usize);
+    /// The key file changed; it is read on a worker.
+    fn set_key_file(&mut self, path: Option<PathBuf>);
     /// The main window was resized.
     fn resized(&mut self, size: WindowSize);
     /// Starts the watchdog thread.

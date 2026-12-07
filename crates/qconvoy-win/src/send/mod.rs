@@ -5,6 +5,7 @@
 //! what the controller sends back through [`view::WinSendView`].
 
 use std::cell::{Cell, Ref, RefCell};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -100,6 +101,10 @@ impl FrameController for Controller {
 
     fn switch_profile(&mut self, index: usize) {
         SendController::switch_profile(self, index);
+    }
+
+    fn set_key_file(&mut self, path: Option<PathBuf>) {
+        SendController::set_key_file(self, path);
     }
 
     fn palette(&self, form: KeyForm) -> Vec<Entry> {

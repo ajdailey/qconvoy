@@ -132,14 +132,7 @@ pub fn connect(app: &Rc<App>) {
         .text
         .setDelegate(Some(ProtocolObject::from_ref(&*text)));
     sys::keep(Retained::into_super(Retained::into_super(text)));
-    let weak = Rc::downgrade(app);
-    app.w.key.on_drop(move |path| {
-        upgrade(&weak, |app| {
-            app.frame
-                .shell
-                .with("drop-key", |c| c.set_key_file(Some(path)));
-        });
-    });
+    crate::keydrop::connect(&app.frame, &app.w.key);
 
     let (count, cells, tips, bars, selected, keys, menu, drops) = (
         Rc::downgrade(app),

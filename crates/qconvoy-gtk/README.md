@@ -32,6 +32,7 @@ state and hold no domain state. On Windows and macOS the crate is empty.
 | `focus` | The focus handoff when a render disables the focused control |
 | `dialogs` | The dialog window helper, the `Ask` dialogs, Show Key, text windows |
 | `about` | About and the update dialog |
+| `keydrop` | The key field's drop target in both programs |
 | `help`, `palette` | Show Log, Keyboard Shortcuts; the command palette |
 | `theme` | Light, Dark and System at run time; the zoom |
 | `icons` | UI icons inked for the theme; the program icons |
@@ -217,6 +218,10 @@ pointer over the padding is on a row rather than past the last one. Within
 drop hands the position to the controller: `drag` for rows, `add_paths` for
 files and folders, which queue there. The order is the controller's.
 
+In both programs the key field's `GtkDropTarget` (`keydrop`) passes the first
+local file of a dropped file list to the controller's `set_key_file`, which
+reads it on a worker; an insensitive field takes no drop.
+
 ## Received log
 
 The Received log is a `ColumnView` over the controller's rows in id order, so
@@ -346,6 +351,7 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `lists_at_the_profile_cap_open_within_the_task_bound` | At 0 and 256 profiles prints the switcher open, palette open and filter times and, in a release build, fails past 100 ms; every palette row and Keys label has a hover tooltip and no tooltip text, and the list holds no more rows than entries |
 | `receive_fields_and_enablement_render_from_the_controller` | Receive's fields, staging placeholder and reset (keys in the capture phase), disabled reasons, the key read enabling Receive, the Receive at Startup check box and action |
 | `a_busy_worker_shows_busy_with_receive_disabled` | A held update check shows the busy cursor and the Busy reason |
+| `a_key_file_dropped_on_the_key_field_is_read` | Receive's key field has a drop target; a dropped key file is read and its fingerprint shown; while a held update check makes the field insensitive a drop is refused |
 | `a_receive_menu_item_returns_the_focus` | As the Send case, with the listen address field |
 | `the_received_log_keeps_its_cap_and_its_menu` | 10,001 landings keep 10,000 rows with local time and sender; one row enables Show in Folder and Copy Path; the Menu key opens the menu below the focused row; Select All reaches the controller and prints its longest turn, which a release build fails past 100 ms; cells have a hover tooltip and no tooltip text; Delete removes a row |
 | `the_receiver_runs_and_the_ordered_quit_leaves_no_thread` | Receive starts a receiver on loopback and disables the fields; the quit is clean and leaves no worker, accept or landing thread |

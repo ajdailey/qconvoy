@@ -168,13 +168,16 @@ impl<C: FrameController> Frame<C> {
         // An open pop-up recolors but keeps its separators' old theme
         // until it is opened again, so a switch closes it.
         menu::close_open_menu();
+        parts::mark("close-menu");
         theme::menus_follow(dark);
+        parts::mark("menus-follow");
         let old = self.current.replace(
             Palette::new(dark),
             self.current
                 .icons()
                 .follow(dark, theme::menus_dark(), self.window.dpi()),
         );
+        parts::mark("palette");
         theme::apply(self.window, dark);
         // Every title bar changes in this task; the icons and the rest of
         // each dialog follow in later tasks, each timed on its own. The
@@ -182,6 +185,7 @@ impl<C: FrameController> Frame<C> {
         for d in self.dialogs.borrow().iter().filter(|d| d.exists()) {
             systheme::set_dark_title(*d, dark);
         }
+        parts::mark("dialog-titles");
         let weak = Rc::downgrade(self);
         self.defer(
             "theme-icons",
@@ -230,13 +234,22 @@ impl<C: FrameController> Frame<C> {
         }
     }
 
-    /// Rebuilds fonts for the window's DPI and zoom, and the icon cache
-    /// when the DPI changes the icon size, then reapplies them and lays the
-    /// window out again.
+    /// Rebuilds fonts for the window's DPI and zoom, then reapplies them
+    /// and lays the window out again. A DPI change also renders the window
+    /// icons and the icon cache and reapplies the theme; a zoom at the same
+    /// DPI keeps all three, which depend on the DPI only.
     pub fn rebuild_ui(self: &Rc<Self>) {
         let dark = self.dark();
-        let zoom = self.ui.borrow().zoom;
-        let fresh = Ui::new(self.program, self.window, zoom);
+        let (zoom, dpi_changed) = {
+            let ui = self.ui.borrow();
+            (ui.zoom, ui.dpi != self.window.dpi())
+        };
+        let kept = if dpi_changed {
+            None
+        } else {
+            Some(std::mem::take(&mut self.ui.borrow_mut().window_icons))
+        };
+        let fresh = Ui::new(self.program, self.window, zoom, kept);
         for c in self.controls.borrow().iter() {
             controls::set_font(*c, &fresh.font);
         }
@@ -244,6 +257,7 @@ impl<C: FrameController> Frame<C> {
             controls::set_font(*c, &fresh.bold);
         }
         self.tips.set_font(&fresh.font);
+        parts::mark("set-fonts");
         let old_ui = std::mem::replace(&mut *self.ui.borrow_mut(), fresh);
         let old = self.current.replace(
             Palette::new(dark),
@@ -251,13 +265,23 @@ impl<C: FrameController> Frame<C> {
                 .icons()
                 .follow(dark, theme::menus_dark(), self.window.dpi()),
         );
+        parts::mark("icon-cache");
         self.reapply_icons();
-        theme::apply(self.window, dark);
+        if dpi_changed {
+            theme::apply(self.window, dark);
+            parts::mark("theme");
+        } else {
+            self.window.redraw();
+        }
         self.window.grow_to_min();
+        parts::mark("grow");
         crate::sys::window::relayout(self.window);
+        parts::mark("relayout");
         drop(old);
         drop(old_ui);
+        parts::mark("release");
         self.render_icons();
+        parts::mark("render-icons");
     }
 
     /// `WindowView::set_profiles`. With no profile the one placeholder row
@@ -418,8 +442,10 @@ impl<C: FrameController> Frame<C> {
                 self.announce(Kind::Status, text);
             }
             Request::CloseUpdate => {
-                let dialog = self.update_dialog.get();
-                if dialog.exists() {
+                // The dialog's WM_DESTROY clears the handle, so a handle
+                // still set names the open dialog, never a reused one.
+                let dialog = self.update_dialog.replace(Hwnd::NONE);
+                if !dialog.is_none() {
                     dialog.post_close();
                 }
             }

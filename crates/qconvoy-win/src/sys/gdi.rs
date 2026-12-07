@@ -426,6 +426,14 @@ pub fn set_window_icons(hwnd: Hwnd, small: &Icon, large: &Icon) {
     hwnd.send(WM_SETICON, ICON_BIG as usize, large.raw() as isize);
 }
 
+/// The small and large window icon handles of `hwnd`, 0 where it has none.
+pub fn window_icons(hwnd: Hwnd) -> (isize, isize) {
+    (
+        hwnd.send(WM_GETICON, ICON_SMALL as usize, 0),
+        hwnd.send(WM_GETICON, ICON_BIG as usize, 0),
+    )
+}
+
 /// Gives `to` the window icons of `from`; the handles stay owned by
 /// `from`'s icons, which outlive every dialog it owns.
 pub fn copy_window_icons(from: Hwnd, to: Hwnd) {

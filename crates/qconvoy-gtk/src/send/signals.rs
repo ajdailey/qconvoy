@@ -1,11 +1,9 @@
 //! The Send window's input: field edits, buttons, the table's selection,
 //! keys, context menu and drops.
 
-use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use gtk4::prelude::*;
-use gtk4::{gdk, gio};
 use qconvoy_app::keymap::{CommandId, Program};
 
 use super::{App, run_command};
@@ -110,7 +108,7 @@ pub fn connect(app: &Rc<App>) {
         Rc::clone(&f.run),
     );
     super::drag::connect(app);
-    connect_key_drop(app);
+    crate::keydrop::connect(&app.frame, &w.key);
     for field in [
         w.host.upcast_ref::<gtk4::Widget>(),
         w.port.upcast_ref(),
@@ -120,24 +118,4 @@ pub fn connect(app: &Rc<App>) {
     ] {
         fieldmenu::bind(field);
     }
-}
-
-/// A key file dropped on the key field is read as the key file.
-fn connect_key_drop(app: &Rc<App>) {
-    let key = gtk4::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
-    let weak = Rc::downgrade(app);
-    key.connect_drop(move |_, value, _, _| {
-        let (Some(app), Ok(list)) = (weak.upgrade(), value.get::<gdk::FileList>()) else {
-            return false;
-        };
-        let paths: Vec<PathBuf> = list.files().iter().filter_map(gio::File::path).collect();
-        let Some(path) = paths.into_iter().next() else {
-            return false;
-        };
-        app.frame
-            .shell
-            .with("drop-key", |c| c.set_key_file(Some(path)));
-        true
-    });
-    app.w.key.add_controller(key);
 }

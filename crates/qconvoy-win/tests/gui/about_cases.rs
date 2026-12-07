@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 use qconvoy_app::about::{self, About};
 use qconvoy_app::catalog;
 use qconvoy_app::keymap::{self, Program};
+use qconvoy_app::prefs::Channel;
+use qconvoy_app::view::UpdateAsk;
 use qconvoy_core::settings::{Mode, Settings};
 use qconvoy_win::form::Dialog;
 use qconvoy_win::icons;
@@ -13,7 +15,7 @@ use qconvoy_win::sys::controls::Kind;
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 2] = [
+pub const CASES: [(&str, fn()); 3] = [
     (
         "about_opens_inside_the_task_bound",
         about_opens_inside_the_task_bound,
@@ -21,6 +23,10 @@ pub const CASES: [(&str, fn()); 2] = [
     (
         "licenses_open_inside_the_task_bound",
         licenses_open_inside_the_task_bound,
+    ),
+    (
+        "a_destroyed_update_dialog_clears_its_handle",
+        a_destroyed_update_dialog_clears_its_handle,
     ),
 ];
 
@@ -110,4 +116,42 @@ fn licenses_open_inside_the_task_bound() {
         w.close();
         pump(Duration::from_millis(20));
     }
+}
+
+/// `Request::CloseUpdate` posts `WM_CLOSE` to the stored handle, so the
+/// handle must name the open dialog only: a destroyed dialog clears it, and
+/// an older dialog's destroy leaves a newer one's in place.
+fn a_destroyed_update_dialog_clears_its_handle() {
+    let f = fixture("update-handle");
+    let frame = &f.app.frame;
+    let ask = UpdateAsk {
+        found: Err("held by the test".into()),
+        managed: None,
+        at_startup: false,
+        channel: Channel::Testing,
+    };
+    qconvoy_win::about::update(frame, &ask, Box::new(|_| {}));
+    let older = frame.update_dialog.get();
+    assert!(older.exists(), "the first update dialog opened");
+    qconvoy_win::about::update(frame, &ask, Box::new(|_| {}));
+    let newer = frame.update_dialog.get();
+    assert!(
+        newer.exists() && newer != older,
+        "the second update dialog opened"
+    );
+    older.close();
+    pump(Duration::from_millis(20));
+    assert!(!older.exists());
+    assert_eq!(
+        frame.update_dialog.get(),
+        newer,
+        "the older destroy keeps the newer handle"
+    );
+    newer.close();
+    pump(Duration::from_millis(20));
+    assert!(!newer.exists());
+    assert!(
+        frame.update_dialog.get().is_none(),
+        "the destroy clears the handle"
+    );
 }

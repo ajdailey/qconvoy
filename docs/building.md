@@ -52,7 +52,12 @@ the toolchain's musl libc.
 A crate whose package carries no license file, as the objc2 crates, gets its
 upstream text committed in `scripts/licenses/` and a `clarify` entry in
 `about.toml` pointing at it; musl's `COPYRIGHT` is there too, and `SOURCES`
-names each file's upstream URL and commit. The musl version is set in `third-party.py`; check it against
+names each file's upstream URL and commit. The aws-lc-rs and aws-lc-sys
+packages carry one `LICENSE` holding several licenses, which cargo-about would
+repeat once per license; `scripts/licenses/` holds each split into one text per
+license, and `third-party.py` fails with `the LICENSE of <crate> ... is not the
+one split in scripts/licenses` when a new version's `LICENSE` differs from the
+split one. The musl version is set in `third-party.py`; check it against
 `musl-toolchain.sh` in rust-lang/rust when `rust-toolchain.toml` changes. The
 Windows programs link the static C runtime under Microsoft's redistribution
 terms and get no entry (assumed, not reviewed by counsel).

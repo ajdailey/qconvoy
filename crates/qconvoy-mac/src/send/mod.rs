@@ -4,6 +4,7 @@
 //! every input to the controller through the frame's `Shell` and renders
 //! what the controller sends back through [`view::MacSendView`].
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -96,6 +97,10 @@ impl FrameController for Controller {
 
     fn switch_profile(&mut self, index: usize) {
         SendController::switch_profile(self, index);
+    }
+
+    fn set_key_file(&mut self, path: Option<PathBuf>) {
+        SendController::set_key_file(self, path);
     }
 
     fn resized(&mut self, size: WindowSize) {
