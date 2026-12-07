@@ -478,9 +478,9 @@ serde_core 1.0.229
   Source: https://crates.io/crates/serde_core/1.0.229
   Ships in: every program on every platform.
 
-serde_json 1.0.154
+serde_json 1.0.157
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/serde_json/1.0.154
+  Source: https://crates.io/crates/serde_json/1.0.157
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
 serde_spanned 1.1.3
@@ -3572,7 +3572,7 @@ DEALINGS IN THE SOFTWARE.
 ==============================================================================
 MIT License: itoa 1.0.19, linux-raw-sys 0.12.1, once_cell 1.21.4,
 pin-project-lite 0.2.19, rustix 1.1.6, serde 1.0.229, serde_core 1.0.229,
-serde_json 1.0.154, utf8-zero 0.8.1 and zmij 1.0.23
+serde_json 1.0.157, utf8-zero 0.8.1 and zmij 1.0.23
 ==============================================================================
 
 Permission is hereby granted, free of charge, to any
