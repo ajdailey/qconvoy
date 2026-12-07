@@ -1,5 +1,5 @@
 //! [`HttpsFetch`], the update check's HTTPS client over `ureq` and `rustls`
-//! with `ring`, verifying the server against the operating system's trust
+//! with `aws-lc-rs`, verifying the server against the operating system's trust
 //! store.
 
 use std::sync::Arc;
@@ -26,7 +26,9 @@ impl HttpsFetch {
         let tls = TlsConfig::builder()
             .provider(TlsProvider::Rustls)
             .root_certs(RootCerts::PlatformVerifier)
-            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .unversioned_rustls_crypto_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
             .build();
         let agent = Agent::config_builder()
             .tls_config(tls)

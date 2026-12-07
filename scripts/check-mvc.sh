@@ -25,7 +25,7 @@ for crate in "${core_crates[@]}"; do
         status=1
     fi
 done
-http='^(ureq|ureq-proto|rustls|ring|hyper|reqwest|native-tls|openssl|curl|attohttpc|minreq) '
+http='^(ureq|ureq-proto|rustls|ring|aws-lc-rs|aws-lc-sys|hyper|reqwest|native-tls|openssl|curl|attohttpc|minreq) '
 hits=$(cargo tree -p qconvoy-cli -e normal,build --prefix none --target all \
     | grep -E "$http" | sort -u || true)
 if [[ -n "$hits" ]]; then

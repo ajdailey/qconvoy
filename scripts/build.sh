@@ -27,6 +27,8 @@ macos-x86_64 | macos-aarch64) cli=$arch-apple-darwin gui=$cli ;;
     ;;
 esac
 host=$(rustc -vV | sed -n 's/^host: //p')
+# aws-lc-sys compiles AWS-LC from its own sources, never linking a host copy.
+export AWS_LC_SYS_USE_SYSTEM=0
 
 need_cross() {
     [[ -n "${QCONVOY_CROSS:-}" && -x "$QCONVOY_CROSS/zig/zig" ]] || {
@@ -78,8 +80,9 @@ windows-*)
         need_cross
         cross_cc "$cli" clang-cl.sh lib.sh
         export "CARGO_TARGET_$(upper "$cli")_LINKER=rust-lld"
-        # ring (desktop programs) runs `clang` by name for aarch64.
-        export PATH="$PWD/scripts/cross/ring:$PATH"
+        # aws-lc-sys's prebuilt NASM objects in place of a host nasm's, whose
+        # output depends on its version and carries a timestamp.
+        export PATH="$PWD/scripts/cross/aws-lc:$PATH"
         x=$QCONVOY_CROSS/xwin
         # No PDB, whose GUID differs from build to build, and /Brepro: a
         # content hash in place of the link timestamp, so a rebuild is
@@ -111,6 +114,11 @@ for triple in $(printf '%s\n' "$cli" "$gui" | sort -u); do
     var=CARGO_TARGET_$(upper "$triple")_RUSTFLAGS
     export "$var=${!var:-} $remap"
 done
+# aws-lc-sys maps its source path for gcc and clang only, so under clang-cl
+# its __FILE__ strings would name the Cargo home.
+if [[ "$name" == windows-* && "$host" != *-windows-* ]]; then
+    export "CFLAGS_${cli//-/_}=/clang:-ffile-prefix-map=$cargo_home=/cargo /clang:-ffile-prefix-map=$target_dir=/target"
+fi
 
 # The image's toolchain is read-only and has its targets installed.
 for triple in "$cli" "$gui"; do

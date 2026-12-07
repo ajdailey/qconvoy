@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# A failing nasm for the *-pc-windows-msvc builds: aws-lc-sys then links the
+# prebuilt NASM objects it ships, the same bytes on every build host.
+# build.sh puts this directory first on PATH.
+exit 1

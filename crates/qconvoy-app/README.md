@@ -324,8 +324,9 @@ startup" is on (off by default), run `update::check` on a worker:
 | Stable | `https://api.github.com/repos/ajdailey/qconvoy/releases/latest` | final releases |
 | Testing | `https://api.github.com/repos/ajdailey/qconvoy/releases?per_page=10` | final releases and release candidates |
 
-`HttpsFetch` is `ureq` over `rustls` with `ring`: HTTPS only, the server
-verified against the operating system's trust store
+`HttpsFetch` is `ureq` over `rustls` with the `aws-lc-rs` provider, which
+offers the hybrid post-quantum group X25519MLKEM768 first: HTTPS only, the
+server verified against the operating system's trust store
 (`rustls-platform-verifier`), at most 3 redirects, 8 s for the whole request,
 the body read up to 1 MiB. A tag that does not parse as `vX.Y.Z` or
 `vX.Y.Z-rcN` (`continuous` among them) is skipped, and so is a draft. Release

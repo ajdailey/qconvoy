@@ -16,25 +16,24 @@ ignore-build-dependencies = true
 ignore-dev-dependencies = true
 private = { ignore = true }
 
-# Without this, cargo-about reads the ISC header of every ring source file as
-# a separate license text.
-[ring.clarify]
+# Each package's LICENSE holds every license text that applies, with its
+# copyright lines, so each license in the expression reads that file. Where a
+# part offers a choice, Apache-2.0 is used.
+[aws-lc-rs.clarify]
 license = "Apache-2.0 AND ISC"
 
-[[ring.clarify.files]]
-path = "LICENSE-other-bits"
-license = "ISC"
-checksum = "f025ccfb7dfb6bdfedc75ca0f67acc69e6fb4998143d834f7c2f38a29989680f"
+[[aws-lc-rs.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0 AND ISC"
+checksum = "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7"
 
-[[ring.clarify.files]]
-path = "LICENSE-BoringSSL"
-license = "Apache-2.0"
-checksum = "005fc765ddc5115da796cca915baa9557abae13ff35e0a47c47affc56f6c414d"
+[aws-lc-sys.clarify]
+license = "Apache-2.0 AND BSD-3-Clause AND ISC AND MIT"
 
-[[ring.clarify.files]]
-path = "src/polyfill/once_cell/LICENSE-APACHE"
-license = "Apache-2.0"
-checksum = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0 AND BSD-3-Clause AND ISC AND MIT"
+checksum = "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e"
 
 # The windows-rs crates name their MIT file license-mit, which cargo-about
 # does not read; without these it ships the MIT template with no copyright line.

@@ -145,16 +145,14 @@ tools. Each frontend crate is empty on the other platforms.
 The Win32 tests (`crates/qconvoy-win/tests/gui.rs`) build hidden windows on the
 test's main thread and run on the Windows runners of the `test` and `coverage`
 jobs; this Linux host cannot run them. Clippy for the Windows targets runs on
-Linux with the cross toolchain's C compiler for `ring`:
+Linux with the cross toolchain's C compiler and archiver for `aws-lc-sys`:
 
 ```sh
-x=$QCONVOY_CROSS/xwin
-CARGO_FEATURE_PURE=1 CC_x86_64_pc_windows_msvc=$PWD/scripts/cross/clang-cl.sh \
-  cargo clippy --target x86_64-pc-windows-msvc -p qconvoy-core -p qconvoy-win -p qconvoy-gui --all-targets
-CARGO_FEATURE_PURE=1 AR_aarch64_pc_windows_msvc=$PWD/scripts/cross/lib.sh \
-  CFLAGS_aarch64_pc_windows_msvc="-isystem $x/crt/include \
-  -isystem $x/sdk/include/ucrt -isystem $x/sdk/include/um -isystem $x/sdk/include/shared" \
-  cargo clippy --target aarch64-pc-windows-msvc -p qconvoy-core -p qconvoy-win -p qconvoy-gui --all-targets
+for t in x86_64 aarch64; do
+  env CARGO_FEATURE_PURE=1 CC_${t}_pc_windows_msvc=$PWD/scripts/cross/clang-cl.sh \
+    AR_${t}_pc_windows_msvc=$PWD/scripts/cross/lib.sh \
+    cargo clippy --target $t-pc-windows-msvc -p qconvoy-core -p qconvoy-win -p qconvoy-gui --all-targets
+done
 ```
 
 The AppKit tests (`crates/qconvoy-mac/tests/gui.rs`) build windows in the
@@ -275,11 +273,19 @@ checked against its SHA-256, from `snapshot.debian.org` at the date
 license at <https://go.microsoft.com/fwlink/?LinkId=2086102>
 (`xwin --accept-license`).
 
-`ring`, which the desktop programs link, runs `clang` by name on
-`aarch64-pc-windows-msvc` and ignores `CC`, so `build.sh` puts
-`scripts/cross/ring/` first on `PATH`; its `clang` is zig's with the xwin
-headers. `build.sh` on a Windows host uses the native MSVC tools and needs no
-cross toolchain.
+`aws-lc-sys`, the update check's TLS crypto in the desktop programs, compiles
+AWS-LC with the `cc` crate through the compilers above and takes its
+pregenerated bindings for all six targets, so it needs no CMake, bindgen or
+libclang. On `x86_64-pc-windows-msvc` it assembles with `nasm` when `nasm
+-version` succeeds and otherwise links the prebuilt NASM objects it ships.
+Objects from a host `nasm` depend on its version and carry a timestamp, so
+`build.sh` puts `scripts/cross/aws-lc/` first on `PATH`, whose `nasm` fails.
+aws-lc-sys maps its source path out of `__FILE__` for gcc and clang but not
+clang-cl, so for the Windows targets `build.sh` passes `-ffile-prefix-map` for
+the Cargo home and target directory through `CFLAGS_<triple>`. `build.sh` also
+sets `AWS_LC_SYS_USE_SYSTEM=0`: an AWS-LC that `OPENSSL_DIR` or `pkg-config`
+names is never linked. `build.sh` on a Windows host uses the native MSVC tools
+and needs no cross toolchain.
 
 ## Container build
 
