@@ -42,6 +42,9 @@ mod send_cases;
 #[path = "gui/shot_cases.rs"]
 mod shot_cases;
 #[cfg(windows)]
+#[path = "gui/startup_cases.rs"]
+mod startup_cases;
+#[cfg(windows)]
 #[path = "gui/theme_cases.rs"]
 mod theme_cases;
 #[cfg(windows)]

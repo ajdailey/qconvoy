@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gtk4::glib;
 use gtk4::prelude::*;
-use qconvoy_app::catalog::{self, Text};
+use qconvoy_app::catalog;
 use qconvoy_app::keymap::{CommandId, Program};
 use qconvoy_app::labels::{self, Control, Part};
 
@@ -46,13 +46,9 @@ impl Chrome {
     /// The window of `program` with its menu bar and actions; `run` runs a
     /// command from its action. [`Frame::new`] inks the icons.
     pub fn build(app: &gtk4::Application, program: Program, run: Rc<dyn Fn(CommandId)>) -> Chrome {
-        let title = match program {
-            Program::Send => Text::SendTitle,
-            Program::Receive => Text::ReceiveTitle,
-        };
         let window = gtk4::ApplicationWindow::builder()
             .application(app)
-            .title(catalog::text(title))
+            .title(catalog::title(program))
             .icon_name(icon_name(program))
             .default_width(900)
             .default_height(640)

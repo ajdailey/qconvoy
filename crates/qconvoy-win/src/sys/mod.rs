@@ -13,6 +13,7 @@ pub mod gdi;
 pub mod listener;
 pub mod menu;
 pub mod menubar;
+pub mod message;
 mod msgloop;
 mod notify;
 pub mod process;

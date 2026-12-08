@@ -103,7 +103,8 @@ pub fn main() -> ExitCode {
         .chain(super::focus_cases::CASES)
         .chain(super::edit_cases::CASES)
         .chain(super::indicator_cases::CASES)
-        .chain(super::announce_cases::CASES);
+        .chain(super::announce_cases::CASES)
+        .chain(super::startup_cases::CASES);
     for (name, case) in all {
         if filter.as_deref().is_some_and(|f| !name.contains(f)) {
             continue;

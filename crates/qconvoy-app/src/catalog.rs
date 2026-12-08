@@ -2,7 +2,7 @@
 //! controllers take their text from here, never from literals in view code.
 
 use crate::enablement::Reason;
-use crate::keymap::{CommandId, Menu};
+use crate::keymap::{CommandId, Menu, Program};
 use crate::profiles::ProfileError;
 use crate::send::table::RowState;
 
@@ -53,6 +53,14 @@ pub fn text(t: Text) -> &'static str {
         Text::Stopped => "Stopped",
         Text::Starting => "Starting the receiver",
         Text::Stopping => "Stopping the receiver",
+    }
+}
+
+/// The display name of `program`: `QConvoy Send`.
+pub fn title(program: Program) -> &'static str {
+    match program {
+        Program::Send => text(Text::SendTitle),
+        Program::Receive => text(Text::ReceiveTitle),
     }
 }
 

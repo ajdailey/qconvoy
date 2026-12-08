@@ -41,7 +41,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `update` | The update check: `Fetch`, `HttpsFetch`, versions, the releases response |
 | `catalog` | Every user-visible string, English only |
 | `logs` | The GUI programs' logger: stderr, the Show Log ring, the Debug Log File |
-| `launch` | The GUI programs' command line (`--settings`), settings directory and shader cache directories |
+| `launch` | The GUI programs' command line (`--settings`) and the text a rejected one reports (`resolve`), settings directory and shader cache directories |
 
 ## Threading
 

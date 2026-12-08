@@ -56,6 +56,19 @@ pub fn settings(args: &Args, install_dir: &Path) -> Result<Settings, String> {
         .ok_or_else(|| "no settings directory: set HOME or give --settings <dir>".to_string())
 }
 
+/// The settings for the command line `args` of the program `name`, the
+/// program name left out. The error is the text a frontend reports before
+/// it exits 2: `name: reason`, plus the usage line when `args` does not
+/// parse.
+pub fn resolve(
+    name: &str,
+    args: impl IntoIterator<Item = OsString>,
+    install_dir: &Path,
+) -> Result<Settings, String> {
+    let args = parse(args).map_err(|e| format!("{name}: {e}\n{}", usage(name)))?;
+    settings(&args, install_dir).map_err(|e| format!("{name}: {e}"))
+}
+
 /// Stops the operating system writing a core or crash dump of this
 /// process, which would hold the key. Call first in `main`; log a failure
 /// once the logger runs.
@@ -132,6 +145,23 @@ mod tests {
             let e = args(bad).unwrap_err();
             assert!(!e.contains('\u{1b}'), "{e}");
         }
+    }
+
+    #[test]
+    fn a_rejected_command_line_reports_the_reason_and_the_usage() {
+        let dir = TempDir::new("resolve");
+        let e = resolve("qconvoy-send", ["--debug"].map(OsString::from), dir.path()).unwrap_err();
+        assert_eq!(
+            e,
+            "qconvoy-send: unknown option --debug\nusage: qconvoy-send [--settings <dir>]"
+        );
+        let s = resolve(
+            "qconvoy-send",
+            [OsString::from("--settings"), dir.path().into()],
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(s.dir, dir.path());
     }
 
     #[test]

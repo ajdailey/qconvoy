@@ -54,7 +54,7 @@ mod view;
 
 pub use commands::{Handler as CommandHandler, handler};
 pub use events::close_report;
-pub use run::{MainWindow, run, runtime};
+pub use run::{ErrorBox, MainWindow, Notice, run, runtime, start};
 
 /// The controller calls the shared frame makes; each program's controller
 /// implements it by passing the call on.

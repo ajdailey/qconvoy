@@ -12,14 +12,14 @@ module, and add only their own controls.
 
 | Module | Responsibility |
 |---|---|
-| `sys` | Every Win32 call and every `unsafe` block: windows, the window procedure, controls, menus, GDI objects, SVG rendering, choosers and the shell, theme, the announcing UI Automation provider, process setup |
+| `sys` | Every Win32 call and every `unsafe` block: windows, the window procedure, controls, menus, GDI objects, SVG rendering, choosers and the shell, theme, the announcing UI Automation provider, process setup, the error box (`sys::message`) |
 | `sys::droptarget`, `sys::rows` | The OLE drop target for files from other programs; list view row geometry, the mouse capture, the tab control |
 | `sys::dark` | Dark header text and tab strip; owned tooltips and combo lists; the pixel read of the tests |
 | `sys::menubar` | The dark menu bar and the pop-up menu side, through undocumented Windows interfaces |
 | `sys::edits` | Long edit text past the 32,767-character default limit; edit margins, held at 0 across font and theme changes |
 | `frame` | `Frame`: what both windows share, every `WindowView` call, deferred UI work, the window messages both handle, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command |
-| `frame::run` | The program's `run`: settings, logger, process setup, message loop, exit code |
+| `frame::run` | The program's `run`: settings, logger, process setup, message loop, exit code; `start`, which reports a rejected command line through a `Notice`, the error box in a program |
 | `receive` | `qconvoy-receive`: `App` over `ReceiveController`, its controls, layout and `WinReceiveView` |
 | `send` | `qconvoy-send`: `App` over `SendController`, its controls (`widgets`) and layout (`layout`), `WinSendView`, its input (`input`), row drag and drops (`drag`) |
 | `shell` | `Shell`: the controller slot and the watchdog `Runner` every handler goes through |
@@ -412,8 +412,10 @@ the Windows runners of CI's `test` and `coverage` jobs.
 | `add_folder_at_the_row_cap_keeps_the_loop_answering` | Release build only (`scripts/slow-tests.sh`): Add Folder of 100,000 files from the chooser's answer on, while one thread times the window's answer to `WM_NULL` and another samples the breadcrumb every 2 ms; prints the five longest answers and each task's longest sampled time, and fails on a stall or an answer at 100 ms or more |
 | `each_change_reaches_a_screen_reader_once` | A UI Automation client in the process listens to both windows over a send of two files on loopback: "Receiver: Listening", "Connection: Connected" and "Connection: Not connected" arrive once, "Connection: Connecting" at most once, and each "Received <name>" and "<name>: Landed" at most once with at least one of each; the focus moves from Cancel to Test Connection when the batch ends; prints what each window's client heard and whether a notification on a static's host provider arrived |
 | `the_indicator_shows_the_controller_state` | Receive stopped, listening in Light and Dark, and stopped again; Send failing Test Connection to a closed port: the word, its UI Automation name, and the dot's color at its center in `WM_PRINT` pixels |
+| `a_rejected_command_line_shows_the_error_and_usage` | For both programs, `--debug`, `--settings` without a directory and an escape sequence each reach a recording `Notice` once, under the program's display name, with the stderr text: the reason, escaped, and the usage line; `start` returns no settings |
+| `an_accepted_command_line_shows_nothing` | `--settings <dir>` resolves that directory and reaches no `Notice` |
 
 Not covered by a test: real key and pointer input (a real row drag, an
 Explorer drag, edge scroll), the choosers, the dark look on screen
 (tooltips, check boxes, pop-up menus, the file choosers), the
-menu bar while a menu is open, a DPI change, tooltips over disabled controls, and what Narrator reads.
+menu bar while a menu is open, a DPI change, tooltips over disabled controls, what Narrator reads, and the real error box.

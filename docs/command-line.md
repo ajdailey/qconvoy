@@ -86,8 +86,10 @@ After a Windows console close, logoff or shutdown the status is `0` or
 `0xC000013A`, the status Windows sets when it ends the process.
 
 QConvoy Send and QConvoy Receive exit `0` after a clean quit and `2` when the
-command line or the settings directory is not usable. They exit `1` when a
-thread outlived the 10 s close bound, a worker panicked, more than 10 panics
-on the UI thread within 1 s ended the run, or on Linux GTK is older than 4.12
-or failed to run. On macOS a Quit from the Dock, a logout or a shutdown exits
-`0`.
+command line or the settings directory is not usable. Before that exit 2 they
+write the reason, and for a rejected option the usage line, to standard
+error; on Windows they also show the same text in an error box titled with
+the program's name. They exit `1` when a thread outlived the 10 s close
+bound, a worker panicked, more than 10 panics on the UI thread within 1 s
+ended the run, or on Linux GTK is older than 4.12 or failed to run. On macOS
+a Quit from the Dock, a logout or a shutdown exits `0`.

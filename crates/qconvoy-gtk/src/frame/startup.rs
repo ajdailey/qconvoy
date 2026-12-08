@@ -116,17 +116,11 @@ pub fn run<F: Fields, W: MainWindow>(
 ) -> ExitCode {
     let name = logs::program_name(program);
     let dumps = launch::disable_core_dumps();
-    let args = match launch::parse(std::env::args_os().skip(1)) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("{name}: {e}\n{}", launch::usage(name));
-            return ExitCode::from(2);
-        }
-    };
-    let settings = match launch::settings(&args, &launch::install_dir()) {
+    let settings = match launch::resolve(name, std::env::args_os().skip(1), &launch::install_dir())
+    {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("{name}: {e}");
+            eprintln!("{e}");
             return ExitCode::from(2);
         }
     };

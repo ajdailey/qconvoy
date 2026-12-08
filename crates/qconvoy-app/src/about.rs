@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use qconvoy_core::escape;
 use qconvoy_core::settings::{Mode, Settings};
 
-use crate::catalog::{self, Text};
+use crate::catalog;
 use crate::keymap::Program;
 
 /// The project page; the About link opens it and nothing else.
@@ -70,11 +70,7 @@ impl About {
 
     /// The bold title: `QConvoy Send 0.1.0`.
     pub fn title(&self) -> String {
-        let name = match self.program {
-            Program::Send => catalog::text(Text::SendTitle),
-            Program::Receive => catalog::text(Text::ReceiveTitle),
-        };
-        format!("{name} {}", self.version)
+        format!("{} {}", catalog::title(self.program), self.version)
     }
 
     /// The fixed lines under the title: description, link, copyright and
