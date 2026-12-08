@@ -51,7 +51,9 @@ identity, write-through renames and the directory flush.
 at once inside one bound. A task enters the live set before the closed flag is
 checked, so a task started during `close` is refused or waited on, never
 missed. A task's exit guard removes it from the live set on every exit path,
-and a panic is recorded by name (`take_panicked`).
+and a panic is recorded by name (`take_panicked`). `Workers::spawn` joins every
+thread that has finished: an unjoined thread keeps its stack mapped, and a
+receiver or a `send --watch` starts threads for each file.
 
 | Thread | Count | Waits on |
 |---|---|---|
@@ -355,6 +357,7 @@ user has not allowed; Linux and Windows give none.
 | Connections | `sessions` plus 8; a connection past that is closed at accept |
 | Connections in the preamble or handshake | `MAX_HANDSHAKES` (16, the default session limit, so every default session can reconnect at once) and `MAX_HANDSHAKES_PER_SOURCE` (4) per IPv4 address or IPv6 /64, so one host holding silent connections for the 10 s handshake deadline cannot fill the connection limit; a connection past either is closed at accept with no thread started. A session leaves both counts at authentication |
 | WARN lines | a failed handshake logs `<peer>: handshake failed: <cause>`, at most `FAILURE_WARNS` (10) a minute; the cause is the cleartext refusal sent (`AUTH_FAILED`, `MALFORMED_FRAME`, `TIMEOUT`) or `TIMEOUT`, `malformed preamble`, `no common version` or `connection closed`. A connection closed at a limit logs `<peer>: closed at accept: <limit>`, at most one a minute. After the minute one line counts the rest. A stop logs no failure for the handshakes it ends |
+| Thread handles | `Workers` holds one per task running, plus those ended since the last `Workers::spawn` |
 | Sessions in `RECEIVING` | `ReceiverSettings::sessions` (default 16) |
 | Staged bytes | the free space at each `OFFER`, and `max_file_size` per file when set |
 | Catch-up hashing | 8 MiB per call into one 256 KiB buffer |

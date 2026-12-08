@@ -3,6 +3,10 @@
 //! A task runs on its own named thread and receives the owner's
 //! [`CancelToken`]. [`Workers::close`] cancels the token and waits for every
 //! task inside one time bound, all tasks at once.
+//!
+//! [`Workers::spawn`] joins the threads that have finished, so the handles
+//! held are bounded by the tasks running and those ended since the last
+//! spawn, not by the tasks started.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -143,7 +147,19 @@ impl Workers {
             });
         match spawned {
             Ok(handle) => {
-                self.inner.lock().handles.push(handle);
+                let finished = {
+                    let mut live = self.inner.lock();
+                    let (done, running) = std::mem::take(&mut live.handles)
+                        .into_iter()
+                        .partition::<Vec<_>, _>(JoinHandle::is_finished);
+                    live.handles = running;
+                    live.handles.push(handle);
+                    done
+                };
+                for done in finished {
+                    // A panic is already recorded by the task's exit guard.
+                    let _ = done.join();
+                }
                 Ok(())
             }
             Err(e) => Err(SpawnError::Os(e)),
@@ -166,6 +182,12 @@ impl Workers {
     /// Names of the tasks running now.
     pub fn running(&self) -> Vec<String> {
         self.inner.lock().names.values().cloned().collect()
+    }
+
+    /// Thread handles not yet joined.
+    #[cfg(test)]
+    fn unjoined(&self) -> usize {
+        self.inner.lock().handles.len()
     }
 
     /// Names of tasks that ended in a panic, drained.
@@ -228,6 +250,31 @@ mod tests {
             workers.spawn("late", |_| {}),
             Err(SpawnError::Closed)
         ));
+    }
+
+    #[test]
+    fn spawn_joins_finished_threads() {
+        let workers = Workers::new();
+        for i in 0..1000 {
+            workers.spawn(&format!("short-{i}"), |_| {}).unwrap();
+        }
+        // A thread counts as finished once its closure has returned, a little
+        // after it leaves the live set.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            workers.spawn("reap", |_| {}).unwrap();
+            if workers.unjoined() <= 2 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{} handles held",
+                workers.unjoined()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        workers.close(Duration::from_secs(5)).unwrap();
+        assert_eq!(workers.unjoined(), 0);
     }
 
     #[test]
