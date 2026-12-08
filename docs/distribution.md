@@ -136,7 +136,9 @@ the download fails with `0x80072EFD`.
 schema 1.28.0 manifests in the `winget-pkgs` layout:
 `AdamDailey.QConvoy.yaml`, `AdamDailey.QConvoy.installer.yaml` and
 `AdamDailey.QConvoy.locale.en-US.yaml`, with the version the setup file names.
-The installer manifest has four `nullsoft` installers:
+The installer manifest sets `MinimumOSVersion` `10.0.16299.0`, Windows 10
+version 1709, which the desktop programs need, and has four `nullsoft`
+installers:
 
 | Architecture | Scope | Switches | `ProductCode` | Installed apps name |
 |---|---|---|---|---|

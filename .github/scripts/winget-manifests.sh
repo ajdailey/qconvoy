@@ -83,6 +83,7 @@ PackageIdentifier: $id
 PackageVersion: $version
 InstallerType: nullsoft
 UpgradeBehavior: install
+MinimumOSVersion: 10.0.16299.0
 Commands:
 - $app
 Installers:

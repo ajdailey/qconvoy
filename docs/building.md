@@ -22,6 +22,9 @@ scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the p
 scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
 scripts/package.sh linux-x86_64  # the target's packages into dist/ (Archives)
 scripts/screenshots.sh # README and user guide images into docs/images (Screenshots)
+scripts/soak.sh        # (Linux) unattended release-build run with restarts and cuts, checked for exactly-once (Soak)
+scripts/bench.sh       # throughput of one large file and many small ones (Throughput)
+scripts/package-upgrade.sh [TAG]  # .deb and .rpm receive service upgrade from release TAG (packaging/TESTING.md)
 ```
 
 `scripts/check.sh` needs `cargo-deny`, `cargo-about`, `taplo`, `shfmt`,
@@ -136,6 +139,69 @@ gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f repeat_runs=200 \
 
 What the test logs is in
 [crates/qconvoy-core/README.md](../crates/qconvoy-core/README.md#testing).
+
+### Soak
+
+`scripts/soak.sh` runs a release-built `qconvoy` on one Linux host for
+`QCONVOY_SOAK_MINUTES` (default 1440). A producer writes random files under a
+dot name and renames them into a `send --watch` folder; the sender reaches the
+receiver through a loopback proxy; a consumer hashes and removes each landed
+file. `QCONVOY_SOAK_BIN` names a binary instead of building one, and `TMPDIR`
+picks the disk the folders are on.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `QCONVOY_SOAK_SMALL_PER_MIN` | 60 | Small files a minute |
+| `QCONVOY_SOAK_SMALL_MAX_BYTES` | 65536 | Small file size, random from 0 |
+| `QCONVOY_SOAK_LARGE_MIB`, `QCONVOY_SOAK_LARGE_EVERY_MIN` | 256, 10 | One large file of that size at that interval |
+| `QCONVOY_SOAK_CUT_EVERY_MIN` | 7 | Restarts the proxy, cutting every connection |
+| `QCONVOY_SOAK_RECEIVER_RESTART_MIN`, `QCONVOY_SOAK_SENDER_RESTART_MIN` | 60, 45 | Restarts the process, alternately by SIGTERM and SIGKILL |
+| `QCONVOY_SOAK_SAMPLE_MIN` | 5 | Sample interval |
+| `QCONVOY_SOAK_DRAIN_MIN` | 30 | Longest wait at the end for the folders to empty |
+| `QCONVOY_SOAK_OUT` | `target/soak/<UTC time>` | Output folder, which must be empty |
+
+An interval of 0 turns the event off. The output folder holds `samples.csv`
+(per process RSS, threads, descriptor table size, open descriptors and TCP
+sockets; the staging, records, outbox and log folder sizes; files waiting and
+landed), `events.log`, both logs, the `produced.txt` and `landed.txt`
+manifests (SHA-256 and name) and `report.txt`. The report compares the mean of
+each column over the first and the last hour (half the run when shorter). The
+open descriptor count needs root: `qconvoy` clears its dumpable flag, so
+another user cannot read `/proc/<pid>/fd`. The script exits 0 only when every
+produced file landed once with its hash, no source or staging file is left,
+and no process exited unasked or with an unexpected status.
+
+```sh
+QCONVOY_SOAK_MINUTES=10 QCONVOY_SOAK_CUT_EVERY_MIN=1 QCONVOY_SOAK_RECEIVER_RESTART_MIN=2 \
+  QCONVOY_SOAK_SENDER_RESTART_MIN=3 QCONVOY_SOAK_LARGE_EVERY_MIN=2 QCONVOY_SOAK_SAMPLE_MIN=1 \
+  scripts/soak.sh
+```
+
+### Throughput
+
+`scripts/bench.sh` sends one large file, then a set of small files, each
+`QCONVOY_BENCH_RUNS` times (default 3), with fresh settings for every send.
+Without `QCONVOY_BENCH_PEER` it starts a receiver on loopback with a generated
+key; with `QCONVOY_BENCH_PEER=<host[:port]>` the receiver there must already
+run with the key file `QCONVOY_BENCH_KEY`. `QCONVOY_BENCH_LARGE_MIB` (1024),
+`QCONVOY_BENCH_SMALL_COUNT` (1000), `QCONVOY_BENCH_SMALL_KIB` (4) and
+`QCONVOY_BENCH_SESSIONS` (2) set the load; the random inputs go in
+`QCONVOY_BENCH_DIR` (default `target/bench`) and are removed at exit. Each run
+lands under names of its own, so a remote landing folder keeps every run's
+files.
+
+The header gives the version, `uname -srm`, the peer and the source folder
+with its file system type. A run is the wall time from starting `qconvoy send`
+to its exit, connection and handshake included; MiB is 2^20 bytes. A
+measurement made another way, such as PowerShell's `Measure-Command` around
+the same `qconvoy send`, compares when it times the same span:
+
+```text
+run large 1 1 files 1024.0 MiB 2.155 s 475.2 MiB/s 0.5 files/s
+run small 1 1000 files 3.9 MiB 359.494 s 0.0 MiB/s 2.8 files/s
+result large 1024 MiB median 486.1 MiB/s
+result small 1000 x 4 KiB median 2.8 files/s
+```
 
 ## GUI tests
 

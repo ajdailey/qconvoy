@@ -155,7 +155,7 @@ cargo build --release
 ```
 
 [docs/building.md](docs/building.md) covers the gate, the GUI tests,
-coverage, the release builds and packages of every target and the container
+coverage, the soak and throughput scripts, the release builds and packages of every target and the container
 build; [docs/ci.md](docs/ci.md) covers CI, signing, releases and dependency
 checks.
 
@@ -171,9 +171,10 @@ checks.
 | macos-aarch64 | `aarch64-apple-darwin` | none | `qconvoy-<version>-macos-aarch64.dmg` (the CLI inside QConvoy Send.app) |
 
 - QConvoy Send and QConvoy Receive run on Linux with GTK 4
-  (`crates/qconvoy-gtk`), on Windows with Win32 (`crates/qconvoy-win`) and on
-  macOS with AppKit (`crates/qconvoy-mac`), macOS 11 or later. The disk image
-  holds `QConvoy Send.app` and `QConvoy Receive.app`.
+  (`crates/qconvoy-gtk`), on Windows with Win32 (`crates/qconvoy-win`),
+  Windows 10 version 1709 or later, and on macOS with AppKit
+  (`crates/qconvoy-mac`), macOS 11 or later. `qconvoy.exe` runs on Windows 10
+  or later. The disk image holds `QConvoy Send.app` and `QConvoy Receive.app`.
 - The Linux CLI is a static musl binary, and the Windows programs link the C
   runtime statically.
 - The portable archives hold `portable.txt` and run in

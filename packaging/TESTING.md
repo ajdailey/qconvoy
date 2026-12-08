@@ -12,6 +12,22 @@ one `${If}` per top-level entry; and `$` written `$$` and `"` written `$\"`. The
 install, uninstall and held-file lists must name the same files, or the gate
 fails with "the setup's uninstall list does not match its install list".
 
+## Package upgrade
+
+`scripts/package-upgrade.sh [TAG]` (default `v0.1.0-rc1`) upgrades the
+receive service from that release's x86_64 `.deb` in Ubuntu 24.04 and `.rpm`
+in Fedora 44, each a privileged container running systemd, to the
+`dist/` packages `scripts/package.sh linux-x86_64` wrote. It needs Docker and
+`gh`, and CI does not run it. Before the upgrade it runs `qconvoy service
+install --generate-key --start`, lands a file and kills a 2 GiB send after
+2 s; after it, it checks that the upgrade exits 0, `qconvoy.toml`,
+`receive.key` and `sender.key` are unchanged, the service is the same process
+(`prerm.sh` acts only on removal and there is no other package script), and
+`qconvoy --version` prints the new version. It then restarts the service,
+which must be running 5 s later, and sends a new file, which must land. It
+prints the staging folder before the upgrade and after the restart, and the
+outcome of resending the killed file.
+
 ## CI bundle check
 
 The CI `bundle` job downloads `qconvoy-archives` and checks the target's
