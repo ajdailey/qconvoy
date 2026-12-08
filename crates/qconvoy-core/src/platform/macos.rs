@@ -49,6 +49,14 @@ impl Platform for MacOs {
         Unix.open_log(path)
     }
 
+    fn read_at(&self, file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
+        Unix.read_at(file, buf, offset)
+    }
+
+    fn write_at(&self, file: &File, buf: &[u8], offset: u64) -> io::Result<()> {
+        Unix.write_at(file, buf, offset)
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         Unix.rename(from, to)
     }

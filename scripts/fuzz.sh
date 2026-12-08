@@ -8,7 +8,7 @@ umask 022
 # shellcheck source=tools.env
 . scripts/tools.env
 secs=${1:-60}
-targets=(frame preamble key_text names record settings)
+targets=(frame preamble key_text names record landed_log settings)
 
 command -v cargo-fuzz >/dev/null || {
     echo "fuzz: cargo-fuzz not found; run scripts/install-tools.sh" >&2

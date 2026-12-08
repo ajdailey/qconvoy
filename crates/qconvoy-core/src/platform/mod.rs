@@ -52,6 +52,14 @@ pub(crate) trait Platform: Sync {
     /// 0600.
     fn open_log(&self, path: &Path) -> io::Result<File>;
 
+    /// Fills `buf` from `file` at `offset` without using the file position;
+    /// `UnexpectedEof` when the file ends first.
+    fn read_at(&self, file: &File, buf: &mut [u8], offset: u64) -> io::Result<()>;
+
+    /// Writes all of `buf` to `file` at `offset` without using the file
+    /// position.
+    fn write_at(&self, file: &File, buf: &[u8], offset: u64) -> io::Result<()>;
+
     /// Renames `from` to `to`, replacing `to`. On Windows the move is
     /// written through to disk, and a move refused because another process
     /// holds either file (a scanner, an indexer) is retried for up to 2 s;

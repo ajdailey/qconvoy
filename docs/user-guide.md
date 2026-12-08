@@ -204,9 +204,10 @@ only.
 
 ### Backup and restore
 
-Back up and restore the staging folder with the receiver stopped. A receiver
-that lost its records, or runs on an older copy of them, lands again each file
-a sender still holds as unconfirmed; confirmed files are not offered again.
+Back up and restore the staging folder with the receiver stopped. The
+receiver rebuilds `records/landed-*.index` at each start, so a backup can
+leave those files out. A receiver that lost its records, or runs on an older
+copy of them, lands again each file a sender still holds as unconfirmed; confirmed files are not offered again.
 The sender's outbox records each file's identity, size and modification time,
 so a different file at a pending path gets a new id instead of being reported
 as landed earlier.

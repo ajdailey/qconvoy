@@ -19,11 +19,51 @@ fn records_round_trip_and_a_flipped_byte_is_corrupt() {
     };
     records.put_landed(&e, &[5; 32]).unwrap();
     assert_eq!(records.landed(e.id).unwrap(), Some(e.clone()));
-    let path = dir.path().join("records/landed").join(e.id.to_string());
+    let path = dir.path().join("records/landed/0.0.log");
     let mut bytes = std::fs::read(&path).unwrap();
     bytes[30] ^= 1;
     std::fs::write(&path, bytes).unwrap();
     assert!(records.landed(e.id).is_err());
+}
+
+// An upgraded receiver starts with no landed records: one-file records of
+// the earlier layout are not read, and pruning removes them.
+#[test]
+fn landed_records_of_the_one_file_layout_are_ignored_and_pruned() {
+    let dir = TempDir::new("rec");
+    let landed = dir.path().join("records/landed");
+    std::fs::create_dir_all(&landed).unwrap();
+    let old = landed.join(id(1_000).to_string());
+    std::fs::write(&old, b"qconvoy-record-v2 landed\n").unwrap();
+    let records = Records::open(dir.path()).unwrap();
+    assert_eq!(records.landed_count(), 0);
+    assert_eq!(records.landed(id(1_000)).unwrap(), None);
+    records.prune(2_000, u64::MAX, u64::MAX, &|_| false, &|| false);
+    assert!(!old.exists());
+}
+
+// Each store has its own index file, removed when the store drops; pruning
+// removes the index files other stores left behind and keeps its own.
+#[test]
+fn index_files_belong_to_one_store() {
+    let dir = TempDir::new("rec");
+    let index_files = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.path().join("records"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.ends_with(".index"))
+            .collect();
+        names.sort();
+        names
+    };
+    let a = Records::open(dir.path()).unwrap();
+    let left = dir.path().join("records/landed-0000000000000000.index");
+    std::fs::write(&left, b"").unwrap();
+    assert_eq!(index_files().len(), 2);
+    a.prune(0, u64::MAX, u64::MAX, &|_| false, &|| false);
+    assert_eq!(index_files(), std::slice::from_ref(&a.index_name));
+    drop(a);
+    assert!(index_files().is_empty());
 }
 
 #[test]
@@ -98,7 +138,11 @@ fn the_landed_count_follows_writes_prunes_and_reopens() {
     }
     assert_eq!(records.landed_count(), 2);
     assert_eq!(Records::open(dir.path()).unwrap().landed_count(), 2);
-    let removed = records.prune(10_000, 5_000, u64::MAX, &|_| false, &|| false);
+    // Pruning deletes whole hours: nothing until hour 0 is a retention old.
+    let hour = 3_600_000;
+    let removed = records.prune(hour + 10_000, hour, u64::MAX, &|_| false, &|| false);
+    assert_eq!(removed, 0);
+    let removed = records.prune(2 * hour + 10_000, hour, u64::MAX, &|_| false, &|| false);
     assert_eq!(removed, 2);
     assert_eq!(records.landed_count(), 0);
 }

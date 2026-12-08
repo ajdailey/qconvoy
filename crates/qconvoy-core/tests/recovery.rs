@@ -11,7 +11,7 @@ use common::*;
 use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::clock::{new_id, now_ms};
 use qconvoy_core::receiver::ReceiverSettings;
-use qconvoy_core::records::{LandedEntry, Records, ResumeEntry};
+use qconvoy_core::records::{LandedEntry, Records, ResumeEntry, landed_in};
 use qconvoy_core::sender::{Attempt, Link};
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::id::MessageId;
@@ -107,13 +107,17 @@ fn recovery_records_placed_landings_and_lands_unplaced_ones_once() {
         (foreign, "e (1).txt"),
         (suffix, "f (2).txt"),
     ] {
-        let entry = records.landed(id).unwrap().unwrap();
+        let (entry, _) = landed_in(records.staging_dir(), id).unwrap().unwrap();
         assert_eq!(entry.landed_name, name);
         assert!(!records.staging_file(id).exists(), "{name}");
     }
-    let (_, hash) = records.landed_with_hash(taken).unwrap().unwrap();
+    let (_, hash) = landed_in(records.staging_dir(), taken).unwrap().unwrap();
     assert_eq!(hash, *blake3::hash(b"taken").as_bytes());
-    assert!(records.landed(rewritten).unwrap().is_none());
+    assert!(
+        landed_in(records.staging_dir(), rewritten)
+            .unwrap()
+            .is_none()
+    );
     assert!(!records.staging_file(rewritten).exists());
     assert_eq!(
         landed_names(&rx.landing),
@@ -146,14 +150,14 @@ fn recovery_records_placed_landings_and_lands_unplaced_ones_once() {
     rx.stop();
 }
 
-/// Puts a directory where the landed record of `id` writes its temporary
-/// file, so the landed record cannot be written while lookups still work, or
-/// removes it.
+/// Puts a directory at the landed log of `id`'s hour, so the landed record
+/// cannot be appended while lookups still work, or removes it.
 fn break_landed(staging: &std::path::Path, id: MessageId, broken: bool) {
+    let hour = id.unix_ms() / 3_600_000;
     let path = staging
         .join("records")
         .join("landed")
-        .join(format!("{id}.tmp"));
+        .join(format!("{hour}.0.log"));
     if broken {
         std::fs::create_dir(&path).unwrap();
     } else {
@@ -195,7 +199,9 @@ fn a_placed_landing_whose_record_failed_is_recorded_later_and_lands_once() {
     let records = Records::open(&staging).unwrap();
     assert!(
         wait_until(Duration::from_secs(10), || {
-            records.landed(id).is_ok_and(|e| e.is_some())
+            // The landing record goes last; until then a re-offer is IN_PROGRESS.
+            !records.has_intent(id)
+                && landed_in(records.staging_dir(), id).is_ok_and(|e| e.is_some())
         }),
         "the landing thread records the placed file"
     );

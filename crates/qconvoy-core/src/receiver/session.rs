@@ -13,15 +13,13 @@ use qconvoy_proto::deadline::DeadlineKind;
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::preamble::SUPPORTED;
 use qconvoy_proto::receiver::{
-    Action, Elsewhere, LandedRecord, LandingFailure, OfferRecords, ReceiverOutput, ReceiverSession,
-    ReceiverState, StagedRecord, Transfer,
+    Action, LandingFailure, OfferRecords, ReceiverOutput, ReceiverSession, ReceiverState, Transfer,
 };
 
 use super::Ctx;
 use super::handshakes::{Ticket, failure, preamble_cause};
 use super::registry::{SessionNo, Slot, lock};
 use crate::cancel::CancelToken;
-use crate::clock::now_ms;
 use crate::landing::LandJob;
 use crate::staging::{CATCH_UP_SLICE, Staging, prefix_intact};
 use crate::wire::{Conn, Input};
@@ -252,46 +250,10 @@ impl Driver<'_> {
     }
 
     fn look_up(&self, id: MessageId, size: u64) -> OfferRecords {
-        let records = &self.ctx.records;
-        let landed = match records.landed_with_hash(id) {
-            Ok(entry) => entry.map(|(e, hash)| LandedRecord {
-                size: e.size,
-                landed_name: e.landed_name,
-                hash,
-            }),
-            Err(c) => {
-                // A size that cannot match answers ID_CONFLICT, so an id whose
-                // landed record is unreadable never lands a second time.
-                error!("corrupt landed record {}", c.0.display());
-                Some(LandedRecord {
-                    size: size.wrapping_add(1),
-                    landed_name: String::new(),
-                    hash: [0; 32],
-                })
-            }
-        };
-        let staged = records
-            .resume(id)
-            .filter(|_| prefix_intact(records, id))
-            .map(|r| StagedRecord {
-                size: r.size,
-                confirmed_chunks: r.confirmed,
-            });
-        let landed_full = landed.is_none() && self.landed_full();
-        // A landing record without a landed record: a placement not yet
-        // recorded, answered IN_PROGRESS until the landing thread records it.
-        let elsewhere = match self.ctx.registry.elsewhere(id, self.no) {
-            Elsewhere::None if landed.is_none() && records.has_intent(id) => Elsewhere::Landing,
-            other => other,
-        };
-        OfferRecords {
-            now_unix_ms: now_ms(),
-            landed,
-            staged,
-            elsewhere,
-            free_bytes: free_bytes(records.staging_dir()),
-            landed_full,
-        }
+        let ctx = self.ctx;
+        super::lookup::offer_records(&ctx.records, &ctx.registry, self.no, id, size, &|| {
+            self.landed_full()
+        })
     }
 
     /// True at the landed-record cap; logs one WARN per run of refusals.
@@ -528,7 +490,7 @@ impl Driver<'_> {
 /// Bytes available to this process on the staging file system. A failed
 /// query is logged and allows any size, so the transfer fails as
 /// `STAGING_FAILED` only if the disk is full.
-fn free_bytes(staging: &std::path::Path) -> u64 {
+pub(super) fn free_bytes(staging: &std::path::Path) -> u64 {
     fs4::available_space(staging).unwrap_or_else(|e| {
         warn!("free space of {}: {e}", staging.display());
         u64::MAX

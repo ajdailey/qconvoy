@@ -34,6 +34,13 @@ pub(crate) fn open_or_create(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+/// Opens `path` for reading and writing, creating it owner-only (0600 on
+/// Unix) when absent and keeping its content, without following a symbolic
+/// link or another reparse point: such a path is `InvalidInput`.
+pub(crate) fn open_private(path: &Path) -> io::Result<File> {
+    platform().open_staging(path)
+}
+
 /// Creates the empty file `path`, failing when it exists.
 pub(crate) fn create_new(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)

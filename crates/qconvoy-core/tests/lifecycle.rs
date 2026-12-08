@@ -12,7 +12,7 @@ use common::*;
 use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::clock::new_id;
 use qconvoy_core::receiver::{Receiver, ReceiverSettings};
-use qconvoy_core::records::Records;
+use qconvoy_core::records::{Records, landed_in};
 use qconvoy_core::sender::{Attempt, Item, ItemOutcome, Link, SendEvent, send};
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::limits::SYNC_INTERVAL_CHUNKS;
@@ -169,10 +169,21 @@ fn an_interrupted_landing_is_finished_at_the_next_start() {
     let rx = start_with(s, psk());
     assert_eq!(std::fs::read(rx.landing.join("a.txt")).unwrap(), b"staged");
     assert_eq!(
-        records.landed(before).unwrap().unwrap().landed_name,
+        landed_in(records.staging_dir(), before)
+            .unwrap()
+            .unwrap()
+            .0
+            .landed_name,
         "a.txt"
     );
-    assert_eq!(records.landed(after).unwrap().unwrap().landed_name, "b.txt");
+    assert_eq!(
+        landed_in(records.staging_dir(), after)
+            .unwrap()
+            .unwrap()
+            .0
+            .landed_name,
+        "b.txt"
+    );
     assert!(records.intents().is_empty());
     assert!(!records.staging_file(before).exists());
     let received = rx.received.lock().unwrap().clone();

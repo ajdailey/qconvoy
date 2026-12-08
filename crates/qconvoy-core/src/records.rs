@@ -1,16 +1,16 @@
-//! Landed, resume and landing records, one small file per id.
+//! Landed records in append-only logs ([`landed`]); resume and landing
+//! records one small file per id.
 //!
-//! Each record is UTF-8 text: a header line, `key=value` lines and a final
-//! `check=` line holding the BLAKE3 hash of every byte before it. A record is
-//! replaced through [`crate::durable::write_atomic`], so a crash leaves the
-//! previous record or the new one; a `.tmp` file left by a crash is ignored
-//! and removed by [`Records::prune`].
+//! A resume or landing record is UTF-8 text: a header line, `key=value` lines
+//! and a final `check=` line holding the BLAKE3 hash of every byte before it.
+//! It is replaced through [`crate::durable::write_atomic`], so a crash leaves
+//! the previous record or the new one; a `.tmp` file left by a crash is
+//! ignored and removed by [`Records::prune`].
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use log::warn;
 use qconvoy_proto::id::MessageId;
@@ -19,6 +19,13 @@ use crate::durable::{create_private_dir, read_capped, remove, remove_unsynced, w
 use crate::hex;
 use crate::source::FileId;
 use crate::staging::StagedFile;
+
+pub(crate) mod entry;
+mod index;
+mod landed;
+pub(crate) mod scan;
+
+use landed::LandedLog;
 
 const HEADER: &str = "qconvoy-record-v2";
 const MAX_RECORD: u64 = 4096;
@@ -73,12 +80,22 @@ pub struct IntentEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Corrupt(pub PathBuf);
 
-/// The record directories under a staging directory. Clones share one count
-/// of landed records.
-#[derive(Debug, Clone)]
+/// The record directories under a staging directory. Clones share one landed
+/// store and its index.
+#[derive(Clone)]
 pub struct Records {
     staging: PathBuf,
-    landed_count: Arc<AtomicUsize>,
+    landed: Arc<LandedLog>,
+    /// File name of this store's index under `records/`.
+    index_name: String,
+}
+
+impl std::fmt::Debug for Records {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Records")
+            .field("staging", &self.staging)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -100,25 +117,29 @@ impl Kind {
 
 impl Records {
     /// Opens or creates the staging directory and the record directories
-    /// under it; on Unix a created directory is 0700. Counts the landed
-    /// records.
+    /// under it; on Unix a created directory is 0700. Reads every landed log
+    /// into a new index `records/landed-<random>.index`, removed when the
+    /// last clone drops; logs are not changed. A receiver opens its records
+    /// only while it holds the staging lock.
     pub fn open(staging: &Path) -> io::Result<Records> {
-        let records = Records {
-            staging: staging.to_path_buf(),
-            landed_count: Arc::new(AtomicUsize::new(0)),
-        };
         for kind in [Kind::Landed, Kind::Resume, Kind::Landing] {
-            create_private_dir(&records.dir(kind))?;
+            create_private_dir(&staging.join("records").join(kind.dir()))?;
         }
-        let count = records.ids(Kind::Landed).len();
-        records.landed_count.store(count, Ordering::SeqCst);
-        Ok(records)
+        let tag = crate::clock::random_key()?;
+        let index_name = format!("landed-{}.index", hex::encode(tag.get(..8).unwrap_or(&[])));
+        let records_dir = staging.join("records");
+        let landed = LandedLog::open(&records_dir, &records_dir.join(&index_name))?;
+        Ok(Records {
+            staging: staging.to_path_buf(),
+            landed: Arc::new(landed),
+            index_name,
+        })
     }
 
-    /// The number of landed records: those found by [`Self::open`], plus
+    /// The number of landed ids held: those read by [`Self::open`], plus
     /// those written since, less those pruned.
     pub fn landed_count(&self) -> usize {
-        self.landed_count.load(Ordering::SeqCst)
+        self.landed.count()
     }
 
     /// The staging directory.
@@ -156,41 +177,14 @@ impl Records {
         &self,
         id: MessageId,
     ) -> Result<Option<(LandedEntry, [u8; 32])>, Corrupt> {
-        let path = self.path(Kind::Landed, id);
-        let Some(fields) = read_fields(&path)? else {
-            return Ok(None);
-        };
-        let entry = (|| {
-            let entry = LandedEntry {
-                id: field_id(&fields)?,
-                size: field(&fields, "size")?.parse().ok()?,
-                landed_name: field(&fields, "name")?.to_string(),
-                landed_ms: field(&fields, "landed_ms")?.parse().ok()?,
-            };
-            Some((entry, field_hash(&fields)?))
-        })();
-        match entry {
-            Some(e) if e.0.id == id => Ok(Some(e)),
-            _ => Err(Corrupt(path)),
-        }
+        self.landed.get(id)
     }
 
-    /// Writes the landed record durably, with the file's BLAKE3 `hash`.
+    /// Appends the landed record with the file's BLAKE3 `hash` and syncs it;
+    /// a lookup finds it once this returns. A name over 255 bytes is
+    /// `InvalidInput`.
     pub fn put_landed(&self, e: &LandedEntry, hash: &[u8; 32]) -> io::Result<()> {
-        let fields = [
-            ("id", e.id.to_string()),
-            ("size", e.size.to_string()),
-            ("name", e.landed_name.clone()),
-            ("landed_ms", e.landed_ms.to_string()),
-            ("hash", hex::encode(hash)),
-        ];
-        let path = self.path(Kind::Landed, e.id);
-        let new = path.symlink_metadata().is_err();
-        write_atomic(&path, &encode("landed", &fields))?;
-        if new {
-            self.landed_count.fetch_add(1, Ordering::SeqCst);
-        }
-        Ok(())
+        self.landed.put(e, hash)
     }
 
     /// The resume record of `id`. A corrupt record is removed with its staging
@@ -331,12 +325,13 @@ impl Records {
             .collect()
     }
 
-    /// Removes landed records whose landing time and id timestamp are both
-    /// more than `landed_ms_kept` old, resume records and staging files not
-    /// touched for `resume_ms_kept`, staging files with no resume record, and
-    /// `.tmp` files. Ids in `active` are skipped. Stops early once
-    /// `canceled` returns true, checked before each record. Returns the
-    /// records removed.
+    /// Deletes each landed log whose hour ended, and whose latest landing
+    /// time passed, more than `landed_ms_kept` ago; removes resume records
+    /// and staging files not touched for `resume_ms_kept`, staging files with
+    /// no resume record, `.tmp` files, the index files of other stores, and
+    /// one-file landed records of an earlier layout. Ids in `active` are
+    /// skipped. Stops early once `canceled` returns true, checked before each
+    /// log and each record. Returns the landed and resume records removed.
     pub fn prune(
         &self,
         now_ms: u64,
@@ -345,26 +340,7 @@ impl Records {
         active: &dyn Fn(MessageId) -> bool,
         canceled: &dyn Fn() -> bool,
     ) -> usize {
-        let mut removed = 0;
-        for id in self.ids(Kind::Landed) {
-            if canceled() {
-                return removed;
-            }
-            let old = |ms: u64| now_ms.saturating_sub(ms) > landed_ms_kept;
-            if let Ok(Some(e)) = self.landed(id)
-                && old(e.landed_ms)
-                && old(id.unix_ms())
-                && remove(&self.path(Kind::Landed, id)).is_ok()
-            {
-                removed = removed.saturating_add(1);
-                // Saturating: a record written by hand outside the count.
-                let _ = self
-                    .landed_count
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                        Some(n.saturating_sub(1))
-                    });
-            }
-        }
+        let mut removed = self.landed.prune(now_ms, landed_ms_kept, canceled);
         for id in self.ids(Kind::Resume) {
             if canceled() {
                 return removed;
@@ -384,7 +360,8 @@ impl Records {
     }
 
     fn remove_strays(&self, active: &dyn Fn(MessageId) -> bool, canceled: &dyn Fn() -> bool) {
-        let mut dirs = vec![self.staging.clone()];
+        let records = self.staging.join("records");
+        let mut dirs = vec![self.staging.clone(), records.clone()];
         dirs.extend([Kind::Landed, Kind::Resume, Kind::Landing].map(|k| self.dir(k)));
         for dir in dirs {
             let Ok(read) = fs::read_dir(&dir) else {
@@ -396,18 +373,40 @@ impl Records {
                 }
                 let name = entry.file_name();
                 let Some(name) = name.to_str() else { continue };
-                let stray = if let Some(stem) = name.strip_suffix(".part") {
+                let path = entry.path();
+                let removed = if dir == records {
+                    // Unsynced: an index file back after a crash is removed again.
+                    let other_index = name.starts_with("landed-")
+                        && (name.ends_with(".index") || name.ends_with(".index.tmp"))
+                        && !name.starts_with(&self.index_name);
+                    other_index.then(|| remove_unsynced(&path))
+                } else if dir == self.dir(Kind::Landed) && parse_id(name).is_some() {
+                    // A record of the one-file-per-id layout, which no lookup
+                    // reads. Unsynced, as above.
+                    Some(remove_unsynced(&path))
+                } else if let Some(stem) = name.strip_suffix(".part") {
                     parse_id(stem)
                         .is_some_and(|id| !active(id) && !self.path(Kind::Resume, id).exists())
+                        .then(|| remove(&path))
                 } else {
-                    name.ends_with(".tmp")
+                    name.ends_with(".tmp").then(|| remove(&path))
                 };
-                if stray && let Err(e) = remove(&entry.path()) {
-                    warn!("cannot remove {}: {e}", entry.path().display());
+                if let Some(Err(e)) = removed {
+                    warn!("cannot remove {}: {e}", path.display());
                 }
             }
         }
     }
+}
+
+/// The landed record of `id` and its hash, read from the logs under
+/// `staging` without an index and without changing a file: for a process
+/// other than the receiver, which may be appending.
+pub fn landed_in(
+    staging: &Path,
+    id: MessageId,
+) -> Result<Option<(LandedEntry, [u8; 32])>, Corrupt> {
+    landed::read_entry(&staging.join("records"), id)
 }
 
 /// Parses the hyphenated UUID form of a message id.

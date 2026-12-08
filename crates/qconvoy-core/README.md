@@ -19,13 +19,14 @@ identity, write-through renames and the directory flush.
 |---|---|
 | `receiver` | `Receiver::bind` and `start`: directories, recovery, pruning, the accept loop, connection, handshake and session limits |
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
+| `receiver::lookup` | The records an `OFFER` is resolved against, read in the reverse order of the landing thread's writes |
 | `receiver::handshakes` | The handshake caps, the cause of a failed handshake, the WARN rate limits |
 | `receiver::stoplog` | The INFO line for each session a stop ends |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
 | `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 2048 chunks and the resume record update on the file's sync thread |
 | `landing` | The landing thread: the landing record, placement, the landed record, crash recovery, the retry of a placed landing left unrecorded |
 | `placement` | `Placement::place`, create-only; `probe` chooses the mode and checks directory sync |
-| `records` | Landed, resume and landing records, one checked text file per id, and pruning |
+| `records` | Landed records in an append-only log per id hour with an on-disk hash index (`records::landed`, `index`, `scan`, `entry`); resume and landing records, one checked text file per id; pruning |
 | `sender` | `send`: items over N sessions, retry with backoff, outcomes and events |
 | `sender::link` | `Link`: one connection, `deliver` of one file, the second-read prefix hash |
 | `sender::verify` | The end-of-file and stamp check before `DIGEST`, the source hash compared with the `ACK` hash |
@@ -41,7 +42,7 @@ identity, write-through renames and the directory flush.
 | `logfile` | Log lines, the appended log file with its roll at 10 MiB, the owner-only log directory and the 7-day prune, for the CLI and the GUI programs |
 | `source` | `FileId` and `Stamp`; opening a source file only while it is the file chosen, and removing it only while it matches the stamp sent |
 | `durable` | File creation (every file the crate creates), owner-only directories, atomic replace, rename, no-replace rename and remove with the held-file retry, directory sync, capped reads |
-| `platform` | Directory sync, rename, no-replace rename and remove, key-file permission check, private file and directory creation, the staging file open, the log file, opening without following a link, file identity, the per-user settings directory, the connect-error hint, per platform |
+| `platform` | Directory sync, rename, no-replace rename and remove, key-file permission check, private file and directory creation, the staging file open, the log file, positional reads and writes, opening without following a link, file identity, the per-user settings directory, the connect-error hint, per platform |
 | `fuzzing` | Fuzz target bodies for records and the settings file; test and fuzz builds only |
 
 ## Threads
@@ -127,19 +128,59 @@ logged and the landing completes; it is never repeated under another name.
 
 ## Records
 
-Records live under `<staging>/records/`: `landed/<id>`, `resume/<id>` and
-`landing/<id>`. Staging files are `<staging>/<id>.part`. Each record is UTF-8
-text: a header line, `key=value` lines and a `check=` line with the BLAKE3 hash
-of the bytes before it.
+Records live under `<staging>/records/`: the landed logs in `landed/`,
+`resume/<id>`, `landing/<id>` and the index `landed-<random>.index`. Staging
+files are `<staging>/<id>.part`. A resume or landing record is UTF-8 text: a
+header line `qconvoy-record-v2 <kind>`, `key=value` lines and a `check=` line
+with the BLAKE3 hash of the bytes before it.
 
 | Record | Written | Removed |
 |---|---|---|
 | resume | at `Begin`, then after each sync of the staging file (every 2048 chunks and after the last) | on landing (no directory sync), `ABORT` discard, `HASH_MISMATCH`, a size change, or pruning after the advertised resume retention since the last chunk |
 | landing | after the hash check and the final sync, before placement: id, size, chosen name, offered base name, hash, staging identity and length | after the landed record (no directory sync); at once when the landing fails before placement |
-| landed | after placement and the landing directory sync: id, size, landed name, hash, landing time | by pruning, once the landing time and the id timestamp are both more than 7 days old |
+| landed | after placement and the landing directory sync: an entry appended to the log of the id's hour and synced (the directory too when the log is new): id, size, landed name, hash, landing time | by pruning, a whole log at a time, once its hour ended and its latest landing time passed more than 7 days ago |
 
-The header is `qconvoy-record-v2`; a record with another header fails its
-parse.
+### Landed logs
+
+`records::landed` appends each landed record to
+`landed/<hour>.<generation>.log`, where `<hour>` is the id's timestamp divided
+by one hour and `<generation>` is 0 unless a damaged log of that hour exists.
+An entry is 83 bytes plus the landed name: `len`, version, id, size, landing
+time, file hash, name, and the first 16 bytes of the BLAKE3 hash of the bytes
+before it (`records::entry`). Only the landing thread appends.
+
+The index maps an id to its log, offset and length: linear probing over
+32-byte slots, at most half full, doubled by rewriting it (64 MiB at 1,000,000
+ids). `Records::open` creates it empty and fills it from the logs; it is never
+synced and never read at start, so a crash or a restore cannot leave it stale.
+A slot's position is a BLAKE3 hash of the id keyed with bytes drawn at open, so
+ids a peer chooses do not build long probe runs. A lookup reads one or two
+4 KiB index blocks, then the entry; an id not landed reads no log. Process
+memory holds one summary per log and per damaged hour, not per record. The
+index file is removed when its store drops, and pruning removes index files
+other stores left.
+
+Two locks are held across I/O, as exceptions to no lock across I/O: the log
+lock across an append and its sync, taken only by the landing thread and
+pruning, and the index lock across index block reads and slot writes, whose
+read side a lookup takes. Lock order: logs, then index.
+
+`Records::open` does not change a log; `Receiver::bind` opens the records only
+after it takes the staging lock. Another process reads a landed record with
+`records::landed_in`, which scans the id's hour without an index.
+
+A receiver ignores the one-file landed records (`landed/<id>`) of earlier
+builds, and pruning removes them: an id an earlier build landed lands again
+when re-offered within 7 days.
+
+### Offer lookup
+
+The landing thread writes the landed record, removes the id's registry slot,
+then removes its landing record. `receiver::lookup` reads in the reverse
+order: the registry and the landing record, then the landed record, then the
+resume record. A re-offer that finds no slot and no landing record then finds
+the landed record of a landing that ended between its reads, so it is
+answered "landed earlier" or `IN_PROGRESS` and never lands twice.
 
 ### Staging directory lock
 
@@ -153,11 +194,24 @@ landed records, so duplicate detection does not span them.
 
 ### Crash behavior
 
-`durable::write_atomic` removes a stale `<record>.tmp`, creates it with
-`create_new`, so a link planted under that name is not followed, writes and
-syncs it, renames it over the record and syncs the directory. A crash leaves
-the previous record or the new one. A torn `.tmp` file is ignored and removed
-by pruning.
+`durable::write_atomic` writes resume and landing records: it removes a stale
+`<record>.tmp`, creates it with `create_new`, so a link planted under that
+name is not followed, writes and syncs it, renames it over the record and
+syncs the directory. A crash leaves the previous record or the new one. A torn
+`.tmp` file is ignored and removed by pruning.
+
+`Records::open` scans every landed log and checks every entry:
+
+| Log at start | Effect |
+|---|---|
+| bytes that are no entry after the last valid entry | an append cut short: WARN. The landing record is still there, so recovery appends the entry again; the next append first truncates the log to its last valid entry |
+| bytes that are no entry before a valid entry, or an entry of another hour | damaged: ERROR at each start, the log kept unchanged; appends for its hour go to the next generation; an offer of an id of that hour with no entry is answered `NAK` `ID_CONFLICT` until pruning deletes the log |
+
+The logs assume a device does not damage bytes outside a write on power loss.
+An append rewrites the sector holding the end of the previous entry; a device
+that tears that sector damages the previous entry, which the next start reads
+as an append cut short, and that id can land again. QConvoy does not detect
+this.
 
 `durable::remove` syncs the directory after a removal; `remove_unsynced` does
 not. The resume and landing records of a landed id are removed without the
@@ -168,7 +222,7 @@ An offer of the id is answered from the landed record first.
 | Record fails its check or parse | Effect |
 |---|---|
 | resume | discarded with its staging file; the next offer starts from chunk 0 |
-| landed | kept; every offer of the id is answered `NAK` `ID_CONFLICT`, so the id never lands twice |
+| landed entry the index points to | kept; every offer of the id is answered `NAK` `ID_CONFLICT`, so the id never lands twice |
 | landing | kept and logged as an error at each start; its id is answered `IN_PROGRESS` until the record is removed |
 
 While a landing record exists without a landed record, an offer of the id is
@@ -363,12 +417,12 @@ user has not allowed; Linux and Windows give none.
 | Catch-up hashing | 8 MiB per call into one 256 KiB buffer |
 | Sender reads | one chunk per frame; prefix hash through a 1 MiB buffer |
 | Sender retries | `retry_for` without progress, with backoff from 1 s doubling to 60 s; the window restarts when an attempt resumes from a later chunk than every earlier one, and an attempt that sent data gets one more attempt past the window, because only the next offer's reply shows whether the receiver kept it |
-| Records, configuration, key files | read with a cap: 4 KiB, 1 MiB, 4 KiB |
+| Records, configuration, key files | read with a cap: resume and landing records 4 KiB, configuration 1 MiB, key files 4 KiB; a landed entry's `len` is checked against 81 to 336 before the entry is read |
 | Landings placed and not recorded | retried every 2 s until recorded |
-| Landed records | one per id landed in the last 7 days, at most `max_landed_records` (default 1,000,000); past it an id not landed is refused `NAK` `LANDED_RECORDS_FULL`, with one WARN per run of refusals, until pruning removes records. A record is 202 bytes with a 21-byte name and 436 bytes with a 255-byte name (measured); each takes a 4 KiB block on ext4, about 4 GiB at the cap |
+| Landed records | one per id landed in the last 7 days, at most `max_landed_records` (default 1,000,000); past it an id not landed is refused `NAK` `LANDED_RECORDS_FULL`, with one WARN per run of refusals, until pruning removes records. A record is an 83-byte entry plus the name: 104 bytes with a 21-byte name, 338 with a 255-byte name; at the cap about 100 to 340 MB of logs plus the 64 MiB index (computed). Process memory does not grow with the records kept |
 
 Pruning (at start and hourly) and the prefix hash check their cancel token per
-record or per read.
+log, per record or per read.
 
 ## Testing
 
@@ -383,7 +437,7 @@ test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
 | `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; the stop's INFO line for an idle session and one mid-transfer; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement, reported with no sender; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
 | `tests/recovery.rs` | landing recovery at start, each with the files a crash and a consumer leave: renamed and taken, renamed and present, hard-linked, already recorded, a foreign file of the same size at the chosen name, a second candidate (no stacked suffix), a rewritten staging file, a corrupt landing record left in place; a landed record that fails at the live landing, `IN_PROGRESS` to the re-offer, then "landed earlier" once recorded, one file landed; resume and landing records left after a landing, removed by recovery or answered "landed earlier" |
 | `tests/source_safety.rs` | a source that grows after the offer lands whole and is then removed; "landed earlier" with other content is a conflict and keeps the source; a landed source whose removal failed is removed by the next run without a send (Unix: a read-only directory, skipped as root; Windows: a handle without delete sharing); an outbox record left after a landing answered "landed earlier" |
-| `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up at `retry_for`; an unreachable receiver; a peer that is not a receiver; no common version; a corrupt landed record answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; the text of each session end |
+| `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up at `retry_for`; an unreachable receiver; a peer that is not a receiver; no common version; an id of a damaged landed log answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; the text of each session end |
 | `tests/limits.rs` | the connection cap and the per-source handshake cap, each closing at accept, with one WARN for a burst; a flood of 64 silent connections from one source while a sender connects; a silent connection closed at the handshake deadline (10 s) with its `TIMEOUT` WARN; a malformed preamble's WARN; `FAILURE_WARNS` lines for more wrong-key handshakes; a landed name with no free suffix retried as `LANDING_FAILED`, then resumed once a name is free. The cases holding connections from 127.0.0.2 to 127.0.0.4 do not run on macOS, which configures 127.0.0.1 only |
 | `tests/sources.rs` | `collect` errors for a missing path, a socket, a non-UTF-8 name (Linux) and an unreadable folder (Unix); a canceled walk; `hash_file`; a deleted and an unreadable source failing at once with the receiver's session count back to 0; a locked source retried and landed after the unlock (Windows) |
 | `tests/sessions.rs` | the admitted-session count and its watcher return to 0 after a clean end and after a sender process is killed mid-transfer (the test binary runs itself as the child sender) |
@@ -409,6 +463,22 @@ and by a link (skipped where the account cannot create links), a source that
 grew after it was sent (not removed, no hidden name left) and, on Unix, a
 FIFO. The key-file tests run on every platform (a FIFO key path on Unix); on
 Windows they exercise the owner-only DACL and the ACL check.
+
+`records` unit tests cover the landed entry round trip at name lengths 0, 21
+and 255 and its check; a `len` out of range; append, reopen and an index
+rebuilt to match the logs; a log cut at every byte of its last entry and one
+with a zero-filled tail, each followed by a clean append; a damaged log;
+pruning by hour, a late landing and cancel; memory held per log, not per
+entry; one-file records of the earlier layout ignored and pruned; index files
+per store; and random index inserts and deletes checked against a map through
+growth. `receiver::lookup` pauses a lookup between its reads, through a test
+hook, while a landing ends on the landing thread; the offer must read as
+landed or in progress. An ignored test measures the index rebuild from
+1,000,000 entries:
+
+```sh
+cargo test --release -p qconvoy-core --lib rebuild_from_a_million -- --ignored --nocapture
+```
 
 `landing` unit tests drive `Lander` directly under both placements: a free
 name and the recorded hash; a name another process creates between the check

@@ -54,6 +54,40 @@ impl super::Platform for Windows {
         OpenOptions::new().create(true).append(true).open(path)
     }
 
+    // `seek_read` and `seek_write` move the file position, which no caller
+    // of these two uses.
+    fn read_at(&self, file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+        use std::os::windows::fs::FileExt;
+        while !buf.is_empty() {
+            match file.seek_read(buf, offset) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) => {
+                    buf = std::mem::take(&mut buf).get_mut(n..).unwrap_or_default();
+                    offset = offset.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    fn write_at(&self, file: &File, mut buf: &[u8], mut offset: u64) -> io::Result<()> {
+        use std::os::windows::fs::FileExt;
+        while !buf.is_empty() {
+            match file.seek_write(buf, offset) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => {
+                    buf = buf.get(n..).unwrap_or_default();
+                    offset = offset.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         retry_held(|| qconvoy_sys::file::rename_replace(from, to))
     }

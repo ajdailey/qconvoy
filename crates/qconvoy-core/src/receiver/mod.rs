@@ -24,6 +24,7 @@ use crate::records::{LandedEntry, Records};
 use crate::workers::Workers;
 
 mod handshakes;
+mod lookup;
 pub(crate) mod registry;
 mod session;
 mod stoplog;
@@ -195,8 +196,14 @@ impl Receiver {
             "staging directory",
             crate::durable::create_private_dir(staging),
         )?;
-        let records = setup("record directories", Records::open(staging))?;
+        setup(
+            "record directories",
+            crate::durable::create_private_dir(&staging.join("records")),
+        )?;
+        // Before the records, so a second receiver fails without reading the
+        // logs another is appending to.
         let lock = lock_staging(staging)?;
+        let records = setup("record directories", Records::open(staging))?;
         let placement = setup("placement probe", probe(staging, landing, &records.dirs()))?;
         info!(
             "placement into {}: {}",

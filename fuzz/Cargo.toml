@@ -48,6 +48,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "landed_log"
+path = "fuzz_targets/landed_log.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "record"
 path = "fuzz_targets/record.rs"
 test = false

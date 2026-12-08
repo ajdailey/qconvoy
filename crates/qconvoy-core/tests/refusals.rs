@@ -14,13 +14,15 @@ use std::time::Duration;
 
 use common::*;
 use qconvoy_core::cancel::CancelToken;
-use qconvoy_core::clock::new_id;
+use qconvoy_core::clock::{new_id, now_ms};
 use qconvoy_core::receiver::ReceiverSettings;
+use qconvoy_core::records::{LandedEntry, Records};
 use qconvoy_core::sender::{
     Attempt, Item, ItemOutcome, Link, SendEvent, SenderSettings, describe_code, describe_end, send,
 };
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::deadline::DeadlineKind;
+use qconvoy_proto::id::MessageId;
 use qconvoy_proto::preamble::{VersionRange, parse_sender_preamble, receiver_preamble};
 use qconvoy_proto::reason::{Reason, ReasonCode};
 use qconvoy_proto::sender::{Failure, Outcome, SessionEnd};
@@ -183,17 +185,39 @@ fn a_receiver_without_a_common_version_names_both_ranges() {
     assert_eq!(retries(&events), 0);
 }
 
+// A damaged landed log refuses the ids of its hour that it does not hold,
+// since one of them may be the damaged entry.
 #[test]
-fn an_id_with_a_corrupt_landed_record_is_refused_as_a_conflict() {
-    let _watchdog = watchdog("an_id_with_a_corrupt_landed_record_is_refused_as_a_conflict");
+fn an_id_of_a_damaged_landed_log_is_refused_as_a_conflict() {
+    let _watchdog = watchdog("an_id_of_a_damaged_landed_log_is_refused_as_a_conflict");
     let dir = TempDir::new("corrupt-landed");
-    let rx = receiver(dir.path(), |_| {});
     let a = dir.path().join("a.txt");
     std::fs::write(&a, b"a").unwrap();
     let id = new_id().unwrap();
-    let records = rx.staging.join("records");
-    std::fs::create_dir_all(records.join("landed")).unwrap();
-    std::fs::write(records.join("landed").join(id.to_string()), b"garbage").unwrap();
+    let staging = dir.path().join("in.staging");
+    {
+        let records = Records::open(&staging).unwrap();
+        for n in 1..=2 {
+            let other = MessageId::new_v7(id.unix_ms(), [n; 10]);
+            let e = LandedEntry {
+                id: other,
+                size: 1,
+                landed_name: format!("{n}.txt"),
+                landed_ms: now_ms(),
+            };
+            records.put_landed(&e, &[0; 32]).unwrap();
+        }
+    }
+    let log = std::fs::read_dir(staging.join("records/landed"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut bytes = std::fs::read(&log).unwrap();
+    bytes[20] ^= 1;
+    std::fs::write(&log, bytes).unwrap();
+    let rx = receiver(dir.path(), |_| {});
     let workers = Workers::new();
     let token = CancelToken::new();
     let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
