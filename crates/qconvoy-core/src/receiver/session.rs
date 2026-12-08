@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Instant;
 
 use log::{debug, error, warn};
@@ -133,6 +133,9 @@ impl Driver<'_> {
             }
             let polled = if self.session.state() == ReceiverState::Preamble {
                 self.conn.poll_preamble().map(|p| p.map(Ok))
+            } else if self.landing.is_some() {
+                // `poll_landing` spent the tick waiting on the landing reply.
+                self.conn.poll_now().map(|i| i.map(Err))
             } else {
                 self.conn.poll_input().map(|i| i.map(Err))
             };
@@ -437,12 +440,14 @@ impl Driver<'_> {
         self.session.landing_finished(Err(failure))
     }
 
+    /// Waits up to one tick for the landing thread's reply and applies it, so
+    /// `ACK` or `NAK` goes out as soon as the landing ends.
     fn poll_landing(&mut self) {
         let Some(rx) = &self.landing else { return };
-        let outcome = match rx.try_recv() {
+        let outcome = match rx.recv_timeout(crate::wire::TICK) {
             Ok(outcome) => outcome,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err(LandingFailure::LandingFailed),
+            Err(RecvTimeoutError::Timeout) => return,
+            Err(RecvTimeoutError::Disconnected) => Err(LandingFailure::LandingFailed),
         };
         self.landing = None;
         if outcome.is_ok() {

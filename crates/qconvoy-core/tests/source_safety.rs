@@ -1,6 +1,7 @@
 //! A source that changes during a send is never landed short or removed; an
 //! `ACK` whose hash differs from the source's keeps the source; a landed
-//! source whose removal failed is removed, not sent again, by the next run.
+//! source whose removal failed is removed, not sent again, by the next run;
+//! an outbox record left after a landing is answered "landed earlier".
 
 #![allow(clippy::unwrap_used)]
 
@@ -13,7 +14,8 @@ use std::time::Duration;
 use common::*;
 use qconvoy_core::cancel::CancelToken;
 use qconvoy_core::clock::new_id;
-use qconvoy_core::sender::{Attempt, ItemOutcome, Link, SendEvent, send};
+use qconvoy_core::sender::{Attempt, ItemOutcome, Link, Outbox, SendEvent, send};
+use qconvoy_core::source;
 use qconvoy_core::workers::Workers;
 
 // A producer still appending after the file was offered: the attempt stops
@@ -128,6 +130,50 @@ fn block_removal(path: &std::path::Path) -> Option<impl Sized> {
         .open(path)
         .unwrap();
     Some(held)
+}
+
+// The outbox record of a finished send is removed without a directory sync,
+// so a crash can leave it. The next run offers its id again, gets "landed
+// earlier" with a matching hash, and forgets it. One file lands.
+#[test]
+fn an_outbox_record_left_after_a_landing_is_answered_landed_earlier() {
+    let _watchdog = watchdog("an_outbox_record_left_after_a_landing_is_answered_landed_earlier");
+    let dir = TempDir::new("leftover");
+    let rx = start_receiver(dir.path(), psk());
+    let src = dir.path().join("a.txt");
+    std::fs::write(&src, b"payload").unwrap();
+    let outbox_dir = dir.path().join("outbox");
+    let outbox = Outbox::open(Some(&outbox_dir)).unwrap();
+    let stamp = source::stamp(&src, source::identify(&src).unwrap()).unwrap();
+    let id = outbox.id_for(&src, &stamp).unwrap().id;
+    let workers = Workers::new();
+    let token = CancelToken::new();
+    let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
+    let first = link.deliver(id, &item(&src, "a.txt"), &workers, &token, &|_, _| {});
+    link.close();
+    assert_eq!(first, landed("a.txt", false, b"payload"));
+    let mut settings = sender_settings(rx.addr);
+    settings.outbox_dir = Some(outbox_dir.clone());
+    let again = send(
+        settings,
+        psk(),
+        vec![item(&src, "a.txt")],
+        &workers,
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    workers.close(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        again,
+        [ItemOutcome::Landed {
+            name: "a.txt".into(),
+            earlier: true
+        }]
+    );
+    assert_eq!(std::fs::read_dir(&outbox_dir).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(&rx.landing).unwrap().count(), 1);
+    assert_eq!(rx.received.lock().unwrap().len(), 1);
+    rx.stop();
 }
 
 // A failed removal keeps the landed mark in the outbox; the next run with the

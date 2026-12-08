@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use common::*;
 use qconvoy_core::cancel::CancelToken;
-use qconvoy_core::clock::new_id;
+use qconvoy_core::clock::{new_id, now_ms};
 use qconvoy_core::receiver::ReceiverSettings;
-use qconvoy_core::records::{LandedEntry, Records};
+use qconvoy_core::records::{LandedEntry, Records, ResumeEntry};
 use qconvoy_core::sender::{Attempt, Link};
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::id::MessageId;
@@ -204,5 +204,65 @@ fn a_placed_landing_whose_record_failed_is_recorded_later_and_lands_once() {
     link.close();
     workers.close(Duration::from_secs(5)).unwrap();
     assert_eq!(landed_names(&rx.landing), ["a.txt"]);
+    rx.stop();
+}
+
+// The resume and landing records of a landed id are removed without a
+// directory sync, so a crash can leave either. Recovery removes both; a
+// resume record left alone does not restart the transfer, and a re-offer is
+// answered "landed earlier". One file lands.
+#[test]
+fn records_left_after_a_landing_are_removed_or_answered_landed_earlier() {
+    let _watchdog = watchdog("records_left_after_a_landing_are_removed_or_answered_landed_earlier");
+    let dir = TempDir::new("recover-leftover");
+    let src = dir.path().join("a.txt");
+    std::fs::write(&src, b"payload").unwrap();
+    let id = new_id().unwrap();
+    let workers = Workers::new();
+    let token = CancelToken::new();
+    let progress = |_: u64, _: u64| {};
+    let deliver = |rx: &Rx| {
+        let mut link = Link::connect(&rx.addr.to_string(), &psk(), &token).unwrap();
+        let attempt = link.deliver(id, &item(&src, "a.txt"), &workers, &token, &progress);
+        link.close();
+        attempt
+    };
+    let rx = start_with(settings(&dir), psk());
+    assert_eq!(deliver(&rx), landed("a.txt", false, b"payload"));
+    rx.stop();
+
+    let records = Records::open(&dir.path().join("in.staging")).unwrap();
+    let leave_resume = || {
+        records
+            .put_resume(&ResumeEntry {
+                id,
+                size: 7,
+                offered_name: b"a.txt".to_vec(),
+                confirmed: 1,
+                touched_ms: now_ms(),
+            })
+            .unwrap();
+    };
+    leave_resume();
+    plant_intent(&records, id, "a.txt", b"payload");
+    std::fs::remove_file(records.staging_file(id)).unwrap();
+    let rx = start_with(settings(&dir), psk());
+    assert!(
+        !records.has_intent(id),
+        "recovery removes the landing record"
+    );
+    assert!(
+        records.resume(id).is_none(),
+        "recovery removes the resume record"
+    );
+
+    leave_resume();
+    assert_eq!(deliver(&rx), landed("a.txt", true, b"payload"));
+    workers.close(Duration::from_secs(5)).unwrap();
+    assert_eq!(landed_names(&rx.landing), ["a.txt"]);
+    assert!(
+        rx.received.lock().unwrap().is_empty(),
+        "nothing lands again"
+    );
     rx.stop();
 }

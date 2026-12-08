@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use log::warn;
 use qconvoy_proto::id::MessageId;
 
-use crate::durable::{create_private_dir, read_capped, remove, write_atomic};
+use crate::durable::{create_private_dir, read_capped, remove, remove_unsynced, write_atomic};
 use crate::hex;
 use crate::source::FileId;
 use crate::staging::StagedFile;
@@ -247,6 +247,21 @@ impl Records {
         }
     }
 
+    /// Removes the staging file and the resume record of `id` once its landed
+    /// record is written. The resume record's directory is not synced: a
+    /// record back after a crash is ignored at `OFFER`, where the landed
+    /// record answers first, and removed by recovery or [`Self::prune`].
+    pub fn discard_landed(&self, id: MessageId) {
+        let staging = self.staging_file(id);
+        if let Err(e) = remove(&staging) {
+            warn!("cannot remove {}: {e}", staging.display());
+        }
+        let resume = self.path(Kind::Resume, id);
+        if let Err(e) = remove_unsynced(&resume) {
+            warn!("cannot remove {}: {e}", resume.display());
+        }
+    }
+
     /// Writes the landing record durably.
     pub fn put_intent(&self, e: &IntentEntry) -> io::Result<()> {
         let fields = [
@@ -269,6 +284,13 @@ impl Records {
     /// Removes the landing record of `id`.
     pub fn remove_intent(&self, id: MessageId) -> io::Result<()> {
         remove(&self.path(Kind::Landing, id))
+    }
+
+    /// Removes the landing record of `id` once its landed record is written,
+    /// without syncing the directory: recovery removes a record back after a
+    /// crash.
+    pub fn remove_landed_intent(&self, id: MessageId) -> io::Result<()> {
+        remove_unsynced(&self.path(Kind::Landing, id))
     }
 
     /// Every landing record; corrupt ones are reported and skipped.

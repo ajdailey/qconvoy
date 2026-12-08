@@ -56,15 +56,16 @@ and a panic is recorded by name (`take_panicked`).
 | Thread | Count | Waits on |
 |---|---|---|
 | `accept` | 1 | the socket, polled each 50 ms tick, and the cancel token |
-| `session-N` | one per connection | its socket (one tick per read), the registry slot of its id, the previous staging sync when the next is due, the reply of the landing thread |
+| `session-N` | one per connection | its socket (one tick per read), the registry slot of its id, the previous staging sync when the next is due; during a landing, the reply of the landing thread (one tick per wait) with a non-blocking socket read |
 | `staging-sync` | one per open staging file | its sync requests; it ends when the staging file closes, and the close waits for it |
 | `landing` | 1 | the job queue for up to 2 s, then retries the placed landings left unrecorded; it ends when every job sender is dropped |
 | `send-N` | `SenderSettings::sessions` | its socket and the backoff wait |
 | `prefix-hash` | one per resumed transfer | the source file |
 
-A session thread never blocks for longer than one tick on its socket, so it
-notices cancellation, displacement, its deadline and the landing outcome within
-50 ms. Writes block for at most the 60 s blocked-write deadline.
+A session thread never blocks for longer than one tick on its socket or on the
+landing reply, so it notices cancellation, displacement and its deadline within
+50 ms, and sends `ACK` or `NAK` as soon as the landing thread replies. Writes
+block for at most the 60 s blocked-write deadline.
 
 The receiver session thread hashes chunks as they arrive. For a resumed
 transfer it hashes the staged prefix back from the file in 8 MiB slices between
@@ -131,8 +132,8 @@ of the bytes before it.
 
 | Record | Written | Removed |
 |---|---|---|
-| resume | at `Begin`, then after each sync of the staging file (every 2048 chunks and after the last) | on landing, `ABORT` discard, `HASH_MISMATCH`, a size change, or pruning after the advertised resume retention since the last chunk |
-| landing | after the hash check and the final sync, before placement: id, size, chosen name, offered base name, hash, staging identity and length | after the landed record; at once when the landing fails before placement |
+| resume | at `Begin`, then after each sync of the staging file (every 2048 chunks and after the last) | on landing (no directory sync), `ABORT` discard, `HASH_MISMATCH`, a size change, or pruning after the advertised resume retention since the last chunk |
+| landing | after the hash check and the final sync, before placement: id, size, chosen name, offered base name, hash, staging identity and length | after the landed record (no directory sync); at once when the landing fails before placement |
 | landed | after placement and the landing directory sync: id, size, landed name, hash, landing time | by pruning, once the landing time and the id timestamp are both more than 7 days old |
 
 The header is `qconvoy-record-v2`; a record with another header fails its
@@ -155,6 +156,12 @@ landed records, so duplicate detection does not span them.
 syncs it, renames it over the record and syncs the directory. A crash leaves
 the previous record or the new one. A torn `.tmp` file is ignored and removed
 by pruning.
+
+`durable::remove` syncs the directory after a removal; `remove_unsynced` does
+not. The resume and landing records of a landed id are removed without the
+sync, so a crash can leave either. Recovery removes a landing record left
+this way, with the resume record; a resume record alone stays until pruning.
+An offer of the id is answered from the landed record first.
 
 | Record fails its check or parse | Effect |
 |---|---|
@@ -254,6 +261,8 @@ already synced.
   its id was minted for; a file at the path with another stamp gets a new id.
   With `remove_landed`, the record is marked landed until the removal
   succeeds, and a later send of the unchanged file removes it without sending.
+  The record is removed without a directory sync after a final outcome; one
+  left by a crash offers its id again, answered "landed earlier".
   Use the same `outbox_dir` across sender runs; without one, ids live in
   memory only and a restarted sender can land a file a second time after an
   unknown outcome.
@@ -369,8 +378,8 @@ test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
 |---|---|
 | `tests/transfer.rs` | sizes 0, 1, one chunk, one chunk + 1 and the sync interval plus 4 MiB; `name (1).ext` collision; duplicate id answered from the landed record and `ID_CONFLICT`; the landed-record cap; a source replaced after it was chosen; wrong key; resume after a cut; `HASH_MISMATCH` after a resume, then a restart from chunk 0; displacement; staging failure with the prefix kept (Unix) |
 | `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; the stop's INFO line for an idle session and one mid-transfer; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement, reported with no sender; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
-| `tests/recovery.rs` | landing recovery at start, each with the files a crash and a consumer leave: renamed and taken, renamed and present, hard-linked, already recorded, a foreign file of the same size at the chosen name, a second candidate (no stacked suffix), a rewritten staging file, a corrupt landing record left in place; a landed record that fails at the live landing, `IN_PROGRESS` to the re-offer, then "landed earlier" once recorded, one file landed |
-| `tests/source_safety.rs` | a source that grows after the offer lands whole and is then removed; "landed earlier" with other content is a conflict and keeps the source; a landed source whose removal failed is removed by the next run without a send (Unix: a read-only directory, skipped as root; Windows: a handle without delete sharing) |
+| `tests/recovery.rs` | landing recovery at start, each with the files a crash and a consumer leave: renamed and taken, renamed and present, hard-linked, already recorded, a foreign file of the same size at the chosen name, a second candidate (no stacked suffix), a rewritten staging file, a corrupt landing record left in place; a landed record that fails at the live landing, `IN_PROGRESS` to the re-offer, then "landed earlier" once recorded, one file landed; resume and landing records left after a landing, removed by recovery or answered "landed earlier" |
+| `tests/source_safety.rs` | a source that grows after the offer lands whole and is then removed; "landed earlier" with other content is a conflict and keeps the source; a landed source whose removal failed is removed by the next run without a send (Unix: a read-only directory, skipped as root; Windows: a handle without delete sharing); an outbox record left after a landing answered "landed earlier" |
 | `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up at `retry_for`; an unreachable receiver; a peer that is not a receiver; no common version; a corrupt landed record answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; the text of each session end |
 | `tests/limits.rs` | the connection cap and the per-source handshake cap, each closing at accept, with one WARN for a burst; a flood of 64 silent connections from one source while a sender connects; a silent connection closed at the handshake deadline (10 s) with its `TIMEOUT` WARN; a malformed preamble's WARN; `FAILURE_WARNS` lines for more wrong-key handshakes; a landed name with no free suffix retried as `LANDING_FAILED`, then resumed once a name is free. The cases holding connections from 127.0.0.2 to 127.0.0.4 do not run on macOS, which configures 127.0.0.1 only |
 | `tests/sources.rs` | `collect` errors for a missing path, a socket, a non-UTF-8 name (Linux) and an unreadable folder (Unix); a canceled walk; `hash_file`; a deleted and an unreadable source failing at once with the receiver's session count back to 0; a locked source retried and landed after the unlock (Windows) |

@@ -77,9 +77,24 @@ pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
 /// Removes `path` and syncs its directory; a missing file is not an error.
 /// Retried on Windows as [`rename`] is.
 pub fn remove(path: &Path) -> io::Result<()> {
+    if remove_file(path)? {
+        sync_parent(path)?;
+    }
+    Ok(())
+}
+
+/// Removes `path` without syncing its directory, so the file can be back
+/// after a crash; a missing file is not an error. Retried on Windows as
+/// [`rename`] is.
+pub(crate) fn remove_unsynced(path: &Path) -> io::Result<()> {
+    remove_file(path).map(|_| ())
+}
+
+/// True when `path` was removed, false when it did not exist.
+fn remove_file(path: &Path) -> io::Result<bool> {
     match platform().remove_file(path) {
-        Ok(()) => sync_parent(path),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
     }
 }

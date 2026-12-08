@@ -198,8 +198,8 @@ impl Lander {
             return Err(LandingFailure::LandingFailed);
         }
         self.registry.finish_landing(id);
-        self.records.discard(id);
-        if let Err(e) = self.records.remove_intent(id) {
+        self.records.discard_landed(id);
+        if let Err(e) = self.records.remove_landed_intent(id) {
             warn!("landing {id}: cannot remove the landing record: {e}");
         }
         info!("landed {id} as {}", escape(intent.landed_name.as_bytes()));
@@ -252,8 +252,8 @@ impl Lander {
     fn recover_one(&self, intent: &IntentEntry) {
         let id = intent.id;
         if matches!(self.records.landed(id), Ok(Some(_))) {
-            self.records.discard(id);
-            let _ = self.records.remove_intent(id);
+            self.records.discard_landed(id);
+            let _ = self.records.remove_landed_intent(id);
             return;
         }
         let staging = self.records.staging_file(id);

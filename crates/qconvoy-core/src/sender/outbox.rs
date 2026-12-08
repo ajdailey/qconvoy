@@ -14,7 +14,7 @@ use log::{info, warn};
 use qconvoy_proto::id::MessageId;
 
 use crate::clock::new_id;
-use crate::durable::{create_private_dir, remove, write_atomic};
+use crate::durable::{create_private_dir, remove_unsynced, write_atomic};
 use crate::hex;
 use crate::records::{encode, field, field_id, read_fields};
 use crate::source::{FileId, Stamp};
@@ -107,10 +107,12 @@ impl Outbox {
         write(&record, source, &pending, stamp)
     }
 
-    /// Forgets the id of `source` after a final outcome.
+    /// Forgets the id of `source` after a final outcome. The directory is not
+    /// synced: a record back after a crash offers its id again, and the
+    /// receiver answers a landed id "landed earlier".
     pub fn finish(&self, source: &Path) {
         if let Some(record) = self.record(source)
-            && let Err(e) = remove(&record)
+            && let Err(e) = remove_unsynced(&record)
         {
             warn!("cannot remove outbox record {}: {e}", record.display());
         }
