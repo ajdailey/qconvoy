@@ -44,7 +44,7 @@ qconvoy-win = { path = "crates/qconvoy-win", version = "=0.1.0" }
 # first; ureq takes the provider as given.
 rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "logging", "std", "tls12"] }
 rustix = { version = "=1.1.6", features = ["event", "fs", "process", "termios"] }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 signal-hook = { version = "=0.4.6", default-features = false }
 socket2 = { version = "=0.6.5", features = ["all"] }
