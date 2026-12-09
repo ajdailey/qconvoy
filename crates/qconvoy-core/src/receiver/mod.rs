@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use log::{error, info, warn};
+use log::{debug, error, info, warn};
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::limits::{
     DEFAULT_RESUME_RETENTION_SECS, DEFAULT_SESSIONS, EXTRA_CONNECTIONS, ID_WINDOW_PAST_MS,
@@ -21,7 +21,7 @@ use crate::cancel::CancelToken;
 use crate::clock::now_ms;
 use crate::landing::{LandJob, Lander, Placement, probe};
 use crate::records::{LandedEntry, Records};
-use crate::workers::Workers;
+use crate::workers::{SpawnError, Workers};
 
 mod handshakes;
 mod lookup;
@@ -406,8 +406,11 @@ fn accept_loop(
             let _guard = guard;
             serve(stream, peer, &ctx, &w, no, &token, ticket);
         });
-        if let Err(e) = spawned {
-            error!("{peer}: {e}");
+        match spawned {
+            Ok(()) => {}
+            // A connection accepted while the ordered shutdown closes Workers.
+            Err(SpawnError::Closed) => debug!("{peer}: closed at shutdown"),
+            Err(e) => error!("{peer}: {e}"),
         }
     }
     info!("receiver stopped accepting");
