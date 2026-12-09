@@ -71,7 +71,9 @@ else
 fi
 
 # Inputs: one large file and the small set; each run sends hard links under
-# names of its own, so no run lands over an earlier one's name.
+# names of its own, so no run lands over an earlier one's name. A run's small
+# set is sent as one folder: a path per file would pass the Windows command
+# line limit of 32,767 characters.
 mkdir "$work/in"
 head -c "$((large_mib * 1048576))" /dev/urandom >"$work/in/large.bin"
 mkdir "$work/in/small"
@@ -79,10 +81,10 @@ for ((i = 1; i <= small_count; i++)); do
     head -c "$((small_kib * 1024))" /dev/urandom >"$work/in/small/$i.bin"
 done
 for ((r = 1; r <= runs; r++)); do
-    mkdir "$work/in/r$r"
+    mkdir -p "$work/in/r$r/small"
     ln "$work/in/large.bin" "$work/in/r$r/large-r$r.bin"
     for ((i = 1; i <= small_count; i++)); do
-        ln "$work/in/small/$i.bin" "$work/in/r$r/small-r$r-$i.bin"
+        ln "$work/in/small/$i.bin" "$work/in/r$r/small/small-r$r-$i.bin"
     done
 done
 
@@ -92,31 +94,32 @@ echo "bench: peer $peer, $where"
 echo "bench: source $(fs "$work/in")"
 echo "bench: sessions $sessions"
 
-# send KIND RUN FILES...: one timed send with fresh settings; prints its run line.
+# send KIND RUN COUNT PATH: one timed send of COUNT files at PATH with fresh
+# settings; prints its run line.
 send() {
-    local kind=$1 run=$2 t0 t1 st=0 bytes
-    shift 2
+    local kind=$1 run=$2 n=$3 path=$4 t0 t1 st=0 bytes
     rm -rf "$work/ss"
     t0=$(date +%s.%N)
     "$bin" send --settings "$work/ss" --key-file "$key" --peer "$peer" --sessions "$sessions" \
-        "$@" >"$work/send.out" 2>&1 || st=$?
+        "$path" >"$work/send.out" 2>&1 || st=$?
     t1=$(date +%s.%N)
     ((st == 0)) || {
         cat "$work/send.out" >&2
         echo "bench: $kind run $run exited $st" >&2
         exit 1
     }
-    bytes=$(du -cb "$@" | tail -n 1 | cut -f 1)
-    awk -v k="$kind" -v r="$run" -v n="$#" -v b="$bytes" -v s="$(echo "$t1 - $t0" | bc)" 'BEGIN {
+    bytes=$(du -cb "$path" | tail -n 1 | cut -f 1)
+    awk -v k="$kind" -v r="$run" -v n="$n" -v b="$bytes" -v t0="$t0" -v t1="$t1" 'BEGIN {
+        s = t1 - t0
         printf "run %s %d %d files %.1f MiB %.3f s %.1f MiB/s %.1f files/s\n", k, r, n, b / 1048576, s, b / 1048576 / s, n / s }'
     [ -z "$rpid" ] || find "$work/land" -mindepth 1 -delete
 }
 
 for ((r = 1; r <= runs; r++)); do
-    send large "$r" "$work/in/r$r/large-r$r.bin"
+    send large "$r" 1 "$work/in/r$r/large-r$r.bin"
 done | tee "$work/large.txt"
 for ((r = 1; r <= runs; r++)); do
-    send small "$r" "$work/in/r$r"/small-*
+    send small "$r" "$small_count" "$work/in/r$r/small"
 done | tee "$work/small.txt"
 
 # median FILE FIELD: the median of FIELD over the run lines.

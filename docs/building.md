@@ -188,7 +188,8 @@ run with the key file `QCONVOY_BENCH_KEY`. `QCONVOY_BENCH_LARGE_MIB` (1024),
 `QCONVOY_BENCH_SESSIONS` (2) set the load; the random inputs go in
 `QCONVOY_BENCH_DIR` (default `target/bench`) and are removed at exit. Each run
 lands under names of its own, so a remote landing folder keeps every run's
-files.
+files. A run's small set is sent as one folder. The script also runs under Git
+Bash on Windows.
 
 The header gives the version, `uname -srm`, the peer and the source folder
 with its file system type. A run is the wall time from starting `qconvoy send`
