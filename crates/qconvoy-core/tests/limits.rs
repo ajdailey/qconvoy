@@ -1,6 +1,6 @@
-//! Receiver limits: the connection cap, the handshake caps and their WARN
-//! lines, the handshake deadline, the failed-handshake WARN lines and a landed
-//! name with no free collision suffix.
+//! Receiver limits: the connection cap and the handshake caps for admitted
+//! connections and their WARN lines, the handshake deadline, the WARN lines
+//! for failed admissions and a landed name with no free collision suffix.
 
 #![allow(clippy::unwrap_used)]
 
@@ -26,11 +26,16 @@ use qconvoy_proto::key::Psk;
 #[cfg(not(target_os = "macos"))]
 use qconvoy_proto::limits::EXTRA_CONNECTIONS;
 use qconvoy_proto::names::candidate;
+#[cfg(not(target_os = "macos"))]
+use qconvoy_proto::preamble::{SUPPORTED, sender_preamble};
 use qconvoy_proto::reason::Reason;
 use qconvoy_proto::sender::Outcome;
 
 /// Collision suffixes the receiver tries, from `landing.rs`.
 const MAX_CANDIDATES: u64 = 10_000;
+
+/// 40 bytes that do not start with the preamble magic.
+const GARBAGE: [u8; 40] = *b"NOTQCVY!................................";
 
 /// One read: 0 when the receiver closed the connection. A timeout fails.
 fn read_once(s: &mut TcpStream) -> usize {
@@ -42,14 +47,18 @@ fn read_once(s: &mut TcpStream) -> usize {
     }
 }
 
-/// A connection from `from`, a loopback address.
+/// A connection from `from`, a loopback address, that has sent a valid
+/// first flight.
 #[cfg(not(target_os = "macos"))]
-fn connect_from(from: &str, to: SocketAddr) -> TcpStream {
+fn admitted_from(from: &str, to: SocketAddr) -> TcpStream {
     let from: IpAddr = from.parse().unwrap();
     let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
     socket.bind(&SocketAddr::new(from, 0).into()).unwrap();
     socket.connect(&to.into()).unwrap();
-    socket.into()
+    let mut s: TcpStream = socket.into();
+    s.write_all(&first_flight(&psk(), &sender_preamble(SUPPORTED)))
+        .unwrap();
+    s
 }
 
 fn sessions_running(rx: &Rx) -> usize {
@@ -92,14 +101,14 @@ fn past_the_connection_cap_a_connection_is_closed_without_a_reply() {
     let held: Vec<TcpStream> = (0..=EXTRA_CONNECTIONS)
         .map(|i| {
             let from = format!("127.0.0.{}", 2 + i / MAX_HANDSHAKES_PER_SOURCE);
-            connect_from(&from, rx.addr)
+            admitted_from(&from, rx.addr)
         })
         .collect();
     // Each held connection is counted once its session starts.
     assert!(wait_until(Duration::from_secs(10), || sessions_running(
         &rx
     ) == held.len()));
-    let mut extra = TcpStream::connect(rx.addr).unwrap();
+    let mut extra = admitted_connection(rx.addr, &psk());
     closed_at_accept(&mut extra);
     drop(held);
     rx.stop();
@@ -114,14 +123,14 @@ fn past_the_per_source_handshake_cap_a_connection_is_closed_at_accept_with_one_w
     let dir = TempDir::new("source-cap");
     let rx = start_receiver(dir.path(), psk());
     let held: Vec<TcpStream> = (0..MAX_HANDSHAKES_PER_SOURCE)
-        .map(|_| TcpStream::connect(rx.addr).unwrap())
+        .map(|_| admitted_connection(rx.addr, &psk()))
         .collect();
     assert!(wait_until(Duration::from_secs(10), || sessions_running(
         &rx
     ) == held.len()));
     let mut peers = Vec::new();
     for _ in 0..3 {
-        let mut extra = TcpStream::connect(rx.addr).unwrap();
+        let mut extra = admitted_connection(rx.addr, &psk());
         peers.push(extra.local_addr().unwrap());
         closed_at_accept(&mut extra);
     }
@@ -138,34 +147,9 @@ fn past_the_per_source_handshake_cap_a_connection_is_closed_at_accept_with_one_w
     rx.stop();
 }
 
-/// The flood comes from 127.0.0.2; macOS configures 127.0.0.1 only.
-#[cfg(not(target_os = "macos"))]
 #[test]
-fn a_flood_of_silent_connections_from_one_source_leaves_a_sender_able_to_connect() {
-    let _watchdog =
-        watchdog("a_flood_of_silent_connections_from_one_source_leaves_a_sender_able_to_connect");
-    let dir = TempDir::new("flood");
-    let rx = start_receiver(dir.path(), psk());
-    let flood: Vec<TcpStream> = (0..64)
-        .map(|_| connect_from("127.0.0.2", rx.addr))
-        .collect();
-    assert!(wait_until(Duration::from_secs(10), || sessions_running(
-        &rx
-    )
-        == MAX_HANDSHAKES_PER_SOURCE));
-    let token = CancelToken::new();
-    let link = Link::connect(&rx.addr.to_string(), &psk(), &token);
-    assert!(link.is_ok(), "the sender connects during the flood");
-    if let Ok(link) = link {
-        link.close();
-    }
-    drop(flood);
-    rx.stop();
-}
-
-#[test]
-fn failed_handshakes_log_one_warn_each_up_to_the_rate() {
-    let _watchdog = watchdog("failed_handshakes_log_one_warn_each_up_to_the_rate");
+fn failed_admissions_log_one_warn_each_up_to_the_rate() {
+    let _watchdog = watchdog("failed_admissions_log_one_warn_each_up_to_the_rate");
     let logs = capture_logs();
     let dir = TempDir::new("auth-warn");
     let rx = start_receiver(dir.path(), psk());
@@ -180,14 +164,13 @@ fn failed_handshakes_log_one_warn_each_up_to_the_rate() {
             .unwrap()
             .iter()
             .filter(|l| {
-                l.starts_with("WARN 127.0.0.1:") && l.ends_with(": handshake failed: AUTH_FAILED")
+                l.starts_with("WARN 127.0.0.1:") && l.ends_with(": not admitted: AUTH_FAILED")
             })
             .count()
     };
     // Each line is written after the refusal the sender reads.
-    assert!(wait_until(Duration::from_secs(10), || sessions_running(
-        &rx
-    ) == 0));
+    assert!(wait_until(Duration::from_secs(10), || auth() == FAILURE_WARNS as usize));
+    assert_eq!(sessions_running(&rx), 0, "no thread for a refused block");
     assert_eq!(
         auth(),
         FAILURE_WARNS as usize,
@@ -195,15 +178,12 @@ fn failed_handshakes_log_one_warn_each_up_to_the_rate() {
     );
     let mut garbage = TcpStream::connect(rx.addr).unwrap();
     let peer = garbage.local_addr().unwrap();
-    garbage.write_all(b"NOTQCVY!").unwrap();
+    garbage.write_all(&GARBAGE).unwrap();
     garbage
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     assert_eq!(read_once(&mut garbage), 0, "closed without a reply");
-    assert!(wait_until(Duration::from_secs(10), || sessions_running(
-        &rx
-    ) == 0));
-    assert_eq!(warns(logs, peer, "handshake failed"), 0, "past the rate");
+    assert_eq!(warns(logs, peer, "not admitted"), 0, "past the rate");
     rx.stop();
 }
 
@@ -215,7 +195,7 @@ fn a_malformed_preamble_logs_its_cause() {
     let rx = start_receiver(dir.path(), psk());
     let mut garbage = TcpStream::connect(rx.addr).unwrap();
     let peer = garbage.local_addr().unwrap();
-    garbage.write_all(b"NOTQCVY!").unwrap();
+    garbage.write_all(&GARBAGE).unwrap();
     garbage
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -223,28 +203,31 @@ fn a_malformed_preamble_logs_its_cause() {
     assert!(wait_until(Duration::from_secs(10), || warns(
         logs,
         peer,
-        "handshake failed: malformed preamble"
+        "not admitted: malformed preamble"
     ) == 1));
     rx.stop();
 }
 
 #[test]
-fn a_connection_that_sends_no_preamble_is_closed_at_the_handshake_deadline() {
+fn an_admitted_connection_that_stops_is_refused_timeout_at_the_handshake_deadline() {
     let _watchdog =
-        watchdog("a_connection_that_sends_no_preamble_is_closed_at_the_handshake_deadline");
+        watchdog("an_admitted_connection_that_stops_is_refused_timeout_at_the_handshake_deadline");
     let logs = capture_logs();
-    let dir = TempDir::new("silent");
+    let dir = TempDir::new("stalled");
     let rx = start_receiver(dir.path(), psk());
     let limit = Deadline::new(DeadlineKind::Handshake, 0).after;
     let start = Instant::now();
-    let mut silent = TcpStream::connect(rx.addr).unwrap();
-    silent
+    let mut stalled = admitted_connection(rx.addr, &psk());
+    stalled
         .set_read_timeout(Some(limit + Duration::from_secs(10)))
         .unwrap();
-    assert_eq!(read_once(&mut silent), 0, "closed without a reply");
+    let mut got = Vec::new();
+    stalled.read_to_end(&mut got).unwrap();
     let waited = start.elapsed();
     assert!(waited >= limit, "closed after {waited:?}, before {limit:?}");
-    let peer = silent.local_addr().unwrap();
+    assert_eq!(&got[..8], b"QCVY\x01\x00\x01\x01", "receiver preamble");
+    assert_eq!(&got[8..], [0, 0, Reason::Timeout.code()], "TIMEOUT");
+    let peer = stalled.local_addr().unwrap();
     assert!(wait_until(Duration::from_secs(10), || warns(
         logs,
         peer,

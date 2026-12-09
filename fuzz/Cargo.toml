@@ -34,6 +34,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "admission"
+path = "fuzz_targets/admission.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "key_text"
 path = "fuzz_targets/key_text.rs"
 test = false

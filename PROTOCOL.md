@@ -4,8 +4,8 @@ This document specifies the QConvoy wire protocol. The key words MUST, MUST
 NOT, SHOULD and MAY are used as described in RFC 2119.
 
 Status: implemented by QConvoy 0.1.0. Release candidate `v0.1.0-rc1`
-implements a draft of version 1 with another `ACK` layout and does not
-interoperate with it.
+implements a draft of version 1 with another `ACK` layout and no admission
+block, and does not interoperate with it.
 
 ## Roles and transport
 
@@ -49,14 +49,16 @@ joined by `-`: `1A2B-3C4D-5E6F-7081`.
 
 ### Preamble
 
-The sender's first 8 bytes are the sender preamble; the receiver replies with
-the 8-byte receiver preamble. Both are cleartext.
+The sender's first flight is 40 bytes in one write: the 8-byte sender preamble
+followed by the 32-byte admission block ([Admission
+block](#admission-block)). The receiver reads all 40 before it replies with the
+8-byte receiver preamble. All three are cleartext.
 
 | Offset | Size | Sender preamble | Receiver preamble |
 |---|---|---|---|
 | 0 | 4 | magic `51 43 56 59` (`QCVY`) | magic `51 43 56 59` |
 | 4 | 1 | lowest version supported | selected version, 0 for refused |
-| 5 | 1 | highest version supported | reason: 0, or `VERSION_UNSUPPORTED` |
+| 5 | 1 | highest version supported | reason: 0, `VERSION_UNSUPPORTED`, `AUTH_FAILED` or `CLOCK_SKEW` |
 | 6 | 1 | reserved, 0 | receiver's lowest version |
 | 7 | 1 | reserved, 0 | receiver's highest version |
 
@@ -64,8 +66,56 @@ The receiver selects the highest version both ranges contain. Without an
 overlap it sends a receiver preamble with selected version 0 and reason
 `VERSION_UNSUPPORTED`, then closes; the sender reports both ranges. A receiver
 that reads a wrong magic, or a lowest version above the highest, closes the
-connection without a reply. The receiver ignores the reserved bytes. This
-document defines version 1 only.
+connection without a reply. The receiver ignores the reserved bytes, which the
+tag still covers. This document defines version 1 only.
+
+### Admission block
+
+The admission block proves that the sender holds the PSK before the receiver
+spends a handshake slot or a key exchange on the connection. It
+filters connections; the handshake still authenticates the session.
+
+| Offset | Size | Field |
+|---|---|---|
+| 8 | 8 | time: milliseconds since the Unix epoch on the sender's clock |
+| 16 | 8 | nonce from a cryptographically secure random number generator, fresh per connection |
+| 24 | 16 | tag |
+
+The tag is the first 16 bytes of BLAKE3 in keyed-hash mode under the
+admission key, over the 8-byte sender preamble, the time and the nonce, 24
+bytes as sent. The admission key is BLAKE3 in key-derivation mode with the
+context string `qconvoy v1 admission` and the 32 PSK bytes as key material.
+The context separates it from the fingerprint; the handshake takes the PSK
+itself.
+
+The receiver checks the first flight in this order and acts on the first
+check that fails:
+
+| Check | Fails when | Receiver action |
+|---|---|---|
+| Preamble | wrong magic, or a lowest version above the highest | close with no reply |
+| Version | no version overlap | receiver preamble `VERSION_UNSUPPORTED`, close |
+| Tag | the tag differs from the tag the receiver computes over the same 24 bytes; compared in constant time | receiver preamble `AUTH_FAILED`, close |
+| Time | the time differs from the receiver's clock by more than 600000 ms (10 minutes), either way | receiver preamble `CLOCK_SKEW`, close |
+| Replay | the receiver admitted a block with the same tag and still keeps it | receiver preamble `AUTH_FAILED`, close |
+
+A first flight that passes every check is admitted, and the receiver sends the
+receiver preamble that selects the version. The receiver MUST NOT start a
+handshake, or count the connection against the session, connection or
+handshake limits, before it admits the connection.
+
+The receiver keeps the tag of each admitted block until its clock passes the
+block's time plus 10 minutes. It MAY bound the number of tags kept; at the
+bound it closes a newly admitted connection with no reply rather than discard
+a tag still in its window.
+
+The two clocks MUST agree within 10 minutes. A sender that reads `CLOCK_SKEW`
+or `AUTH_FAILED` reports it and does not retry.
+
+Until a connection's 40 bytes arrive the receiver holds it without a thread or
+a slot. It closes the connection with no reply at the first-flight deadline
+([Deadlines](#deadlines)), and MAY bound the number held, closing the oldest
+with no reply when a new connection arrives at the bound.
 
 ### Handshake
 
@@ -82,7 +132,7 @@ time in portable software on every target, with no dependence on AES hardware.
 
 | Input | Value |
 |---|---|
-| Prologue | the sender preamble followed by the receiver preamble, 16 bytes |
+| Prologue | the sender preamble followed by the receiver preamble, 16 bytes; the admission block is not part of it |
 | PSK | the 32-byte PSK at position 3 |
 | Static key pair | a fresh X25519 key pair per connection on each side |
 | Handshake payloads | empty in all three messages |
@@ -97,9 +147,10 @@ encrypted under keys that do not yet depend on the PSK. A peer MUST treat a
 non-empty handshake payload as `MALFORMED_FRAME`. With empty payloads the
 messages are 48, 96 and 64 bytes; the golden vectors pin them.
 
-The receiver detects a wrong PSK when it decrypts message 3. It then sends the
-cleartext refusal `AUTH_FAILED` and closes. The sender detects a wrong PSK when
-it cannot decrypt `WELCOME`.
+The receiver detects a wrong PSK at the admission block ([Admission
+block](#admission-block)), and again when it decrypts message 3; there it sends
+the cleartext refusal `AUTH_FAILED` and closes. The sender detects a wrong PSK
+from either refusal, or when it cannot decrypt `WELCOME`.
 
 ### Session start
 
@@ -306,10 +357,13 @@ Receiver states:
 
 | State | Input | Action | Next state |
 |---|---|---|---|
-| `PREAMBLE` | sender preamble with an overlapping version | send receiver preamble | `HANDSHAKE` |
-| `PREAMBLE` | sender preamble without an overlap | send refusing receiver preamble | closed |
+| `PREAMBLE` | first flight admitted | send receiver preamble | `HANDSHAKE` |
+| `PREAMBLE` | first flight without a version overlap | receiver preamble `VERSION_UNSUPPORTED` | closed |
+| `PREAMBLE` | first flight with a wrong or replayed tag | receiver preamble `AUTH_FAILED` | closed |
+| `PREAMBLE` | first flight with a time outside the window | receiver preamble `CLOCK_SKEW` | closed |
 | `PREAMBLE` | wrong magic or inverted range | none | closed |
-| `PREAMBLE` | deadline expiry or receiver shutting down | none | closed |
+| `PREAMBLE` | first-flight deadline expiry, a held-connection or replay bound, or receiver shutting down | none | closed |
+| `PREAMBLE` | first flight admitted at a connection or handshake limit | none | closed |
 | `HANDSHAKE` | valid message 1 | send message 2 | `HANDSHAKE` |
 | `HANDSHAKE` | valid message 3, session slot free | send `WELCOME` | `IDLE` |
 | `HANDSHAKE` | valid message 3, no slot free | `ERROR` `TOO_MANY_SESSIONS` | closed |
@@ -372,7 +426,8 @@ it as non-retryable; in `ERROR` it ends the session.
 | Code | Name | Carried in | Ends session | Sender retries | Staged data |
 |---|---|---|---|---|---|
 | `0x01` | `VERSION_UNSUPPORTED` | receiver preamble | yes | no | - |
-| `0x02` | `AUTH_FAILED` | cleartext refusal | yes | no | - |
+| `0x02` | `AUTH_FAILED` | receiver preamble, cleartext refusal | yes | no | - |
+| `0x03` | `CLOCK_SKEW` | receiver preamble | yes | no | - |
 | `0x10` | `MALFORMED_FRAME` | cleartext refusal, `ERROR` | yes | no | retained |
 | `0x11` | `UNEXPECTED_FRAME` | `ERROR` | yes | no | retained |
 | `0x12` | `TIMEOUT` | cleartext refusal, `ERROR` | yes | yes | retained |
@@ -401,6 +456,8 @@ fault and the sender reports failed.
 
 | Reason | Raised when |
 |---|---|
+| `AUTH_FAILED` | the admission tag does not verify or repeats a kept tag, or message 3 fails to decrypt |
+| `CLOCK_SKEW` | the admission tag verifies and its time is more than 10 minutes from the receiver's clock |
 | `INSUFFICIENT_SPACE` | the staging or landing file system cannot hold the remaining bytes, checked at `OFFER` |
 | `ID_CONFLICT` | the id is landed with a different size |
 | `IN_PROGRESS` | the id is in `LANDING` on another session, or its landing is placed and not yet recorded ([Landing and acknowledgement](#landing-and-acknowledgement)) |
@@ -562,18 +619,21 @@ expired records frees space under the cap, so the sender retries.
 | File size | receiver setting, advertised in `WELCOME` | `TOO_LARGE` |
 | Landed records | receiver setting, optional | `NAK` `LANDED_RECORDS_FULL` for an id not landed |
 | Sessions | receiver setting, SHOULD default to 16 | `ERROR` `TOO_MANY_SESSIONS` after the handshake |
-| Connections | sessions plus 8 | closed at accept with no reply |
+| Connections | sessions plus 8 | closed at admission with no reply |
+| Connections awaiting the first flight | receiver setting, optional | the oldest closed with no reply |
+| Admission tags kept | receiver setting, optional | closed at admission with no reply |
 
-The connection limit counts every open connection, including those still in
-the preamble or handshake. A receiver MAY also cap the connections still in the
-preamble or handshake, in total and per source address, and closes a connection
-past such a cap at accept with no reply.
+The connection limit counts every admitted connection, including those still
+in the handshake. A receiver MAY also cap the admitted connections still in the
+handshake, in total and per source address, and closes a connection past such
+a cap at admission with no reply.
 
 ## Deadlines
 
 | Deadline | Kept by | Value | On expiry |
 |---|---|---|---|
-| Accept to message 3 | receiver | 10 s | in `PREAMBLE`, close with no reply; in `HANDSHAKE`, cleartext `TIMEOUT`, close |
+| Accept to the whole first flight | receiver | 2 s | close with no reply |
+| Accept to message 3 | receiver | 10 s | cleartext `TIMEOUT`, close |
 | Connect to `WELCOME` | sender | 15 s | close, retry |
 | Idle in `IDLE` | receiver | 300 s | `ERROR` `TIMEOUT`, close |
 | `ACCEPT` to the first `DATA` | receiver | 60 s | `ERROR` `TIMEOUT`, close, staged data retained |
@@ -606,6 +666,7 @@ closing, so the frame is not lost to a TCP reset.
 | Data | Protection |
 |---|---|
 | Preambles | cleartext; bound by the prologue |
+| Admission block | cleartext; the tag proves the PSK without revealing it |
 | Message 1 | ephemeral key in clear; empty payload |
 | Message 2 | receiver's static key encrypted, not authenticated by the PSK until message 3 |
 | Message 3 | sender's static key encrypted; PSK proof |
@@ -613,9 +674,15 @@ closing, so the frame is not lost to a TCP reset.
 | Frame length prefixes | cleartext; tampering fails decryption |
 | Transport frames | encrypted and authenticated with keys that depend on both ephemeral keys and the PSK |
 
-An observer sees the preambles, frame lengths, timing and so the approximate
-file sizes. File names, metadata and content are encrypted and authenticated.
-The static keys reveal nothing, because each is fresh per connection.
+An observer sees the preambles, the sender's clock time, frame lengths,
+timing and so the approximate file sizes. File names, metadata and content are
+encrypted and authenticated. The static keys reveal nothing, because each is
+fresh per connection.
+
+A peer without the PSK cannot pass admission, so it holds no handshake slot
+and costs the receiver no key exchange. An on-path observer can replay a
+captured first flight to another receiver with the same PSK within 10 minutes;
+each replay takes one handshake slot there until its handshake deadline.
 
 The handshake proves that the peer holds the PSK, not which host it is. Every
 holder of the PSK can act as a sender or a receiver for every other holder:
@@ -638,6 +705,7 @@ later PSK compromise and a broken X25519 together expose past sessions.
 | Keys | a fixed PSK, its key text, the key text as a writer emits it, and its fingerprint; key-text inputs that parse and that are rejected |
 | Fixed handshake inputs | sender and receiver static and ephemeral private keys |
 | Preambles | sender and receiver preambles, accepted and `VERSION_UNSUPPORTED`; the prologue |
+| Admission | the admission key, a first flight at the receiver clock with its tag, and cases in order against one receiver: admitted at both window edges, `CLOCK_SKEW` 1 ms outside each, `AUTH_FAILED` for a wrong PSK, a flipped tag bit and a replay |
 | Handshake | messages 1 to 3 as framed bytes and the handshake hash |
 | Transport frames | for each frame type: the plaintext fields, the nonce and the framed ciphertext in each direction; `DATA` for a full and a short last chunk of a generated file, and the `DIGEST` carrying its BLAKE3 hash |
 | Negative cases | message 3 under a wrong PSK, a tampered tag, a truncated frame, a cleartext refusal, a wrong magic, a non-empty handshake payload |

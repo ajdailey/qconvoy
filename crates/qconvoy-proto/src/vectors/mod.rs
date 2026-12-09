@@ -15,6 +15,7 @@ use crate::noise::{Handshake, MESSAGE_LENS, PROTOCOL_NAME, Role, Transport};
 use crate::preamble::{SUPPORTED, VersionRange, prologue, receiver_preamble, sender_preamble};
 use crate::reason::Reason;
 
+mod admission;
 mod cacophony;
 mod describe;
 mod transcripts;
@@ -363,6 +364,7 @@ fn generate() -> String {
             "receiver_ephemeral_private": hex(&i.receiver_ephemeral),
         },
         "preambles": preambles(&i),
+        "admission": admission::group(&i.psk, &i.wrong_psk),
         "handshake": {
             "message1": hex(&m1),
             "message2": hex(&m2),
@@ -424,6 +426,7 @@ fn the_committed_vectors_replay_from_their_inputs() {
         Psk::parse(v["keys"]["key_text"].as_str().unwrap()),
         Ok(psk.clone())
     );
+    admission::replay(&v["admission"], &psk);
     let prologue: [u8; 16] = get("/preambles/prologue").try_into().unwrap();
     let mut l = Handshake::with_fixed_keys(
         Role::Receiver,

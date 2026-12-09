@@ -19,6 +19,13 @@ pub fn new_id() -> std::io::Result<MessageId> {
     Ok(MessageId::new_v7(now_ms(), random))
 }
 
+/// An admission block nonce from the operating system's random source.
+pub fn nonce() -> std::io::Result<[u8; 8]> {
+    let mut nonce = [0u8; 8];
+    getrandom::fill(&mut nonce).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(nonce)
+}
+
 /// 32 bytes from the operating system's random source, zeroized on drop.
 pub fn random_key() -> std::io::Result<Zeroizing<[u8; 32]>> {
     let mut key = Zeroizing::new([0u8; 32]);

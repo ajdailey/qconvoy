@@ -206,6 +206,20 @@ fn version_and_magic_failures_follow_the_preamble_rows() {
 }
 
 #[test]
+fn an_admission_refusal_in_the_receiver_preamble_ends_the_sender_as_refused() {
+    for reason in [Reason::AuthFailed, Reason::ClockSkew] {
+        let (mut s, _) = SenderSession::new(psk(1), SUPPORTED);
+        let reply = crate::preamble::refusing_preamble(reason, SUPPORTED);
+        let end = SessionEnd::Refused(reason.into());
+        assert!(!end.retry(), "{reason}");
+        assert_eq!(
+            s.on_preamble(&reply),
+            [SenderOutput::Act(SenderAction::Ended(end))]
+        );
+    }
+}
+
+#[test]
 fn handshake_deadline_and_shutdown_refuse_in_cleartext() {
     let mut l = ReceiverSession::new(psk(1), SUPPORTED, CONFIG);
     assert_eq!(l.deadline_expired(), [close()]);

@@ -72,22 +72,28 @@ pub fn parse_sender_preamble(bytes: &Preamble) -> Result<VersionRange, SenderPre
 /// The receiver preamble answering `sender`: the selected version, or version 0
 /// with `VERSION_UNSUPPORTED`.
 pub fn receiver_preamble(sender: VersionRange, ours: VersionRange) -> (Preamble, Option<u8>) {
-    let selected = sender.select(ours);
-    let reason = match selected {
-        Some(_) => 0,
-        None => Reason::VersionUnsupported.code(),
-    };
-    let bytes = [
+    match sender.select(ours) {
+        Some(selected) => (preamble_bytes(selected, 0, ours), Some(selected)),
+        None => (refusing_preamble(Reason::VersionUnsupported, ours), None),
+    }
+}
+
+/// A receiver preamble refusing the connection: version 0 and `reason`.
+pub fn refusing_preamble(reason: Reason, ours: VersionRange) -> Preamble {
+    preamble_bytes(0, reason.code(), ours)
+}
+
+fn preamble_bytes(selected: u8, reason: u8, ours: VersionRange) -> Preamble {
+    [
         MAGIC[0],
         MAGIC[1],
         MAGIC[2],
         MAGIC[3],
-        selected.unwrap_or(0),
+        selected,
         reason,
         ours.lowest,
         ours.highest,
-    ];
-    (bytes, selected)
+    ]
 }
 
 /// A receiver preamble the sender cannot continue from.

@@ -20,6 +20,7 @@
     )
 )]
 
+pub mod admission;
 pub mod deadline;
 pub mod frame;
 pub mod framing;

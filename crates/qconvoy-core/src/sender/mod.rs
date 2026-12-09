@@ -289,8 +289,9 @@ fn deliver(
         }
         if verdict == Verdict::GiveUp {
             let text = format!(
-                "gave up after {:?} without progress: {reason}",
-                shared.settings.retry_for
+                "gave up after {} without progress; the next retry would pass the {} retry limit: {reason}",
+                window::secs(window.spent(Instant::now())),
+                window::secs(shared.settings.retry_for)
             );
             warn!("{}: {text}", crate::escape::path(&item.path));
             return if unknown {

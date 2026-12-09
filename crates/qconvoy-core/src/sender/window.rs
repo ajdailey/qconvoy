@@ -31,6 +31,11 @@ impl RetryWindow {
         }
     }
 
+    /// Time since the window started at `now`.
+    pub(super) fn spent(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.start)
+    }
+
     /// Records a failed attempt and returns whether the file is given up:
     /// the next attempt, `wait` from `now`, would start past `limit` from the
     /// window's start and no grant applies. `restarted` is set when the
@@ -71,6 +76,11 @@ impl RetryWindow {
             }
         }
     }
+}
+
+/// `d` in seconds with one decimal, as `31.0s`.
+pub(super) fn secs(d: Duration) -> String {
+    format!("{:.1}s", d.as_secs_f64())
 }
 
 #[derive(Debug, PartialEq, Eq)]

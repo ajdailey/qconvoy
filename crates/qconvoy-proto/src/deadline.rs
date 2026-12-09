@@ -35,6 +35,10 @@ pub struct Deadline {
     pub after: Duration,
 }
 
+/// Receiver: accept to the whole first flight, sender preamble and admission
+/// block. Past it the connection closes with no reply.
+pub const FIRST_FLIGHT: Duration = Duration::from_secs(2);
+
 /// Time a peer allows for a blocked write before closing.
 pub const BLOCKED_WRITE: Duration = Duration::from_secs(60);
 

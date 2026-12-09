@@ -11,7 +11,7 @@ use std::time::Instant;
 use log::{debug, error, warn};
 use qconvoy_proto::deadline::DeadlineKind;
 use qconvoy_proto::id::MessageId;
-use qconvoy_proto::preamble::SUPPORTED;
+use qconvoy_proto::preamble::{Preamble, SUPPORTED};
 use qconvoy_proto::receiver::{
     Action, LandingFailure, OfferRecords, ReceiverOutput, ReceiverSession, ReceiverState, Transfer,
 };
@@ -59,18 +59,32 @@ struct Driver<'a> {
     failed: Option<&'static str>,
 }
 
-/// Serves one accepted connection until its session ends. Staging sync
+/// An admitted connection.
+pub(super) struct Opened {
+    pub peer: SocketAddr,
+    pub no: SessionNo,
+    /// The sender preamble from the first flight.
+    pub preamble: Preamble,
+    /// When the connection was accepted; the handshake deadline runs from it.
+    pub accepted: Instant,
+}
+
+/// Serves one admitted connection until its session ends. Staging sync
 /// threads start on `workers`.
 pub(super) fn run(
     conn: Conn,
-    peer: SocketAddr,
+    opened: Opened,
     ctx: &Ctx,
     workers: &Workers,
-    no: SessionNo,
     token: &CancelToken,
     ticket: Ticket,
 ) {
-    let now = Instant::now();
+    let Opened {
+        peer,
+        no,
+        preamble,
+        accepted,
+    } = opened;
     let mut d = Driver {
         ctx,
         workers,
@@ -79,8 +93,8 @@ pub(super) fn run(
         session: ReceiverSession::new(ctx.psk.clone(), SUPPORTED, ctx.config),
         conn,
         jobs: ctx.job_sender(),
-        accepted: now,
-        last_input: now,
+        accepted,
+        last_input: Instant::now(),
         active: None,
         landing: None,
         admitted: false,
@@ -92,6 +106,9 @@ pub(super) fn run(
         handshake: Some(ticket),
         failed: None,
     };
+    let out = d.session.on_preamble(&preamble);
+    d.note_failure(&out, preamble_cause(&out));
+    d.apply(out);
     d.serve(token);
     if let Some(cause) = d.failed.filter(|_| !d.stopping) {
         ctx.handshake_failed(peer, cause);

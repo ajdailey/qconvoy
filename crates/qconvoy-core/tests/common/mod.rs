@@ -24,11 +24,12 @@ use qconvoy_core::sender::{Attempt, Item, ItemOutcome, SendEvent, SenderSettings
 use qconvoy_core::staging::StagedFile;
 use qconvoy_core::wire::{Conn, Input};
 use qconvoy_core::workers::Workers;
+use qconvoy_proto::admission::{AdmissionKey, FirstFlight};
 use qconvoy_proto::frame::Offer;
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::limits::{CHUNK_SIZE, SYNC_INTERVAL_CHUNKS};
-use qconvoy_proto::preamble::SUPPORTED;
+use qconvoy_proto::preamble::{Preamble, SUPPORTED};
 use qconvoy_proto::sender::{Outcome, SenderAction, SenderOutput, SenderSession, SessionEnd};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -176,6 +177,24 @@ pub fn psk() -> Psk {
 }
 
 /// The attempt result for `content` landed as `name`.
+/// The first flight a sender holding `psk` writes for `pre`, timed now.
+pub fn first_flight(psk: &Psk, pre: &Preamble) -> FirstFlight {
+    let nonce = qconvoy_core::clock::nonce().unwrap();
+    AdmissionKey::new(psk).first_flight(pre, qconvoy_core::clock::now_ms(), &nonce)
+}
+
+/// A connection that has sent a valid first flight for `psk` and so holds
+/// a handshake slot until it is dropped or its deadline passes.
+pub fn admitted_connection(addr: SocketAddr, psk: &Psk) -> TcpStream {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.write_all(&first_flight(
+        psk,
+        &qconvoy_proto::preamble::sender_preamble(SUPPORTED),
+    ))
+    .unwrap();
+    s
+}
+
 pub fn landed(name: &str, earlier: bool, content: &[u8]) -> Attempt {
     Attempt::Done(Outcome::Landed {
         name: name.as_bytes().to_vec(),
@@ -477,6 +496,7 @@ impl Raw {
         let stream = TcpStream::connect(addr).unwrap();
         let local = stream.local_addr().unwrap();
         let conn = Conn::new(stream).unwrap();
+        let key_copy = key.clone();
         let (s, pre) = SenderSession::new(key, SUPPORTED);
         let mut raw = Raw {
             conn,
@@ -486,7 +506,7 @@ impl Raw {
             ended: None,
             outcome: None,
         };
-        raw.conn.write(&pre).unwrap();
+        raw.conn.write(&first_flight(&key_copy, &pre)).unwrap();
         let pre = loop {
             if let Some(p) = raw.conn.poll_preamble().unwrap() {
                 break p;

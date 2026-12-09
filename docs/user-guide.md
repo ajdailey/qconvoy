@@ -132,6 +132,11 @@ and checks that both ends hold the same key, and sends nothing.
 | Canceled | Stopped by Cancel; Send sends it again |
 | Outcome unknown | The connection ended before the receiver confirmed the file, so whether it landed is not known; Details says why |
 
+A sender connects only while its clock and the receiver's agree within 10
+minutes. Otherwise Details reads `refused: CLOCK_SKEW`: set both clocks from a
+time server and send again. `refused: AUTH_FAILED` means the two key files
+differ: compare the fingerprints. Neither is retried.
+
 A lost connection is retried. Landed, Failed and Outcome unknown rows are not
 sent again. Details shows the selected row, and its Copy, or Edit > Copy
 Details (`Ctrl+Shift+C`), copies it with the last 20 log lines naming the

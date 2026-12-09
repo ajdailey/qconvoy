@@ -9,6 +9,7 @@
     reason = "a fuzz target reports a failed invariant by panicking"
 )]
 
+use crate::admission::{AdmissionKey, FIRST_FLIGHT_LEN, WINDOW_MS};
 use crate::frame::Frame;
 use crate::key::Psk;
 use crate::limits::MAX_NAME;
@@ -28,6 +29,26 @@ pub fn preamble(data: &[u8]) {
     if let Some(bytes) = data.first_chunk::<8>() {
         let _ = parse_sender_preamble(bytes);
         let _ = parse_receiver_preamble(bytes, SUPPORTED);
+    }
+}
+
+/// `AdmissionKey::check` on the first 40 bytes; an admitted flight is the
+/// one `first_flight` builds from its fields.
+pub fn admission(data: &[u8]) {
+    let Some(flight) = data.first_chunk::<FIRST_FLIGHT_LEN>() else {
+        return;
+    };
+    let key = AdmissionKey::new(&Psk::from_bytes([7; 32]));
+    let now = 1_795_824_000_000;
+    match key.check(flight, now, SUPPORTED) {
+        Ok(a) => {
+            let nonce: [u8; 8] = flight.get(16..24).unwrap().try_into().unwrap();
+            assert_eq!(&key.first_flight(&a.preamble, a.time_ms, &nonce), flight);
+            assert!(a.time_ms.abs_diff(now) <= WINDOW_MS);
+        }
+        Err(e) => {
+            let _ = e.reply(SUPPORTED);
+        }
     }
 }
 
@@ -87,6 +108,7 @@ mod tests {
         for (target, body) in [
             ("frame", frame as fn(&[u8])),
             ("preamble", preamble),
+            ("admission", admission),
             ("key_text", key_text),
             ("names", names),
         ] {
@@ -103,5 +125,8 @@ mod tests {
         names(b"\x03report.txt");
         frame(&Frame::Close.encode().unwrap());
         preamble(&crate::preamble::sender_preamble(SUPPORTED));
+        let key = AdmissionKey::new(&Psk::from_bytes([7; 32]));
+        let pre = crate::preamble::sender_preamble(SUPPORTED);
+        admission(&key.first_flight(&pre, 1_795_824_000_000, &[1; 8]));
     }
 }

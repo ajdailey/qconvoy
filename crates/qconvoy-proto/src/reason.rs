@@ -7,8 +7,11 @@ use std::fmt;
 pub enum Reason {
     /// No version overlap; carried in the receiver preamble.
     VersionUnsupported,
-    /// The PSK proof in handshake message 3 failed.
+    /// The PSK proof failed: the admission tag, a replayed admission block,
+    /// or handshake message 3.
     AuthFailed,
+    /// The admission block's time is outside the receiver's window.
+    ClockSkew,
     /// A frame broke its layout or a limit.
     MalformedFrame,
     /// A frame type that is unknown or not valid in the current state.
@@ -58,9 +61,10 @@ pub enum Retry {
 
 impl Reason {
     /// Every reason, in code order.
-    pub const ALL: [Reason; 19] = [
+    pub const ALL: [Reason; 20] = [
         Reason::VersionUnsupported,
         Reason::AuthFailed,
+        Reason::ClockSkew,
         Reason::MalformedFrame,
         Reason::UnexpectedFrame,
         Reason::Timeout,
@@ -85,6 +89,7 @@ impl Reason {
         match self {
             Reason::VersionUnsupported => 0x01,
             Reason::AuthFailed => 0x02,
+            Reason::ClockSkew => 0x03,
             Reason::MalformedFrame => 0x10,
             Reason::UnexpectedFrame => 0x11,
             Reason::Timeout => 0x12,
@@ -115,6 +120,7 @@ impl Reason {
         match self {
             Reason::VersionUnsupported => "VERSION_UNSUPPORTED",
             Reason::AuthFailed => "AUTH_FAILED",
+            Reason::ClockSkew => "CLOCK_SKEW",
             Reason::MalformedFrame => "MALFORMED_FRAME",
             Reason::UnexpectedFrame => "UNEXPECTED_FRAME",
             Reason::Timeout => "TIMEOUT",

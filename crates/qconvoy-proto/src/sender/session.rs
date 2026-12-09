@@ -10,7 +10,7 @@ use crate::preamble::{
     Preamble, ReceiverPreambleError, VersionRange, parse_receiver_preamble, prologue,
     sender_preamble,
 };
-use crate::reason::ReasonCode;
+use crate::reason::{Reason, ReasonCode};
 
 /// Work for the caller, carried out in the order returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +77,9 @@ impl SenderSession {
         }
     }
 
-    /// Handles the 8-byte receiver preamble; returns handshake message 1.
+    /// Handles the 8-byte receiver preamble; returns handshake message 1. A
+    /// refusal other than `VERSION_UNSUPPORTED` ends the session as
+    /// [`SessionEnd::Refused`].
     pub fn on_preamble(&mut self, bytes: &Preamble) -> Vec<SenderOutput> {
         let Phase::Preamble(psk, sent) = std::mem::replace(&mut self.phase, Phase::Closed) else {
             return Vec::new();
@@ -85,8 +87,16 @@ impl SenderSession {
         match parse_receiver_preamble(bytes, self.versions) {
             Ok(_) => {}
             Err(ReceiverPreambleError::Refused {
-                receiver, sender, ..
-            }) => return ended(SessionEnd::VersionRefused { receiver, sender }),
+                reason,
+                receiver,
+                sender,
+            }) => {
+                return ended(if reason == Reason::VersionUnsupported.into() {
+                    SessionEnd::VersionRefused { receiver, sender }
+                } else {
+                    SessionEnd::Refused(reason)
+                });
+            }
             Err(_) => return ended(SessionEnd::BadPeer),
         }
         let started = Handshake::new(Role::Sender, &psk, &prologue(&sent, bytes))

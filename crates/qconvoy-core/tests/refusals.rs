@@ -119,8 +119,16 @@ fn a_retryable_refusal_gives_up_at_the_retry_bound() {
     let (out, events) = run(settings, vec![item(&a, "a.txt"), item(&b, "b.txt")]);
     assert_eq!(landed_name(&out[0]), "a.txt");
     let text = failed(&out[1]);
+    // The second retry would start past the limit, so the item stops after
+    // about 1 s.
+    let spent: f64 = text
+        .strip_prefix("gave up after ")
+        .and_then(|t| t.split_once("s without progress; "))
+        .map(|(n, _)| n.parse().unwrap())
+        .unwrap();
+    assert!((1.0..1.5).contains(&spent), "{text}");
     assert!(
-        text.starts_with("gave up after 1.5s without progress: "),
+        text.contains("; the next retry would pass the 1.5s retry limit: "),
         "{text}"
     );
     assert!(text.contains("LANDED_RECORDS_FULL"), "{text}");
@@ -141,9 +149,11 @@ fn an_unreachable_receiver_is_reported_with_its_address() {
     settings.retry_for = Duration::ZERO;
     let (out, _) = run(settings, vec![item(&a, "a.txt")]);
     let text = failed(&out[0]);
+    // The elapsed time varies: Windows retries a refused connect for about 2 s.
+    assert!(text.starts_with("gave up after "), "{text}");
     assert!(
-        text.starts_with(&format!(
-            "gave up after 0ns without progress: connect {addr}: "
+        text.contains(&format!(
+            "s without progress; the next retry would pass the 0.0s retry limit: connect {addr}: "
         )),
         "{text}"
     );
@@ -289,6 +299,14 @@ fn each_session_end_has_operator_text() {
         (
             SessionEnd::Sent(Reason::MalformedFrame),
             "receiver broke the protocol (MALFORMED_FRAME)",
+        ),
+        (
+            SessionEnd::Refused(Reason::AuthFailed.into()),
+            "refused: AUTH_FAILED, the receiver holds a different key",
+        ),
+        (
+            SessionEnd::Refused(Reason::ClockSkew.into()),
+            "refused: CLOCK_SKEW, this clock and the receiver's differ by more than 10 minutes",
         ),
         (SessionEnd::AuthFailed, "the receiver holds a different key"),
         (SessionEnd::Lost, "connection lost"),

@@ -18,6 +18,7 @@ identity, write-through renames and the directory flush.
 | Module | Responsibility |
 |---|---|
 | `receiver` | `Receiver::bind` and `start`: directories, recovery, pruning, the accept loop, connection, handshake and session limits |
+| `receiver::admission` | `Gate`, owned by the accept thread: the connections awaiting their first flight, the admission block check, the replay cache |
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::lookup` | The records an `OFFER` is resolved against, read in the reverse order of the landing thread's writes |
 | `receiver::handshakes` | The handshake caps, the cause of a failed handshake, the WARN rate limits |
@@ -32,7 +33,7 @@ identity, write-through renames and the directory flush.
 | `sender::verify` | The end-of-file and stamp check before `DIGEST`, the source hash compared with the `ACK` hash |
 | `sender::outbox` | Pending message ids by source path and stamp, and the landed mark until the source is removed, kept across sender restarts |
 | `sender::collect` | The files a send names: files as given, folders walked without following links, up to a cap; `default_outbox`, one outbox per peer |
-| `wire` | `Conn`: tick-bounded reads, the 2-byte framing, the lingering close |
+| `wire` | `Conn`: tick-bounded reads, the 2-byte framing, the lingering close after a write |
 | `workers`, `cancel` | `Workers`, `CancelToken`, `BusyGuard` |
 | `config` | The TOML file and its `.invalid` handling; `load_file` and `save_file` for any settings file |
 | `settings` | The settings directory (explicit, portable, per user) and stored-path resolution |
@@ -58,8 +59,8 @@ receiver or a `send --watch` starts threads for each file.
 
 | Thread | Count | Waits on |
 |---|---|---|
-| `accept` | 1 | the socket, polled each 50 ms tick, and the cancel token |
-| `session-N` | one per connection | its socket (one tick per read), the registry slot of its id, the previous staging sync when the next is due; during a landing, the reply of the landing thread (one tick per wait) with a non-blocking socket read |
+| `accept` | 1 | the socket, polled each 50 ms tick, or each 10 ms while a connection awaits its first flight, and the cancel token |
+| `session-N` | one per admitted connection | its socket (one tick per read), the registry slot of its id, the previous staging sync when the next is due; during a landing, the reply of the landing thread (one tick per wait) with a non-blocking socket read |
 | `staging-sync` | one per open staging file | its sync requests; it ends when the staging file closes, and the close waits for it |
 | `landing` | 1 | the job queue for up to 2 s, then retries the placed landings left unrecorded; it ends when every job sender is dropped |
 | `send-N` | `SenderSettings::sessions` | its socket and the backoff wait |
@@ -273,6 +274,33 @@ second read of the staged data.
 size when every chunk is confirmed, so a resume never pads the file to the
 chunk boundary.
 
+## Admission
+
+The accept thread admits a connection before it counts the connection or
+starts a thread for it ([`PROTOCOL.md` Admission
+block](../../PROTOCOL.md#admission-block)). `receiver::admission::Gate` sets
+each accepted socket nonblocking, since Linux does not pass the listener's
+mode to an accepted socket, and reads the 40-byte first flight:
+
+- A connection whose 40 bytes have not arrived waits in the pending list, read
+  every 10 ms, until they arrive or the 2 s first-flight deadline closes it
+  with no reply. The list holds `MAX_PENDING` (256); a new connection at the
+  bound closes the oldest.
+- A complete flight is checked by `AdmissionKey::check`, then its tag against
+  the replay cache, which keeps each admitted tag until the block's time plus
+  10 minutes. At `MAX_REPLAY` (65,536) tags the cache drops expired ones; if
+  none has expired, the connection closes with no reply.
+- A refused flight gets its refusing receiver preamble in one nonblocking
+  write, then a write-side shutdown and close. The accept thread never waits
+  on a peer.
+- An admitted connection meets the connection and handshake caps, then gets a
+  `session-N` thread with its sender preamble and accept time. The 10 s
+  handshake deadline runs from accept.
+
+`Link::connect` writes the preamble and the admission block, timed by the
+sender's clock, in one write. `Conn::finish` waits up to 1 s for the peer's
+end of stream only after the connection wrote something.
+
 ## Shutdown
 
 `Workers::close(bound)` cancels the token. Then:
@@ -415,9 +443,11 @@ user has not allowed; Linux and Windows give none.
 | Resource | Bound |
 |---|---|
 | Socket read buffer | one maximal frame (64 KiB plus 2) plus one 64 KiB read, per connection |
-| Connections | `sessions` plus 8; a connection past that is closed at accept |
-| Connections in the preamble or handshake | `MAX_HANDSHAKES` (16, the default session limit, so every default session can reconnect at once) and `MAX_HANDSHAKES_PER_SOURCE` (4) per IPv4 address or IPv6 /64, so one host holding silent connections for the 10 s handshake deadline cannot fill the connection limit; a connection past either is closed at accept with no thread started. A session leaves both counts at authentication |
-| WARN lines | a failed handshake logs `<peer>: handshake failed: <cause>`, at most `FAILURE_WARNS` (10) a minute; the cause is the cleartext refusal sent (`AUTH_FAILED`, `MALFORMED_FRAME`, `TIMEOUT`) or `TIMEOUT`, `malformed preamble`, `no common version` or `connection closed`. A connection closed at a limit logs `<peer>: closed at accept: <limit>`, at most one a minute. After the minute one line counts the rest. A stop logs no failure for the handshakes it ends |
+| Connections awaiting the first flight | `MAX_PENDING` (256), each for at most 2 s, with no thread; the oldest is closed when a new one arrives at the bound |
+| Replay cache | `MAX_REPLAY` (65,536) tags of 24 bytes plus hash table overhead; only blocks with a valid tag add one |
+| Connections | `sessions` plus 8 admitted connections; one past that is closed at admission |
+| Admitted connections in the handshake | `MAX_HANDSHAKES` (16, the default session limit, so every default session can reconnect at once) and `MAX_HANDSHAKES_PER_SOURCE` (4) per IPv4 address or IPv6 /64; an admitted connection past either is closed with no thread started. A session leaves both counts at authentication |
+| WARN lines | a connection closed before admission logs `<peer>: not admitted: <cause>`, and a failed handshake `<peer>: handshake failed: <cause>`, together at most `FAILURE_WARNS` (10) a minute. Admission causes: `AUTH_FAILED`, `AUTH_FAILED (replayed block)`, `CLOCK_SKEW`, `malformed preamble`, `no common version`, `no first flight within 2 s`, `evicted from the full pending list`, `replay cache full`, `connection closed`. Handshake causes: the cleartext refusal sent (`AUTH_FAILED`, `MALFORMED_FRAME`, `TIMEOUT`), or `TIMEOUT` or `connection closed`. A connection closed at a limit logs `<peer>: closed at accept: <limit>`, at most one a minute. After the minute one line counts the rest. A stop logs no failure for the handshakes it ends |
 | Thread handles | `Workers` holds one per task running, plus those ended since the last `Workers::spawn` |
 | Sessions in `RECEIVING` | `ReceiverSettings::sessions` (default 16) |
 | Staged bytes | the free space at each `OFFER`, and `max_file_size` per file when set |
@@ -433,7 +463,7 @@ log, per record or per read.
 
 ## Testing
 
-`cargo test -p qconvoy-core` runs the unit tests and nine integration suites
+`cargo test -p qconvoy-core` runs the unit tests and ten integration suites
 on loopback with ephemeral ports and temp directories removed by `Drop`. Each
 integration test runs under a watchdog that aborts the test process with the
 test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
@@ -444,8 +474,9 @@ test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
 | `tests/lifecycle.rs` | receiver stop mid-transfer (`SHUTTING_DOWN`), restart and resume; the stop's INFO line for an idle session and one mid-transfer; a stop after the last chunk, then a resume that lands the exact size; landing recovery before and after placement, reported with no sender; sender cancel, then a second run reusing the outbox id and resuming; the staging directory lock |
 | `tests/recovery.rs` | landing recovery at start, each with the files a crash and a consumer leave: renamed and taken, renamed and present, hard-linked, already recorded, a foreign file of the same size at the chosen name, a second candidate (no stacked suffix), a rewritten staging file, a corrupt landing record left in place; a landed record that fails at the live landing, `IN_PROGRESS` to the re-offer, then "landed earlier" once recorded, one file landed; resume and landing records left after a landing, removed by recovery or answered "landed earlier" |
 | `tests/source_safety.rs` | a source that grows after the offer lands whole and is then removed; "landed earlier" with other content is a conflict and keeps the source; a landed source whose removal failed is removed by the next run without a send (Unix: a read-only directory, skipped as root; Windows: a handle without delete sharing); an outbox record left after a landing answered "landed earlier" |
-| `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up at `retry_for`; an unreachable receiver; a peer that is not a receiver; no common version; an id of a damaged landed log answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; the text of each session end |
-| `tests/limits.rs` | the connection cap and the per-source handshake cap, each closing at accept, with one WARN for a burst; a flood of 64 silent connections from one source while a sender connects; a silent connection closed at the handshake deadline (10 s) with its `TIMEOUT` WARN; a malformed preamble's WARN; `FAILURE_WARNS` lines for more wrong-key handshakes; a landed name with no free suffix retried as `LANDING_FAILED`, then resumed once a name is free. The cases holding connections from 127.0.0.2 to 127.0.0.4 do not run on macOS, which configures 127.0.0.1 only |
+| `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up before the next retry would pass `retry_for`, with the time spent; an unreachable receiver; a peer that is not a receiver; no common version; an id of a damaged landed log answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; the text of each session end |
+| `tests/admission.rs` | a wrong key and a replay answered `AUTH_FAILED` and a time 11 minutes off either way `CLOCK_SKEW`; a silent connection closed at 2 s with no thread and its WARN; a block sent 500 ms after connect admitted from the pending list; 20 of 20 connects with the key reaching `WELCOME` within 1 s during a 200 a second flood of silent and wrong-key connections from 127.0.0.2 to 127.0.0.5 (not on macOS); ignored: the same at 1,000 a second for 100 connects |
+| `tests/limits.rs` | the connection cap and the per-source handshake cap for admitted connections, each closing at admission, with one WARN for a burst; an admitted connection that sends nothing more refused `TIMEOUT` at the handshake deadline (10 s) with its WARN; a malformed preamble's WARN; `FAILURE_WARNS` lines for more wrong-key admissions; a landed name with no free suffix retried as `LANDING_FAILED`, then resumed once a name is free. The cases holding connections from 127.0.0.2 to 127.0.0.4 do not run on macOS, which configures 127.0.0.1 only |
 | `tests/sources.rs` | `collect` errors for a missing path, a socket, a non-UTF-8 name (Linux) and an unreadable folder (Unix); a canceled walk; `hash_file`; a deleted and an unreadable source failing at once with the receiver's session count back to 0; a locked source retried and landed after the unlock (Windows) |
 | `tests/sessions.rs` | the admitted-session count and its watcher return to 0 after a clean end and after a sender process is killed mid-transfer (the test binary runs itself as the child sender) |
 | `tests/stress.rs` | receiver and sender stopped in a random order after a random delay, then restarted until each file lands exactly once; a stop right after `Receiver::start` and right after `send` starts. Each close must leave no thread, no busy count and no panic; on Linux the descriptor count must return to its start value |

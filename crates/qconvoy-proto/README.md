@@ -1,8 +1,9 @@
 # qconvoy-proto
 
 `qconvoy-proto` implements QConvoy protocol version 1: frame layouts, the
-preamble exchange, the Noise `XXpsk3` session over `snow`, key text and
-fingerprints, name mapping, and the sender and receiver state machines.
+preamble exchange and admission block, the Noise `XXpsk3` session over
+`snow`, key text and fingerprints, name mapping, and the sender and receiver
+state machines.
 `PROTOCOL.md` at the repository root is the specification.
 
 The crate performs no I/O. It opens no socket or file, reads no clock and
@@ -16,7 +17,8 @@ starts no thread; `qconvoy-core` supplies all of that.
 |---|---|
 | `frame` | Encode and decode of every transport frame; layout limits return `MALFORMED_FRAME`, an unknown type `UNEXPECTED_FRAME` |
 | `offer` | The `OFFER` metadata rules answered with `NAK`, checked in the order of the specification's table |
-| `preamble` | Preamble build and parse, version selection, the 16-byte prologue |
+| `preamble` | Preamble build and parse, version selection, the refusing receiver preamble, the 16-byte prologue |
+| `admission` | `AdmissionKey`: the admission key, the 40-byte first flight, and `check` in the specification's order (preamble, version, tag in constant time, time window); the replay check is the caller's |
 | `framing` | The 2-byte length header and the 3-byte cleartext refusal |
 | `noise` | `Handshake` and `Transport` over `snow`: fresh static keys, empty payloads, reason mapping for handshake failures |
 | `resolver` | The `snow` crypto resolver: X25519, ChaChaPoly and BLAKE2s that zeroize their keys |
@@ -26,7 +28,7 @@ starts no thread; `qconvoy-core` supplies all of that.
 | `receiver` | `ReceiverMachine` (sealed phase) and `ReceiverSession` (preamble, handshake, encryption) |
 | `sender` | `SenderMachine` and `SenderSession`, the same split |
 | `deadline`, `limits`, `reason` | Fixed values: deadlines, limits, the closed reason list with its retry rules |
-| `fuzzing` | Fuzz target bodies for frames, preambles, key text and names; test and fuzz builds only |
+| `fuzzing` | Fuzz target bodies for frames, preambles, the admission check, key text and names; test and fuzz builds only |
 
 ## Driving a session
 
@@ -127,7 +129,8 @@ tests check the file:
   it byte for byte.
 - `the_committed_vectors_replay_from_their_inputs` reads only the file: it runs
   the receiver handshake from the fixed keys, checks every transport frame's
-  nonce, ciphertext and fields, and every name mapping.
+  nonce, ciphertext and fields, every name mapping, and the admission cases
+  in order against one replay set.
 
 Regenerate with:
 

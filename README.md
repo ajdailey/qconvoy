@@ -50,6 +50,7 @@ connection the operator configures and that update request.
 | Durable acknowledgement | The receiver acknowledges a file only after it is synced to disk under its final name | [Landing](PROTOCOL.md#landing-and-acknowledgement) |
 | Resume | An interrupted transfer restarts from the last confirmed chunk | [Resume](PROTOCOL.md#resume) |
 | Mutual authentication | Both ends prove they hold the same pre-shared key through a Noise `XXpsk3` handshake; nothing on the wire can be replayed; operators compare keys by fingerprint | [Handshake](PROTOCOL.md#handshake) |
+| Admission | A connection proves the key in its first 40 bytes before the receiver gives it a handshake slot or a thread, so connections without the key do not hold senders out; the two clocks must agree within 10 minutes | [Admission block](PROTOCOL.md#admission-block) |
 | Streaming | Files of any size stream in authenticated chunks without being held in memory | [Framing](PROTOCOL.md#framing) |
 | Command line | `send` (files, walked folders, a watched directory), `receive`, `keygen`, `fingerprint`; a TOML configuration file under the command-line options; `service install` runs the receiver as a systemd unit or a Windows service | [Command line](#command-line) |
 | QConvoy Send | A file table filled by Add Files, Add Folder or a drop; table order is send order, changed by row drag or the Move commands; a Text tab queued as one file; 1 to 4 parallel sessions; Test Connection, Cancel, row states and a Details panel; Export CLI Configuration | [Sending files](docs/user-guide.md#sending-files) |
@@ -244,6 +245,9 @@ the files.
 The pre-shared key proves that a peer holds the key, not which host it is.
 Every holder can send to and receive from every other holder, so give each
 receiver and its senders their own key ([Protection](PROTOCOL.md#protection)).
+An on-path observer can replay a sender's first 40 bytes to another receiver
+with the same key within 10 minutes; each replay holds one handshake slot there
+for 10 s and authenticates nothing.
 
 QConvoy trusts the local accounts that can write its directories:
 

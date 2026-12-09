@@ -50,6 +50,8 @@ pub struct Conn {
     buf: Vec<u8>,
     start: usize,
     eof: bool,
+    /// Set by the first write; [`Conn::finish`] waits for the peer only after one.
+    wrote: bool,
 }
 
 impl Conn {
@@ -72,6 +74,7 @@ impl Conn {
             buf: Vec::with_capacity(2 * READ_SIZE),
             start: 0,
             eof: false,
+            wrote: false,
         })
     }
 
@@ -181,13 +184,18 @@ impl Conn {
 
     /// Writes `bytes`; a write blocked past the deadline fails.
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.wrote = true;
         self.stream.write_all(bytes)
     }
 
-    /// Shuts down the write side and reads until end of stream or 1 s, so a
-    /// final `ERROR`, refusal or `CLOSE` is not lost to a reset.
+    /// Shuts down the write side and, after any write, reads until end of
+    /// stream or 1 s, so a final `ERROR`, refusal or `CLOSE` is not lost to a
+    /// reset. With nothing written it returns at once.
     pub fn finish(mut self) {
         let _ = self.stream.shutdown(Shutdown::Write);
+        if !self.wrote {
+            return;
+        }
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(1) {
             self.buf.clear();
@@ -258,6 +266,19 @@ mod tests {
             }
         };
         assert_eq!(ended, io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn finish_waits_for_the_peer_only_after_a_write() {
+        let (_quiet, conn) = pair();
+        let start = Instant::now();
+        conn.finish();
+        assert!(start.elapsed() < Duration::from_millis(500), "no wait");
+        let (_quiet, mut conn) = pair();
+        conn.write(b"x").unwrap();
+        let start = Instant::now();
+        conn.finish();
+        assert!(start.elapsed() >= Duration::from_secs(1), "the 1 s wait");
     }
 
     #[test]

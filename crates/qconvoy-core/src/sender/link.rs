@@ -9,17 +9,20 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use log::debug;
+use qconvoy_proto::admission::{AdmissionKey, WINDOW_MS};
 use qconvoy_proto::deadline::{Deadline, DeadlineKind};
 use qconvoy_proto::frame::{Disposition, Offer};
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::limits::{CHUNK_SIZE, chunk_len};
 use qconvoy_proto::preamble::SUPPORTED;
+use qconvoy_proto::reason::Reason;
 use qconvoy_proto::sender::{Outcome, SenderAction, SenderOutput, SenderSession, SessionEnd};
 
 use super::Item;
 use super::verify;
 use crate::cancel::CancelToken;
+use crate::clock::now_ms;
 use crate::source::{self, Stamp};
 use crate::wire::{Conn, Input};
 use crate::workers::Workers;
@@ -76,8 +79,9 @@ pub struct Link {
 }
 
 impl Link {
-    /// Connects to `peer`, runs the handshake and waits for `WELCOME`, within
-    /// the 15 s `WELCOME` deadline.
+    /// Connects to `peer`, writes the preamble and admission block in one
+    /// write, runs the handshake and waits for `WELCOME`, within the 15 s
+    /// `WELCOME` deadline.
     pub fn connect(peer: &str, psk: &Psk, token: &CancelToken) -> Result<Link, LinkError> {
         let start = Instant::now();
         let limit = Deadline::new(DeadlineKind::Welcome, 0).after;
@@ -107,7 +111,12 @@ impl Link {
         }
         let (stream, addr) = stream.ok_or_else(|| retryable(last_err))?;
         let conn = Conn::new(stream).map_err(|e| retryable(format!("{addr}: {e}")))?;
+        let nonce = crate::clock::nonce().map_err(|e| LinkError {
+            retry: false,
+            text: format!("random source: {e}"),
+        })?;
         let (session, preamble) = SenderSession::new(psk.clone(), SUPPORTED);
+        let flight = AdmissionKey::new(psk).first_flight(&preamble, now_ms(), &nonce);
         let mut link = Link {
             conn,
             session,
@@ -118,7 +127,7 @@ impl Link {
             digest: None,
             sent: None,
         };
-        link.write(&preamble);
+        link.write(&flight);
         while link.ended.is_none() {
             if token.is_canceled() {
                 return Err(LinkError {
@@ -534,7 +543,16 @@ fn retryable(text: String) -> LinkError {
 pub fn describe_end(end: &SessionEnd) -> String {
     match end {
         SessionEnd::Closed => "closed".into(),
-        SessionEnd::Refused(code) => format!("refused: {}", describe_code(*code)),
+        SessionEnd::Refused(code) => match code.known() {
+            Some(Reason::AuthFailed) => {
+                "refused: AUTH_FAILED, the receiver holds a different key".into()
+            }
+            Some(Reason::ClockSkew) => format!(
+                "refused: CLOCK_SKEW, this clock and the receiver's differ by more than {} minutes",
+                WINDOW_MS / 60_000
+            ),
+            _ => format!("refused: {}", describe_code(*code)),
+        },
         SessionEnd::VersionRefused { receiver, sender } => format!(
             "no common protocol version (receiver {}-{}, sender {}-{})",
             receiver.lowest, receiver.highest, sender.lowest, sender.highest

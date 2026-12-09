@@ -1,4 +1,62 @@
 {
+  "admission": {
+    "admission_key": "458327fb9215d7b8595dd34a01013fcf4e0a7cc5e7c93eba234ab6ddba5f1252",
+    "cases": [
+      {
+        "case": "block at the receiver clock",
+        "expected": "admitted",
+        "first_flight": "5143565901010000000001a21f739c00c0c1c2c3c4c5c6c72ec1b7abec30fc43eecc85e9fd1a6a87"
+      },
+      {
+        "case": "time at the window's lower edge",
+        "expected": "admitted",
+        "first_flight": "5143565901010000000001a21f6a7440c0c1c2c3c4c5c6c7c088dfdf3ab7cdfc7a44f9adf8eec4e9"
+      },
+      {
+        "case": "time at the window's upper edge",
+        "expected": "admitted",
+        "first_flight": "5143565901010000000001a21f7cc3c0c0c1c2c3c4c5c6c7fce4268ce2d79f90133168f9685ce1d1"
+      },
+      {
+        "case": "time 1 ms before the window",
+        "first_flight": "5143565901010000000001a21f6a743fc0c1c2c3c4c5c6c740229ad51fe83388744901f5675bac7d",
+        "receiver_reply": "5143565900030101",
+        "then": "close"
+      },
+      {
+        "case": "time 1 ms after the window",
+        "first_flight": "5143565901010000000001a21f7cc3c1c0c1c2c3c4c5c6c722b77a21a29ffbdfc7dd171b5cfe999d",
+        "receiver_reply": "5143565900030101",
+        "then": "close"
+      },
+      {
+        "case": "block under a wrong PSK",
+        "first_flight": "5143565901010000000001a21f739c00c0c1c2c3c4c5c6c702a8194f5502adcd49d09ed1556964d0",
+        "receiver_reply": "5143565900020101",
+        "then": "close"
+      },
+      {
+        "case": "last tag byte xor 01",
+        "first_flight": "5143565901010000000001a21f739c00c0c1c2c3c4c5c6c72ec1b7abec30fc43eecc85e9fd1a6a86",
+        "receiver_reply": "5143565900020101",
+        "then": "close"
+      },
+      {
+        "case": "the first case again: a replay",
+        "first_flight": "5143565901010000000001a21f739c00c0c1c2c3c4c5c6c72ec1b7abec30fc43eecc85e9fd1a6a87",
+        "receiver_reply": "5143565900020101",
+        "then": "close"
+      }
+    ],
+    "context": "qconvoy v1 admission",
+    "first_flight": "5143565901010000000001a21f739c00c0c1c2c3c4c5c6c72ec1b7abec30fc43eecc85e9fd1a6a87",
+    "nonce": "c0c1c2c3c4c5c6c7",
+    "receiver_clock_ms": 1795824000000,
+    "tag": "2ec1b7abec30fc43eecc85e9fd1a6a87",
+    "time_ms": 1795824000000,
+    "window_ms": 600000,
+    "wrong_psk": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+  },
   "files": {
     "changed_file": {
       "blake3": "cecb060a3658ab799c077a944ca27e224168a260b1bcf390a0bcbfdbb6196989",
