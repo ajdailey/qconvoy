@@ -1,8 +1,11 @@
 //! `FILE_FLAG_OPEN_REPARSE_POINT`, the regular-file check, the `FileIdInfo`
-//! identity, the link count, `MoveFileExW` with write-through and the
-//! directory flush.
+//! identity, the link count, `MoveFileExW` with write-through, the
+//! directory flush and the sparse flag.
 
-#![allow(unsafe_code, reason = "Win32 file information and move calls")]
+#![allow(
+    unsafe_code,
+    reason = "Win32 file information, move and sparse-flag calls"
+)]
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -18,6 +21,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     GetFileInformationByHandle, GetFileInformationByHandleEx, GetFileType, MOVE_FILE_FLAGS,
     MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
+use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
 
 pub(super) fn open_no_follow(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new()
@@ -153,6 +158,31 @@ pub fn link_count(file: &File) -> io::Result<u64> {
         return Err(io::Error::last_os_error());
     }
     Ok(u64::from(info.nNumberOfLinks))
+}
+
+/// Marks an open file sparse (`FSCTL_SET_SPARSE`), so a range never
+/// written takes no disk space. A file system without sparse files fails
+/// the call.
+pub fn set_sparse(file: &File) -> io::Result<()> {
+    let mut returned = 0u32;
+    // SAFETY: the handle belongs to `file`, open for the call; no input or
+    // output buffer; `returned` is writable; the call is synchronous.
+    let ok = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &raw mut returned,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

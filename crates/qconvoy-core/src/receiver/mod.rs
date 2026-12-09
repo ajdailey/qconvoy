@@ -203,7 +203,10 @@ impl Receiver {
         // Before the records, so a second receiver fails without reading the
         // logs another is appending to.
         let lock = lock_staging(staging)?;
-        let records = setup("record directories", Records::open(staging))?;
+        let records = setup(
+            "record directories",
+            Records::open(staging, settings.max_landed_records),
+        )?;
         let placement = setup("placement probe", probe(staging, landing, &records.dirs()))?;
         info!(
             "placement into {}: {}",

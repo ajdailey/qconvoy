@@ -64,6 +64,10 @@ impl super::Platform for Unix {
         file.write_all_at(buf, offset)
     }
 
+    fn set_sparse(&self, _file: &File) -> io::Result<()> {
+        Ok(())
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         std::fs::rename(from, to)
     }

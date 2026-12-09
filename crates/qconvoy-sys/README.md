@@ -14,7 +14,7 @@ The crate has no GUI dependency and is inside the `scripts/check-mvc.sh` check.
 | `stop` | Unix, Windows | `StopListener`: stop requests from signals and console events |
 | `prompt` | Unix, Windows | `read_hidden`: one line from the terminal with echo off |
 | `dump` | Linux, other Unix, Windows | `core_dumps().disable()`: no core or crash dump of this process |
-| `file` | Unix, Windows | `open_no_follow`: a source file opened without following a link; `open_or_create_no_follow`: a staging file; `open_regular`: a key or settings file opened only when regular; `rename_no_replace`: the landing placement; Windows `identity` (volume serial number and file id), `link_count`, `rename_replace` and `sync_dir` |
+| `file` | Unix, Windows | `open_no_follow`: a source file opened without following a link; `open_or_create_no_follow`: a staging file; `open_regular`: a key or settings file opened only when regular; `rename_no_replace`: the landing placement; Windows `identity` (volume serial number and file id), `link_count`, `rename_replace`, `set_sparse` and `sync_dir` |
 | `env` | Linux | `set_alone`: an environment variable set only while the process runs one thread (`/proc/self/task`); `Unsupported` elsewhere |
 | `windows_acl` | Windows | The key-file read check on an open handle, the owner-only DACL of a new key file, and the receive service's DACLs and account SID |
 | `service` | Linux, Windows | `host()`: install, start and remove the receive service; Windows service mode (`dispatch`); `Unsupported` on macOS |
@@ -61,7 +61,9 @@ file system without the call returns `Unsupported`. On Windows
 `file::rename_replace` is the same call with `MOVEFILE_REPLACE_EXISTING`, and
 both pass absolute `\\?\` paths, so `MAX_PATH` does not apply.
 `file::sync_dir` calls `FlushFileBuffers` on a directory handle opened with
-`FILE_FLAG_BACKUP_SEMANTICS` and write access.
+`FILE_FLAG_BACKUP_SEMANTICS` and write access. `file::set_sparse` sends
+`FSCTL_SET_SPARSE` through `DeviceIoControl`; a file system without sparse
+files fails it.
 
 `file::open_regular` follows links and returns `InvalidInput` "not a regular
 file" at once for anything else. Unix opens with `O_NONBLOCK`, so a FIFO

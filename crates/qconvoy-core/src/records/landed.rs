@@ -34,6 +34,8 @@ use crate::durable::{open_private, remove, sync_parent};
 use crate::platform::platform;
 
 const HOUR_MS: u64 = 3_600_000;
+/// Slots gathered at start before they are indexed together: 2 MiB.
+const BATCH: usize = 65_536;
 
 /// The landed logs under one record directory and their index.
 pub(crate) struct LandedLog {
@@ -63,8 +65,9 @@ struct Summary {
 
 impl LandedLog {
     /// Reads every log under `records/landed/` and indexes its entries in a
-    /// new file `index`, replacing any file there.
-    pub fn open(records: &Path, index: &Path) -> io::Result<LandedLog> {
+    /// new file `index`, replacing any file there, sized for `cap` ids or
+    /// the fewest the logs can hold, whichever is more.
+    pub fn open(records: &Path, index: &Path, cap: u64) -> io::Result<LandedLog> {
         let dir = records.join("landed");
         let mut names: Vec<(u32, u8)> = Vec::new();
         let mut bytes = 0u64;
@@ -75,16 +78,17 @@ impl LandedLog {
             }
         }
         names.sort_unstable();
-        // At least this many entries; growing past it rewrites the index.
+        // Logs kept from a higher cap hold at least this many entries.
         let fewest = bytes
             .checked_div(u64::try_from(MAX_ENTRY).unwrap_or(1))
             .unwrap_or(0);
-        let mut index = Index::create(index, fewest)?;
+        let mut index = Index::create(index, cap.max(fewest))?;
         let mut logs = BTreeMap::new();
         let mut damaged = BTreeSet::new();
+        let mut batch = Vec::with_capacity(BATCH);
         for (hour, generation) in names {
             let path = dir.join(log_name(hour, generation));
-            let s = load(&path, hour, generation, &mut index)?;
+            let s = load(&path, hour, generation, &mut index, &mut batch)?;
             if s.damaged {
                 error!(
                     "landed log {} is damaged; an id of its hour that it does not hold is \
@@ -100,6 +104,7 @@ impl LandedLog {
             }
             logs.insert((hour, generation), s);
         }
+        index.insert_batch(&mut batch)?;
         Ok(LandedLog {
             dir,
             logs: Mutex::new(logs),
@@ -305,8 +310,15 @@ pub(crate) fn read_entry(
     }
 }
 
-/// Scans one log at start, indexing each entry of its hour.
-fn load(path: &Path, hour: u32, generation: u8, index: &mut Index) -> io::Result<Summary> {
+/// Scans one log at start, adding each entry of its hour to `batch` and
+/// indexing the batch once it holds [`BATCH`] slots.
+fn load(
+    path: &Path,
+    hour: u32,
+    generation: u8,
+    index: &mut Index,
+    batch: &mut Vec<Slot>,
+) -> io::Result<Summary> {
     let file = platform().open_no_follow(path)?;
     let modified_ms = modified_ms(&file);
     let mut newest_ms = 0u64;
@@ -317,13 +329,16 @@ fn load(path: &Path, hour: u32, generation: u8, index: &mut Index) -> io::Result
             return Ok(());
         }
         newest_ms = newest_ms.max(f.entry.landed_ms);
-        index.insert(Slot {
+        batch.push(Slot {
             id: f.entry.id,
             hour,
             generation,
             offset: f.offset,
             len: f.len,
-        })?;
+        });
+        if batch.len() >= BATCH {
+            index.insert_batch(batch)?;
+        }
         Ok(())
     })?;
     let damaged = outcome.damaged || misfiled;

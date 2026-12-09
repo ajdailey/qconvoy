@@ -1,6 +1,7 @@
 //! Source-file opening without following a symbolic link, key and
 //! settings files opened only when regular, the no-replace rename that places
-//! a landed file, and Windows file identity, link count and directory flush.
+//! a landed file, and Windows file identity, link count, directory flush and
+//! sparse flag.
 
 use std::fs::File;
 use std::io;
@@ -16,7 +17,7 @@ mod windows;
 use windows as imp;
 
 #[cfg(windows)]
-pub use windows::{identity, link_count, rename_replace, sync_dir};
+pub use windows::{identity, link_count, rename_replace, set_sparse, sync_dir};
 
 /// Opens `path` for reading without following it when it is a symbolic link
 /// or another reparse point: such a path is `InvalidInput`. Unix opens with

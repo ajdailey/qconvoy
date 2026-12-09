@@ -118,17 +118,19 @@ impl Kind {
 impl Records {
     /// Opens or creates the staging directory and the record directories
     /// under it; on Unix a created directory is 0700. Reads every landed log
-    /// into a new index `records/landed-<random>.index`, removed when the
-    /// last clone drops; logs are not changed. A receiver opens its records
-    /// only while it holds the staging lock.
-    pub fn open(staging: &Path) -> io::Result<Records> {
+    /// into a new index `records/landed-<random>.index` sized for
+    /// `max_landed` ids, removed when the last clone drops; logs are not
+    /// changed. A receiver opens its records only while it holds the staging
+    /// lock.
+    pub fn open(staging: &Path, max_landed: usize) -> io::Result<Records> {
         for kind in [Kind::Landed, Kind::Resume, Kind::Landing] {
             create_private_dir(&staging.join("records").join(kind.dir()))?;
         }
         let tag = crate::clock::random_key()?;
         let index_name = format!("landed-{}.index", hex::encode(tag.get(..8).unwrap_or(&[])));
         let records_dir = staging.join("records");
-        let landed = LandedLog::open(&records_dir, &records_dir.join(&index_name))?;
+        let cap = u64::try_from(max_landed).unwrap_or(u64::MAX);
+        let landed = LandedLog::open(&records_dir, &records_dir.join(&index_name), cap)?;
         Ok(Records {
             staging: staging.to_path_buf(),
             landed: Arc::new(landed),

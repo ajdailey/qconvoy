@@ -158,7 +158,7 @@ fn an_interrupted_landing_is_finished_at_the_next_start() {
     let dir = TempDir::new("recover");
     let s = settings(dir.path());
     std::fs::create_dir_all(&s.landing_dir).unwrap();
-    let records = Records::open(&s.staging_dir).unwrap();
+    let records = Records::open(&s.staging_dir, 1000).unwrap();
     // Crash before placement: staging file and landing record present.
     let before = new_id().unwrap();
     plant_intent(&records, before, "a.txt", b"staged");

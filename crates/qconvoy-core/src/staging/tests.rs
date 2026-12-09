@@ -38,7 +38,7 @@ fn stage_range(s: &mut Staging, from: u64, to: u64) {
 #[test]
 fn syncs_record_each_interval_and_the_last_chunk() {
     let dir = TempDir::new("stage-sync");
-    let records = Records::open(dir.path()).unwrap();
+    let records = Records::open(dir.path(), 1000).unwrap();
     let workers = Workers::new();
     let t = transfer(SYNC_INTERVAL_CHUNKS + 3);
     let mut s = Staging::begin(&records, &t, &workers).unwrap();
@@ -71,7 +71,7 @@ fn syncs_record_each_interval_and_the_last_chunk() {
 #[test]
 fn dropping_a_staging_file_waits_for_its_sync() {
     let dir = TempDir::new("stage-drop");
-    let records = Records::open(dir.path()).unwrap();
+    let records = Records::open(dir.path(), 1000).unwrap();
     let workers = Workers::new();
     let t = transfer(SYNC_INTERVAL_CHUNKS + 1);
     let mut s = Staging::begin(&records, &t, &workers).unwrap();
@@ -89,7 +89,7 @@ fn dropping_a_staging_file_waits_for_its_sync() {
 fn a_failed_sync_fails_a_later_call_and_keeps_the_recorded_prefix() {
     use std::os::unix::fs::PermissionsExt;
     let dir = TempDir::new("stage-fail");
-    let records = Records::open(dir.path()).unwrap();
+    let records = Records::open(dir.path(), 1000).unwrap();
     let workers = Workers::new();
     let t = transfer(2 * SYNC_INTERVAL_CHUNKS);
     let mut s = Staging::begin(&records, &t, &workers).unwrap();

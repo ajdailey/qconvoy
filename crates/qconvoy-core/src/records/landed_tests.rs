@@ -28,8 +28,16 @@ fn hash(e: &LandedEntry) -> [u8; 32] {
 }
 
 fn open(dir: &Path) -> LandedLog {
+    open_capped(dir, 1000)
+}
+
+fn open_capped(dir: &Path, cap: u64) -> LandedLog {
     std::fs::create_dir_all(dir.join("landed")).unwrap();
-    LandedLog::open(dir, &dir.join("t.index")).unwrap()
+    LandedLog::open(dir, &dir.join("t.index"), cap).unwrap()
+}
+
+fn index_len(dir: &Path) -> u64 {
+    std::fs::metadata(dir.join("t.index")).unwrap().len()
 }
 
 fn log_path(dir: &Path, hour: u64, generation: u8) -> std::path::PathBuf {
@@ -100,6 +108,54 @@ fn entries_survive_a_reopen_and_the_rebuilt_index_matches_the_logs() {
     }
     assert_eq!(got(&log, id(100 * HOUR, 999)), None);
     assert_eq!(read_entry(dir.path(), id(100 * HOUR, 999)).unwrap(), None);
+}
+
+// IDXSIZE: the index is sized from the cap at start, so landings up to the
+// cap never double it under the lookup lock.
+#[test]
+fn the_index_is_sized_from_the_cap_and_does_not_grow_up_to_it() {
+    let dir = TempDir::new("landed-cap");
+    let log = open_capped(dir.path(), 1_000_000);
+    assert_eq!(index_len(dir.path()), 2_097_152 * 32);
+    drop(log);
+    write_log(dir.path(), 200, 4000);
+    let log = open_capped(dir.path(), 5000);
+    assert_eq!(index_len(dir.path()), 16_384 * 32);
+    for n in 4000..5000u32 {
+        let e = entry(id(200 * HOUR + u64::from(n), n), "c.bin", 1);
+        log.put(&e, &hash(&e)).unwrap();
+    }
+    assert_eq!(log.count(), 5000);
+    assert_eq!(index_len(dir.path()), 16_384 * 32);
+}
+
+/// Writes log `hour`.0 with `count` entries, without a sync per entry.
+fn write_log(dir: &Path, hour: u64, count: u32) -> Vec<LandedEntry> {
+    let mut bytes = Vec::new();
+    let mut all = Vec::new();
+    for n in 0..count {
+        let e = entry(id(hour * HOUR + u64::from(n), n), "w.bin", 1);
+        bytes.extend(encode(&e, &hash(&e)).unwrap());
+        all.push(e);
+    }
+    std::fs::create_dir_all(dir.join("landed")).unwrap();
+    std::fs::write(log_path(dir, hour, 0), bytes).unwrap();
+    all
+}
+
+// Logs kept from a higher cap hold more ids than a lowered cap sizes the
+// index for: the rebuild grows the index and every id stays reachable.
+#[test]
+fn a_start_with_more_entries_than_a_lowered_cap_serves_every_lookup() {
+    let dir = TempDir::new("landed-lowered");
+    let all = write_log(dir.path(), 300, 9000);
+    let log = open_capped(dir.path(), 10);
+    assert_eq!(log.count(), 9000);
+    assert!(index_len(dir.path()) >= 2 * 9000 * 32);
+    for e in &all {
+        assert_eq!(got(&log, e.id).as_ref(), Some(e));
+    }
+    assert_eq!(got(&log, id(300 * HOUR, 99_999)), None);
 }
 
 // A crash during an append leaves part of an entry at the end of a log. The
@@ -290,7 +346,7 @@ fn rebuild_from_a_million_entries() {
         .map(|e| e.unwrap().metadata().unwrap().len())
         .sum();
     let start = Instant::now();
-    let log = open(dir.path());
+    let log = open_capped(dir.path(), 1_000_000);
     let rebuild = start.elapsed();
     assert_eq!(log.count(), total as usize);
     let index = std::fs::metadata(dir.path().join("t.index")).unwrap().len();

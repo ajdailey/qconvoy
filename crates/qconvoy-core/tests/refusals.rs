@@ -196,7 +196,7 @@ fn an_id_of_a_damaged_landed_log_is_refused_as_a_conflict() {
     let id = new_id().unwrap();
     let staging = dir.path().join("in.staging");
     {
-        let records = Records::open(&staging).unwrap();
+        let records = Records::open(&staging, 1000).unwrap();
         for n in 1..=2 {
             let other = MessageId::new_v7(id.unix_ms(), [n; 10]);
             let e = LandedEntry {

@@ -88,6 +88,10 @@ impl super::Platform for Windows {
         Ok(())
     }
 
+    fn set_sparse(&self, file: &File) -> io::Result<()> {
+        qconvoy_sys::file::set_sparse(file)
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         retry_held(|| qconvoy_sys::file::rename_replace(from, to))
     }

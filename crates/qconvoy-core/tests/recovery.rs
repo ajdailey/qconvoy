@@ -43,7 +43,7 @@ fn recovery_records_placed_landings_and_lands_unplaced_ones_once() {
     let _watchdog = watchdog("recovery_records_placed_landings_and_lands_unplaced_ones_once");
     let dir = TempDir::new("recover-states");
     let s = settings(&dir);
-    let records = Records::open(&s.staging_dir).unwrap();
+    let records = Records::open(&s.staging_dir, 1000).unwrap();
     let landing = s.landing_dir.clone();
     // Renamed into place, then taken by the consumer: neither file is left.
     let taken = new_id().unwrap();
@@ -196,7 +196,7 @@ fn a_placed_landing_whose_record_failed_is_recorded_later_and_lands_once() {
         Attempt::Done(Outcome::Retry(Some(Reason::InProgress.into())))
     );
     break_landed(&staging, id, false);
-    let records = Records::open(&staging).unwrap();
+    let records = Records::open(&staging, 1000).unwrap();
     assert!(
         wait_until(Duration::from_secs(10), || {
             // The landing record goes last; until then a re-offer is IN_PROGRESS.
@@ -237,7 +237,7 @@ fn records_left_after_a_landing_are_removed_or_answered_landed_earlier() {
     assert_eq!(deliver(&rx), landed("a.txt", false, b"payload"));
     rx.stop();
 
-    let records = Records::open(&dir.path().join("in.staging")).unwrap();
+    let records = Records::open(&dir.path().join("in.staging"), 1000).unwrap();
     let leave_resume = || {
         records
             .put_resume(&ResumeEntry {

@@ -150,9 +150,16 @@ time, file hash, name, and the first 16 bytes of the BLAKE3 hash of the bytes
 before it (`records::entry`). Only the landing thread appends.
 
 The index maps an id to its log, offset and length: linear probing over
-32-byte slots, at most half full, doubled by rewriting it (64 MiB at 1,000,000
-ids). `Records::open` creates it empty and fills it from the logs; it is never
-synced and never read at start, so a crash or a restore cannot leave it stale.
+32-byte slots. `Records::open` creates it with twice `max_landed_records` in
+slots, rounded up to a power of two (2,097,152 slots, 64 MiB at the default
+1,000,000), as a sparse file. An insert that would fill more than half the
+slots doubles the index by rewriting it under the index lock, which blocks
+every lookup for the rewrite; only more ids than the cap reach it, from logs
+kept under a higher cap or from landings accepted together just under the cap.
+`Records::open` fills the index from the logs in batches of 65,536 entries,
+reading and writing each 4 KiB block a batch touches once: a start with
+1,000,000 records takes 1.5 s on ext4 (measured). The index is never synced
+and never read at start, so a crash or a restore cannot leave it stale.
 A slot's position is a BLAKE3 hash of the id keyed with bytes drawn at open, so
 ids a peer chooses do not build long probe runs. A lookup reads one or two
 4 KiB index blocks, then the entry; an id not landed reads no log. Process
@@ -470,8 +477,10 @@ rebuilt to match the logs; a log cut at every byte of its last entry and one
 with a zero-filled tail, each followed by a clean append; a damaged log;
 pruning by hour, a late landing and cancel; memory held per log, not per
 entry; one-file records of the earlier layout ignored and pruned; index files
-per store; and random index inserts and deletes checked against a map through
-growth. `receiver::lookup` pauses a lookup between its reads, through a test
+per store; random index inserts and deletes, and batched inserts with
+repeated ids, checked against a map through growth; an index sized from the
+cap that grows only past it; and a start with more entries than a lowered cap,
+every one found. `receiver::lookup` pauses a lookup between its reads, through a test
 hook, while a landing ends on the landing thread; the offer must read as
 landed or in progress. An ignored test measures the index rebuild from
 1,000,000 entries:

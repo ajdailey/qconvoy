@@ -21,7 +21,7 @@ fn a_re_offer_straddling_the_end_of_a_landing_is_never_new() {
     let staging = dir.path().join("in.staging");
     let landing = dir.path().join("in");
     std::fs::create_dir_all(&landing).unwrap();
-    let records = Records::open(&staging).unwrap();
+    let records = Records::open(&staging, 1000).unwrap();
     let registry = Arc::new(Registry::default());
     let lander = Lander {
         landing_dir: landing.clone(),

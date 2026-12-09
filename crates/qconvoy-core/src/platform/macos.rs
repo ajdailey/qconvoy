@@ -57,6 +57,10 @@ impl Platform for MacOs {
         Unix.write_at(file, buf, offset)
     }
 
+    fn set_sparse(&self, file: &File) -> io::Result<()> {
+        Unix.set_sparse(file)
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         Unix.rename(from, to)
     }

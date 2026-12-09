@@ -60,6 +60,12 @@ pub(crate) trait Platform: Sync {
     /// position.
     fn write_at(&self, file: &File, buf: &[u8], offset: u64) -> io::Result<()>;
 
+    /// Makes a range of `file` that `set_len` adds and nothing writes take
+    /// no disk space. Windows sets the NTFS sparse flag, which fails on a
+    /// file system without sparse files; elsewhere nothing, since ext4 and
+    /// APFS leave such a range unallocated.
+    fn set_sparse(&self, file: &File) -> io::Result<()>;
+
     /// Renames `from` to `to`, replacing `to`. On Windows the move is
     /// written through to disk, and a move refused because another process
     /// holds either file (a scanner, an indexer) is retried for up to 2 s;

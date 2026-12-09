@@ -1,11 +1,14 @@
 //! The on-disk hash index of landed entries: id to log and offset.
 //!
-//! Open addressing with linear probing over 32-byte slots, kept at most half
-//! full by doubling. A slot's home is a BLAKE3 hash of the id keyed with
-//! random bytes drawn when the index is created, so ids a peer chooses do not
-//! build long probe runs. The index is created empty at each start, filled
-//! from the logs and never synced; process memory does not grow with its
-//! entries, which stay in the file and the OS page cache.
+//! Open addressing with linear probing over 32-byte slots, in a sparse file
+//! sized at creation (2,097,152 slots, 64 MiB, for the receiver's default cap
+//! of 1,000,000). An insert that would fill more than half the slots first
+//! doubles the table under the caller's lock; only more ids than the cap
+//! reach that. A slot's home is a BLAKE3 hash of the id keyed with random
+//! bytes drawn when the index is created, so ids a peer chooses do not build
+//! long probe runs. The index is created empty at each start, filled from the
+//! logs and never synced; process memory does not grow with its entries,
+//! which stay in the file and the OS page cache.
 //!
 //! | Slot bytes | Field |
 //! |---|---|
@@ -20,6 +23,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use log::debug;
 use qconvoy_proto::id::MessageId;
 use zeroize::Zeroizing;
 
@@ -57,14 +61,15 @@ pub(crate) struct Index {
 }
 
 impl Index {
-    /// Creates an empty index at `path`, replacing any file there, sized to
-    /// hold `ids` ids without growing.
+    /// Creates an empty index at `path`, replacing any file there, with
+    /// [`MIN_SLOTS`] or the power of two at or above `2 x ids` slots,
+    /// whichever is larger, so `ids` ids fit without growing.
     pub fn create(path: &Path, ids: u64) -> io::Result<Index> {
         let key = crate::clock::random_key()?;
         let slots = ids
-            .saturating_mul(2)
-            .checked_next_power_of_two()
-            .unwrap_or(MIN_SLOTS)
+            .checked_mul(2)
+            .and_then(u64::checked_next_power_of_two)
+            .ok_or_else(|| io::Error::other("landed index too large"))?
             .max(MIN_SLOTS);
         let file = fresh(path, slots)?;
         Ok(Index {
@@ -103,6 +108,31 @@ impl Index {
             self.used = self.used.saturating_add(1);
         }
         Ok(new)
+    }
+
+    /// Adds every slot of `batch` as [`Self::insert`] adds one, in order of
+    /// home slot, and empties `batch`. Each table block a batch touches is
+    /// read and written once, through the deferred writes of [`Table`]. A
+    /// later slot of an id replaces an earlier one, as with `insert`.
+    pub fn insert_batch(&mut self, batch: &mut Vec<Slot>) -> io::Result<()> {
+        let n = u64::try_from(batch.len()).unwrap_or(u64::MAX);
+        while self.used.saturating_add(n).saturating_mul(2) > self.slots {
+            self.grow()?;
+        }
+        let mut t = self.table();
+        let mut homed: Vec<(u64, Slot)> = batch.drain(..).map(|s| (t.home(s.id), s)).collect();
+        // Stable, so slots of one id keep their order.
+        homed.sort_by_key(|(home, _)| *home);
+        t.deferred = true;
+        let mut added = 0u64;
+        for (home, s) in homed {
+            if t.put_from(home, s)? {
+                added = added.saturating_add(1);
+            }
+        }
+        t.flush()?;
+        self.used = self.used.saturating_add(added);
+        Ok(())
     }
 
     /// Removes the slot of `id` when it points into log `hour`.`generation`;
@@ -155,10 +185,14 @@ impl Drop for Index {
     }
 }
 
-/// An empty file of `slots` slots at `path`, replacing any file there.
+/// An empty sparse file of `slots` slots at `path`, replacing any file
+/// there. Where the file system has no sparse files, the file is allocated.
 fn fresh(path: &Path, slots: u64) -> io::Result<File> {
     remove_unsynced(path)?;
     let file = open_private(path)?;
+    if let Err(e) = platform().set_sparse(&file) {
+        debug!("landed index {} not sparse: {e}", path.display());
+    }
     let len = slots
         .checked_mul(SLOT)
         .ok_or_else(|| io::Error::other("landed index too large"))?;
@@ -167,12 +201,16 @@ fn fresh(path: &Path, slots: u64) -> io::Result<File> {
 }
 
 /// Slot operations through positional reads and writes, keeping the last
-/// block read for the probes that follow.
+/// block read for the probes that follow. With `deferred` set, a write
+/// changes only that block, written when another block is read or on
+/// [`Table::flush`].
 struct Table<'a> {
     file: &'a File,
     mask: u64,
     key: &'a [u8; 32],
     block: Option<(u64, Vec<u8>)>,
+    deferred: bool,
+    dirty: bool,
 }
 
 impl<'a> Table<'a> {
@@ -182,6 +220,8 @@ impl<'a> Table<'a> {
             mask: slots.saturating_sub(1),
             key,
             block: None,
+            deferred: false,
+            dirty: false,
         }
     }
 
@@ -214,7 +254,12 @@ impl<'a> Table<'a> {
     /// Writes `slot` over the slot of its id or into the first empty slot of
     /// its probe run; true when the id was not held.
     fn put(&mut self, slot: Slot) -> io::Result<bool> {
-        let mut i = self.home(slot.id);
+        self.put_from(self.home(slot.id), slot)
+    }
+
+    /// [`Self::put`] with the home slot computed.
+    fn put_from(&mut self, home: u64, slot: Slot) -> io::Result<bool> {
+        let mut i = home;
         for _ in 0..=self.mask {
             match self.read(i)? {
                 None => {
@@ -256,15 +301,30 @@ impl<'a> Table<'a> {
         self.write(at, None)
     }
 
-    fn read(&mut self, i: u64) -> io::Result<Option<Slot>> {
-        let block = i / BLOCK_SLOTS;
-        if self.block.as_ref().is_none_or(|(b, _)| *b != block) {
-            let slots = BLOCK_SLOTS.min(self.mask.saturating_add(1));
-            let mut bytes = vec![0u8; usize::try_from(slots.saturating_mul(SLOT)).unwrap_or(0)];
-            let offset = block.saturating_mul(BLOCK_SLOTS).saturating_mul(SLOT);
-            platform().read_at(self.file, &mut bytes, offset)?;
-            self.block = Some((block, bytes));
+    /// Makes `block` the cached block, writing a changed one first.
+    fn load(&mut self, block: u64) -> io::Result<()> {
+        if self.block.as_ref().is_some_and(|(b, _)| *b == block) {
+            return Ok(());
         }
+        self.flush()?;
+        let slots = BLOCK_SLOTS.min(self.mask.saturating_add(1));
+        let mut bytes = vec![0u8; usize::try_from(slots.saturating_mul(SLOT)).unwrap_or(0)];
+        platform().read_at(self.file, &mut bytes, block_offset(block))?;
+        self.block = Some((block, bytes));
+        Ok(())
+    }
+
+    /// Writes the cached block when a deferred write changed it.
+    fn flush(&mut self) -> io::Result<()> {
+        if let Some((block, bytes)) = self.block.as_ref().filter(|_| self.dirty) {
+            platform().write_at(self.file, bytes, block_offset(*block))?;
+        }
+        self.dirty = false;
+        Ok(())
+    }
+
+    fn read(&mut self, i: u64) -> io::Result<Option<Slot>> {
+        self.load(i / BLOCK_SLOTS)?;
         let start = slot_start(i);
         let bytes = self
             .block
@@ -277,7 +337,12 @@ impl<'a> Table<'a> {
 
     fn write(&mut self, i: u64, slot: Option<Slot>) -> io::Result<()> {
         let bytes = slot.map_or([0u8; 32], |s| encode(&s));
-        platform().write_at(self.file, &bytes, i.saturating_mul(SLOT))?;
+        if self.deferred {
+            self.load(i / BLOCK_SLOTS)?;
+            self.dirty = true;
+        } else {
+            platform().write_at(self.file, &bytes, i.saturating_mul(SLOT))?;
+        }
         let start = slot_start(i);
         if let Some((b, cached)) = self.block.as_mut()
             && *b == i / BLOCK_SLOTS
@@ -287,6 +352,11 @@ impl<'a> Table<'a> {
         }
         Ok(())
     }
+}
+
+/// Offset of `block` in the file.
+fn block_offset(block: u64) -> u64 {
+    block.saturating_mul(BLOCK_SLOTS).saturating_mul(SLOT)
 }
 
 /// Offset of slot `i` within its block.

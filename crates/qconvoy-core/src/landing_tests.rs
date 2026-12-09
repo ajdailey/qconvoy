@@ -16,7 +16,7 @@ const MODES: [Placement; 2] = [Placement::Rename, Placement::Link];
 fn lander(dir: &TempDir, placement: Placement) -> (Lander, Seen) {
     let landing_dir = dir.path().join("in");
     std::fs::create_dir_all(&landing_dir).unwrap();
-    let records = Records::open(&dir.path().join("in.staging")).unwrap();
+    let records = Records::open(&dir.path().join("in.staging"), 1000).unwrap();
     let seen: Seen = Arc::default();
     let s = Arc::clone(&seen);
     let lander = Lander {
@@ -77,7 +77,7 @@ fn a_name_equal_to_a_staging_directory_inside_the_landing_directory_lands_beside
         let dir = TempDir::new("land-inside");
         let landing_dir = dir.path().join("in");
         let staging = landing_dir.join(".qconvoy-staging");
-        let records = Records::open(&staging).unwrap();
+        let records = Records::open(&staging, 1000).unwrap();
         assert_eq!(
             probe(&staging, &landing_dir, &records.dirs()).unwrap(),
             Placement::Rename
