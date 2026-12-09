@@ -26,7 +26,9 @@ small_kib=$(num QCONVOY_BENCH_SMALL_KIB 4)
 runs=$(num QCONVOY_BENCH_RUNS 3)
 sessions=$(num QCONVOY_BENCH_SESSIONS 2)
 peer=${QCONVOY_BENCH_PEER:-}
-[[ -z "$peer" || "$peer" =~ ^[A-Za-z0-9.:_\[\]-]+$ ]] || die "QCONVOY_BENCH_PEER must be host or host:port"
+# `]` first in the bracket: a backslash escape there is not portable ERE.
+peer_re='^[][A-Za-z0-9.:_-]+$'
+[[ -z "$peer" || "$peer" =~ $peer_re ]] || die "QCONVOY_BENCH_PEER must be host or host:port"
 
 if [ -n "${QCONVOY_BENCH_BIN:-}" ]; then
     bin=$(realpath -e "$QCONVOY_BENCH_BIN") || die "no file at QCONVOY_BENCH_BIN"
