@@ -72,6 +72,12 @@ fn command_name(pid: u32) -> String {
         .unwrap_or_default()
 }
 
+/// How long a program has to become frontmost, startup included. On a fresh
+/// macos-15-intel runner the first AppKit program took 0.9 to 5.3 s over 20
+/// launches and more than 10 s twice in 4 earlier CI attempts, most of it
+/// building its first window; the second took under 1 s.
+const LAUNCH: Duration = Duration::from_secs(30);
+
 fn takes_the_focus(exe: &str, tag: &str) -> Option<u32> {
     let dir = TempDir::new(tag);
     let child = Command::new(exe)
@@ -83,16 +89,17 @@ fn takes_the_focus(exe: &str, tag: &str) -> Option<u32> {
     let running = Running(child);
     let start = Instant::now();
     let mut front = None;
-    while start.elapsed() < Duration::from_secs(10) {
+    while start.elapsed() < LAUNCH {
         front = front_pid();
         if front == Some(pid) {
             break;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    let ms = start.elapsed().as_millis();
     drop(running);
     let name = front.map(command_name).unwrap_or_default();
-    println!("launch: {tag} pid {pid}, frontmost {front:?} {name}");
+    println!("launch: {tag} pid {pid} after {ms} ms, frontmost {front:?} {name}");
     front.filter(|f| *f == pid)
 }
 

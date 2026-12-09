@@ -25,4 +25,5 @@ embed the same one.
 
 On macOS `tests/launch.rs` starts each binary as a terminal does and
 checks, through `lsappinfo`, that it becomes the frontmost application
-within 10 s; the frontends' tests cover the rest of what the binaries run.
+within 30 s, startup included; the frontends' tests cover the rest of what
+the binaries run.
