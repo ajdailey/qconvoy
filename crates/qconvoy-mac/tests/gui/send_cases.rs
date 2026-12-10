@@ -253,8 +253,23 @@ fn tip_on_hover(v: &NSView, away: &NSView) -> bool {
     pump_until(Duration::from_secs(5), sys::tooltip_shown)
 }
 
+/// On drop, parks the pointer off every window and pumps until no tooltip
+/// shows, at most 3 s, so the next case does not hide a window under it.
+/// Declared after the fixture, it drops first, on a panic too.
+struct ParkPointer;
+
+impl Drop for ParkPointer {
+    fn drop(&mut self) {
+        if !sys::park() {
+            println!("gui: no point off every window to park the pointer");
+        }
+        pump_until(Duration::from_secs(3), || !sys::tooltip_shown());
+    }
+}
+
 pub fn a_disabled_button_shows_its_reason_on_hover() {
     let f = send_fixture("disabled-tip");
+    let _park = ParkPointer;
     let w = &f.app.w;
     #[allow(deprecated, reason = "the runners start at macOS 15; one call")]
     sys::app().activateIgnoringOtherApps(true);

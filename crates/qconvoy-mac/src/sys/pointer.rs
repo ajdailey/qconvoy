@@ -2,9 +2,9 @@
 //! only: the `test-input` feature builds this module.
 
 use objc2_app_kit::{NSScreen, NSView};
-use objc2_foundation::NSPoint;
+use objc2_foundation::{NSPoint, NSRect};
 
-use super::mtm;
+use super::{app, mtm};
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -27,7 +27,56 @@ unsafe extern "C" {
 pub fn hover(view: &NSView, at: NSPoint) {
     let Some(window) = view.window() else { return };
     let in_window = view.convertPoint_toView(at, None);
-    let on_screen = window.convertPointToScreen(in_window);
+    post_move(window.convertPointToScreen(in_window));
+}
+
+/// Moves the pointer to a point on some display outside every visible
+/// window of the application, tooltips included. Returns false, leaving
+/// the pointer where it is, when every candidate falls inside a window.
+pub fn park() -> bool {
+    let windows: Vec<NSRect> = app()
+        .windows()
+        .iter()
+        .filter(|w| w.isVisible())
+        .map(|w| w.frame())
+        .collect();
+    // Points 10% in from each edge of each screen's visible frame: clear of
+    // the menu bar and the Dock, and of the hot corners at the extremes.
+    for screen in NSScreen::screens(mtm()).iter() {
+        let f = screen.visibleFrame();
+        for (fx, fy) in [
+            (0.1, 0.1),
+            (0.9, 0.1),
+            (0.1, 0.9),
+            (0.9, 0.9),
+            (0.5, 0.1),
+            (0.5, 0.9),
+        ] {
+            let p = NSPoint::new(
+                f.origin.x + f.size.width * fx,
+                f.origin.y + f.size.height * fy,
+            );
+            if !windows.iter().any(|r| near(*r, p)) {
+                post_move(p);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// True when `p` lies in `r` grown by 8 points on every side.
+fn near(r: NSRect, p: NSPoint) -> bool {
+    const MARGIN: f64 = 8.0;
+    p.x >= r.origin.x - MARGIN
+        && p.x <= r.origin.x + r.size.width + MARGIN
+        && p.y >= r.origin.y - MARGIN
+        && p.y <= r.origin.y + r.size.height + MARGIN
+}
+
+/// Posts a mouse move to `on_screen`, AppKit screen coordinates (y up from
+/// the bottom of the primary display).
+fn post_move(on_screen: NSPoint) {
     let top = NSScreen::screens(mtm())
         .firstObject()
         .map_or(0.0, |s| s.frame().size.height);

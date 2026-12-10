@@ -31,7 +31,7 @@ pub use ax::AxCell;
 pub use delegates::{AppDelegate, FieldDelegate, Target, TextDelegate, WindowDelegate};
 pub use drop::{DropField, files};
 #[cfg(feature = "test-input")]
-pub use pointer::hover;
+pub use pointer::{hover, park};
 pub use table::{Dropped, KeyPress, Table, TableHooks, indexes};
 pub use views::{Flipped, Panel};
 
