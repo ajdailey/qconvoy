@@ -205,7 +205,7 @@ pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
     assert!(pump_until(Duration::from_secs(5), || f
         .app
         .w
-        .store
+        .store()
         .n_items()
         == 1));
     assert!(pump_until(Duration::from_secs(5), || cursor(&f.app).is_none()));
@@ -396,7 +396,7 @@ fn add_rows(f: &Fixture, names: &[&str]) {
             p
         })
         .collect();
-    let want = f.app.w.store.n_items() + u32::try_from(files.len()).unwrap();
+    let want = f.app.w.store().n_items() + u32::try_from(files.len()).unwrap();
     f.app
         .frame
         .shell
@@ -404,14 +404,14 @@ fn add_rows(f: &Fixture, names: &[&str]) {
     assert!(pump_until(Duration::from_secs(5), || f
         .app
         .w
-        .store
+        .store()
         .n_items()
         == want));
 }
 
 fn row_names(f: &Fixture) -> Vec<String> {
-    (0..f.app.w.store.n_items())
-        .filter_map(|i| f.app.w.store.item(i))
+    (0..f.app.w.store().n_items())
+        .filter_map(|i| f.app.w.store().item(i))
         .map(|o| o.property::<String>("name"))
         .collect()
 }
@@ -450,7 +450,7 @@ pub fn row_drag_moves_rows_through_the_controller() {
     assert!(pump_until(Duration::from_secs(5), || f
         .app
         .w
-        .store
+        .store()
         .n_items()
         == 4));
     assert_eq!(row_names(&f), ["b.txt", "d.txt", "c.txt", "a.txt"]);

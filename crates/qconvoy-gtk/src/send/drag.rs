@@ -130,7 +130,7 @@ pub fn drop_line() -> gtk4::Box {
 /// its cells plus half the padding to each neighbor, so a pointer over the
 /// padding between two cells still falls on a row.
 pub fn drop_index(app: &App, y: f64) -> (usize, Option<f64>) {
-    let n = usize::try_from(app.w.store.n_items()).unwrap_or(0);
+    let n = usize::try_from(app.w.store().n_items()).unwrap_or(0);
     let scroll = &app.w.table_scroll;
     // Each visible row's position, top and bottom, in row order.
     let mut bands: Vec<(u32, f64, f64)> = Vec::new();

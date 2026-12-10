@@ -218,7 +218,7 @@ pub fn run(out: &Path, demo: &Path) {
             .with("shots", |c| c.add_paths(vec![file], None));
         let rows = u32::try_from(n + 1).unwrap();
         assert!(
-            pump_until(BOUND, || tx.w.store.n_items() == rows),
+            pump_until(BOUND, || tx.w.store().n_items() == rows),
             "row {rows} added"
         );
     }

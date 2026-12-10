@@ -201,7 +201,11 @@ and a change splices only what it changed, since a store splice costs per
 row removed and added. An insert adds new objects; a removal splices the
 span from its first to its last range once; a move removes and reinserts
 only the blocks `change::blocks` returns, or splices its whole span past
-`change::MAX_RANGES` ranges. Cells of both tables set no tooltip: a cut cell
+`change::MAX_RANGES` ranges. A removal of every row gives the selection a
+new empty store instead, and idle UI tasks then release the old store's
+rows 10,000 at a time: GTK finalizes a row object in the task that drops
+its last reference, and 100,000 of them take longer than the 100 ms task
+bound. Cells of both tables set no tooltip: a cut cell
 shows its text on hover (`query-tooltip`), as the palette rows do.
 
 ## Send table row drag
@@ -363,7 +367,7 @@ with the X11 backend, and without a display it prints the reason and passes.
 | `sigterm_closes_the_window_through_the_ordered_quit` | SIGTERM to the process runs the ordered quit |
 | `receive_and_stop_hand_the_focus_to_each_other`, `send_and_cancel_hand_the_focus_to_each_other` | Activating a focused Receive, Stop, Send or Cancel as Space does leaves the focus on the other button; Cancel leaves the row Canceled, so the focus returns to Send, and the resend moves it to Cancel again; prints where GTK leaves the focus with no handoff |
 | `receive_rows_share_heights_columns_and_wrap`, `send_rows_share_heights_columns` | At 100 % and 150 % zoom, at 1100 by 760 and at the least size: each form row one top and height, the clear button square and ending the field column, the Browse buttons in one column, the fields ending at one edge, Port above Sessions, Receive and Stop and Send and Cancel one width each, Stop at the right and on their own row exactly when the row is narrower than both groups, every control inside the window, each table at least `TABLE_MIN` high |
-| `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add, Select All, one row, three moves, a drag, a switch each way, Remove and Remove of every row keep the table and selection right and print their time; every task of the add is held to 100 ms; Remove of every row is printed only, since GTK finalizes each removed row object in that task |
+| `the_send_table_at_its_row_cap_keeps_the_task_bound` | At 100,000 rows the add, Select All, one row, three moves, a drag, a switch each way, Remove and Remove of every row keep the table and selection right and print their time; every task of the add, and of Remove of every row with its release of the old rows, is held to 100 ms |
 
 The key cases call the bound shortcut's action and no case runs a real drag
 between processes; `scripts/gui-check/run.sh` checks key delivery, drag and

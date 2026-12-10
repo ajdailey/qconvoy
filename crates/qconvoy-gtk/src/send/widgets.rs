@@ -2,6 +2,8 @@
 //! fields, the Files and Text tabs, the Details panel and the action row,
 //! inside the shared [`Chrome`].
 
+use std::cell::RefCell;
+
 use gtk4::accessible::Property;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -27,7 +29,8 @@ pub struct Widgets {
     pub show_key: gtk4::Button,
     pub enter_key: gtk4::Button,
     pub tabs: gtk4::Notebook,
-    pub store: gio::ListStore,
+    store: RefCell<gio::ListStore>,
+    held: RefCell<Vec<gio::ListStore>>,
     pub selection: gtk4::MultiSelection,
     pub table: gtk4::ColumnView,
     pub table_scroll: gtk4::ScrolledWindow,
@@ -361,7 +364,8 @@ impl Widgets {
             show_key,
             enter_key,
             tabs,
-            store,
+            store: RefCell::new(store),
+            held: RefCell::default(),
             selection,
             table,
             table_scroll,
@@ -417,6 +421,43 @@ impl Widgets {
         let buf = self.text.buffer();
         buf.text(&buf.start_iter(), &buf.end_iter(), false)
             .to_string()
+    }
+
+    /// The table's rows.
+    pub fn store(&self) -> gio::ListStore {
+        self.store.borrow().clone()
+    }
+
+    /// Shows an empty store in the table and holds the rows of the one it
+    /// showed until [`Self::release`] drops them; true when none were held.
+    pub fn swap_store(&self) -> bool {
+        let empty = gio::ListStore::new::<RowObject>();
+        let old = self.store.replace(empty.clone());
+        self.selection.set_model(Some(&empty));
+        let mut held = self.held.borrow_mut();
+        held.push(old);
+        held.len() == 1
+    }
+
+    /// Drops up to `max` held rows, last first; true while rows remain held.
+    pub fn release(&self, max: u32) -> bool {
+        let Some(old) = self.held.borrow().last().cloned() else {
+            return false;
+        };
+        let n = old.n_items();
+        let k = n.min(max);
+        old.splice(n.saturating_sub(k), k, &[] as &[glib::Object]);
+        let mut held = self.held.borrow_mut();
+        held.retain(|s| s.n_items() > 0);
+        !held.is_empty()
+    }
+
+    /// Rows removed from the table and not yet released.
+    pub fn held(&self) -> u32 {
+        self.held
+            .borrow()
+            .iter()
+            .fold(0u32, |n, s| n.saturating_add(s.n_items()))
     }
 
     /// Indices of the selected rows.

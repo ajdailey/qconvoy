@@ -125,7 +125,7 @@ impl SendView for GtkSendView {
         let Some(app) = self.app() else { return };
         let objects: Vec<RowObject> = rows.iter().map(RowObject::new).collect();
         parts::mark("gtk-rows");
-        let store = &app.w.store;
+        let store = app.w.store();
         let at = u32::try_from(at).unwrap_or(u32::MAX).min(store.n_items());
         store.splice(at, 0, &objects);
     }
@@ -135,21 +135,32 @@ impl SendView for GtkSendView {
         let (Some(first), Some(last)) = (ranges.first(), ranges.last()) else {
             return;
         };
+        let store = app.w.store();
+        if ranges.len() == 1
+            && first.start == 0
+            && first.end >= usize::try_from(store.n_items()).unwrap_or(usize::MAX)
+        {
+            if app.w.swap_store() {
+                release_later(&app);
+            }
+            parts::mark("gtk-swap");
+            return;
+        }
         // One splice over the whole span: one items-changed however many
         // ranges.
         let span = first.start..last.end;
-        let mut kept: Vec<glib::Object> = items(&app.w.store, span.clone());
+        let mut kept: Vec<glib::Object> = items(&store, span.clone());
         let mut local: Vec<Range<usize>> = ranges.to_vec();
         for r in &mut local {
             *r = r.start.saturating_sub(span.start)..r.end.saturating_sub(span.start);
         }
         change::remove(&mut kept, &local);
-        splice(&app.w.store, span, &kept);
+        splice(&store, span, &kept);
     }
 
     fn rows_moved(&mut self, order: &[Range<usize>]) {
         let Some(app) = self.app() else { return };
-        let store = &app.w.store;
+        let store = &app.w.store();
         // A store splice costs per row it removes and adds, in GTK: move
         // only the blocks that leave their place.
         if let Some(blocks) = change::blocks(order) {
@@ -184,7 +195,7 @@ impl SendView for GtkSendView {
         let Some(app) = self.app() else { return };
         let item = u32::try_from(index)
             .ok()
-            .and_then(|i| app.w.store.item(i))
+            .and_then(|i| app.w.store().item(i))
             .and_downcast::<RowObject>();
         if let Some(item) = item {
             item.show(row);
@@ -203,7 +214,7 @@ impl SendView for GtkSendView {
                 set.add_range(start, len);
             }
         }
-        let mask = gtk4::Bitset::new_range(0, w.store.n_items());
+        let mask = gtk4::Bitset::new_range(0, w.store().n_items());
         w.selection.set_selection(&set, &mask);
     }
 
@@ -245,4 +256,29 @@ fn splice(store: &gio::ListStore, span: Range<usize>, with: &[glib::Object]) {
     if let (Ok(at), Ok(n)) = (u32::try_from(span.start), u32::try_from(span.len())) {
         store.splice(at, n.min(store.n_items().saturating_sub(at)), with);
     }
+}
+
+/// Rows a release task finalizes.
+const RELEASE_CHUNK: u32 = 10_000;
+
+/// Releases the held rows, [`RELEASE_CHUNK`] per idle UI task: GTK
+/// finalizes a row object in the task that drops its last reference, and
+/// 100,000 of them take longer than the task bound.
+fn release_later(app: &Rc<App>) {
+    let app = Rc::downgrade(app);
+    glib::idle_add_local(move || {
+        let Some(app) = app.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let mut more = true;
+        app.frame.shell.run("release-rows", || {
+            more = app.w.release(RELEASE_CHUNK);
+            parts::mark("release");
+        });
+        if more {
+            glib::ControlFlow::Continue
+        } else {
+            glib::ControlFlow::Break
+        }
+    });
 }

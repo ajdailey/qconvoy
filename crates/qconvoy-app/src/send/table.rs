@@ -137,6 +137,14 @@ impl Table {
     /// after it and allocates no second table.
     pub fn remove(&mut self, indices: &[usize]) -> (Vec<Row>, Vec<Range<usize>>) {
         let n = self.rows.len();
+        // Every row, as Remove of a full selection passes it.
+        if n > 0 && indices.len() == n && indices.iter().zip(0..).all(|(i, k)| *i == k) {
+            self.selected.clear();
+            return (
+                std::mem::take(&mut self.rows),
+                std::iter::once(0..n).collect(),
+            );
+        }
         let mut out: Vec<usize> = indices.iter().copied().filter(|i| *i < n).collect();
         out.sort_unstable();
         out.dedup();
@@ -391,5 +399,17 @@ mod tests {
         assert_eq!(ids, [3, 5]);
         assert_eq!(order(&t), [1, 2, 4, 6, 7, 8]);
         assert_eq!(t.selected(), [1, 2, 5], "rows 2, 4 and 8 stay selected");
+    }
+
+    #[test]
+    fn a_remove_of_every_row_empties_the_table_in_either_order() {
+        for indices in [vec![0, 1, 2, 3], vec![3, 1, 0, 2, 1]] {
+            let mut t = table(4);
+            t.select(&[0, 1, 2, 3]);
+            let (gone, ranges) = t.remove(&indices);
+            assert_eq!((ranges.len(), ranges.first()), (1, Some(&(0..4))));
+            assert_eq!(gone.len(), 4);
+            assert!(t.rows().is_empty() && t.selected().is_empty());
+        }
     }
 }

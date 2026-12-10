@@ -1,5 +1,6 @@
 //! The Send table at its row cap: each change at 100,000 rows, timed and
-//! checked; every task of the add held to the UI task bound.
+//! checked; every task of the add and of Remove of every row held to the UI
+//! task bound.
 
 use std::time::{Duration, Instant};
 
@@ -12,9 +13,7 @@ use qconvoy_core::sender::Item;
 use super::harness::*;
 use super::send_cases::{Fixture, fixture};
 
-/// Times `f` and prints it with the parts line of the task it ran. GTK
-/// finalizes every removed row object in the task that removes it, so
-/// Remove of every row is printed, not asserted.
+/// Times `f` and prints it with the parts line of the task it ran.
 fn timed(what: &str, f: impl FnOnce()) {
     let seen = qconvoy_app::parts::recent().pop();
     let t = Instant::now();
@@ -43,7 +42,7 @@ fn add_tasks(skip: usize) -> (usize, f64) {
 }
 
 fn rows(f: &Fixture) -> u32 {
-    f.app.w.store.n_items()
+    f.app.w.store().n_items()
 }
 
 fn command(f: &Fixture, id: CommandId) {
@@ -124,8 +123,25 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     assert_eq!(rows(&f), all - 1);
     sel.select_all();
     pump(Duration::from_millis(50));
+    let from = stalls().len();
     timed("remove all", || command(&f, CommandId::RemoveSelected));
-    assert_eq!(rows(&f), 0);
+    assert_eq!(rows(&f), 0, "the table empties in the Remove task");
+    assert!(pump_until(Duration::from_secs(10), || f.app.w.held() == 0));
+    let release: Vec<f64> = qconvoy_app::parts::recent()
+        .into_iter()
+        .filter(|l| l.contains("of release-rows"))
+        .filter_map(|l| l.rsplit("total ").next()?.strip_suffix(" ms")?.parse().ok())
+        .collect();
+    println!(
+        "  release: {} tasks, longest {} ms",
+        release.len(),
+        release.into_iter().fold(0.0, f64::max)
+    );
+    let past: Vec<String> = stalls().into_iter().skip(from).collect();
+    assert!(
+        past.is_empty(),
+        "a task of Remove of every row took past the bound: {past:#?}"
+    );
     let s: Vec<String> = stalls().into_iter().skip(before).collect();
     println!("  UI tasks past the bound at the cap: {s:#?}");
 }
