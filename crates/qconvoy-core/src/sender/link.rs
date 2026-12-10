@@ -297,20 +297,15 @@ impl Link {
         let path = item.path.as_path();
         let mut file = match source::open(path, item.file) {
             Ok(f) => f,
-            Err(e) if source::is_replaced(&e) => {
-                return Attempt::Unusable(format!("{}: {e}", crate::escape::path(path)));
+            Err(e) if source::is_replaced(&e) || source::is_denied_or_missing(&e) => {
+                return Attempt::Unusable(format!("open: {e}"));
             }
-            Err(e) if source::is_denied_or_missing(&e) => {
-                return Attempt::Unusable(format!("open {}: {e}", crate::escape::path(path)));
-            }
-            Err(e) => {
-                return Attempt::SourceChanged(format!("open {}: {e}", crate::escape::path(path)));
-            }
+            Err(e) => return Attempt::SourceChanged(format!("open: {e}")),
         };
         let stamp = match Stamp::of(&file) {
             Ok(s) => s,
             Err(e) => {
-                return Attempt::SourceChanged(format!("stat {}: {e}", crate::escape::path(path)));
+                return Attempt::SourceChanged(format!("stat: {e}"));
             }
         };
         let size = stamp.size;
@@ -376,7 +371,6 @@ impl Link {
         token: &CancelToken,
         progress: Progress<'_>,
     ) -> Result<(), Attempt> {
-        let path = item.path.as_path();
         let size = stamp.size;
         let prefix = if first > 0 {
             Some(hash_on_second_read(item, size, workers)?)
@@ -385,9 +379,7 @@ impl Link {
         };
         let mut hasher = blake3::Hasher::new();
         file.seek(SeekFrom::Start(first.saturating_mul(CHUNK_SIZE)))
-            .map_err(|e| {
-                Attempt::SourceChanged(format!("seek {}: {e}", crate::escape::path(path)))
-            })?;
+            .map_err(|e| Attempt::SourceChanged(format!("seek: {e}")))?;
         let mut buf = vec![0u8; CHUNK_BYTES];
         let mut wire = Vec::new();
         let mut index = first;
@@ -411,10 +403,7 @@ impl Link {
             };
             if let Err(e) = file.read_exact(chunk) {
                 self.abort(Disposition::Discard);
-                return Err(Attempt::SourceChanged(format!(
-                    "read {}: {e}",
-                    crate::escape::path(path)
-                )));
+                return Err(Attempt::SourceChanged(format!("read: {e}")));
             }
             if prefix.is_none() {
                 hasher.update(chunk);
@@ -458,10 +447,7 @@ impl Link {
         };
         if let Err(e) = verify::at_end(file, stamp) {
             self.abort(Disposition::Discard);
-            return Err(Attempt::SourceChanged(format!(
-                "{}: {e}",
-                crate::escape::path(path)
-            )));
+            return Err(Attempt::SourceChanged(format!("read: {e}")));
         }
         match self.session.digest(hash) {
             Ok(wire) => self.write(&wire),
@@ -503,16 +489,15 @@ fn hash_on_second_read(
     let expect = item.file;
     workers
         .spawn("prefix-hash", move |token| {
-            let shown = crate::escape::path(&path);
             let hashed = source::open(&path, expect)
-                .map_err(|e| format!("open {shown}: {e}"))
+                .map_err(|e| format!("open: {e}"))
                 .and_then(|mut f| {
-                    verify::hash_to_end(&mut f, &token).map_err(|e| format!("read {shown}: {e}"))
+                    verify::hash_to_end(&mut f, &token).map_err(|e| format!("read: {e}"))
                 })
                 .and_then(|(hash, len)| {
                     (len == size)
                         .then_some(hash)
-                        .ok_or_else(|| format!("{shown}: read {len} bytes, offered {size}"))
+                        .ok_or_else(|| format!("read {len} bytes, offered {size}"))
                 });
             let _ = tx.send(hashed);
         })

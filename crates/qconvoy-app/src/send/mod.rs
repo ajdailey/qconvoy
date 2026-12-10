@@ -288,14 +288,15 @@ impl<V: SendView> SendController<V> {
     }
 
     /// The indicator state: a running batch is Idle once canceled, Failed
-    /// while a delivery that lost its connection waits to retry, Up while
+    /// while a delivery that lost its connection waits to retry (not one
+    /// whose source read failed), Up while
     /// the last delivery progress left a session established and Pending
     /// otherwise; with no batch, Pending during a test, Failed
     /// after a connection failure and Idle after any other end.
     pub fn connection(&self) -> Connection {
         match &self.batch {
             Some(b) if b.canceled => Connection::Idle,
-            Some(b) if b.waiting.is_some() => Connection::Failed,
+            Some(b) if b.waiting.as_ref().is_some_and(|w| !w.source) => Connection::Failed,
             Some(b) if b.connected => Connection::Up,
             Some(_) => Connection::Pending,
             None => self.last_link,

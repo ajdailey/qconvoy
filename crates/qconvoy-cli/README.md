@@ -15,7 +15,7 @@ embeds `packaging/icons/qconvoy.ico` in `qconvoy.exe`.
 | `args` | Command-line parsing; command-line paths resolve against the working directory |
 | `options` | The command line over the configuration file over the defaults; `--save` |
 | `run` | `Run`: the stop listener, the `Workers` owner and the ordered shutdown |
-| `send` | File lists, the folder walk and the watched directory |
+| `send` | File lists, the folder walk and the watched directory; one result line per file, naming its path once (the core's reasons omit it) |
 | `receive` | Binds and starts the receiver; one `received` line per landed file, naming the sender except for a landing finished at start |
 | `keys` | The key for a command, `keygen` |
 | `service` | `service install` and `remove` through `qconvoy_sys::service::Host`: elevation, the key, `qconvoy.toml`, the lines printed |

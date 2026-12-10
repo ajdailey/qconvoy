@@ -124,7 +124,7 @@ and checks that both ends hold the same key, and sends nothing.
 | Row status | Meaning |
 |---|---|
 | Queued | Waiting to send |
-| Connecting | Connecting, or waiting to retry after a lost connection |
+| Connecting | Connecting, or waiting to retry after a lost connection or a file it could not read, such as one another program holds open (the status line then names the file) |
 | Sending | Sending, with the percent sent |
 | Awaiting acknowledgement | Sent; waiting for the receiver to confirm the file is on its disk |
 | Landed | On the receiver's disk, under the name in Details |
@@ -405,8 +405,9 @@ qconvoy-receive [--settings <dir>]
 The key comes from `--key-file` or the configuration file, then the
 `QCONVOY_KEY` environment variable, then a prompt with echo off; never from
 the command line. Without `--log` or `--debug` only warnings and errors are
-logged, to stderr. `qconvoy receive` prints a line for each landed file and
-runs until it is stopped; a stop finishes the landing in progress.
+logged, to stderr. `qconvoy send` prints a line for each file. `qconvoy receive` prints a line
+for each landed file and runs until it is stopped; a stop finishes the
+landing in progress.
 
 The configuration file's `[send]`, `[receive]` and `[log]` keys match the
 long options, and an option given on the command line wins. A relative path
@@ -420,7 +421,7 @@ landing_dir = "/srv/in"
 key_file = "receive.key"
 ```
 
-Exit statuses are in `docs/command-line.md`, at
+Send's output lines and the exit statuses are in `docs/command-line.md`, at
 `github.com/ajdailey/qconvoy`.
 
 ### Watched folder

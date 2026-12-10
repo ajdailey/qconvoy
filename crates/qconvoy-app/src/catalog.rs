@@ -221,6 +221,12 @@ pub fn send_retry_wait(why: &str) -> String {
     format!("Connection failed: {why}")
 }
 
+/// The status line while a delivery waits to retry after reading its source
+/// failed: `name` is the row's escaped name, `why` the row note.
+pub fn source_retry_wait(name: &str, why: &str) -> String {
+    format!("{name}: {why}")
+}
+
 /// The status line when a batch ends.
 pub fn batch_done(c: &Counts) -> String {
     format!(
@@ -421,6 +427,12 @@ mod tests {
         assert!(added_with_errors(1, 1, "x").starts_with("Added 1 file; 1 not added"));
         assert!(confirm_switch("b", 1).starts_with("1 transfer is in progress."));
         assert!(confirm_switch("b", 3).starts_with("3 transfers are in progress."));
+    }
+
+    #[test]
+    fn only_a_network_retry_says_connection_failed() {
+        assert_eq!(send_retry_wait("w"), "Connection failed: w");
+        assert_eq!(source_retry_wait("a.txt", "w"), "a.txt: w");
     }
 
     #[test]

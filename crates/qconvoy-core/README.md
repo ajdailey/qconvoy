@@ -364,6 +364,12 @@ already synced.
   `escape::path` prints each separator as one character; a backslash inside
   a Unix file name is doubled. `ItemOutcome::Landed` names are escaped
   already.
+- Show the item's path beside an `ItemOutcome::Failed`, `Unknown` or
+  `SendEvent::Retrying` reason: the reason names the operation that failed
+  (`open: <error>`) and omits the path. A `collect` error carries its own
+  path: `<path>: <operation>: <error>`. `SendEvent::Retrying` `source` is
+  true when reading the source failed, false for the connection or the
+  receiver.
 - Remove or rename a file another program may hold with `durable::remove` or
   `durable::rename`.
 - `keyfile::load_key` takes the key file, then `QCONVOY_KEY`, then the prompt
@@ -477,7 +483,7 @@ test's name after 300 s (1 h for the slow suite), so CI reports the hung test:
 | `tests/refusals.rs` | `TOO_LARGE` with no retry; a retryable refusal given up before the next retry would pass `retry_for`, with the time spent; an unreachable receiver; a peer that is not a receiver; no common version; an id of a damaged landed log answered `ID_CONFLICT`; a corrupt resume record discarded; a canceled connect; a cancel during the retry wait; the text of each session end |
 | `tests/admission.rs` | a wrong key and a replay answered `AUTH_FAILED` and a time 11 minutes off either way `CLOCK_SKEW`; a silent connection closed at 2 s with no thread and its WARN; a block sent 500 ms after connect admitted from the pending list; 20 of 20 connects with the key reaching `WELCOME` within 1 s during a 200 a second flood of silent and wrong-key connections from 127.0.0.2 to 127.0.0.5 (not on macOS); ignored: the same at 1,000 a second for 100 connects |
 | `tests/limits.rs` | the connection cap and the per-source handshake cap for admitted connections, each closing at admission, with one WARN for a burst; an admitted connection that sends nothing more refused `TIMEOUT` at the handshake deadline (10 s) with its WARN; a malformed preamble's WARN; `FAILURE_WARNS` lines for more wrong-key admissions; a landed name with no free suffix retried as `LANDING_FAILED`, then resumed once a name is free. The cases holding connections from 127.0.0.2 to 127.0.0.4 do not run on macOS, which configures 127.0.0.1 only |
-| `tests/sources.rs` | `collect` errors for a missing path, a socket, a non-UTF-8 name (Linux) and an unreadable folder (Unix); a canceled walk; `hash_file`; a deleted and an unreadable source failing at once with the receiver's session count back to 0; a locked source retried and landed after the unlock (Windows) |
+| `tests/sources.rs` | `collect` errors, each naming its path and operation, for a missing path, a socket, a non-UTF-8 name (Linux) and an unreadable folder (Unix); a canceled walk; `hash_file`; a deleted and an unreadable source failing at once with the receiver's session count back to 0; a locked source retried and landed after the unlock (Windows) |
 | `tests/sessions.rs` | the admitted-session count and its watcher return to 0 after a clean end and after a sender process is killed mid-transfer (the test binary runs itself as the child sender) |
 | `tests/stress.rs` | receiver and sender stopped in a random order after a random delay, then restarted until each file lands exactly once; a stop right after `Receiver::start` and right after `send` starts. Each close must leave no thread, no busy count and no panic; on Linux the descriptor count must return to its start value |
 | `tests/slow.rs` | ignored: a 3 GiB transfer with a cut halfway, and the two deadline measurements |

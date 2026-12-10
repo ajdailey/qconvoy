@@ -44,6 +44,15 @@ struct Config {
     outbox: PathBuf,
 }
 
+/// A delivery waiting to retry.
+pub(crate) struct Wait {
+    pub row: RowId,
+    /// The status line while it waits.
+    pub status: String,
+    /// Reading the source failed, not the connection.
+    pub source: bool,
+}
+
 /// One running send.
 pub(crate) struct Batch {
     /// Generation; messages of an older batch are dropped.
@@ -52,9 +61,9 @@ pub(crate) struct Batch {
     pub live: usize,
     /// The last progress of a delivery left its session established.
     pub connected: bool,
-    /// The row and note of a delivery that lost its connection and waits to
-    /// retry; cleared when an attempt starts or that row is canceled.
-    pub waiting: Option<(RowId, String)>,
+    /// A delivery that waits to retry after a lost connection or a failed
+    /// source read; cleared when an attempt starts or that row is canceled.
+    pub waiting: Option<Wait>,
     /// A delivery connected or landed.
     pub ever_connected: bool,
     /// A row failed or ended with its outcome unknown.

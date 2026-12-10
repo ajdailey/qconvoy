@@ -15,7 +15,8 @@ use crate::sender::{Item, offered_name};
 /// following symbolic links, each file once, in path order. A link named in
 /// `paths` is followed here, once; the item holds its target. The walk stops
 /// early when `token` is canceled, and at the first file past `max` with an
-/// error saying so. Errors name the path.
+/// error saying so. Each error reads `<path>: <operation>: <error>`, or
+/// `<path>: <condition>` where no operation failed.
 pub fn collect(paths: &[PathBuf], max: usize, token: &CancelToken) -> (Vec<Item>, Vec<String>) {
     // Source path -> the path its offered name comes from.
     let mut files = Files {
@@ -31,11 +32,11 @@ pub fn collect(paths: &[PathBuf], max: usize, token: &CancelToken) -> (Vec<Item>
         match fs::metadata(path) {
             Ok(m) if m.is_file() => match link_target(path) {
                 Ok(real) => files.add(real, path.clone()),
-                Err(e) => errors.push(format!("{}: {e}", escape::path(path))),
+                Err(e) => errors.push(format!("{}: resolve link: {e}", escape::path(path))),
             },
             Ok(m) if m.is_dir() => walk(path, &mut files, &mut errors, token),
             Ok(_) => errors.push(format!("{}: not a file or folder", escape::path(path))),
-            Err(e) => errors.push(format!("{}: {e}", escape::path(path))),
+            Err(e) => errors.push(format!("{}: read metadata: {e}", escape::path(path))),
         }
     }
     if files.over {
@@ -94,7 +95,7 @@ pub fn named_item(path: PathBuf, named: &Path) -> Result<Item, String> {
     let Some(name) = offered_name(named) else {
         return Err(format!("{}: name is not UTF-8", escape::path(named)));
     };
-    Item::new(path, name).map_err(|e| format!("{}: {e}", escape::path(named)))
+    Item::new(path, name).map_err(|e| format!("{}: open: {e}", escape::path(named)))
 }
 
 fn walk(root: &Path, files: &mut Files, errors: &mut Vec<String>, token: &CancelToken) {
@@ -103,7 +104,7 @@ fn walk(root: &Path, files: &mut Files, errors: &mut Vec<String>, token: &Cancel
         let entries = match fs::read_dir(&dir) {
             Ok(e) => e,
             Err(e) => {
-                errors.push(format!("{}: {e}", escape::path(&dir)));
+                errors.push(format!("{}: read folder: {e}", escape::path(&dir)));
                 continue;
             }
         };
@@ -117,7 +118,7 @@ fn walk(root: &Path, files: &mut Files, errors: &mut Vec<String>, token: &Cancel
                 Ok(t) if t.is_dir() => dirs.push(path),
                 Ok(t) if t.is_symlink() => debug!("{}: symbolic link skipped", escape::path(&path)),
                 Ok(_) => debug!("{}: not a regular file; skipped", escape::path(&path)),
-                Err(e) => errors.push(format!("{}: {e}", escape::path(&path))),
+                Err(e) => errors.push(format!("{}: read file type: {e}", escape::path(&path))),
             }
         }
     }

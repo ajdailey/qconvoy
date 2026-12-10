@@ -8,6 +8,8 @@
 mod ax;
 mod delegates;
 mod drop;
+#[cfg(feature = "test-input")]
+mod pointer;
 mod table;
 mod views;
 
@@ -28,6 +30,8 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 pub use ax::AxCell;
 pub use delegates::{AppDelegate, FieldDelegate, Target, TextDelegate, WindowDelegate};
 pub use drop::{DropField, files};
+#[cfg(feature = "test-input")]
+pub use pointer::hover;
 pub use table::{Dropped, KeyPress, Table, TableHooks, indexes};
 pub use views::{Flipped, Panel};
 
@@ -383,43 +387,6 @@ pub fn do_command(window: &NSWindow, command: &str) {
         // SAFETY: the selector is a registered command selector, which a
         // responder ignores when it does not implement it.
         unsafe { r.doCommandBySelector(sel) };
-    }
-}
-
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGEventCreateMouseEvent(
-        source: *const std::ffi::c_void,
-        kind: u32,
-        at: objc2_foundation::NSPoint,
-        button: u32,
-    ) -> *mut std::ffi::c_void;
-    fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
-}
-
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFRelease(object: *const std::ffi::c_void);
-}
-
-/// Moves the pointer to `at` in `view`, y down, through the window
-/// server as a mouse does; the display tests' hover.
-pub fn hover(view: &NSView, at: objc2_foundation::NSPoint) {
-    let Some(window) = view.window() else { return };
-    let in_window = view.convertPoint_toView(at, None);
-    let on_screen = window.convertPointToScreen(in_window);
-    let top = objc2_app_kit::NSScreen::screens(mtm())
-        .firstObject()
-        .map_or(0.0, |s| s.frame().size.height);
-    let global = objc2_foundation::NSPoint::new(on_screen.x, top - on_screen.y);
-    // SAFETY: a null source, kCGEventMouseMoved (5) with the left button
-    // (0), posted at kCGHIDEventTap (0); the event is released once posted.
-    unsafe {
-        let event = CGEventCreateMouseEvent(std::ptr::null(), 5, global, 0);
-        if !event.is_null() {
-            CGEventPost(0, event);
-            CFRelease(event);
-        }
     }
 }
 

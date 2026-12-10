@@ -39,6 +39,8 @@ pub enum Progress {
         why: String,
         /// True when the session stays established for the next attempt.
         connected: bool,
+        /// True when reading the source file failed, not the connection.
+        source: bool,
     },
     /// The wait after [`Progress::Retrying`] ended and the next attempt
     /// starts.
@@ -81,11 +83,13 @@ impl SendEngine for CoreSend {
                 reason,
                 wait,
                 connected,
+                source,
                 ..
             } => {
                 progress(Progress::Retrying {
                     why: format!("{reason}; retry in {}s", wait.as_secs()),
                     connected,
+                    source,
                 });
             }
             SendEvent::RetryStarted { .. } => progress(Progress::RetryStarted),

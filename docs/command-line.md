@@ -71,6 +71,24 @@ and exits 0. On Windows it removes only a service that its own `qconvoy.exe`
 runs. A Stop from the service manager, or SIGTERM from systemd, enters the
 same ordered shutdown as a console stop.
 
+## Send output
+
+`qconvoy send` prints one line per file to standard output, the path once:
+
+| Line | Meaning |
+|---|---|
+| `landed <path> as <name>` | Landed; ` (landed earlier)` follows when an earlier run landed it |
+| `failed <path>: <reason>` | Refused, unreadable, or out of retry time |
+| `unknown <path>: <reason>` | The connection ended before the receiver confirmed the file |
+| `canceled <path>` | Stopped before the file was sent |
+
+The reason names the operation that failed, such as `open: Permission
+denied`, or the receiver and its refusal. A named path that cannot be sent
+prints `failed <path>: <operation>: <error>` before the send starts, with
+`read metadata`, `read folder`, `read file type`, `resolve link` or `open` as
+the operation, or `not a file or folder` or `name is not UTF-8` in place of
+operation and error.
+
 ## Exit status
 
 | Exit status | Meaning |

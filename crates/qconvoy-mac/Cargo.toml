@@ -12,6 +12,11 @@ publish.workspace = true
 name = "gui"
 harness = false
 
+[features]
+# `sys::hover`, which posts pointer events; the crate's own tests enable it
+# through the dev-dependency on itself below.
+test-input = []
+
 # macOS only: elsewhere the crate holds only its SVG reader.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
@@ -28,6 +33,7 @@ zeroize.workspace = true
 # `catch-all` turns an Objective-C exception into a panic naming it.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2 = { workspace = true, features = ["catch-all"] }
+qconvoy-mac = { workspace = true, features = ["test-input"] }
 qconvoy-core.workspace = true
 qconvoy-proto.workspace = true
 

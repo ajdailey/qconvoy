@@ -11,7 +11,7 @@ no domain state. On Linux and Windows the crate holds only `svg`.
 
 | Module | Responsibility |
 |---|---|
-| `sys` | Every Objective-C class the crate defines and every `unsafe` call: the action target and delegates (`delegates`), the flipped content view and dialog window (`views`), the table with its row drag and file drops (`table`), a row read back through accessibility (`ax`), the key field's drop (`drop`), announcements, the pasteboard, the test pump |
+| `sys` | Every Objective-C class the crate defines and every `unsafe` call: the action target and delegates (`delegates`), the flipped content view and dialog window (`views`), the table with its row drag and file drops (`table`), a row read back through accessibility (`ax`), the key field's drop (`drop`), announcements, the pasteboard, the test pump, and `hover` (`pointer`), the pointer move the display tests post, built only with the `test-input` feature that the crate's own tests enable |
 | `frame` | `Frame`: the window with its menu bar, profile switcher, fingerprint and status row, every `WindowView` call, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command; the palette's entries |
 | `frame::startup` | The dispatcher, the controller's install, the watchdog start, `run` |

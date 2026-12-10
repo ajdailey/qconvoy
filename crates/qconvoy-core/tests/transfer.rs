@@ -282,18 +282,21 @@ fn content_changed_before_a_resume_is_hash_mismatch_then_restarts() {
     workers.close(Duration::from_secs(10)).unwrap();
     assert_eq!(landed_name(&outcomes[0]), "big.bin");
     assert_eq!(hash_of(&src), hash_of(&rx.landing.join("big.bin")));
-    let reasons: Vec<String> = events
+    let reasons: Vec<(String, bool)> = events
         .0
         .lock()
         .unwrap()
         .iter()
         .filter_map(|e| match e {
-            SendEvent::Retrying { reason, .. } => Some(reason.clone()),
+            SendEvent::Retrying { reason, source, .. } => Some((reason.clone(), *source)),
             _ => None,
         })
         .collect();
+    // A receiver's refusal is not a source retry.
     assert!(
-        reasons.iter().any(|r| r.contains("HASH_MISMATCH")),
+        reasons
+            .iter()
+            .any(|(r, source)| r.contains("HASH_MISMATCH") && !source),
         "{reasons:?}"
     );
     // Each wait ends with RetryStarted before the next attempt reports.

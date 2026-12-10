@@ -28,7 +28,7 @@ fn collect_names_each_path_it_cannot_send_and_keeps_the_rest() {
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut paths = vec![ok.clone(), missing.clone()];
     #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut expected = vec![format!("{}: ", escape::path(&missing))];
+    let mut expected = vec![format!("{}: read metadata: ", escape::path(&missing))];
     #[cfg(unix)]
     let _socket = {
         let path = dir.path().join("sock");
@@ -88,7 +88,10 @@ fn an_unreadable_folder_is_reported_and_the_walk_goes_on() {
         assert!(errors.is_empty(), "{errors:?}");
     } else {
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with(&escape::path(&locked)), "{errors:?}");
+        assert!(
+            errors[0].starts_with(&format!("{}: read folder: ", escape::path(&locked))),
+            "{errors:?}"
+        );
     }
 }
 
@@ -123,15 +126,15 @@ fn recorder(events: &Events) -> OnEvent {
 }
 
 /// Sends `chosen` with the default 60 s retry window, expects it to fail at
-/// once naming the open of its path, before or after a connection, and the
-/// receiver to count no session afterwards.
+/// once with an open error that leaves the path to the caller, before or
+/// after a connection, and the receiver to count no session afterwards.
 fn fails_at_once(rx: &Rx, chosen: Item) {
     let path = chosen.path.clone();
     let events = Events::default();
     let out = run(chosen, sender_settings(rx.addr), recorder(&events));
-    let open = format!("open {}: ", escape::path(&path));
+    let shown = escape::path(&path);
     assert!(
-        matches!(&out, ItemOutcome::Failed(t) if t.starts_with(&open)),
+        matches!(&out, ItemOutcome::Failed(t) if t.starts_with("open: ") && !t.contains(&shown)),
         "{out:?}"
     );
     let events = events.0.lock().unwrap();
@@ -230,17 +233,15 @@ fn a_locked_source_retries_and_lands_after_the_unlock() {
         .unwrap()
         .iter()
         .filter_map(|e| match e {
-            SendEvent::Retrying {
-                reason, connected, ..
-            } => Some((reason.clone(), *connected)),
+            SendEvent::Retrying { reason, source, .. } => Some((reason.clone(), *source)),
             _ => None,
         })
         .collect();
     assert_eq!(retried.len(), 1, "{retried:?}");
     assert!(
-        retried[0]
-            .0
-            .starts_with(&format!("open {}: ", escape::path(&a))),
+        retried[0].1
+            && retried[0].0.starts_with("open: ")
+            && !retried[0].0.contains(&escape::path(&a)),
         "{retried:?}"
     );
     assert!(wait_until(Duration::from_secs(10), || {

@@ -205,7 +205,11 @@ Narrator speaks the focus move a command makes and not the state.
 | `Failed` | red | the last test failed; a batch delivery lost its connection and waits to retry; a batch ended with a failed row and never connected | the last start failed (port in use, unusable folder) |
 
 While a delivery waits to retry without a session, the status line shows
-its error and wait (`catalog::send_retry_wait`) in place of the counts. A
+its error and wait (`catalog::send_retry_wait`) in place of the counts.
+While one waits after reading its source failed (`SendEvent::Retrying`
+`source`), the line is the row's escaped name, error and wait
+(`catalog::source_retry_wait`), with or without a session, and the
+indicator does not turn `Failed`. A
 batch that connected ends `Idle` even when rows failed; the status line
 carries the counts. `Connection::rgb` gives each dot color for
 Light and Dark, at least 3:1 against both frontends' window backgrounds

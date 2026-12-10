@@ -22,7 +22,8 @@ use crate::usage::Exit;
 /// and modification time are unchanged across two scans.
 pub const WATCH_INTERVAL: Duration = Duration::from_secs(2);
 
-/// The result line for one item.
+/// The result line for one item: the state, the path, then the reason, which
+/// names the operation that failed and not the path.
 fn outcome_line(path: &Path, outcome: &ItemOutcome) -> String {
     let shown = escape::path(path);
     match outcome {
@@ -204,6 +205,25 @@ fn settle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_result_line_names_the_path_once() {
+        let path = Path::new("a.txt");
+        let cases = [
+            (
+                ItemOutcome::Failed("open: denied".into()),
+                "failed a.txt: open: denied",
+            ),
+            (
+                ItemOutcome::Unknown("canceled".into()),
+                "unknown a.txt: canceled",
+            ),
+            (ItemOutcome::Canceled, "canceled a.txt"),
+        ];
+        for (outcome, line) in cases {
+            assert_eq!(outcome_line(path, &outcome), line);
+        }
+    }
 
     #[test]
     fn failed_beats_incomplete_beats_ok() {

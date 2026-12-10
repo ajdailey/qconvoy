@@ -72,7 +72,8 @@ impl Item {
     }
 }
 
-/// The final state of one item.
+/// The final state of one item. A reason names the operation that failed
+/// and never the item's path, which the caller shows beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemOutcome {
     /// Landed under this name, escaped for display.
@@ -111,12 +112,15 @@ pub enum SendEvent {
     Retrying {
         /// Item index.
         index: usize,
-        /// Why.
+        /// Why, without the item's path.
         reason: String,
         /// Wait before the next attempt.
         wait: Duration,
         /// True when the session is still established for the next attempt.
         connected: bool,
+        /// True when reading the source file failed, not the connection or
+        /// the receiver.
+        source: bool,
     },
     /// The wait after [`SendEvent::Retrying`] ended and the next attempt
     /// starts.
@@ -249,7 +253,7 @@ fn deliver(
                 Err(step) => step,
             },
         };
-        let reason = match step {
+        let (reason, source) = match step {
             Step::Final(outcome, sent) => {
                 return match (outcome, pending) {
                     (ItemOutcome::Landed { name, earlier }, Some(p)) => {
@@ -278,9 +282,10 @@ fn deliver(
             Step::Retry {
                 reason,
                 after_digest,
+                source,
             } => {
                 unknown |= after_digest;
-                reason
+                (reason, source)
             }
         };
         let verdict = window.failed(Instant::now(), seen.get(), wait, shared.settings.retry_for);
@@ -309,6 +314,7 @@ fn deliver(
             reason,
             wait,
             connected: link.as_ref().is_some_and(Link::alive),
+            source,
         });
         if token.wait(wait) {
             return if unknown {
@@ -328,25 +334,24 @@ enum Step {
     Retry {
         reason: String,
         after_digest: bool,
+        /// The source file, not the connection, failed.
+        source: bool,
     },
 }
 
 /// The outbox entry of `item`, for the stamp of the file at its path; a file
 /// that cannot be read is a [`Step`].
 fn pend(shared: &Shared, item: &Item) -> Result<Pending, Step> {
-    let shown = crate::escape::path(&item.path);
     let stamp = match source::stamp(&item.path, item.file) {
         Ok(s) => s,
         Err(e) if source::is_replaced(&e) || source::is_denied_or_missing(&e) => {
-            return Err(Step::Final(
-                ItemOutcome::Failed(format!("open {shown}: {e}")),
-                None,
-            ));
+            return Err(Step::Final(ItemOutcome::Failed(format!("open: {e}")), None));
         }
         Err(e) => {
             return Err(Step::Retry {
-                reason: format!("open {shown}: {e}"),
+                reason: format!("open: {e}"),
                 after_digest: false,
+                source: true,
             });
         }
     };
@@ -420,6 +425,7 @@ fn attempt(
                 return Step::Retry {
                     reason: text,
                     after_digest: false,
+                    source: false,
                 };
             }
             Err(LinkError { text, .. }) if token.is_canceled() => {
@@ -470,6 +476,7 @@ fn attempt(
         Attempt::Done(Outcome::Retry(code)) => Step::Retry {
             reason: why(code.map_or("no reply".into(), describe_code)),
             after_digest: false,
+            source: false,
         },
         Attempt::Done(Outcome::Unknown(code)) => Step::Retry {
             reason: why(format!(
@@ -477,6 +484,7 @@ fn attempt(
                 code.map_or("no reply".into(), describe_code)
             )),
             after_digest: true,
+            source: false,
         },
         Attempt::Canceled => Step::Final(ItemOutcome::Canceled, None),
         Attempt::CanceledUnknown => {
@@ -486,6 +494,7 @@ fn attempt(
         Attempt::SourceChanged(text) => Step::Retry {
             reason: text,
             after_digest: false,
+            source: true,
         },
         Attempt::Conflict(text) => Step::Final(ItemOutcome::Failed(why(text)), None),
         Attempt::Unusable(text) => Step::Final(ItemOutcome::Failed(text), None),

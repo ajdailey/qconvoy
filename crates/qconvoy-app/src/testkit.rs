@@ -352,6 +352,9 @@ pub struct FakeEngine {
     pub sends: bool,
     /// After connecting, the delivery reports a retry on the open session.
     pub retries_connected: bool,
+    /// Before connecting, the delivery reports a source retry and waits
+    /// for the release.
+    pub retries_source: bool,
     /// Without `connects`: once released, the delivery starts its retry,
     /// connects and reports bytes sent.
     pub reconnects: bool,
@@ -371,6 +374,7 @@ impl FakeEngine {
             connects: true,
             sends: true,
             retries_connected: false,
+            retries_source: false,
             reconnects: false,
         })
     }
@@ -403,6 +407,16 @@ impl SendEngine for FakeEngine {
     fn deliver(&self, job: &Delivery<'_>, workers: &Workers, progress: OnProgress) -> ItemOutcome {
         self.delivered.lock().unwrap().push(job.item.name.clone());
         self.active.fetch_add(1, Ordering::SeqCst);
+        if self.retries_source {
+            progress(Progress::Retrying {
+                why: "open: in use; retry in 1s".into(),
+                connected: false,
+                source: true,
+            });
+            if self.wait(workers.token()) {
+                progress(Progress::RetryStarted);
+            }
+        }
         if self.connects {
             progress(Progress::Connected);
             if self.sends {
@@ -412,6 +426,7 @@ impl SendEngine for FakeEngine {
             progress(Progress::Retrying {
                 why: "connection refused; retry in 1s".into(),
                 connected: false,
+                source: false,
             });
             if self.reconnects && self.wait(workers.token()) {
                 progress(Progress::RetryStarted);
@@ -421,8 +436,9 @@ impl SendEngine for FakeEngine {
         }
         if self.retries_connected {
             progress(Progress::Retrying {
-                why: "source held by another process".into(),
+                why: "no reply".into(),
                 connected: true,
+                source: false,
             });
         }
         let go = self.wait(workers.token());

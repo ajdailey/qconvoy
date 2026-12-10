@@ -232,8 +232,12 @@ fn a_file_over_the_limit_fails_and_a_dash_name_after_double_dash_lands() {
         .lines()
         .find(|l| l.starts_with("failed "))
         .unwrap_or_else(|| panic!("no failed line: {stdout}"));
+    // The path once, then the peer's refusal; only the tail is matched,
+    // since macOS shows the temp folder under /private.
     assert!(
-        failed.contains("big.txt") && failed.contains("refused TOO_LARGE"),
+        failed.contains("big.txt: 127.0.0.1:")
+            && failed.matches("big.txt").count() == 1
+            && failed.contains("refused TOO_LARGE"),
         "{failed}"
     );
     let line = rx.wait_line("received -a.txt", Duration::from_secs(10));
@@ -264,10 +268,12 @@ fn a_missing_path_fails_the_run_while_the_other_file_lands() {
         .expect("run qconvoy");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let stdout = String::from_utf8_lossy(&out.stdout);
+    let absent = qconvoy_core::escape::path(&dir.path().join("absent.txt"));
     assert!(
-        stdout
-            .lines()
-            .any(|l| l.starts_with("failed ") && l.contains("absent.txt")),
+        stdout.lines().any(|l| {
+            l.starts_with(&format!("failed {absent}: read metadata: "))
+                && l.matches(absent.as_str()).count() == 1
+        }),
         "{stdout}"
     );
     assert!(stdout.contains("as a.txt"), "{stdout}");

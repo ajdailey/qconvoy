@@ -8,6 +8,7 @@ use qconvoy_core::sender::{Item, ItemOutcome};
 
 use super::{RowView, SendController, actions};
 use crate::catalog::{self, Text};
+use crate::send::batch::Wait;
 use crate::send::engine::Progress;
 use crate::send::table::{Row, RowId, RowState, Source};
 use crate::tasks::Site;
@@ -104,9 +105,27 @@ impl<V: SendView> SendController<V> {
             b.ever_connected |= b.connected;
             b.waiting = match &progress {
                 Progress::Retrying {
+                    why, source: true, ..
+                } => {
+                    let name = self.table.rows().iter().find(|r| r.id == id);
+                    name.map(|r| Wait {
+                        row: id,
+                        status: catalog::source_retry_wait(
+                            &escape::escape(r.item.name.as_bytes()),
+                            why,
+                        ),
+                        source: true,
+                    })
+                }
+                Progress::Retrying {
                     why,
                     connected: false,
-                } => Some((id, why.clone())),
+                    source: false,
+                } => Some(Wait {
+                    row: id,
+                    status: catalog::send_retry_wait(why),
+                    source: false,
+                }),
                 _ => None,
             };
         }
@@ -149,7 +168,7 @@ impl<V: SendView> SendController<V> {
                 ItemOutcome::Canceled => {}
             }
             if matches!(outcome, ItemOutcome::Canceled)
-                && b.waiting.as_ref().is_some_and(|(w, _)| *w == id)
+                && b.waiting.as_ref().is_some_and(|w| w.row == id)
             {
                 b.waiting = None;
             }
@@ -223,12 +242,12 @@ impl<V: SendView> SendController<V> {
             .for_each(|id| self.set_state(id, RowState::Queued, None));
     }
 
-    /// The status line while a batch runs: the last connection error while
-    /// a delivery waits to retry, else the counts.
+    /// The status line while a batch runs: the wait's line while a delivery
+    /// waits to retry, else the counts.
     pub(super) fn batch_status(&mut self) {
         let text = match &self.batch {
             Some(b) => match &b.waiting {
-                Some((_, why)) => catalog::send_retry_wait(why),
+                Some(w) => w.status.clone(),
                 None => catalog::batch_running(&self.counts()),
             },
             None => return,

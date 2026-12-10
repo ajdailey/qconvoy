@@ -135,7 +135,7 @@ fn a_retry_on_an_established_session_stays_up() {
             && c.table
                 .rows()
                 .first()
-                .is_some_and(|row| row.note.as_deref() == Some("source held by another process"))
+                .is_some_and(|row| row.note.as_deref() == Some("no reply"))
     });
     r.engine.release();
     r.until(|c| c.batch.is_none());
@@ -146,7 +146,7 @@ fn a_retry_on_an_established_session_stays_up() {
 fn a_row_that_fails_after_connecting_and_before_sending_ends_idle() {
     let mut r = rig_with(|e| {
         e.sends = false;
-        e.outcome = |_| ItemOutcome::Failed("open a: not found".into());
+        e.outcome = |_| ItemOutcome::Failed("open: not found".into());
     });
     r.add(&["a"]);
     let from = r.c.view().rec.connection.len();
@@ -187,6 +187,24 @@ fn a_failed_connect_is_failed_with_its_error_until_the_retry_starts() {
             (Idle, true)
         ]
     );
+    assert!(
+        r.c.view().rec.status.contains("1 landed"),
+        "{}",
+        r.c.view().rec.status
+    );
+}
+
+#[test]
+fn a_source_retry_names_the_row_and_leaves_the_connection_pending() {
+    let mut r = rig_with(|e| e.retries_source = true);
+    r.add(&["a"]);
+    let from = r.c.view().rec.connection.len();
+    r.c.command(CommandId::Send);
+    r.until(|c| c.view().rec.status == "a: open: in use; retry in 1s");
+    assert_eq!(r.c.connection(), Pending);
+    r.engine.release();
+    r.until(|c| c.batch.is_none());
+    assert_eq!(shown(&r, from), [(Pending, true), (Up, true), (Idle, true)]);
     assert!(
         r.c.view().rec.status.contains("1 landed"),
         "{}",
