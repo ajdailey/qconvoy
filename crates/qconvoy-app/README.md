@@ -149,10 +149,13 @@ leaves the table, at close, and at the next start.
 
 Add Files and Add Folder walk on a worker through `sender::collect` and stop
 at 100,000 rows (`MAX_ROWS`). An add is ignored while another add or a Test
-Connection runs. The controller inserts an add `ADD_CHUNK` (2,000) rows per
-UI task and posts the rest to itself, so the loop paints and takes input
-between chunks; Cancel drops the chunks not yet inserted and keeps the rows
-already in the table.
+Connection runs. The controller inserts an add in chunks, one per UI task,
+and posts the rest to itself, so the loop paints and takes input between
+chunks; Cancel drops the chunks not yet inserted and keeps the rows already
+in the table. The first chunk is `ADD_FIRST` (100) rows and each later one
+as many as are in, up to `ADD_CHUNK` (2,000): GTK builds widgets for up to
+about 200 rows in the task that fills an empty table, 107 ms of a 118 ms
+task on ubuntu-24.04-arm with whole chunks (measured, debug build).
 
 `SendView` receives each change alone: inserted rows, removed index ranges,
 a move as the new order in index ranges (`send::change`) and one changed row

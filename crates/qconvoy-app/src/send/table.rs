@@ -132,40 +132,44 @@ impl Table {
     }
 
     /// Removes the rows at `indices` and returns them with the removed
-    /// index ranges, ascending.
+    /// index ranges, ascending. The rows are compacted in place from the
+    /// first removed row, so a removal near the end moves only the rows
+    /// after it and allocates no second table.
     pub fn remove(&mut self, indices: &[usize]) -> (Vec<Row>, Vec<Range<usize>>) {
-        let mut removing = vec![false; self.rows.len()];
-        for i in indices {
-            if let Some(r) = removing.get_mut(*i) {
-                *r = true;
-            }
-        }
-        let count = removing.iter().filter(|r| **r).count();
-        if count == self.rows.len() {
+        let n = self.rows.len();
+        let mut out: Vec<usize> = indices.iter().copied().filter(|i| *i < n).collect();
+        out.sort_unstable();
+        out.dedup();
+        let ranges = change::runs(&out);
+        if out.len() == n {
             self.selected.clear();
-            let gone = std::mem::take(&mut self.rows);
-            return (gone, change::runs(&selected_of(&removing)));
+            return (std::mem::take(&mut self.rows), ranges);
         }
-        let flags = self.flags();
-        let mut gone = Vec::with_capacity(count);
-        let mut kept = Vec::with_capacity(self.rows.len().saturating_sub(count));
-        self.selected.clear();
-        for ((row, out), on) in std::mem::take(&mut self.rows)
-            .into_iter()
-            .zip(&removing)
-            .zip(flags)
-        {
-            if *out {
-                gone.push(row);
-            } else {
-                if on {
-                    self.selected.push(kept.len());
-                }
-                kept.push(row);
+        let first = out.first().copied().unwrap_or(n);
+        let mut hits = out.iter().peekable();
+        let mut i = first;
+        let gone = self
+            .rows
+            .extract_if(first.., |_| {
+                let hit = hits.next_if_eq(&&i).is_some();
+                i = i.saturating_add(1);
+                hit
+            })
+            .collect();
+        // A kept selected row moves up by the removed rows before it.
+        let mut before = 0usize;
+        let mut hits = out.iter().peekable();
+        self.selected.retain_mut(|s| {
+            while hits.next_if(|h| **h < *s).is_some() {
+                before = before.saturating_add(1);
             }
-        }
-        self.rows = kept;
-        (gone, change::runs(&selected_of(&removing)))
+            if hits.peek() == Some(&&*s) {
+                return false;
+            }
+            *s = s.saturating_sub(before);
+            true
+        });
+        (gone, ranges)
     }
 
     /// Selects the rows at `indices`; indices past the end are ignored.
@@ -185,16 +189,6 @@ impl Table {
     /// The selected rows in order.
     pub fn selected_rows(&self) -> impl Iterator<Item = &Row> {
         self.selected.iter().filter_map(|i| self.rows.get(*i))
-    }
-
-    fn flags(&self) -> Vec<bool> {
-        let mut flags = vec![false; self.rows.len()];
-        for i in &self.selected {
-            if let Some(f) = flags.get_mut(*i) {
-                *f = true;
-            }
-        }
-        flags
     }
 
     /// True when the selection is the top block of rows.
@@ -257,14 +251,6 @@ impl Table {
             .map(|r| r.id)
             .collect()
     }
-}
-
-fn selected_of(flags: &[bool]) -> Vec<usize> {
-    flags
-        .iter()
-        .enumerate()
-        .filter_map(|(i, f)| f.then_some(i))
-        .collect()
 }
 
 #[cfg(test)]
@@ -393,5 +379,17 @@ mod tests {
         t.select(&[2]);
         assert_eq!(t.insert(1, vec![(item("n"), 1, Source::File)]), 1);
         assert_eq!(t.selected(), [3], "an insert above shifts the selection");
+    }
+
+    #[test]
+    fn a_remove_keeps_the_other_selected_rows() {
+        let mut t = table(8);
+        t.select(&[1, 3, 4, 7]);
+        let (gone, ranges) = t.remove(&[4, 2, 9, 2]);
+        assert_eq!(ranges, [2..3, 4..5]);
+        let ids: Vec<u64> = gone.iter().map(|r| r.id.0).collect();
+        assert_eq!(ids, [3, 5]);
+        assert_eq!(order(&t), [1, 2, 4, 6, 7, 8]);
+        assert_eq!(t.selected(), [1, 2, 5], "rows 2, 4 and 8 stay selected");
     }
 }

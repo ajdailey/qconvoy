@@ -36,10 +36,29 @@ const SCROLL_EVERY: Duration = Duration::from_millis(30);
 /// A cell widget and the list item it shows.
 type CellItem = (glib::WeakRef<gtk4::Widget>, glib::WeakRef<gtk4::ListItem>);
 
+/// The registered cells. Dead entries are dropped when the list reaches
+/// `prune_at`, which is then twice the live count; a sweep on every push is
+/// quadratic in the 600 or so cells of a first fill.
+#[derive(Default)]
+struct Cells {
+    list: Vec<CellItem>,
+    prune_at: usize,
+}
+
+impl Cells {
+    fn push(&mut self, cell: CellItem) {
+        if self.list.len() >= self.prune_at {
+            self.list.retain(|(w, _)| w.upgrade().is_some());
+            self.prune_at = self.list.len().saturating_mul(2).max(64);
+        }
+        self.list.push(cell);
+    }
+}
+
 /// Each cell widget with its list item, for the drop position.
 #[derive(Default)]
 pub struct Drag {
-    cells: Rc<RefCell<Vec<CellItem>>>,
+    cells: Rc<RefCell<Cells>>,
     scroll: Rc<Cell<f64>>,
     scrolling: Rc<Cell<bool>>,
 }
@@ -51,10 +70,9 @@ impl Drag {
         let cells = Rc::clone(&self.cells);
         let selection = selection.downgrade();
         Rc::new(move |widget, item| {
-            let mut list = cells.borrow_mut();
-            list.retain(|(w, _)| w.upgrade().is_some());
-            list.push((widget.downgrade(), item.downgrade()));
-            drop(list);
+            cells
+                .borrow_mut()
+                .push((widget.downgrade(), item.downgrade()));
             let source = gtk4::DragSource::new();
             source.set_actions(gdk::DragAction::MOVE);
             let item = item.downgrade();
@@ -86,6 +104,7 @@ impl Drag {
     fn rows(&self) -> Vec<(gtk4::Widget, u32)> {
         self.cells
             .borrow()
+            .list
             .iter()
             .filter_map(|(w, i)| Some((w.upgrade()?, i.upgrade()?.position())))
             .filter(|(w, at)| w.is_mapped() && *at != gtk4::INVALID_LIST_POSITION)

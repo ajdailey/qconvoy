@@ -43,21 +43,22 @@ glib::wrapper! {
 }
 
 impl RowObject {
-    /// A row showing `row`.
+    /// A row showing `row`, its properties set at construction.
     pub fn new(row: &RowView) -> RowObject {
-        let o: RowObject = glib::Object::new();
-        o.show(row);
-        o
+        let (fraction, sending) = progress(row);
+        glib::Object::builder()
+            .property("name", &row.name)
+            .property("size", catalog::size_text(row.size))
+            .property("status", &row.status)
+            .property("fraction", fraction)
+            .property("sending", sending)
+            .build()
     }
 
     /// Shows `row`; a property set to its current value notifies nothing.
     pub fn show(&self, row: &RowView) {
         let size = catalog::size_text(row.size);
-        let (fraction, sending) = match row.progress {
-            Some((done, total)) if total > 0 => (done as f64 / total as f64, true),
-            Some(_) => (0.0, true),
-            None => (0.0, false),
-        };
+        let (fraction, sending) = progress(row);
         let set_text = |current: String, new: &str, set: &dyn Fn(&str)| {
             if current != new {
                 set(new);
@@ -72,6 +73,15 @@ impl RowObject {
         if self.sending() != sending {
             self.set_sending(sending);
         }
+    }
+}
+
+/// The progress bar's fraction and visibility for `row`.
+fn progress(row: &RowView) -> (f64, bool) {
+    match row.progress {
+        Some((done, total)) if total > 0 => (done as f64 / total as f64, true),
+        Some(_) => (0.0, true),
+        None => (0.0, false),
     }
 }
 

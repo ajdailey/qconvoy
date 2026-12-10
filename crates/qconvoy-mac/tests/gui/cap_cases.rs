@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::send::table::Source;
-use qconvoy_app::send::{ADD_CHUNK, Add, MAX_ROWS, SendMsg};
+use qconvoy_app::send::{ADD_FIRST, Add, MAX_ROWS, SendMsg};
 use qconvoy_core::sender::Item;
 use qconvoy_mac::sys;
 
@@ -72,12 +72,11 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
             }))
         });
     });
-    assert_eq!(f.rows(), ADD_CHUNK);
+    assert_eq!(f.rows(), ADD_FIRST);
     let t = Instant::now();
     assert!(pump_until(Duration::from_secs(120), || f.rows() == MAX_ROWS));
     println!(
-        "gui: add, {} later chunks: {:?} in all, longest turn after {:?}",
-        MAX_ROWS / ADD_CHUNK - 1,
+        "gui: add, later chunks: {:?} in all, longest turn after {:?}",
         t.elapsed(),
         slowest_turn(Duration::from_millis(200))
     );

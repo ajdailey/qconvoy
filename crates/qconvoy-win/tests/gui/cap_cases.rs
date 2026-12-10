@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use qconvoy_app::keymap::CommandId;
-use qconvoy_app::send::{ADD_CHUNK, Add, MAX_ROWS, SendMsg};
+use qconvoy_app::send::{ADD_FIRST, Add, MAX_ROWS, SendMsg};
 use qconvoy_app::watchdog::BUDGET;
 use qconvoy_core::workers::Workers;
 use qconvoy_win::sys::{controls, rows, theme};
@@ -62,14 +62,10 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
             }))
         });
     });
-    assert_eq!(rows::count(table), ADD_CHUNK);
+    assert_eq!(rows::count(table), ADD_FIRST);
     let t = Instant::now();
     assert!(pump_until(Duration::from_secs(60), || rows::count(table) == MAX_ROWS));
-    println!(
-        "  add, {} later chunks: {} ms in all",
-        MAX_ROWS / ADD_CHUNK - 1,
-        t.elapsed().as_millis()
-    );
+    println!("  add, later chunks: {} ms in all", t.elapsed().as_millis());
     timed("select all", || controls::select_all_rows(table));
     pump(Duration::from_millis(50));
     timed("selection report", || {

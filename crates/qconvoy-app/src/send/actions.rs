@@ -9,7 +9,7 @@ use qconvoy_core::escape;
 use qconvoy_core::sender::{self, Item};
 use qconvoy_proto::key::Psk;
 
-use super::{ADD_CHUNK, Add, MAX_ROWS, MAX_TEXT, Pending, SendController, SendMsg};
+use super::{ADD_CHUNK, ADD_FIRST, Add, MAX_ROWS, MAX_TEXT, Pending, SendController, SendMsg};
 use crate::base::{KeyInfo, read_key};
 use crate::catalog::{self, Text};
 use crate::connection::Connection;
@@ -266,9 +266,9 @@ impl<V: SendView> SendController<V> {
         }
     }
 
-    /// Inserts an add's rows, [`ADD_CHUNK`] per UI task: the rest is posted
-    /// again, so the loop paints and takes input between chunks. Cancel
-    /// drops the chunks not yet inserted.
+    /// Inserts a chunk of an add's rows per UI task ([`chunk_len`]): the
+    /// rest is posted again, so the loop paints and takes input between
+    /// chunks. Cancel drops the chunks not yet inserted.
     pub(super) fn added(&mut self, add: Add) {
         let Add {
             seq,
@@ -291,7 +291,7 @@ impl<V: SendView> SendController<V> {
         }
         // Draining the front shifts the rest within its allocation; a
         // `split_off` copies it into a new one on every chunk.
-        let chunk: Vec<_> = rows.drain(..rows.len().min(ADD_CHUNK)).collect();
+        let chunk: Vec<_> = rows.drain(..rows.len().min(chunk_len(done))).collect();
         let rest = rows;
         crate::parts::mark("split");
         let count = chunk.len();
@@ -528,4 +528,10 @@ impl<V: SendView> SendController<V> {
             )
         })
     }
+}
+
+/// The rows the next chunk of an add inserts after `done` rows:
+/// [`ADD_FIRST`], then as many as are in, up to [`ADD_CHUNK`].
+pub(super) fn chunk_len(done: usize) -> usize {
+    done.clamp(ADD_FIRST, ADD_CHUNK)
 }

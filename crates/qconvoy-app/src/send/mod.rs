@@ -51,6 +51,9 @@ pub const MAX_ROWS: usize = 100_000;
 /// The most rows one UI task inserts; an add of more continues in later
 /// tasks.
 pub const ADD_CHUNK: usize = 2_000;
+/// The rows an add's first UI task inserts; each later task inserts as
+/// many as the add has inserted so far, up to [`ADD_CHUNK`].
+pub const ADD_FIRST: usize = 100;
 
 /// A row as the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]

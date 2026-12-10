@@ -1,22 +1,20 @@
 //! The Send table at its row cap: each change at 100,000 rows, timed and
-//! checked.
+//! checked; every task of the add held to the UI task bound.
 
 use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::send::table::Source;
-use qconvoy_app::send::{ADD_CHUNK, Add, MAX_ROWS, SendMsg};
+use qconvoy_app::send::{ADD_FIRST, Add, MAX_ROWS, SendMsg};
 use qconvoy_core::sender::Item;
 
 use super::harness::*;
 use super::send_cases::{Fixture, fixture};
 
-/// Times `f` and prints it with the parts line of the task it ran; nothing
-/// is asserted. Under Xvfb, GTK builds a row for up to about 200 items on
-/// the first fill of an empty table (136 to 155 ms in a release build at
-/// load 9 to 14) and finalizes every removed row object in the task that
-/// removes it.
+/// Times `f` and prints it with the parts line of the task it ran. GTK
+/// finalizes every removed row object in the task that removes it, so
+/// Remove of every row is printed, not asserted.
 fn timed(what: &str, f: impl FnOnce()) {
     let seen = qconvoy_app::parts::recent().pop();
     let t = Instant::now();
@@ -30,6 +28,18 @@ fn timed(what: &str, f: impl FnOnce()) {
     {
         println!("  {what}: {line}");
     }
+}
+
+/// The longest of the add's tasks recorded after the first `skip` parts
+/// lines, and how many there were.
+fn add_tasks(skip: usize) -> (usize, f64) {
+    let totals: Vec<f64> = qconvoy_app::parts::recent()
+        .into_iter()
+        .skip(skip)
+        .filter(|l| l.contains(" split "))
+        .filter_map(|l| l.rsplit("total ").next()?.strip_suffix(" ms")?.parse().ok())
+        .collect();
+    (totals.len(), totals.into_iter().fold(0.0, f64::max))
 }
 
 fn rows(f: &Fixture) -> u32 {
@@ -61,6 +71,7 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     );
     let all = u32::try_from(MAX_ROWS).unwrap();
     let rows_in: Vec<_> = (0..MAX_ROWS).map(|_| one.clone()).collect();
+    let lines = qconvoy_app::parts::recent().len();
     timed("add, first chunk", || {
         f.app.frame.shell.with("test-add", |c| {
             c.handle(SendMsg::Added(Add {
@@ -72,13 +83,18 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
             }))
         });
     });
-    assert_eq!(rows(&f), u32::try_from(ADD_CHUNK).unwrap());
+    assert_eq!(rows(&f), u32::try_from(ADD_FIRST).unwrap());
     let t = Instant::now();
     assert!(pump_until(Duration::from_secs(120), || rows(&f) == all));
+    let (tasks, longest) = add_tasks(lines);
     println!(
-        "  add, {} later chunks: {} ms in all",
-        MAX_ROWS / ADD_CHUNK - 1,
+        "  add: {tasks} tasks, {} ms in all after the first, longest {longest} ms",
         t.elapsed().as_millis()
+    );
+    let past: Vec<String> = stalls().into_iter().skip(before).collect();
+    assert!(
+        longest < TASK_BOUND.as_secs_f64() * 1000.0 && past.is_empty(),
+        "an add task took {longest} ms: {past:#?}"
     );
     let sel = &f.app.w.selection;
     timed("select all", || {

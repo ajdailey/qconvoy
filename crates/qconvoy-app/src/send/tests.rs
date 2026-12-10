@@ -425,6 +425,19 @@ fn a_view_call_after_dispose_fails() {
 }
 
 #[test]
+fn an_add_starts_small_and_doubles_to_the_chunk() {
+    let mut done = 0;
+    let sizes: Vec<usize> = (0..8)
+        .map(|_| {
+            let n = actions::chunk_len(done);
+            done += n;
+            n
+        })
+        .collect();
+    assert_eq!(sizes, [100, 100, 200, 400, 800, 1_600, 2_000, 2_000]);
+}
+
+#[test]
 fn an_add_past_one_chunk_inserts_over_several_tasks() {
     let mut r = rig(false);
     r.add(&["a", "b"]);
@@ -438,8 +451,8 @@ fn an_add_past_one_chunk_inserts_over_several_tasks() {
         errors: vec!["bad: gone".into()],
         done: 0,
     }));
-    assert_eq!(r.c.table.rows().len(), ADD_CHUNK + 2, "one chunk per task");
-    assert_eq!(r.c.view().rows.len(), ADD_CHUNK + 2);
+    assert_eq!(r.c.table.rows().len(), ADD_FIRST + 2, "one chunk per task");
+    assert_eq!(r.c.view().rows.len(), ADD_FIRST + 2);
     r.until(|c| c.table.rows().len() == ADD_CHUNK * 2 + 5);
     let names = r.c.view().names();
     assert_eq!(names.first().map(String::as_str), Some("a"));

@@ -124,6 +124,7 @@ impl SendView for GtkSendView {
     fn rows_inserted(&mut self, at: usize, rows: &[RowView]) {
         let Some(app) = self.app() else { return };
         let objects: Vec<RowObject> = rows.iter().map(RowObject::new).collect();
+        parts::mark("gtk-rows");
         let store = &app.w.store;
         let at = u32::try_from(at).unwrap_or(u32::MAX).min(store.n_items());
         store.splice(at, 0, &objects);
