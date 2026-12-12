@@ -23,19 +23,19 @@ other that they hold the same pre-shared key, and nothing on the wire can be
 replayed; the key proves membership, not which host a peer is
 ([Security model](#security-model)). Multi-gigabyte files stream in
 integrity-checked chunks, and an interrupted transfer resumes from the last
-confirmed chunk. It needs no account and has no telemetry; it connects only to
-the peer the operator configures, plus an update check that is off by default.
+confirmed chunk. It needs no account and has no telemetry.
 
-QConvoy is written in Rust. QConvoy Send and QConvoy Receive are native GTK
-4, Win32 and AppKit programs ([Targets](#targets)). QConvoy is a file mover,
-not a pipeline: the receiver writes files into a directory and does not
-validate, inspect or execute their content. QConvoy Send and QConvoy Receive
-check for updates on Help > Check for Updates, and at each start once "Check
-for updates at startup" is turned on. A check is one HTTPS GET of the GitHub releases API
-([endpoints](crates/qconvoy-app/README.md#update-check)), and nothing is
-downloaded. The CLI makes no update call and holds no HTTP client
-(`scripts/check-mvc.sh`). The only network connections are the transfer
-connection the operator configures and that update request.
+QConvoy is written in Rust; QConvoy Send and QConvoy Receive are native GTK 4,
+Win32 and AppKit programs ([Targets](#targets)). The only network connections
+are the transfer connection the operator configures and the desktop programs'
+update check, on Help > Check for Updates and at each start once "Check for
+updates at startup" is turned on. A check is one HTTPS GET of the GitHub
+releases API ([endpoints](crates/qconvoy-app/README.md#update-check)) and
+downloads nothing. The CLI makes no update call and holds no HTTP client
+(`scripts/check-mvc.sh`).
+
+QConvoy is a file mover, not a pipeline: the receiver writes files into a
+directory and does not validate, inspect or execute their content.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/qconvoy-dark.png">
@@ -203,18 +203,20 @@ qconvoy send --peer host.example --key-file send.key --watch outgoing/
 qconvoy fingerprint --key-file send.key    # compare with the receiver's
 ```
 
-`send` walks folders without following symbolic links and offers each file
-under its own name; the receiver lands a repeated name as `name (1).ext` and
-prints `received <name> (<size> bytes) from <address>:<port>` for each file;
-a landing finished at start, after a crash, has no `from`.
-`send --watch` sends each file that appears in the directory once it is
-unchanged for 2 s, and removes it after it lands; a producer writes each file
-elsewhere and renames it in ([Watched folder](docs/user-guide.md#watched-folder)).
-`receive` runs until SIGINT,
-SIGTERM, SIGHUP or a console close, then finishes the landing in progress
-and exits 0. The default port is 7655, for `--peer` and `--listen` alike;
-it is unassigned in the IANA service name and port number registry and below
-the default ephemeral ranges of Linux and Windows.
+- `send` walks folders without following symbolic links and offers each file
+  under its own name.
+- `receive` lands a repeated name as `name (1).ext` and prints `received
+  <name> (<size> bytes) from <address>:<port>` for each file; a landing
+  finished at start, after a crash, has no `from`. It runs until SIGINT,
+  SIGTERM, SIGHUP or a console close, then finishes the landing in progress
+  and exits 0.
+- `send --watch` sends each file that appears in the directory once it is
+  unchanged for 2 s, and removes it after it lands; a producer writes each
+  file elsewhere and renames it in
+  ([Watched folder](docs/user-guide.md#watched-folder)).
+- The default port is 7655, for `--peer` and `--listen` alike; it is
+  unassigned in the IANA registry and below the default ephemeral ranges of
+  Linux and Windows.
 
 The key is read from `--key-file` or the configuration file, then from the
 `QCONVOY_KEY` environment variable, then from a prompt with echo off. It is
@@ -289,7 +291,7 @@ QConvoy trusts the local accounts that can write its directories:
 
 | Document | Covers |
 |---|---|
-| `crates/<crate>/README.md` | The crate's design, contracts and tests, and links to its topic documents under `crates/<crate>/docs/` |
+| `crates/<crate>/README.md`, `TESTING.md` | The crate's design, contracts and tests, with links to its topic documents under `crates/<crate>/docs/`; the GTK, Win32 and AppKit frontends keep their tests in `TESTING.md` |
 | [`packaging/README.md`](packaging/README.md) | Portable archives, setup, packages, disk images, reproducible output, signing hooks, icons |
 | [`packaging/TESTING.md`](packaging/TESTING.md) | The setup file list test and the CI bundle check |
 | [`docs/user-guide.md`](docs/user-guide.md) | The user guide |

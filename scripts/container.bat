@@ -10,7 +10,7 @@ rem   repeat     scripts/repeat-test.sh with the caller's QCONVOY_REPEAT_* value
 rem   fuzz       scripts/fuzz.sh, as CI runs it
 rem   coverage   scripts/coverage.sh, lcov report to dist\lcov.info
 rem   shots      scripts/screenshots.sh, images into docs\images
-rem   build      release binaries into dist\ (the default)
+rem   build      unsigned packages and the SBOM into dist\ (the default)
 rem   shell      an interactive shell in the build image
 rem   clean      empty dist\
 rem   --rebuild  rebuild the build image first

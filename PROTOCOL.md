@@ -62,12 +62,14 @@ block](#admission-block)). The receiver reads all 40 before it replies with the
 | 6 | 1 | reserved, 0 | receiver's lowest version |
 | 7 | 1 | reserved, 0 | receiver's highest version |
 
-The receiver selects the highest version both ranges contain. Without an
-overlap it sends a receiver preamble with selected version 0 and reason
-`VERSION_UNSUPPORTED`, then closes; the sender reports both ranges. A receiver
-that reads a wrong magic, or a lowest version above the highest, closes the
-connection without a reply. The receiver ignores the reserved bytes, which the
-tag still covers. This document defines version 1 only.
+- The receiver selects the highest version both ranges contain.
+- Without an overlap it sends a receiver preamble with selected version 0 and
+  reason `VERSION_UNSUPPORTED`, then closes; the sender reports both ranges.
+- A receiver that reads a wrong magic, or a lowest version above the highest,
+  closes the connection without a reply.
+- The receiver ignores the reserved bytes, which the tag still covers.
+
+This document defines version 1 only.
 
 ### Admission block
 
@@ -192,12 +194,13 @@ receiver's stated reason and MUST NOT act on it beyond closing.
 | `0x18` | `ERROR` | either | any sealed state |
 | `0x19` | `DIGEST` | sender -> receiver | `AWAITING_DIGEST` |
 
-A frame whose type is unknown or not valid in the current state ends the
-session with `ERROR` `UNEXPECTED_FRAME`. A frame whose length does not match
-its layout, or whose fields violate a limit stated as `MALFORMED_FRAME` below,
-ends the session with `ERROR` `MALFORMED_FRAME`. A peer checks the type against
-the current state before it decodes the layout, so a frame that is both is
-`UNEXPECTED_FRAME`.
+- A frame whose type is unknown or not valid in the current state ends the
+  session with `ERROR` `UNEXPECTED_FRAME`.
+- A frame whose length does not match its layout, or whose fields violate a
+  limit stated as `MALFORMED_FRAME` below, ends the session with `ERROR`
+  `MALFORMED_FRAME`.
+- A peer checks the type against the current state before it decodes the
+  layout, so a frame that is both is `UNEXPECTED_FRAME`.
 
 ### `WELCOME`
 
@@ -389,13 +392,16 @@ Receiver states:
 | sealed state | frame fails to decrypt | none | closed |
 | sealed state | receiver shutting down | `ERROR` `SHUTTING_DOWN` | closed |
 
-Deadline expiries are in [Deadlines](#deadlines). A frame received in
-`LANDING` is `UNEXPECTED_FRAME`. A landing in progress completes and records
-the id even when its session ends. When a session leaves `RECEIVING` or
-`AWAITING_DIGEST` for any reason except `ABORT` with disposition 0, the
-receiver retains the staged data for resume. After a staging failure it retains
-the confirmed prefix only, and only when the staging file and resume record
-still read back; otherwise it discards both.
+Deadline expiries are in [Deadlines](#deadlines).
+
+- A frame received in `LANDING` is `UNEXPECTED_FRAME`.
+- A landing in progress completes and records the id even when its session
+  ends.
+- When a session leaves `RECEIVING` or `AWAITING_DIGEST` for any reason except
+  `ABORT` with disposition 0, the receiver retains the staged data for resume.
+- After a staging failure it retains the confirmed prefix only, and only when
+  the staging file and resume record still read back; otherwise it discards
+  both.
 
 Sender actions on each reply:
 
@@ -409,14 +415,17 @@ Sender actions on each reply:
 | retryable `ERROR` or connection loss, after `DIGEST` | report outcome unknown until a re-offer of the same id is answered |
 | other `ERROR` | report failed; after `DIGEST`, report outcome unknown |
 
-A sender MUST reuse a message id for every attempt to deliver the same file,
-including after a reconnect and after a restart of the sender, until it
-receives `ACK` or a non-retryable `NAK`. It MUST NOT reuse an id for a
-different file. A file whose content changes between attempts MAY keep its
-id: the `DIGEST` hash and the `ACK` hash detect the change ([Resume](#resume),
-[`ACK`](#ack)). A retrying sender
-SHOULD wait 1 s before the first reconnect and double the wait on each failure
-up to 60 s.
+Message ids and retries:
+
+- A sender MUST reuse a message id for every attempt to deliver the same file,
+  including after a reconnect and after a restart of the sender, until it
+  receives `ACK` or a non-retryable `NAK`.
+- It MUST NOT reuse an id for a different file.
+- A file whose content changes between attempts MAY keep its id: the `DIGEST`
+  hash and the `ACK` hash detect the change ([Resume](#resume),
+  [`ACK`](#ack)).
+- A retrying sender SHOULD wait 1 s before the first reconnect and double the
+  wait on each failure up to 60 s.
 
 ## Refusal reasons
 
@@ -446,13 +455,13 @@ it as non-retryable; in `ERROR` it ends the session.
 | `0x29` | `LANDING_FAILED` | `NAK` | no | yes | retained |
 | `0x2a` | `LANDED_RECORDS_FULL` | `NAK` | no | yes | retained |
 
-`DISPLACED` is not retried because a newer session for the same id exists.
-`MALFORMED_FRAME` and `UNEXPECTED_FRAME` mean the peers disagree about the
-protocol; a sender reports them rather than retrying in a loop. A sender
-retries `HASH_MISMATCH` only when the failed transfer resumed a staged prefix,
-since the file can have changed between attempts. On a transfer from chunk 0
-the sender's hash covers exactly the bytes it sent, so a mismatch is a receiver
-fault and the sender reports failed.
+- `DISPLACED` is not retried because a newer session for the same id exists.
+- `MALFORMED_FRAME` and `UNEXPECTED_FRAME` mean the peers disagree about the
+  protocol; a sender reports them rather than retrying in a loop.
+- A sender retries `HASH_MISMATCH` only when the failed transfer resumed a
+  staged prefix, since the file can have changed between attempts. On a
+  transfer from chunk 0 the sender's hash covers exactly the bytes it sent, so
+  a mismatch is a receiver fault and the sender reports failed.
 
 | Reason | Raised when |
 |---|---|
@@ -496,12 +505,13 @@ whose placement began with `NAK` `IN_PROGRESS`, also after a failed step 4 or
 5 answered `NAK` `LANDING_FAILED`. It completes steps 4 and 5 later, while
 running or at its next start, and never places the file a second time.
 
-The work after `DIGEST` MUST NOT be proportional to the file size, so the
-outcome arrives within the sender's reply deadline. The receiver MUST start a
-sync of the staging file at least every 2048 chunks (64 MiB), and a sync waits
-for the one before it; the confirmed count covers only chunks a completed sync
-made durable. The receiver MUST hash chunks as they arrive and hash a resumed
-prefix after `ACCEPT`, so no hashing remains after `DIGEST`.
+- The work after `DIGEST` MUST NOT be proportional to the file size, so the
+  outcome arrives within the sender's reply deadline.
+- The receiver MUST start a sync of the staging file at least every 2048
+  chunks (64 MiB), and a sync waits for the one before it; the confirmed count
+  covers only chunks a completed sync made durable.
+- The receiver MUST hash chunks as they arrive and hash a resumed prefix after
+  `ACCEPT`, so no hashing remains after `DIGEST`.
 
 ## Names
 
@@ -524,14 +534,15 @@ tries `<stem> (1)<ext>`, `<stem> (2)<ext>` and so on, where `<ext>` is the text
 from the last `.` that is not the first character and `<stem>` is the text
 before it, `_` prefix included. It never replaces an existing file.
 
-A landed name is at most 255 bytes. When the `_` prefix or a ` (n)` suffix
-would make it longer, the receiver shortens `<stem>` at its end, on a UTF-8
-character boundary, to the longest that fits; the prefix, the suffix and
-`<ext>` are kept, and the file lands. When `<ext>` and the suffix leave no room
-for the first character of `<stem>`, the whole name is the stem with no
-extension: the receiver shortens it at its end and appends the suffix. A name
-of 255 bytes ending in an extension of 254 bytes lands as its first 251 bytes
-followed by ` (1)`.
+A landed name is at most 255 bytes:
+
+- When the `_` prefix or a ` (n)` suffix would make it longer, the receiver
+  shortens `<stem>` at its end, on a UTF-8 character boundary, to the longest
+  that fits; the prefix, the suffix and `<ext>` are kept, and the file lands.
+- When `<ext>` and the suffix leave no room for the first character of
+  `<stem>`, the whole name is the stem with no extension: the receiver
+  shortens it at its end and appends the suffix. A name of 255 bytes ending in
+  an extension of 254 bytes lands as its first 251 bytes followed by ` (1)`.
 
 ## Resume
 
@@ -566,12 +577,13 @@ same size fails at `DIGEST` with `NAK` `HASH_MISMATCH`; the receiver discards
 the staged data and the record, and the sender offers the same id again and
 sends from chunk 0.
 
-The receiver keeps a resume record for at least the resume retention it
-advertises, counted from the most recent chunk received, and SHOULD advertise
-24 hours. It MAY discard a record earlier when the staging file system runs short
-of space; a later offer of that id then starts from chunk 0. The receiver MUST
-answer an offer within the sender's reply deadline, so work on the staged
-prefix happens after `ACCEPT`.
+- The receiver keeps a resume record for at least the resume retention it
+  advertises, counted from the most recent chunk received, and SHOULD
+  advertise 24 hours.
+- It MAY discard a record earlier when the staging file system runs short of
+  space; a later offer of that id then starts from chunk 0.
+- The receiver MUST answer an offer within the sender's reply deadline, so
+  work on the staged prefix happens after `ACCEPT`.
 
 ## Duplicate rule
 
@@ -585,17 +597,20 @@ sender compares the `ACK` hash with its own ([`ACK`](#ack)). A deliberate
 resend of the same file carries a new id and lands under a unique name
 ([Names](#names)).
 
-The landed-record retention is 7 days. A record is kept until both its landing
-time and its id timestamp are more than 7 days old. The receiver answers `NAK`
-`ID_OUT_OF_WINDOW` to an offer whose id timestamp is more than 7 days old or
-more than 24 hours ahead of its own clock. The window does not exceed the
-retention, so an offer either finds the id's landed record or is refused, and
-no id lands twice while the receiver keeps its landed records and its clock
-is not set back past a pruned record. A receiver that loses its records lands
-a re-offered id again. A transfer still unfinished when its id leaves the
-window is refused at its next offer, and its staged data expires with the
-resume record. An id whose outcome is unknown and that is re-offered after it
-leaves the window is refused `ID_OUT_OF_WINDOW` whether or not it landed.
+The landed-record retention is 7 days:
+
+- A record is kept until both its landing time and its id timestamp are more
+  than 7 days old.
+- The receiver answers `NAK` `ID_OUT_OF_WINDOW` to an offer whose id timestamp
+  is more than 7 days old or more than 24 hours ahead of its own clock.
+- The window does not exceed the retention, so an offer either finds the id's
+  landed record or is refused, and no id lands twice while the receiver keeps
+  its landed records and its clock is not set back past a pruned record.
+- A receiver that loses its records lands a re-offered id again.
+- A transfer still unfinished when its id leaves the window is refused at its
+  next offer, and its staged data expires with the resume record.
+- An id whose outcome is unknown and that is re-offered after it leaves the
+  window is refused `ID_OUT_OF_WINDOW` whether or not it landed.
 
 Duplicate detection covers placement in the landing directory. A consumer of
 the landing directory that needs to process each file once keeps its own
@@ -643,12 +658,14 @@ a cap at admission with no reply.
 | `DIGEST` to `ACK` or `NAK` | sender | 120 s | close, outcome unknown, re-offer |
 | A blocked write | both | 60 s | close |
 
-The deadlines are fixed in version 1, not settings. The `DIGEST` deadline
-grows with the confirmed prefix because the sender hashes that prefix, which
-it did not send in this session; the allowance is a read rate of 4 MiB/s.
-Before the receiver preamble no framing exists, so an expiry or a shutdown in
-`PREAMBLE` closes with no reply. A sender with nothing to send closes its
-session with `CLOSE` rather than holding it past the idle deadline.
+- The deadlines are fixed in version 1, not settings.
+- The `DIGEST` deadline grows with the confirmed prefix because the sender
+  hashes that prefix, which it did not send in this session; the allowance is
+  a read rate of 4 MiB/s.
+- Before the receiver preamble no framing exists, so an expiry or a shutdown
+  in `PREAMBLE` closes with no reply.
+- A sender with nothing to send closes its session with `CLOSE` rather than
+  holding it past the idle deadline.
 
 ## Close and abort
 

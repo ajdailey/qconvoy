@@ -27,6 +27,7 @@ desktop.ini
 !/PROTOCOL.md
 !/crates/*/README.md
 !/crates/*/TESTING.md
+!/crates/qconvoy-core/docs/records.md
 !/crates/qconvoy-win/docs/win32-dark.md
 !/docs/building.md
 !/docs/ci.md

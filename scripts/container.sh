@@ -25,7 +25,7 @@ usage: container.sh [--rebuild] [gate|slow|repeat|fuzz|coverage|shots|build|shel
   fuzz        scripts/fuzz.sh, as CI runs it
   coverage    scripts/coverage.sh, lcov report to dist/lcov.info
   shots       scripts/screenshots.sh, images into docs/images
-  build       release binaries into dist/ (the default)
+  build       unsigned packages and the SBOM into dist/ (the default)
   shell       an interactive shell in the build image
   clean       empty dist/
 

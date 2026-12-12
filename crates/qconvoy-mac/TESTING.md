@@ -1,0 +1,40 @@
+# Testing
+
+Icon and display tests of `qconvoy-mac`. Crate overview:
+[README.md](README.md).
+
+## Running
+
+- `cargo test -p qconvoy-mac` runs `svg`'s tests and `tests/svg.rs`, which
+  reads every icon in `assets/icons/`, on every platform.
+- On macOS `tests/gui.rs` builds real windows on the test's main thread with
+  its own harness, pumping the run loop in its default mode. The `test` and
+  `coverage` jobs run it on the macOS runners, whose logged-in session draws
+  windows.
+- The 100 ms bounds fail only in a release build; `scripts/slow-tests.sh`
+  runs the row-cap case in release.
+
+## Screenshots
+
+With `QCONVOY_SHOTS` naming a directory, `shot_cases.rs` writes a PNG of every
+window and dialog in Light and Dark to `<dir>/macos`, which the `test` job
+uploads.
+
+## Coverage
+
+| File in `tests/gui/` | Guards |
+|---|---|
+| `plumbing_cases.rs` | The watchdog start and an idle window's probe lines; keymap items, key equivalents and the application menu; theme switch; busy display; About; a handler for every command; the palette; Preferences; Return in Show Log; window tabbing off; the ordered quit and SIGTERM |
+| `receive_cases.rs` | Receive fields, staging reset, disabled reasons and the key read; the Received log at its 10,000-row cap and Select All within 100 ms; a loopback receiver and the indicator; Manage Profiles; the Receive and Stop focus handoff |
+| `send_cases.rs` | Send fields and disabled reasons; key file drop; Send keymap and table keys; moves, row and file drops, the row menu and a sending row's accessibility; the Text tab; the indicator over Test Connection; the Send and Cancel focus handoff; a disabled button's reason on hover |
+| `layout_cases.rs` | The layout rules at 100 % and 150 % zoom, at 1100 by 760 and at the least size; the first display laid out without a resize; a zoom growing the window to its least size |
+| `zoom_cases.rs` | Button bezels span their row, drop-down text centers in its bezel, table rows and headers scale with the zoom, read from pixels |
+| `about_cases.rs` | About's icon and text column; Licenses within 100 ms |
+| `shot_cases.rs` | Every window and dialog draws in Light and Dark |
+| `cap_cases.rs` | 100,000 Send rows: add, select, moves, a drag, theme switches and removals each timed; of a selection change only the window's task is held to 100 ms, and AppKit's part is printed |
+
+## Not covered
+
+- The focus handoff cases need Full Keyboard Access and print that they are
+  not checked without it.
+- The hover tooltip case checks only where the runner shows a tooltip.

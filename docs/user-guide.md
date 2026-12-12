@@ -5,11 +5,12 @@ Receive are the desktop programs, and `qconvoy` the command line. Each file is
 delivered exactly once, under the conditions in
 [Delivery guarantees](#delivery-guarantees), and acknowledged only after it is
 on the receiver's disk. Both ends hold the same key file, and a transfer
-starts only when each proves it holds that key. QConvoy has no telemetry or account; its only
-connections are the transfers and Check for Updates. On macOS, `Ctrl` in
-this guide is `Cmd` and `Alt` is `Option`; Help > Keyboard Shortcuts lists
-every key for your platform. Menus on Linux show modifiers in GTK's order,
-`Shift+Ctrl+T` for `Ctrl+Shift+T`.
+starts only when each proves it holds that key. QConvoy has no telemetry or
+account; its only connections are the transfers and Check for Updates.
+
+On macOS, `Ctrl` in this guide is `Cmd` and `Alt` is `Option`; Help >
+Keyboard Shortcuts lists every key for your platform. Menus on Linux show
+modifiers in GTK's order, `Shift+Ctrl+T` for `Ctrl+Shift+T`.
 
 - [Installing](#installing)
 - [Keys](#keys)
@@ -102,14 +103,17 @@ every file under it, without following symbolic links. The table holds at most
 
 ![QConvoy Send part way through a run: three rows Landed, two Sending with their progress, two Queued](images/guide/send.png)
 
-The table order is the send order. Move rows with Edit > Move Up
-(`Alt+Up`), Move Down (`Alt+Down`), Move to Top (`Alt+Home`), Move to Bottom
-(`Alt+End`) or by dragging them; a drop line shows where they land, and a
-file dropped from outside queues at the line. These keys, Delete and
-Shift+Delete act while the table has focus. Edit > Remove Selected
-(`Delete`) removes rows that are not sending, and Edit > Delete
-(`Shift+Delete`) removes the sending ones too and cancels their transfers.
-Neither deletes a file.
+The table order is the send order. These keys act while the table has focus:
+
+- Edit > Move Up (`Alt+Up`), Move Down (`Alt+Down`), Move to Top
+  (`Alt+Home`) and Move to Bottom (`Alt+End`) move the selected rows. Rows
+  also move by dragging; a drop line shows where they land, and a file
+  dropped from outside queues at the line.
+- Edit > Remove Selected (`Delete`) removes rows that are not sending.
+- Edit > Delete (`Shift+Delete`) removes the sending ones too and cancels
+  their transfers.
+
+Neither removal deletes a file.
 
 The Text tab sends up to 1 MiB of text as one file named
 `text-YYYYMMDD-HHMMSS.txt` (UTC time): File > Queue Text (`Ctrl+T`) adds it
@@ -152,12 +156,14 @@ and leaves the indicator unchanged.
 
 Enter the address to listen on (`0.0.0.0`, every interface, by default) and
 the port (7655 by default), choose the landing folder, where files land, and
-the key file, then File > Receive (`Ctrl+R`). The staging folder holds files
-while they arrive and must be on the landing folder's disk; without one it is
-`<landing>.staging` beside the landing folder. The clear button, Delete or Backspace
-in the staging field return it to that default. File > Stop (`Ctrl+.`) stops
-after the landing in progress. The fields are disabled while the receiver
-runs.
+the key file, then File > Receive (`Ctrl+R`). The fields are disabled while
+the receiver runs, and File > Stop (`Ctrl+.`) stops it after the landing in
+progress.
+
+The staging folder holds files while they arrive and must be on the landing
+folder's disk. Without one it is `<landing>.staging` beside the landing
+folder; the clear button, Delete or Backspace in the staging field return it
+to that default.
 
 ![QConvoy Receive listening on 127.0.0.1 and receiving two files, with three in the Received log](images/guide/receive.png)
 
@@ -222,10 +228,13 @@ as landed earlier.
 A profile is a named set of the window's fields: host or address, port,
 folders, sessions and the key file's path, never the key. Each program has
 its own list, up to 256 profiles, and the Profile drop-down switches between
-them. The fields as they stand at quit return at the next start, whether or
-not they were saved to a profile, and a saved value that does not read takes
-its default. The profile selected at quit stays selected when its fields match
-them; otherwise the drop-down shows no profile until you choose one.
+them.
+
+- The fields as they stand at quit return at the next start, whether or not
+  they were saved to a profile; a saved value that does not read takes its
+  default.
+- The profile selected at quit stays selected when its fields match them;
+  otherwise the drop-down shows no profile until you choose one.
 
 | Item | Action |
 |---|---|
@@ -347,16 +356,16 @@ write only an empty `~/.config/ibus/bus` directory.
 
 Each start deletes the `qconvoy-*.log` files in `logs/` older than 7 days.
 
-The Check for Updates dialog holds two settings. Check for updates at
-startup, off by default, checks at each start and opens the dialog only for a
-newer release. Release channel Stable offers final releases, and Testing
-release candidates too; changing it closes the dialog and checks the new
-channel. Check for Updates stays disabled while a check runs; a check ends
-within 8 seconds. In a copy installed by apt, yum or WinGet, the
-dialog names the package manager to update with and offers no release page.
-Check for Updates and the check at startup are the
-only connections QConvoy Send and QConvoy Receive make other than the one to
-the receiver.
+The Check for Updates dialog holds two settings:
+
+- Check for updates at startup, off by default, checks at each start and
+  opens the dialog only for a newer release.
+- Release channel: Stable offers final releases, and Testing release
+  candidates too. Changing it closes the dialog and checks the new channel.
+
+Check for Updates stays disabled while a check runs; a check ends within 8
+seconds. In a copy installed by apt, yum or WinGet, the dialog names the
+package manager to update with and offers no release page.
 
 ![Check for Updates on a host with no network: the error, then the two settings](images/guide/update-check.png)
 

@@ -10,7 +10,7 @@ built. Commands are in [Archives](../docs/building.md#archives).
 
 | Path | Holds |
 |---|---|
-| `build/GuideRenderer.java` | Renders `docs/user-guide.md` to `guide.html` with commonmark-java: each image a `data:` URI, each heading the id its GitHub anchor has, a content security policy that blocks every other load. A link that leaves the page fails the build |
+| `build/GuideRenderer.java` | Renders `docs/user-guide.md` to `guide.html` with commonmark-java: images as `data:` URIs, GitHub heading ids, a CSP that blocks every other load; a link off the page fails the build |
 | `build/InstallerArt.java` | Renders the hicolor PNGs and the NSIS bitmaps with jsvg ([Installers and packages](#installers-and-packages)) |
 | `build/java/` | The disk image writer, package `io.github.ajdailey.qlogg.dist.dmg` ([macOS disk images](#macos-disk-images)) |
 | `linux/nfpm.yaml`, `linux/*.desktop`, `linux/prerm.sh` | The `.deb` and `.rpm` configuration, the two desktop entries and the removal script |
@@ -72,7 +72,7 @@ text, so host fonts do not change them.
 | Output | Tool | Contents |
 |---|---|---|
 | `qconvoy-<version>-windows-<arch>-setup.exe` | `makensis` 3.09 from Ubuntu 24.04's `nsis` and `nsis-common` packages, unpacked with `dpkg-deb`; `windows/qconvoy.nsi` | The three programs, the notices and `guide.html`, installed per machine, per user or portable |
-| `qconvoy-<version>-linux-<arch>.deb`, `.rpm` | `nfpm` 2.48.0; `linux/nfpm.yaml` | `/opt/qconvoy` (the three programs, the notices, `guide.html`, `package.txt`), `/usr/bin` links to the programs, `/usr/share/applications/io.github.ajdailey.qconvoy.Send.desktop` and `.Receive.desktop`, `/usr/share/icons/hicolor/*/apps/qconvoy.png` and `qconvoy-receive.png`, and both in `scalable/apps/` as SVG, `/usr/lib/systemd/system/qconvoy-receive.service`, `/usr/lib/sysusers.d/qconvoy.conf`, `/usr/lib/tmpfiles.d/qconvoy.conf` |
+| `qconvoy-<version>-linux-<arch>.deb`, `.rpm` | `nfpm` 2.48.0; `linux/nfpm.yaml` | `/opt/qconvoy` (the three programs, the notices, `guide.html`, `package.txt`), `/usr/bin` links, the desktop entries, icons and systemd files ([Linux packages](#linux-packages)) |
 | `qconvoy-<version>-macos-<arch>.dmg` | `DmgImage`, compiled by the packaging JDK | `QConvoy Send.app`, `QConvoy Receive.app`, an `Applications` link |
 
 ### Windows setup
@@ -86,30 +86,40 @@ package marker, uninstall and the bitmaps are in
 
 ### Linux packages
 
-The package version is the version with `-` replaced by `~` (`0.1.0-rc1` as
-`0.1.0~rc1`, release `1`), so a release candidate sorts before its release.
-The `.deb` recommends `libgtk-4-1 (>= 4.12)` and the `.rpm` `gtk4 >= 4.12`
-rather than depending on them: a host below GTK 4.12 still runs the CLI.
-`package.txt` holds `apt` in the `.deb` and `yum` in the `.rpm`; Check for
-Updates reads it. Each desktop entry starts `/opt/qconvoy/<program>` and sets
-`StartupWMClass` to the program name and `Icon` to `qconvoy` (QConvoy Send)
-or `qconvoy-receive` (QConvoy Receive). The one package script, `prerm.sh`,
-runs `qconvoy service remove` on a removal (deb `remove`, rpm `0`) and not on
-an upgrade. The icon cache and desktop database update through the
-distributions' file triggers. Nothing enables the unit or creates the
-`qconvoy` account at install: `qconvoy service install` runs
-`systemd-sysusers` and `systemd-tmpfiles` on the packaged files.
+- The package version is the version with `-` replaced by `~` (`0.1.0-rc1`
+  as `0.1.0~rc1`, release `1`), so a release candidate sorts before its
+  release.
+- The `.deb` recommends `libgtk-4-1 (>= 4.12)` and the `.rpm` `gtk4 >= 4.12`
+  rather than depending on them: a host below GTK 4.12 still runs the CLI.
+- `package.txt` holds `apt` in the `.deb` and `yum` in the `.rpm`; Check for
+  Updates reads it.
+- Installed outside `/opt/qconvoy`: the desktop entries
+  `io.github.ajdailey.qconvoy.Send.desktop` and `.Receive.desktop` in
+  `/usr/share/applications/`; the hicolor PNGs and `scalable/apps/` SVGs of
+  `qconvoy` and `qconvoy-receive`;
+  `/usr/lib/systemd/system/qconvoy-receive.service`,
+  `/usr/lib/sysusers.d/qconvoy.conf` and `/usr/lib/tmpfiles.d/qconvoy.conf`.
+- Each desktop entry starts `/opt/qconvoy/<program>` and sets
+  `StartupWMClass` to the program name and `Icon` to `qconvoy` (QConvoy Send)
+  or `qconvoy-receive` (QConvoy Receive).
+- The one package script, `prerm.sh`, runs `qconvoy service remove` on a
+  removal (deb `remove`, rpm `0`) and not on an upgrade. The icon cache and
+  desktop database update through the distributions' file triggers.
+- Nothing enables the unit or creates the `qconvoy` account at install:
+  `qconvoy service install` runs `systemd-sysusers` and `systemd-tmpfiles` on
+  the packaged files.
 
 ### macOS disk images
 
-`package.sh` assembles each bundle: `Contents/Info.plist` from `macos/` with
-`CFBundleShortVersionString` and `CFBundleVersion` set to the version without
-a suffix, `Contents/MacOS/qconvoy-send` or `qconvoy-receive` (QConvoy
-Send.app also holds the `qconvoy` CLI in `Contents/MacOS`, which the Homebrew
-casks link onto the path),
-`Contents/Resources/qconvoy.icns` or `qconvoy-receive.icns`, and the notices
-and `guide.html` in `Contents/Resources`, which the signature seals as
-resources. The bundle identifiers are `io.github.ajdailey.qconvoy.Send` and
+`package.sh` assembles each bundle:
+
+| Path | Holds |
+|---|---|
+| `Contents/Info.plist` | From `macos/`, with `CFBundleShortVersionString` and `CFBundleVersion` set to the version without a suffix |
+| `Contents/MacOS/` | `qconvoy-send` or `qconvoy-receive`; QConvoy Send.app also holds the `qconvoy` CLI, which the Homebrew casks link onto the path |
+| `Contents/Resources/` | `qconvoy.icns` or `qconvoy-receive.icns`, the notices and `guide.html`, sealed by the signature as resources |
+
+The bundle identifiers are `io.github.ajdailey.qconvoy.Send` and
 `io.github.ajdailey.qconvoy.Receive`; `LSMinimumSystemVersion` is 11.0, and
 `NSLocalNetworkUsageDescription` gives the reason macOS shows for local network
 access.
@@ -120,14 +130,18 @@ bundles, an `Applications` link to `/Applications` for drag install, and
 `packaging/icons/qconvoy.icns` as `.VolumeIcon.icns`, Finder-invisible, with
 the root folder's custom-icon flag set. The writer in `build/java` is QLogg's
 (`DmgImage`, `HfsPlusVolume`, `BTree`, `Udif`, `Entry`), compiled with
-`javac` on each run. It uses no `hdiutil`, `mkfs.hfsplus` or libdmg-hfsplus:
-libdmg-hfsplus dates every catalog record with the current time and adds files
-in `readdir` order, so its images differ between builds. Names must be
-printable ASCII without `:`. Every owner is 99, which macOS maps to the user
-viewing the volume, and every mode is 755 or 644 from the owner-execute bit.
-The image has no background picture or icon layout (`.DS_Store`). QConvoy
-carries no unit tests of the writer; `check-dmg.sh` checks the mounted image
-on macOS ([CI bundle check](TESTING.md#ci-bundle-check)).
+`javac` on each run:
+
+- It uses no `hdiutil`, `mkfs.hfsplus` or libdmg-hfsplus: libdmg-hfsplus dates
+  every catalog record with the current time and adds files in `readdir`
+  order, so its images differ between builds.
+- Names must be printable ASCII without `:`.
+- Every owner is 99, which macOS maps to the user viewing the volume, and
+  every mode is 755 or 644 from the owner-execute bit.
+- The image has no background picture or icon layout (`.DS_Store`).
+
+QConvoy carries no unit tests of the writer; `check-dmg.sh` checks the mounted
+image on macOS ([CI bundle check](TESTING.md#ci-bundle-check)).
 
 ## Reproducible output
 
@@ -152,11 +166,11 @@ a git tree) unless it is set, and every stored time comes from it:
   hash in place of the PE timestamp.
 
 The ad-hoc rcodesign signature holds no build time. The version is part of
-every file name, so two runs compare equal only with the same version:
+every file name, so two runs compare equal only with the same version.
 `scripts/version.sh` gives the workspace version plus `+<short commit>`, or
-`QCONVOY_VERSION`, which CI sets from a `v*` tag; `build.sh` builds it into the
+`QCONVOY_VERSION`, which CI sets from a `v*` tag. `build.sh` builds it into the
 programs as `QCONVOY_BUILD_VERSION`, which `qconvoy --version` and About
-print, the crate version when it is unset. The `release` job rebuilds
+print; without it they print the crate version. The `release` job rebuilds
 the Linux and Windows programs from source and packages all six targets
 again, then checks every file against the `package` job's unsigned hashes
 ([Rebuild and compare](../docs/ci.md#rebuild-and-compare)).
@@ -172,12 +186,16 @@ the draft Release, `continuous` and the release steps are in
 
 ## Signing
 
-`QCONVOY_SIGN=<command>` signs the Windows executables: `package.sh` runs the
-command on `qconvoy.exe`, `qconvoy-send.exe` and `qconvoy-receive.exe` before
-the portable zip and the setup take them, and `windows-setup.sh` passes it to
-makensis, which runs it on the uninstaller before storing it in the setup and
-then on the setup. The command takes file arguments and signs each in place;
-it must hold no quote, `$`, backquote or backslash. CI passes
+`QCONVOY_SIGN=<command>` signs the Windows executables:
+
+- `package.sh` runs the command on `qconvoy.exe`, `qconvoy-send.exe` and
+  `qconvoy-receive.exe` before the portable zip and the setup take them.
+- `windows-setup.sh` passes it to makensis, which runs it on the uninstaller
+  before storing it in the setup, then on the setup.
+- The command takes file arguments and signs each in place; it must hold no
+  quote, `$`, backquote or backslash.
+
+CI passes
 `.github/scripts/sign.sh`, which signs with Authenticode through Azure Artifact
 Signing with an RFC 3161 timestamp, on a push to `main` or a `v*` tag only
 ([docs/ci.md](../docs/ci.md#signing)). Without it nothing is signed, so local
@@ -197,14 +215,17 @@ timestamp, notarizes and staples the ticket
 `qconvoy-receive.svg` (QConvoy Receive) are the OS-facing icons; the
 `-light.svg` variants are for in-app use with the light palette.
 `assets/icons/app/` holds only SVGs, since a crate test reads every file there
-as one. `scripts/icons.sh` renders `qconvoy.ico` and `qconvoy-receive.ico` (16
-to 256 px) and `qconvoy.icns` and `qconvoy-receive.icns` (16 to 1024 px) from
-them into `packaging/icons/`, with ImageMagick 6 and Pillow; the build reads
-the committed files and needs neither. The build scripts of `qconvoy-cli` and
-`qconvoy-gui` embed `qconvoy.ico` in `qconvoy.exe` and `qconvoy-send.exe` and
-`qconvoy-receive.ico` in `qconvoy-receive.exe`. The package icons and
-installer bitmaps are rendered at packaging time
-([Installers and packages](#installers-and-packages)).
+as one.
+
+- `scripts/icons.sh` renders `qconvoy.ico` and `qconvoy-receive.ico` (16 to
+  256 px) and `qconvoy.icns` and `qconvoy-receive.icns` (16 to 1024 px) into
+  `packaging/icons/` with ImageMagick 6 and Pillow; the build reads the
+  committed files and needs neither.
+- The build scripts of `qconvoy-cli` and `qconvoy-gui` embed `qconvoy.ico` in
+  `qconvoy.exe` and `qconvoy-send.exe` and `qconvoy-receive.ico` in
+  `qconvoy-receive.exe`.
+- The package icons and installer bitmaps are rendered at packaging time
+  ([Installers and packages](#installers-and-packages)).
 
 ## Testing
 

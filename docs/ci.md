@@ -2,14 +2,17 @@
 
 `.github/workflows/ci.yml` runs on every push to `main`, every pull request and
 every pushed `v*` tag, with the toolchain `rust-toolchain.toml` pins. A manual
-run repeats one named test or the multi-GB test
-([building.md](building.md#repeating-a-test)). A newer run of the
-same event on the same ref cancels the running one. Actions are pinned by commit SHA,
-and every checkout sets `persist-credentials: false`. Every pinned tool is
-downloaded through `scripts/fetch.sh`, which retries a transient error or HTTP
-429 with a doubling wait or the `Retry-After` time and then tries a second
-source where one is given (the NSIS packages and the jars), and checked
-against a pinned SHA-256, from `scripts/tools.env` unless the workflow pins it.
+run repeats one named test, the multi-GB test or the display tests
+([building.md](building.md#repeating-a-test)).
+
+- A newer run of the same event on the same ref cancels the running one.
+- Actions are pinned by commit SHA, and every checkout sets
+  `persist-credentials: false`.
+- Every pinned tool is downloaded through `scripts/fetch.sh` and checked
+  against a pinned SHA-256, from `scripts/tools.env` unless the workflow pins
+  it. `fetch.sh` retries a transient error or HTTP 429 with a doubling wait or
+  the `Retry-After` time, then tries a second source where one is given (the
+  NSIS packages and the jars).
 
 ```text
 gate --------------------------------+
@@ -23,9 +26,9 @@ coverage x3 -----------------------------> coverage-badge  push to main
 
 | Job | Runners | Does |
 |---|---|---|
-| `gate` | `ubuntu-latest` | Installs the pinned tools with `install-tools.sh` and the GTK 4 headers, `pkg-config` and Xvfb with `install-gtk-deps.sh`, runs `scripts/repeat-test.sh`, `scripts/check.sh` and `scripts/slow-tests.sh`, then `check-container-args.ps1`: under `QCONVOY_CONTAINER_DRYRUN=1`, `container.sh` must print the expected image-input hash, cache `chmod` line and `docker compose run` line for each command, and from a linked worktree the read-only mount of the repository's git directory |
+| `gate` | `ubuntu-latest` | Installs the tools (`install-tools.sh`, `install-gtk-deps.sh`), runs `scripts/repeat-test.sh`, `scripts/check.sh`, `scripts/slow-tests.sh` and `check-container-args.ps1` (below) |
 | `fuzz` | `ubuntu-latest` | `scripts/fuzz.sh 60` on the pinned nightly; a crash uploads `fuzz/regressions` as `fuzz-regressions` |
-| `test` | `windows-latest`, `windows-11-arm`, `macos-15`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `repeat-test.sh`, `repeat-gui.sh` (test, coverage and release builds), `scripts/test.sh` and `slow-tests.sh` natively; `ubuntu-24.04-arm` first runs `install-gtk-deps.sh`, and `test.sh` runs the tests under `xvfb-run` there; Windows runners also run `check-container-args.ps1`, where `container.bat` must print the same hash and run lines, and PowerShell and `cmd /c` runs must exit without pausing while a double-click run pauses, and upload the Win32 layout case's window BMPs as `layout-shots-<runner>` (kept 7 days); macOS runners upload the AppKit screenshot case's PNGs the same way |
+| `test` | `windows-latest`, `windows-11-arm`, `macos-15`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `repeat-test.sh`, `repeat-gui.sh` (test, coverage and release builds), `scripts/test.sh` and `slow-tests.sh` natively, `ubuntu-24.04-arm` after `install-gtk-deps.sh` and under `xvfb-run`; Windows and macOS upload the layout screenshots as `layout-shots-<runner>`, kept 7 days |
 | `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov, on Linux inside `xvfb-run` after `install-gtk-deps.sh`; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
 | `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` runs `scripts/coverage-badge.py` over the three reports and commits `coverage.svg` as the only file on the `badges` branch, creating it as an orphan when missing; it skips a commit older than the one the branch measured unless it is the `main` head |
 | `build` | `ubuntu-24.04` (Linux and Windows targets), `macos-15-intel`, `macos-15` | `scripts/build.sh <target>` for each of the six targets, the Linux and Windows ones through the cross toolchain (`install-cross.sh`); uploads the three programs as `qconvoy-bin-<target>`, kept 14 days |
@@ -38,6 +41,16 @@ coverage x3 -----------------------------> coverage-badge  push to main
 
 Only `coverage-badge`, `release` and `continuous` have `contents: write`, and
 they run only on a push to `main` or a `v*` tag.
+
+`check-container-args.ps1` runs the container scripts under
+`QCONVOY_CONTAINER_DRYRUN=1`:
+
+- On `gate`, `container.sh` must print the expected image-input hash, cache
+  `chmod` line and `docker compose run` line for each command, and from a
+  linked worktree the read-only mount of the repository's git directory.
+- On the Windows `test` runners, `container.bat` must print the same hash and
+  run lines, and PowerShell and `cmd /c` runs must exit without pausing while
+  a double-click run pauses.
 
 ## Signing
 
@@ -110,22 +123,24 @@ a Windows runner; it publishes nothing.
 ### macOS signing
 
 `.github/scripts/macsign.sh` signs with the Developer ID certificate (team
-66629G7K4U). `macsign.sh setup` writes the certificate, its password and the
-App Store Connect API key from the `signing` environment's secrets into
-`$RUNNER_TEMP/macsign`, which an `always()` step deletes. `macsign.sh <path>`
-runs `rcodesign sign --for-notarization` (hardened runtime, Apple timestamp),
-then `rcodesign notary-submit`, which submits the file to Apple's notary
-service, waits up to an hour for the verdict and staples the ticket; a
-rejection or the hour passing fails the build. `macsign.sh` signs every file
-it is given, then submits them all at once, and the two macOS targets package
-side by side, since Apple took 26 to 39 minutes per submission on 2026-12-03.
-A poll that fails mid-wait resumes on the submission ID with `rcodesign
-notary-wait`, three times at most. The `package` job allows 180 minutes for
-the notary waits. Each bundle, with every Mach-O file in it
-(the `qconvoy` CLI in QConvoy Send.app included), and each disk image goes
-through these steps.
-The sign output passes through `sed`, so the log names the team ID and not
-the certificate subject.
+`66629G7K4U`):
+
+- `macsign.sh setup` writes the certificate, its password and the App Store
+  Connect API key from the `signing` environment's secrets into
+  `$RUNNER_TEMP/macsign`, which an `always()` step deletes.
+- `macsign.sh <path>...` runs `rcodesign sign --for-notarization` (hardened
+  runtime, Apple timestamp) on each file, then `rcodesign notary-submit` on
+  every file in parallel, each waiting up to an hour for Apple's verdict and
+  stapling the ticket. A rejection or the hour passing fails the build.
+- A poll that fails mid-wait resumes on the submission ID with `rcodesign
+  notary-wait`, three times at most.
+- Each bundle, with every Mach-O file in it (the `qconvoy` CLI in QConvoy
+  Send.app included), and each disk image goes through these steps.
+- The sign output passes through `sed`, so the log names the team ID and not
+  the certificate subject.
+
+The two macOS targets package side by side, since Apple took 26 to 39 minutes
+per submission (measured 2026-12-03); the `package` job allows 180 minutes.
 
 | Secret | Holds |
 |---|---|
@@ -220,21 +235,22 @@ in [distribution.md](distribution.md).
 ## Code scanning
 
 `.github/workflows/codeql.yml` runs GitHub CodeQL on every push to `main`,
-every pull request to `main`, weekly and on manual dispatch. Job `analyze` runs
-once per language with `build-mode: none`, which compiles nothing: `rust`
+every pull request to `main`, weekly and on manual dispatch. Job `analyze`
+runs once per language with `build-mode: none`, which compiles nothing: `rust`
 extracts every workspace crate from source, so a platform module is scanned
-without a build for its OS, and `actions` checks the workflows. `.github/codeql/codeql-config.yml`, passed
-to `init` as `config-file`, selects the `security-extended` query suite and
-skips the test-only files `coverage.sh` leaves out (see [Coverage](building.md#coverage))
-and the `fuzz/` crate. Alerts appear on the repository's Security tab under
-Code scanning, for the ref the run analyzed.
+without a build for its OS, and `actions` checks the workflows.
 
-The job condition `github.event.repository.private == false` skips `analyze`
-while the repository is private, since code scanning of a private repository
-needs a GitHub Advanced Security license; it runs from the first event after
-the repository goes public. CodeQL analysis runs on GitHub-hosted runners and
-uploads to GitHub, so `scripts/check.sh` and the container build have no
-counterpart.
+- `.github/codeql/codeql-config.yml`, passed to `init` as `config-file`,
+  selects the `security-extended` query suite and skips the test-only files
+  `coverage.sh` leaves out ([Coverage](building.md#coverage)) and the `fuzz/`
+  crate.
+- Alerts appear on the repository's Security tab under Code scanning, for the
+  ref the run analyzed.
+- The job condition `github.event.repository.private == false` skips
+  `analyze` while the repository is private, since code scanning of a private
+  repository needs a GitHub Advanced Security license.
+- CodeQL runs only in CI, so neither `scripts/check.sh` nor the container
+  build has a counterpart.
 
 ## Dependencies
 

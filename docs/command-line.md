@@ -34,26 +34,29 @@ qconvoy send --peer=receiver.example.test --key-file send.key -- -report.pdf pho
 ## Receive service
 
 `qconvoy service install` sets the receiver up as a system service that runs
-from startup with no user signed in; it needs root (`sudo`) or an
-administrator command prompt, and otherwise exits 1 saying so. It writes the
-configuration and key into the service's folder, owned by the service
-account, prints the key's fingerprint, and with `--generate-key` writes a
-copy of the new key, `sender.key`, for the senders. `--key-file` copies an
-existing key instead. `--start` starts the service, enables it at boot and
-watches it for about 5 s; a service that stops or restarts in that time
-exits 1 with its state and the last error line from its log, and every line
-of the run then goes to stderr in the order the steps ran. A key that
-differs from the existing service key replaces it, and the run prints a line
-with the old fingerprint and the file senders now need. The key itself is
-never an argument. `qconvoy service install --help`, `service remove --help` and
-`service run --help` print the help for that command.
+from startup with no user signed in. It needs root (`sudo`) or an
+administrator command prompt, and otherwise exits 1 saying so.
 
-On Linux a landing folder outside `/var/lib/qconvoy` is opened to the
-service by a drop-in, `/etc/systemd/system/qconvoy-receive.service.d/landing.conf`,
-and files arrive in a hidden `.qconvoy-staging` folder inside it, since
-systemd mounts each folder it opens separately and a file cannot move
-between two of them. Elsewhere the staging folder is `<landing>.staging`
-beside the landing folder.
+- It writes the configuration and key into the service's folder, owned by the
+  service account, and prints the key's fingerprint. The key itself is never
+  an argument.
+- `--generate-key` makes a new key and writes a copy, `sender.key`, for the
+  senders; `--key-file` copies an existing key instead.
+- A key that differs from the existing service key replaces it, and the run
+  prints a line with the old fingerprint and the file senders now need.
+- `--start` starts the service, enables it at boot and watches it for about
+  5 s. A service that stops or restarts in that time exits 1 with its state
+  and the last error line from its log, and every line of the run then goes to
+  stderr in the order the steps ran.
+- `service install --help`, `service remove --help` and `service run --help`
+  print the help for that command.
+
+On Linux a landing folder outside `/var/lib/qconvoy` is opened to the service
+by a drop-in, `/etc/systemd/system/qconvoy-receive.service.d/landing.conf`,
+and files arrive in a hidden `.qconvoy-staging` folder inside it: systemd
+mounts each folder it opens separately, and a file cannot move between two of
+them. Elsewhere the staging folder is `<landing>.staging` beside the landing
+folder.
 
 | | Linux | Windows |
 |---|---|---|
@@ -103,11 +106,14 @@ operation and error.
 After a Windows console close, logoff or shutdown the status is `0` or
 `0xC000013A`, the status Windows sets when it ends the process.
 
-QConvoy Send and QConvoy Receive exit `0` after a clean quit and `2` when the
-command line or the settings directory is not usable. Before that exit 2 they
-write the reason, and for a rejected option the usage line, to standard
-error; on Windows they also show the same text in an error box titled with
-the program's name. They exit `1` when a thread outlived the 10 s close
-bound, a worker panicked, more than 10 panics on the UI thread within 1 s
-ended the run, or on Linux GTK is older than 4.12 or failed to run. On macOS
-a Quit from the Dock, a logout or a shutdown exits `0`.
+QConvoy Send and QConvoy Receive exit:
+
+- `0` after a clean quit, and on macOS after a Quit from the Dock, a logout or
+  a shutdown;
+- `1` when a thread outlived the 10 s close bound, a worker panicked, more
+  than 10 panics on the UI thread within 1 s ended the run, or on Linux GTK is
+  older than 4.12 or failed to run;
+- `2` when the command line or the settings directory is not usable. They
+  first write the reason, and for a rejected option the usage line, to
+  standard error, and on Windows show the same text in an error box titled
+  with the program's name.

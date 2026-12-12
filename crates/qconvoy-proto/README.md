@@ -91,10 +91,11 @@ RNG is `getrandom`.
 | Type | Holds | Zeroized |
 |---|---|---|
 | `X25519` | a static or ephemeral private key | in a `Zeroizing` array, on drop; `set` and `generate` overwrite it in place; the DH output after it is copied to `snow` |
-| `ChaChaPoly` | a handshake or transport key | inside `ChaCha20Poly1305`, on drop, so `set` wipes the key it replaces (`chacha20poly1305` `zeroize` feature); the per-message ChaCha20 and Poly1305 states on drop (the same feature and `poly1305`'s) |
-| `Blake2s` | HMAC and HKDF keys | the pads, the inner hash and the HKDF PRK on return; the hasher's buffer and state by hashing one zero block after each HMAC, and on drop (`blake2` `zeroize` feature) |
+| `ChaChaPoly` | a handshake or transport key | inside `ChaCha20Poly1305` on drop, so `set` wipes the replaced key; the per-message ChaCha20 and Poly1305 states on drop |
+| `Blake2s` | HMAC and HKDF keys | the pads, inner hash and HKDF PRK on return; the hasher's buffer and state by hashing one zero block after each HMAC, and on drop |
 
-Each of these crates zeroizes only with its `zeroize` feature on. The test
+`curve25519-dalek`, `chacha20poly1305`, `poly1305` and `blake2` zeroize only
+with their `zeroize` feature on. The test
 `the_cipher_and_hasher_zeroize_on_drop` and the `MontgomeryPoint` wipe in
 `X25519::dh` fail to compile without the features, except `poly1305`'s, whose
 type has no marker trait.
@@ -102,14 +103,14 @@ type has no marker trait.
 `Handshake::new` holds the generated static private key in a `Zeroizing`
 buffer until `snow` has its copy.
 
-Not zeroized, all owned by `snow` or its dependencies, the residual of Trail of
-Bits finding TOB-SNOW-8: the chaining key and the HKDF outputs in `snow`'s
-symmetric state, its copy of the PSK in the handshake state, the key arrays
-`snow` passes to `set`, and stack temporaries inside `snow` and
-`curve25519-dalek`, including copies left by moves.
+Not zeroized, all owned by `snow` or its dependencies (the residual of Trail
+of Bits finding TOB-SNOW-8):
 
-Protocol v2's ML-KEM-768 (`XXhfs+psk3`) adds a `Kem` to the same resolver
-through `resolve_kem`.
+- the chaining key and HKDF outputs in `snow`'s symmetric state;
+- `snow`'s copy of the PSK in the handshake state;
+- the key arrays `snow` passes to `set`;
+- stack temporaries inside `snow` and `curve25519-dalek`, including copies
+  left by moves.
 
 ## Dependencies
 
@@ -127,10 +128,10 @@ tests check the file:
 
 - `the_committed_vectors_match_the_generator` regenerates the file and compares
   it byte for byte.
-- `the_committed_vectors_replay_from_their_inputs` reads only the file: it runs
-  the receiver handshake from the fixed keys, checks every transport frame's
-  nonce, ciphertext and fields, every name mapping, and the admission cases
-  in order against one replay set.
+- `the_committed_vectors_replay_from_their_inputs` reads only the file: the
+  receiver handshake from the fixed keys, every transport frame's nonce,
+  ciphertext and fields, every name mapping, and the admission cases in order
+  against one replay set.
 
 Regenerate with:
 

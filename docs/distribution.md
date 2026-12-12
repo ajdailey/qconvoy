@@ -58,7 +58,8 @@ create a new one and replace the public key and the secret, as the
 
 ## Homebrew tap
 
-`ajdailey/homebrew-tap` holds the apps' casks in `Casks/`. The `homebrew-tap` job in `.github/workflows/packages.yml` runs
+`ajdailey/homebrew-tap` holds the apps' casks in `Casks/`. The `homebrew-tap`
+job in `.github/workflows/packages.yml` runs
 `.github/scripts/homebrew-tap.sh <tag>` when a `v*` release is published:
 
 | Tag | Writes |
@@ -67,22 +68,26 @@ create a new one and replace the public key and the secret, as the
 | `-rc<N>` (`v0.1.0-rc1`) | `Casks/qconvoy@beta.rb` |
 | Other suffix | Nothing, with a notice |
 
-Each cask installs `QConvoy Send.app` and `QConvoy Receive.app` (two `app`
-stanzas) from the release's `.dmg` for the Mac's architecture, links
-`QConvoy Send.app/Contents/MacOS/qconvoy` onto the path (a `binary` stanza;
-the CLI is signed and notarized with the bundle), takes the two
-SHA-256s from the release's `SHA256SUMS`, conflicts with its sibling, and zaps
-`~/Library/Application Support/QConvoy` and, for each bundle identifier
-(`io.github.ajdailey.qconvoy.Send`, `io.github.ajdailey.qconvoy.Receive`), its
-cache folder, preferences and saved state. `qconvoy` follows GitHub's latest
-release; `qconvoy@beta` follows every release tag, pre-releases included. A
-file already at a
-later version is left as it is, so publishing an older release never
-downgrades one. The script clones the tap, writes only QConvoy's two casks,
-commits as Adam Dailey with a one-line subject (`Update qconvoy and
-qconvoy@beta to 0.1.0`) and pushes to `main`; an unchanged file pushes
-nothing, and a push that loses a race with another app's push rebases and
-retries.
+Each cask:
+
+- installs `QConvoy Send.app` and `QConvoy Receive.app` (two `app` stanzas)
+  from the release's `.dmg` for the Mac's architecture, with the two SHA-256s
+  from the release's `SHA256SUMS`;
+- links `QConvoy Send.app/Contents/MacOS/qconvoy` onto the path (a `binary`
+  stanza; the CLI is signed and notarized with the bundle);
+- conflicts with its sibling;
+- zaps `~/Library/Application Support/QConvoy` and, for each bundle
+  identifier (`io.github.ajdailey.qconvoy.Send`,
+  `io.github.ajdailey.qconvoy.Receive`), its cache folder, preferences and
+  saved state.
+
+`qconvoy` follows GitHub's latest release; `qconvoy@beta` follows every
+release tag, pre-releases included. A file already at a later version is left
+as it is, so publishing an older release never downgrades one. The script
+clones the tap, writes only QConvoy's two casks, commits as Adam Dailey with a
+one-line subject (`Update qconvoy and qconvoy@beta to 0.1.0`) and pushes to
+`main`; an unchanged file pushes nothing, and a push that loses a race with
+another app's push rebases and retries.
 
 Step `Push the casks` reads the `HOMEBREW_TAP_TOKEN` repository secret and ends
 with a notice, passing, when it is missing. A release published before the
@@ -145,16 +150,18 @@ installers:
 | `x64`, `arm64` | `user` | `/S /USER /WINGET` | `QConvoy.User` | QConvoy (current user) |
 | `x64`, `arm64` | `machine` | `/S /MACHINE /WINGET` | `QConvoy` | QConvoy |
 
-`ProductCode` and `AppsAndFeaturesEntries` name the setup's Installed apps
-keys, so winget finds an install made by setup or by winget. Machine scope carries `ElevationRequirement: elevationRequired`:
-silent `/MACHINE` from an unelevated caller exits 5 instead of asking for
-elevation. Every installer entry maps exit 2, setup refusing the folder, to
-`ExpectedReturnCodes` `invalidParameter`, exit 7, setup refusing while a
-QConvoy program runs from the folder, to `packageInUse`, and exit 8, setup
-refusing while another program holds open a file it would change, to
-`fileInUse`. The locale manifest names Adam Dailey as publisher and
-Apache-2.0 as license; `AppsAndFeaturesEntries` carry Publisher `QConvoy`, the
-value setup writes.
+- `ProductCode` and `AppsAndFeaturesEntries` name the setup's Installed apps
+  keys, so winget finds an install made by setup or by winget.
+  `AppsAndFeaturesEntries` carry Publisher `QConvoy`, the value setup writes.
+- Machine scope carries `ElevationRequirement: elevationRequired`: silent
+  `/MACHINE` from an unelevated caller exits 5 instead of asking for
+  elevation.
+- Every installer entry maps setup's exit codes to `ExpectedReturnCodes`: 2,
+  setup refusing the folder, to `invalidParameter`; 7, a QConvoy program
+  running from the folder, to `packageInUse`; 8, another program holding open
+  a file setup would change, to `fileInUse`.
+- The locale manifest names Adam Dailey as publisher and Apache-2.0 as
+  license.
 
 Job `test` runs on `windows-2025` and `windows-11-arm`:
 
