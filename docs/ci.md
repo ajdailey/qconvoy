@@ -5,7 +5,9 @@ every pushed `v*` tag, with the toolchain `rust-toolchain.toml` pins. A manual
 run repeats one named test, the multi-GB test or the display tests
 ([building.md](building.md#repeating-a-test)).
 
-- A newer run of the same event on the same ref cancels the running one.
+- A newer run of the same event on the same ref cancels the running one;
+  `coverage-badge` and `continuous` run one at a time, and a newer run waits
+  for the running one.
 - Actions are pinned by commit SHA, and every checkout sets
   `persist-credentials: false`.
 - Every pinned tool is downloaded through `scripts/fetch.sh` and checked
@@ -206,9 +208,9 @@ never becomes the repository's latest release.
 The [`continuous`](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
 pre-release holds the build of the newest `main` commit whose CI run passed,
 never marked Latest; its body names the commit, the run and the date.
-Publishes run one at a time, and `publish-continuous.sh` skips a commit older
-than the one `continuous` holds unless it is the `main` head (a force push), so
-a re-run of an older run never replaces a newer build.
+`publish-continuous.sh` skips a commit older than the one `continuous` holds
+unless it is the `main` head (a force push), so a re-run of an older run never
+replaces a newer build.
 
 To release:
 
