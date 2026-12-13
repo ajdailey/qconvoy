@@ -1,4 +1,4 @@
-//! Release versions: `MAJOR.MINOR.PATCH` with an optional `-rcN`.
+//! Release versions: `MAJOR.MINOR.PATCH` with an optional `-dev` or `-rcN`.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -6,7 +6,18 @@ use std::fmt;
 /// The longest version or tag text parsed, in bytes.
 pub const MAX_TEXT: usize = 64;
 
-/// A release version. A release candidate orders below its final release.
+/// A pre-release suffix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Pre {
+    /// `-dev`: a build between the previous release and this version's first
+    /// candidate.
+    Dev,
+    /// `-rcN`: release candidate N.
+    Rc(u32),
+}
+
+/// A release version. A `-dev` build orders below every release candidate of
+/// its version, and a candidate below its final release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Version {
     /// Major.
@@ -15,12 +26,12 @@ pub struct Version {
     pub minor: u32,
     /// Patch.
     pub patch: u32,
-    /// The release-candidate number; `None` for a final release.
-    pub rc: Option<u32>,
+    /// The pre-release suffix; `None` for a final release.
+    pub pre: Option<Pre>,
 }
 
 impl Version {
-    /// Parses `0.1.0`, `v0.1.0`, `0.1.0-rc1` or either with `+build`
+    /// Parses `0.1.0`, `v0.1.0`, `0.1.0-dev`, `0.1.0-rc1` or any with `+build`
     /// metadata of ASCII letters, digits, `.` and `-`, which is ignored. Any
     /// other form, `continuous` included, is `None`, and so is text over
     /// [`MAX_TEXT`] bytes, so a parsed tag is safe in a URL path.
@@ -36,8 +47,9 @@ impl Version {
             }
             None => text,
         };
-        let (core, rc) = match text.split_once('-') {
-            Some((core, pre)) => (core, Some(number(pre.strip_prefix("rc")?)?)),
+        let (core, pre) = match text.split_once('-') {
+            Some((core, "dev")) => (core, Some(Pre::Dev)),
+            Some((core, pre)) => (core, Some(Pre::Rc(number(pre.strip_prefix("rc")?)?))),
             None => (text, None),
         };
         let mut parts = core.split('.');
@@ -48,13 +60,13 @@ impl Version {
             major,
             minor,
             patch,
-            rc,
+            pre,
         })
     }
 
     /// True for a final release.
     pub fn is_final(&self) -> bool {
-        self.rc.is_none()
+        self.pre.is_none()
     }
 }
 
@@ -66,12 +78,16 @@ fn number(text: &str) -> Option<u32> {
 
 impl Ord for Version {
     fn cmp(&self, other: &Version) -> Ordering {
-        let rc = |v: &Version| v.rc.map_or((1, 0), |n| (0, n));
-        (self.major, self.minor, self.patch, rc(self)).cmp(&(
+        let pre = |v: &Version| match v.pre {
+            Some(Pre::Dev) => (0, 0),
+            Some(Pre::Rc(n)) => (1, n),
+            None => (2, 0),
+        };
+        (self.major, self.minor, self.patch, pre(self)).cmp(&(
             other.major,
             other.minor,
             other.patch,
-            rc(other),
+            pre(other),
         ))
     }
 }
@@ -85,8 +101,9 @@ impl PartialOrd for Version {
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
-        match self.rc {
-            Some(n) => write!(f, "-rc{n}"),
+        match self.pre {
+            Some(Pre::Dev) => write!(f, "-dev"),
+            Some(Pre::Rc(n)) => write!(f, "-rc{n}"),
             None => Ok(()),
         }
     }
@@ -113,6 +130,12 @@ mod tests {
         assert!(v("0.1.0") < v("0.1.1-rc1"));
         assert!(v("0.9.0") < v("0.10.0"));
         assert!(v("0.1.0").is_final() && !v("0.1.0-rc1").is_final());
+        // The workspace version between releases.
+        assert_eq!(v("0.1.1-dev+abc1234").to_string(), "0.1.1-dev");
+        assert!(v("0.1.0") < v("0.1.1-dev"));
+        assert!(v("0.1.1-dev") < v("0.1.1-rc1"));
+        assert!(v("0.1.1-dev") < v("0.1.1"));
+        assert!(!v("0.1.1-dev").is_final());
         for bad in [
             "continuous",
             "",
@@ -122,6 +145,9 @@ mod tests {
             "1.2.x",
             "1.2.3-beta1",
             "1.2.3-rc",
+            "1.2.3-dev1",
+            "1.2.3-devel",
+            "1.2.3-rc1-dev",
             "-1.2.3",
             "1.2.+3",
             "1.2.3+",

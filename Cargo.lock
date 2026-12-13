@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-app"
-version = "0.1.0"
+version = "0.1.1-dev"
 dependencies = [
  "log",
  "qconvoy-core",
@@ -1341,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-cli"
-version = "0.1.0"
+version = "0.1.1-dev"
 dependencies = [
  "blake3",
  "log",
@@ -1353,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-core"
-version = "0.1.0"
+version = "0.1.1-dev"
 dependencies = [
  "blake3",
  "fs4",
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-gtk"
-version = "0.1.0"
+version = "0.1.1-dev"
 dependencies = [
  "glib-unix",
  "gtk4",
@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-gui"
-version = "0.1.0"
+version = "0.1.1-dev"
 dependencies = [
  "qconvoy-gtk",
  "qconvoy-mac",
@@ -1392,7 +1392,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-mac"
-version = "0.1.0"
+version = "0.1.1-dev"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1410,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-proto"
-version = "0.1.0"
+version = "0.1.1-dev"
 dependencies = [
  "blake2 0.11.0",
  "blake3",
@@ -1428,7 +1428,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-sys"
-version = "0.1.0"
+version = "0.1.1-dev"
 dependencies = [
  "rustix",
  "signal-hook",
@@ -1438,7 +1438,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-win"
-version = "0.1.0"
+version = "0.1.1-dev"
 dependencies = [
  "log",
  "qconvoy-app",

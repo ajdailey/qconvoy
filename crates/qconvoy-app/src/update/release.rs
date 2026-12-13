@@ -60,7 +60,7 @@ pub fn newest(bytes: &[u8], channel: Channel) -> Result<Option<Release>, String>
         version,
         notes: notes(r.body.as_deref().unwrap_or_default()),
         // The tag parsed as a version, so it holds only `v`, digits, `.`,
-        // `-rc` and build metadata.
+        // `-dev`, `-rc` and build metadata.
         url: format!("{TAG_URL}{}", r.tag_name),
     }))
 }

@@ -87,8 +87,8 @@ package marker, uninstall and the bitmaps are in
 ### Linux packages
 
 - The package version is the version with `-` replaced by `~` (`0.1.0-rc1`
-  as `0.1.0~rc1`, release `1`), so a release candidate sorts before its
-  release.
+  as `0.1.0~rc1`, `0.1.1-dev+<commit>` as `0.1.1~dev+<commit>`, release `1`),
+  so a release candidate or `-dev` build sorts before its release.
 - The `.deb` recommends `libgtk-4-1 (>= 4.12)` and the `.rpm` `gtk4 >= 4.12`
   rather than depending on them: a host below GTK 4.12 still runs the CLI.
 - `package.txt` holds `apt` in the `.deb` and `yum` in the `.rpm`; Check for

@@ -104,7 +104,7 @@ impl About {
 }
 
 /// This build's full version, as the packages name it (`0.1.0-rc1`,
-/// `0.1.0+1a2b3c4`): `QCONVOY_BUILD_VERSION` at build time, which
+/// `0.1.1-dev+1a2b3c4`): `QCONVOY_BUILD_VERSION` at build time, which
 /// `scripts/build.sh` sets from `scripts/version.sh`, else the crate version.
 pub fn build_version() -> &'static str {
     option_env!("QCONVOY_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))

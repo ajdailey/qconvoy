@@ -304,7 +304,7 @@ scripts/sbom.sh
   wrote, or the `qconvoy-bin-<target>` artifact of a CI `build` job.
 - `<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which the
   `package` job sets to the tag without its `v` on a `v*` tag, else the
-  workspace version plus `+<short commit>` (`0.1.0+efcb5f4`). `build.sh`
+  workspace version plus `+<short commit>` (`0.1.1-dev+efcb5f4`). `build.sh`
   builds it into the programs, which print it in `qconvoy --version` and
   About; a plain `cargo build` prints the workspace version.
 - `scripts/icons.sh` renders the committed `.ico` and `.icns` files in

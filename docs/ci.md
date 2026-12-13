@@ -214,9 +214,13 @@ replaces a newer build.
 
 To release:
 
-1. Set `version` in the root `Cargo.toml` `[workspace.package]` and commit.
+1. Set `version` in the root `Cargo.toml` `[workspace.package]` to the release
+   version, dropping `-dev` (`0.1.1-dev` to `0.1.1`), and the `=<version>` of
+   each `qconvoy-*` entry in `[workspace.dependencies]`. Run `cargo update -w`
+   in the root and in `fuzz/`, and commit. The `release` job fails a tag that
+   does not match this version.
 2. Push an annotated tag on that commit. A release candidate adds `-rc<N>`
-   (`v0.1.0-rc1`).
+   (`v0.1.1-rc1`).
 
    ```sh
    git tag -a v<version> -m "QConvoy <version>" && git push origin v<version>
@@ -227,6 +231,10 @@ To release:
    [package repository](distribution.md#package-repository) and [Homebrew
    tap](distribution.md#homebrew-tap) updates and, for a final tag, the
    [WinGet](distribution.md#winget) pull request.
+4. After a final release publishes, set the version to the next patch with
+   `-dev` (`0.1.1` to `0.1.2-dev`) the same way and commit. A `main` build
+   then names itself `0.1.2-dev+<short commit>`, which sorts after `0.1.1`
+   and before `0.1.2-rc1` in the update check and the Linux packages.
 
 To fix a bad draft, delete the draft and the tag
 (`gh release delete v<version> --cleanup-tag`) and tag again.

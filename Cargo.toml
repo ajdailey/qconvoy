@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1-dev"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
@@ -34,13 +34,13 @@ objc2-app-kit = "=0.3.2"
 objc2-foundation = "=0.3.2"
 # Only for its zeroize feature: the MAC state inside chacha20poly1305.
 poly1305 = { version = "=0.9.1", features = ["zeroize"] }
-qconvoy-app = { path = "crates/qconvoy-app", version = "=0.1.0" }
-qconvoy-core = { path = "crates/qconvoy-core", version = "=0.1.0" }
-qconvoy-gtk = { path = "crates/qconvoy-gtk", version = "=0.1.0" }
-qconvoy-mac = { path = "crates/qconvoy-mac", version = "=0.1.0" }
-qconvoy-proto = { path = "crates/qconvoy-proto", version = "=0.1.0" }
-qconvoy-sys = { path = "crates/qconvoy-sys", version = "=0.1.0" }
-qconvoy-win = { path = "crates/qconvoy-win", version = "=0.1.0" }
+qconvoy-app = { path = "crates/qconvoy-app", version = "=0.1.1-dev" }
+qconvoy-core = { path = "crates/qconvoy-core", version = "=0.1.1-dev" }
+qconvoy-gtk = { path = "crates/qconvoy-gtk", version = "=0.1.1-dev" }
+qconvoy-mac = { path = "crates/qconvoy-mac", version = "=0.1.1-dev" }
+qconvoy-proto = { path = "crates/qconvoy-proto", version = "=0.1.1-dev" }
+qconvoy-sys = { path = "crates/qconvoy-sys", version = "=0.1.1-dev" }
+qconvoy-win = { path = "crates/qconvoy-win", version = "=0.1.1-dev" }
 # TLS 1.2 and 1.3 with aws-lc-rs as the provider, which offers X25519MLKEM768
 # first; ureq takes the provider as given.
 rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "logging", "std", "tls12"] }

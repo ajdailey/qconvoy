@@ -143,4 +143,5 @@ removes the apps, the link and their settings.
 ## Package versions
 
 Package versions replace `-` with `~`, so `0.1.0-rc1` is `0.1.0~rc1` and sorts
-before `0.1.0`.
+before `0.1.0`. A `continuous` build is `<next version>~dev+<commit>`
+(`0.1.1~dev+efcb5f4`), which sorts after `0.1.0` and before `0.1.1~rc1`.

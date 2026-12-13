@@ -221,6 +221,31 @@ mod tests {
     }
 
     #[test]
+    fn a_dev_build_is_older_than_its_candidates_and_newer_than_the_last_release() {
+        let dev = Version::parse("0.1.1-dev");
+        let stable = |tag: &str| fake(&format!(r#"{{"tag_name": "{tag}"}}"#));
+        assert_eq!(
+            check(&stable("v0.1.0"), Channel::Stable, dev),
+            Ok(Found::Current(dev.unwrap()))
+        );
+        assert!(matches!(
+            check(&stable("v0.1.1"), Channel::Stable, dev),
+            Ok(Found::Newer(r)) if r.version == Version::parse("0.1.1").unwrap()
+        ));
+        let testing =
+            fake(r#"[{"tag_name": "v0.1.1-rc1", "prerelease": true}, {"tag_name": "v0.1.0"}]"#);
+        assert!(matches!(
+            check(&testing, Channel::Testing, dev),
+            Ok(Found::Newer(r)) if r.version == Version::parse("0.1.1-rc1").unwrap()
+        ));
+        // Stable skips the candidate, leaving 0.1.0.
+        assert_eq!(
+            check(&testing, Channel::Stable, dev),
+            Ok(Found::Current(dev.unwrap()))
+        );
+    }
+
+    #[test]
     fn a_fetch_error_or_an_unknown_build_version_is_an_error() {
         let f = Fake {
             body: Err("timed out".into()),
