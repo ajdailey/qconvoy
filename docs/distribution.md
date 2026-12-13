@@ -160,8 +160,8 @@ installers:
   setup refusing the folder, to `invalidParameter`; 7, a QConvoy program
   running from the folder, to `packageInUse`; 8, another program holding open
   a file setup would change, to `fileInUse`.
-- The locale manifest names Adam Dailey as publisher and Apache-2.0 as
-  license.
+- The locale manifest names Adam Dailey as publisher, Apache-2.0 as license
+  and `PRIVACY.md` as `PrivacyUrl`.
 
 Job `test` runs on `windows-2025` and `windows-11-arm`:
 

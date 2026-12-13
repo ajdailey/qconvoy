@@ -107,6 +107,7 @@ PackageLocale: en-US
 Publisher: Adam Dailey
 PublisherUrl: https://github.com/ajdailey
 PublisherSupportUrl: https://github.com/$repo/issues
+PrivacyUrl: https://github.com/$repo/blob/main/PRIVACY.md
 Author: Adam Dailey
 PackageName: $name
 PackageUrl: https://github.com/$repo

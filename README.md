@@ -302,6 +302,7 @@ QConvoy trusts the local accounts that can write its directories:
 | [`docs/distribution.md`](docs/distribution.md) | Package repository, Homebrew tap, WinGet |
 | [`packaging/docs/windows-setup.md`](packaging/docs/windows-setup.md) | The NSIS setup and uninstaller |
 | [`PROTOCOL.md`](PROTOCOL.md) | The wire protocol, normative |
+| [`PRIVACY.md`](PRIVACY.md) | Privacy policy: network connections, stored data, retention |
 | [`scripts/gui-check/README.md`](scripts/gui-check/README.md) | The GTK input harness |
 | [`LICENSE`](LICENSE) | The Apache License 2.0 |
 | [`NOTICE`](NOTICE), [`THIRD-PARTY.txt`](THIRD-PARTY.txt) | Licenses of shipped components |
