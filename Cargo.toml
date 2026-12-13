@@ -22,7 +22,7 @@ curve25519-dalek = { version = "=5.1.0", default-features = false, features = ["
 # The main queue the AppKit frontend posts to from a worker.
 dispatch2 = "=0.3.1"
 fs4 = "=1.1.1"
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 glib-unix = "=0.22.8"
 # GTK 4.12 is the floor: nothing above it is called unchecked.
 gtk4 = { version = "=0.11.5", features = ["v4_12"] }
@@ -52,7 +52,7 @@ socket2 = { version = "=0.6.5", features = ["all"] }
 # No resolver features: every builder takes qconvoy-proto's resolver.
 snow = { version = "=0.10.3", default-features = false }
 toml = { version = "=1.2.3", default-features = false, features = ["display", "parse", "serde", "std"] }
-ureq = { version = "=3.5.2", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }
+ureq = { version = "=3.6.0", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }
 unicode-general-category = "=1.1.0"
 # The Win32 frontend only; scripts/check-mvc.sh keeps it out of the model and
 # controller crates.
