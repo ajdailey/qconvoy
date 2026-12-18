@@ -72,7 +72,7 @@ text, so host fonts do not change them.
 | Output | Tool | Contents |
 |---|---|---|
 | `qconvoy-<version>-windows-<arch>-setup.exe` | `makensis` 3.09 from Ubuntu 24.04's `nsis` and `nsis-common` packages, unpacked with `dpkg-deb`; `windows/qconvoy.nsi` | The three programs, the notices and `guide.html`, installed per machine, per user or portable |
-| `qconvoy-<version>-linux-<arch>.deb`, `.rpm` | `nfpm` 2.48.0; `linux/nfpm.yaml` | `/opt/qconvoy` (the three programs, the notices, `guide.html`, `package.txt`), `/usr/bin` links, the desktop entries, icons and systemd files ([Linux packages](#linux-packages)) |
+| `qconvoy-<version>-linux-<arch>.deb`, `.rpm` | `nfpm` 2.49.2; `linux/nfpm.yaml` | `/opt/qconvoy` (the three programs, the notices, `guide.html`, `package.txt`), `/usr/bin` links, the desktop entries, icons and systemd files ([Linux packages](#linux-packages)) |
 | `qconvoy-<version>-macos-<arch>.dmg` | `DmgImage`, compiled by the packaging JDK | `QConvoy Send.app`, `QConvoy Receive.app`, an `Applications` link |
 
 ### Windows setup

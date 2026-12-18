@@ -17,14 +17,14 @@ arrayvec 0.7.9
   Source: https://crates.io/crates/arrayvec/0.7.9
   Ships in: every program on every platform.
 
-aws-lc-rs 1.19.0
+aws-lc-rs 1.20.0
   License: Apache-2.0 AND ISC
-  Source: https://crates.io/crates/aws-lc-rs/1.19.0
+  Source: https://crates.io/crates/aws-lc-rs/1.20.0
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
-aws-lc-sys 0.47.0
+aws-lc-sys 0.48.0
   License: Apache-2.0 AND BSD-3-Clause AND ISC AND MIT
-  Source: https://crates.io/crates/aws-lc-sys/0.47.0
+  Source: https://crates.io/crates/aws-lc-sys/0.48.0
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
 base64 0.23.1
@@ -48,9 +48,9 @@ blake3 1.8.9
   Source: https://crates.io/crates/blake3/1.8.9
   Ships in: every program on every platform.
 
-block-buffer 0.12.1
+block-buffer 0.12.2
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/block-buffer/0.12.1
+  Source: https://crates.io/crates/block-buffer/0.12.2
   Ships in: every program on every platform.
 
 block2 0.6.2
@@ -113,9 +113,9 @@ core-foundation-sys 0.8.7
   Source: https://crates.io/crates/core-foundation-sys/0.8.7
   Ships in: qconvoy-send and qconvoy-receive on macOS.
 
-cpufeatures 0.3.1
+cpufeatures 0.3.2
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/cpufeatures/0.3.1
+  Source: https://crates.io/crates/cpufeatures/0.3.2
   Ships in: every program on Linux x86_64, Windows x86_64 and macOS x86_64.
 
 crypto-common 0.2.2
@@ -123,9 +123,9 @@ crypto-common 0.2.2
   Source: https://crates.io/crates/crypto-common/0.2.2
   Ships in: every program on every platform.
 
-ctutils 0.4.8
+ctutils 0.4.9
   License: Apache-2.0 OR MIT, used under MIT
-  Source: https://crates.io/crates/ctutils/0.4.8
+  Source: https://crates.io/crates/ctutils/0.4.9
   Ships in: every program on every platform.
 
 curve25519-dalek 5.1.0
@@ -148,9 +148,9 @@ errno 0.3.15
   Source: https://crates.io/crates/errno/0.3.15
   Ships in: every program on Linux and macOS.
 
-field-offset 0.3.6
+field-offset 0.3.7
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/field-offset/0.3.6
+  Source: https://crates.io/crates/field-offset/0.3.7
   Ships in: qconvoy-send and qconvoy-receive on Linux.
 
 fs4 1.1.1
@@ -208,9 +208,9 @@ gdk4-sys 0.11.5
   Source: https://crates.io/crates/gdk4-sys/0.11.5
   Ships in: qconvoy-send and qconvoy-receive on Linux.
 
-getrandom 0.4.3
+getrandom 0.4.4
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/getrandom/0.4.3
+  Source: https://crates.io/crates/getrandom/0.4.4
   Ships in: every program on every platform.
 
 gio 0.22.11
@@ -278,9 +278,9 @@ gtk4-sys 0.11.5
   Source: https://crates.io/crates/gtk4-sys/0.11.5
   Ships in: qconvoy-send and qconvoy-receive on Linux.
 
-http 1.5.0
+http 1.6.0
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/http/1.5.0
+  Source: https://crates.io/crates/http/1.6.0
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
 httparse 1.10.1
@@ -288,9 +288,9 @@ httparse 1.10.1
   Source: https://crates.io/crates/httparse/1.10.1
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
-hybrid-array 0.4.15
+hybrid-array 0.4.16
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/hybrid-array/0.4.15
+  Source: https://crates.io/crates/hybrid-array/0.4.16
   Ships in: every program on every platform.
 
 inout 0.2.6
@@ -318,9 +318,9 @@ log 0.4.35
   Source: https://crates.io/crates/log/0.4.35
   Ships in: every program on every platform.
 
-memchr 2.8.3
+memchr 2.8.4
   License: Unlicense OR MIT, used under MIT
-  Source: https://crates.io/crates/memchr/2.8.3
+  Source: https://crates.io/crates/memchr/2.8.4
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
 memoffset 0.9.1
@@ -433,9 +433,9 @@ rustix 1.1.6
   Source: https://crates.io/crates/rustix/1.1.6
   Ships in: every program on Linux and macOS.
 
-rustls 0.23.48
+rustls 0.23.49
   License: Apache-2.0 OR ISC OR MIT, used under MIT
-  Source: https://crates.io/crates/rustls/0.23.48
+  Source: https://crates.io/crates/rustls/0.23.49
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
 rustls-native-certs 0.8.5
@@ -493,9 +493,9 @@ signal-hook 0.4.6
   Source: https://crates.io/crates/signal-hook/0.4.6
   Ships in: every program on Linux and macOS.
 
-signal-hook-registry 1.4.8
+signal-hook-registry 1.4.9
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/signal-hook-registry/1.4.8
+  Source: https://crates.io/crates/signal-hook-registry/1.4.9
   Ships in: every program on Linux and macOS.
 
 slab 0.4.12
@@ -513,9 +513,9 @@ snow 0.10.3
   Source: https://crates.io/crates/snow/0.10.3
   Ships in: every program on every platform.
 
-socket2 0.6.5
+socket2 0.6.7
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/socket2/0.6.5
+  Source: https://crates.io/crates/socket2/0.6.7
   Ships in: every program on every platform.
 
 subtle 2.6.1
@@ -563,14 +563,14 @@ untrusted 0.9.0
   Source: https://crates.io/crates/untrusted/0.9.0
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
-ureq 3.5.2
+ureq 3.6.0
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/ureq/3.5.2
+  Source: https://crates.io/crates/ureq/3.6.0
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
-ureq-proto 0.7.1
+ureq-proto 0.7.2
   License: MIT OR Apache-2.0, used under MIT
-  Source: https://crates.io/crates/ureq-proto/0.7.1
+  Source: https://crates.io/crates/ureq-proto/0.7.2
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
 utf8-zero 0.8.1
@@ -743,7 +743,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-Apache License 2.0: aws-lc-rs 1.19.0
+Apache License 2.0: aws-lc-rs 1.20.0
 ==============================================================================
 
 SPDX-License-Identifier: ISC AND (Apache-2.0 OR ISC)
@@ -931,7 +931,7 @@ Apache 2.0 license
    END OF TERMS AND CONDITIONS
 
 ==============================================================================
-Apache License 2.0: aws-lc-sys 0.47.0
+Apache License 2.0: aws-lc-sys 0.48.0
 ==============================================================================
 
 AWS Libcrypto (AWS-LC)
@@ -1387,7 +1387,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-BSD 3-Clause "New" or "Revised" License: aws-lc-sys 0.47.0
+BSD 3-Clause "New" or "Revised" License: aws-lc-sys 0.48.0
 ==============================================================================
 
 BSD 3-Clause License
@@ -1489,7 +1489,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-ISC License: aws-lc-rs 1.19.0
+ISC License: aws-lc-rs 1.20.0
 ==============================================================================
 
 ISC license
@@ -1511,7 +1511,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ==============================================================================
-ISC License: aws-lc-sys 0.47.0
+ISC License: aws-lc-sys 0.48.0
 ==============================================================================
 
 ISC License
@@ -1633,7 +1633,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: aws-lc-sys 0.47.0
+MIT License: aws-lc-sys 0.48.0
 ==============================================================================
 
 MIT License
@@ -1746,7 +1746,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: block-buffer 0.12.1
+MIT License: block-buffer 0.12.2
 ==============================================================================
 
 Copyright (c) 2018-2025 The RustCrypto Project Developers
@@ -1904,7 +1904,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-MIT License: cfg-if 1.0.5, openssl-probe 0.2.2 and socket2 0.6.5
+MIT License: cfg-if 1.0.5, openssl-probe 0.2.2 and socket2 0.6.7
 ==============================================================================
 
 Copyright (c) 2014 Alex Crichton
@@ -1994,7 +1994,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: cmov 0.5.4 and hybrid-array 0.4.15
+MIT License: cmov 0.5.4 and hybrid-array 0.4.16
 ==============================================================================
 
 Copyright (c) 2022-2026 The RustCrypto Project Developers
@@ -2054,7 +2054,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: cpufeatures 0.3.1
+MIT License: cpufeatures 0.3.2
 ==============================================================================
 
 Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -2114,7 +2114,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: ctutils 0.4.8
+MIT License: ctutils 0.4.9
 ==============================================================================
 
 Copyright (c) 2025-2026 The RustCrypto Project Developers
@@ -2205,7 +2205,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: field-offset 0.3.6
+MIT License: field-offset 0.3.7
 ==============================================================================
 
 MIT License
@@ -2293,7 +2293,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: getrandom 0.4.3
+MIT License: getrandom 0.4.4
 ==============================================================================
 
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -2324,7 +2324,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: http 1.5.0
+MIT License: http 1.6.0
 ==============================================================================
 
 Copyright (c) 2017 http-rs authors
@@ -2469,7 +2469,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: memchr 2.8.3
+MIT License: memchr 2.8.4
 ==============================================================================
 
 The MIT License (MIT)
@@ -2777,7 +2777,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: rustls 0.23.48 and rustls-native-certs 0.8.5
+MIT License: rustls 0.23.49 and rustls-native-certs 0.8.5
 ==============================================================================
 
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -2914,7 +2914,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-MIT License: signal-hook 0.4.6 and signal-hook-registry 1.4.8
+MIT License: signal-hook 0.4.6 and signal-hook-registry 1.4.9
 ==============================================================================
 
 Copyright (c) 2017 tokio-jsonrpc developers
@@ -3086,7 +3086,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-MIT License: ureq 3.5.2
+MIT License: ureq 3.6.0
 ==============================================================================
 
 MIT License
@@ -3112,7 +3112,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-MIT License: ureq-proto 0.7.1
+MIT License: ureq-proto 0.7.2
 ==============================================================================
 
 Copyright 2022 Martin Algesten

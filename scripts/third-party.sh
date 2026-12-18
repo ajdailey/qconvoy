@@ -49,11 +49,11 @@ while read -r package target; do
         --prefix none -f '{p}' >"$tmp/$package.$target"
     [[ " ${targets[*]} " == *" --target $target "* ]] || targets+=(--target "$target")
 done <scripts/third-party-targets
-cargo about generate --frozen --workspace --fail --format json "${targets[@]}" \
-    -c "$tmp/about.toml" -o "$tmp/about.json" 2>"$tmp/about.log" || {
+if ! cargo about generate --frozen --workspace --fail --format json "${targets[@]}" \
+    -c "$tmp/about.toml" -o "$tmp/about.json" 2>"$tmp/about.log"; then
     cat "$tmp/about.log" >&2
     fail "cargo about generate failed"
-}
+fi
 rust=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
 python3 scripts/third-party.py "$tmp" "$rust" scripts/third-party-targets scripts/licenses >"$tmp/THIRD-PARTY.txt"
 
