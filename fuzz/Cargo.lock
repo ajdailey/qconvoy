@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-core"
-version = "0.1.1-dev"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "fs4",
@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-proto"
-version = "0.1.1-dev"
+version = "0.1.1"
 dependencies = [
  "blake2",
  "blake3",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "qconvoy-sys"
-version = "0.1.1-dev"
+version = "0.1.1"
 dependencies = [
  "rustix",
  "signal-hook",
