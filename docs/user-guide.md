@@ -364,7 +364,7 @@ The Check for Updates dialog holds two settings:
   candidates too. Changing it closes the dialog and checks the new channel.
 
 Check for Updates stays disabled while a check runs; a check ends within 8
-seconds. In a copy installed by apt, yum or WinGet, the dialog names the
+seconds. In a copy installed by apt or yum, the dialog names the
 package manager to update with and offers no release page.
 
 ![Check for Updates on a host with no network: the error, then the two settings](images/guide/update-check.png)

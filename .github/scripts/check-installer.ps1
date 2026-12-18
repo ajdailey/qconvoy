@@ -4,11 +4,10 @@
 # three programs and the notices with the Installed apps entry, both Start menu shortcuts, no
 # desktop shortcut, no package.txt and no portable marker, starts nothing, and qconvoy.exe
 # --version runs from the folder; uninstall.exe requests asInvoker. An install over it with
-# /DESKTOP /WINGET adds this scope's desktop shortcuts and package.txt and keeps the per-user
-# settings. With qconvoy-send.exe running from the folder, silent setup and the uninstaller run
+# /DESKTOP adds this scope's desktop shortcuts and keeps the per-user settings. With qconvoy-send.exe running from the folder, silent setup and the uninstaller run
 # in place (_?=) exit 7, and with LICENSE held open by another program exit 8, each with its
 # message and nothing changed. The uninstaller run in place exits 0 and leaves only
-# uninstall.exe; shortcuts, package.txt and the entry are gone, the settings stay and a .cmd
+# uninstall.exe; shortcuts and the entry are gone, the settings stay and a .cmd
 # still runs. With LICENSE undeletable through the delete retry, it exits $leftFilesExit
 # naming LICENSE, keeps the entry and queues no restart delete, and a second run after
 # LICENSE becomes deletable completes. A failed uninstall logs the Restart Manager holders
@@ -16,7 +15,7 @@
 # user), and each uninstaller removes only its own. A standard local user installs for itself at medium
 # integrity, is refused /MACHINE with exit 5 and, with its caller's profile variables, a per-user
 # install with exit 3. A portable install writes portable.txt, registers nothing, ignores
-# /DESKTOP and /WINGET, runs qconvoy.exe --version, and an install over it keeps qconvoy.toml.
+# /DESKTOP, runs qconvoy.exe --version, and an install over it keeps qconvoy.toml.
 # Setup refuses with exit 2 a regular install into a folder holding portable.txt or qconvoy.toml,
 # and a portable copy under Program Files or into a folder holding uninstall.exe. It refuses
 # /MACHINE outside Program Files, and over an all-users install outside it, with
@@ -367,23 +366,21 @@ function Test-Scope([string] $Scope) {
   Assert-CmdRuns "$Scope install"
   Write-Output "PASS: $Scope install into $dir with its Installed apps entry and Start menu shortcuts, no desktop shortcut, package.txt or portable marker, qconvoy.exe --version, a .cmd that still runs, and nothing started"
 
-  # An install over the last one: /DESKTOP adds this scope's desktop shortcuts only, /WINGET
-  # writes package.txt, and the per-user settings stay.
+  # An install over the last one: /DESKTOP adds this scope's desktop shortcuts only, and the
+  # per-user settings stay.
   New-Item -ItemType Directory -Path $settings -Force | Out-Null
   Set-Content -LiteralPath $settingsFile -Value '{"mock": true}'
-  $code = Invoke-Setup @('/S', $switch, '/DESKTOP', '/WINGET')
+  $code = Invoke-Setup @('/S', $switch, '/DESKTOP')
   if ($code -ne 0) { throw "$Scope setup over the install exited $code" }
   foreach ($link in $links) {
     $target = Get-ShortcutTarget (Join-Path $desktop $link)
     if ($target -ne (Join-Path $dir $linkTargets[$link])) { throw "$Scope /DESKTOP $link starts [$target]" }
     if (Test-Path (Join-Path $otherDesktop $link)) { throw "$Scope /DESKTOP wrote $(Join-Path $otherDesktop $link)" }
   }
-  $package = @(Get-Content -LiteralPath (Join-Path $dir 'package.txt'))
-  if (($package -join '|') -ne 'winget') { throw "$Scope /WINGET package.txt holds [$($package -join '|')]" }
   if ((Get-Content -LiteralPath $settingsFile -Raw).Trim() -ne '{"mock": true}') { throw "$Scope upgrade changed $settingsFile" }
   if ((Get-PathCount $Scope $dir) -ne 1) { throw "$Scope install over the last one left $(Get-PathCount $Scope $dir) entries for $dir in the Path" }
   Assert-NotRunning $dir "silent $Scope setup over the install"
-  Write-Output "PASS: $Scope install over the last one wrote the desktop shortcuts on $desktop only and package.txt, and kept the settings"
+  Write-Output "PASS: $Scope install over the last one wrote the desktop shortcuts on $desktop only and kept the settings"
 
   $paths = @("$hive\$key") + @($links | ForEach-Object { Join-Path $menu $_; Join-Path $desktop $_ })
   # A QConvoy program running from the folder: exit 7.
@@ -733,7 +730,7 @@ Write-Output 'PASS: a standard user installed for itself at medium integrity wit
 
 # Portable: portable.txt, nothing registered, no shortcut, no package.txt.
 $portable = Join-Path $work 'QConvoy Portable'
-$code = Invoke-Setup @('/S', '/PORTABLE', '/DESKTOP', '/WINGET', "/D=$portable")
+$code = Invoke-Setup @('/S', '/PORTABLE', '/DESKTOP', "/D=$portable")
 if ($code -ne 0) { throw "portable setup exited $code" }
 Assert-NotRunning $portable 'silent portable setup'
 $marker = Join-Path $portable 'portable.txt'
@@ -754,7 +751,7 @@ foreach ($folder in @((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\
   }
 }
 Assert-Version $portable 'portable install'
-Write-Output 'PASS: portable install with /DESKTOP /WINGET wrote portable.txt and nothing else of its own, registered nothing, wrote no shortcut, and qconvoy.exe --version ran'
+Write-Output 'PASS: portable install with /DESKTOP wrote portable.txt and nothing else of its own, registered nothing, wrote no shortcut, and qconvoy.exe --version ran'
 
 Set-Content -LiteralPath $conf -Value 'mock = true'
 $code = Invoke-Setup @('/S', '/PORTABLE', "/D=$portable")

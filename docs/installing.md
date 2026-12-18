@@ -43,7 +43,6 @@ Silent setup takes `/S` and these switches:
 |---|---|
 | `/MACHINE`, `/USER`, `/PORTABLE` | Install type. `/MACHINE` needs an elevated caller, such as an administrator command prompt, and a folder under Program Files |
 | `/DESKTOP` | Desktop shortcuts; ignored for portable |
-| `/WINGET` | Writes the `package.txt` marker that points Check for Updates at WinGet; ignored for portable |
 | `/D=<folder>` | Install folder; last and unquoted |
 
 `/S` alone installs for the current user, or upgrades the all-users install

@@ -77,7 +77,6 @@ pub fn update_with(manager: Manager) -> String {
     let name = match manager {
         Manager::Apt => "apt",
         Manager::Yum => "yum or dnf",
-        Manager::Winget => "winget",
     };
     format!("This copy was installed by {name}; update it with {name}.")
 }

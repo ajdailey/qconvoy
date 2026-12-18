@@ -9,12 +9,11 @@
 ; Optional SIGN_INSTALLER and SIGN_UNINSTALLER name a command makensis runs
 ; on the build host with the file as its argument.
 ;
-; Silent use: /S plus /MACHINE, /USER or /PORTABLE, optionally /DESKTOP and
-; /WINGET, and optionally /D=<folder> as the last argument. /S alone installs
-; for the current user, or upgrades the all-users install when the caller is
-; elevated and one exists. /DESKTOP adds the desktop shortcuts to a regular
-; install; /WINGET writes package.txt, one line "winget", into a regular
-; install. A silent install never starts QConvoy; /MACHINE needs an elevated
+; Silent use: /S plus /MACHINE, /USER or /PORTABLE, optionally /DESKTOP, and
+; optionally /D=<folder> as the last argument. /S alone installs for the
+; current user, or upgrades the all-users install when the caller is elevated
+; and one exists. /DESKTOP adds the desktop shortcuts to a regular install.
+; A silent install never starts QConvoy; /MACHINE needs an elevated
 ; caller and otherwise exits 5 with a message on standard error. A per-user
 ; install exits 3 with a message when Windows gives no $LOCALAPPDATA. A folder
 ; CheckDir refuses exits 2, with the reason on standard error. /MACHINE
@@ -140,7 +139,6 @@ Var ScopeMachine
 Var ScopeUser
 Var ScopePortable
 Var DesktopSwitch ; 1 when /DESKTOP was given
-Var WingetSwitch ; 1 when /WINGET was given
 Var Elevated ; 1 in the elevated instance the type page started
 Var UninstKey ; UNINSTKEY or USER_UNINSTKEY, for $Mode or the uninstaller's scope
 Var OutsidePF ; 1 when CheckDir refused an all-users folder outside $PROGRAMFILES64
@@ -699,7 +697,6 @@ Function .onInit
     StrCpy $Mode portable
   ${EndIf}
   !insertmacro SWITCH $DesktopSwitch "/DESKTOP"
-  !insertmacro SWITCH $WingetSwitch "/WINGET"
   !insertmacro SWITCH $Elevated "/ELEVATED"
   !insertmacro SWITCH $SvcSwitch "/SERVICE"
   Call ServiceOptions
@@ -962,9 +959,6 @@ Function Elevate
   ${If} $DesktopSwitch == 1
     StrCpy $0 "$0 /DESKTOP"
   ${EndIf}
-  ${If} $WingetSwitch == 1
-    StrCpy $0 "$0 /WINGET"
-  ${EndIf}
   ${If} $SvcSwitch == 1
     StrCpy $0 '$0 /SERVICE /PORT=$SvcPort /LANDING="$SvcLanding"'
     ${If} $SvcKeyFile != ""
@@ -1050,14 +1044,6 @@ Section "-QConvoy"
       FileClose $1
     ${EndIf}
     Return
-  ${EndIf}
-
-  ; The update check reads package.txt and points a WinGet install at WinGet.
-  ; An install without /WINGET keeps the marker an earlier one wrote.
-  ${If} $WingetSwitch == 1
-    FileOpen $1 "$INSTDIR\package.txt" w
-    FileWrite $1 "winget$\r$\n"
-    FileClose $1
   ${EndIf}
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -1243,14 +1229,8 @@ Section "Uninstall"
   Push $INSTDIR
   Call un.CloseHeld
   !insertmacro QCONVOY_UNINSTALL_FILES un.DeleteInstalled
-  Push "$INSTDIR\package.txt"
-  Call un.DeleteInstalled
   StrCpy $R1 ""
   !insertmacro QCONVOY_EACH_FILE un.LeftFile
-  ${If} $R1 == ""
-  ${AndIf} ${FileExists} "$INSTDIR\package.txt"
-    StrCpy $R1 "package.txt"
-  ${EndIf}
   StrCpy $LeftFile $R1
   ${If} $LeftFile == ""
   ${AndIf} $EXEPATH != "$INSTDIR\uninstall.exe"

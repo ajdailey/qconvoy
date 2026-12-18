@@ -21,8 +21,6 @@ gate --------------------------------+
 fuzz --------------------------------+--> release          v* tag
 test x5 -----------------------------+--> continuous       push to main
 build x6 --> package --> bundle x6 --+
-                            |
-                            +--> winget x2      every run; after release on a v* tag
 coverage x3 -----------------------------> coverage-badge  push to main
 ```
 
@@ -37,7 +35,6 @@ coverage x3 -----------------------------> coverage-badge  push to main
 | `package` | `ubuntu-24.04` | `scripts/package.sh <target> bin/qconvoy-bin-<target>` for the six targets and `scripts/sbom.sh`, with the tools of `install-package-tools.sh`; uploads the `SHA256SUMS` of the 14 package files as `qconvoy-unsigned-sha256`; a push to `main` or a `v*` tag then packages again signed ([Signing](#signing)). Uploads the packages and the SBOM as `qconvoy-archives`. Both artifacts are kept 90 days for a tag, 14 otherwise |
 | `bundle` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`, `macos-15-intel`, `macos-15` | Checks the target's packages on its own platform: the Linux archive and packages installed with apt and dnf, the macOS disk image, the CLI in QConvoy Send.app and notarization, the Windows signatures, setup pages, installs, upgrades and uninstalls, and the receive service on Linux and Windows ([packaging testing](../packaging/TESTING.md#ci-bundle-check)) |
 | `release` | `ubuntu-24.04` | Pushed `v*` tags only, after `gate`, `fuzz` and every `test` and `bundle` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`; rebuilds the Linux and Windows programs from source, packages the six targets again, checks them against `qconvoy-unsigned-sha256`, writes `SHA256SUMS` over the 14 signed package files and creates a draft GitHub Release ([Releases](#releases)) |
-| `winget` | `windows-2025`, `windows-11-arm` | Calls `winget.yml` with the run's `qconvoy-archives`: writes the WinGet manifests, runs `winget validate`, and, when the run signed the setups (push to `main` or a `v*` tag), installs, runs and uninstalls from them in both scopes ([WinGet](distribution.md#winget)) |
 | `continuous` | `ubuntu-24.04` | Pushes to `main` only, after `gate`, `fuzz` and every `test` and `bundle` job pass: writes `SHA256SUMS` and runs `publish-continuous.sh`, which replaces the `continuous` pre-release with the packages, the SBOM and `SHA256SUMS` and moves the `continuous` tag to the commit |
 | `analyze` (`codeql.yml`) | `ubuntu-24.04`, one job per language | CodeQL code scanning of `rust` and `actions`; skipped while the repository is private ([Code scanning](#code-scanning)) |
 
@@ -229,8 +226,7 @@ To release:
 3. Review the draft on the repository's Releases page, then publish it there
    or with `gh release edit v<version> --draft=false`. Publishing starts the
    [package repository](distribution.md#package-repository) and [Homebrew
-   tap](distribution.md#homebrew-tap) updates and, for a final tag, the
-   [WinGet](distribution.md#winget) pull request.
+   tap](distribution.md#homebrew-tap) updates.
 4. After a final release publishes, set the version to the next patch with
    `-dev` (`0.1.1` to `0.1.2-dev`) the same way and commit. A `main` build
    then names itself `0.1.2-dev+<short commit>`, which sorts after `0.1.1`
@@ -239,7 +235,7 @@ To release:
 To fix a bad draft, delete the draft and the tag
 (`gh release delete v<version> --cleanup-tag`) and tag again.
 
-The package repository, Homebrew tap and WinGet workflows and their tokens are
+The package repository and Homebrew tap workflows and their tokens are
 in [distribution.md](distribution.md).
 
 ## Code scanning

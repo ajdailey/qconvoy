@@ -135,8 +135,8 @@ The script walks the setup's pages by window message and saves each with
   shortcuts and their targets, no desktop shortcut, `package.txt` or
   `portable.txt`, no QConvoy process from the folder after setup exits, a
   `.cmd` that ShellExecute still runs, and `qconvoy.exe --version`. An install
-  over it with `/DESKTOP /WINGET` writes the shortcuts to that scope's desktop
-  only, writes `package.txt` and keeps the per-user settings.
+  over it with `/DESKTOP` writes the shortcuts to that scope's desktop only
+  and keeps the per-user settings.
 - Path: each scope's install appends its folder to that scope's `Path` and
   changes nothing else in the value or its type, an install over it keeps one
   entry, and the uninstall restores the value exactly. A user `Path` of 60
@@ -148,7 +148,7 @@ The script walks the setup's pages by window message and saves each with
   shortcuts unchanged.
 - Held file: with `LICENSE` held open, both exit 8 the same way.
 - Uninstall: `uninstall.exe /S _?=<folder>` exits 0 and leaves only
-  `uninstall.exe`; the shortcuts, `package.txt` and the entry are gone, the
+  `uninstall.exe`; the shortcuts and the entry are gone, the
   settings stay, and a `.cmd` still runs. A failed uninstall logs the
   processes Restart Manager reports holding each file left.
 - Side by side: both scopes installed give two entries, QConvoy and QConvoy
@@ -165,7 +165,7 @@ The script walks the setup's pages by window message and saves each with
 - Standard user: installs for itself at medium integrity, unelevated;
   `/S /USER` with the caller's profile variables exits 3 and `/S /MACHINE`
   exits 5, each with its message.
-- Portable, `/PORTABLE /DESKTOP /WINGET`: a one-line `portable.txt` and nothing
+- Portable, `/PORTABLE /DESKTOP`: a one-line `portable.txt` and nothing
   else of setup's own, no registry entry, shortcut or `package.txt`, and
   `qconvoy.exe --version` runs; an install over it keeps `portable.txt` and
   `qconvoy.toml`.

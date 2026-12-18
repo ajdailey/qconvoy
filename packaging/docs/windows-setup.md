@@ -25,8 +25,8 @@ manifest `asInvoker`); per-user and portable installs never raise UAC.
   selected starts setup again through `ExecShell` with the `runas` verb,
   which raises UAC, and exits. `ExecShell` is stock NSIS, so setup needs no
   UAC plugin.
-  - The new instance gets `/MACHINE /ELEVATED`, plus `/DESKTOP`, `/WINGET`
-    and `/D=<folder>` when given. `/ELEVATED` skips the welcome, license and
+  - The new instance gets `/MACHINE /ELEVATED`, plus `/DESKTOP` and
+    `/D=<folder>` when given. `/ELEVATED` skips the welcome, license and
     type pages: setup opens on the folder page with Back disabled.
   - A declined prompt keeps the type page and says so.
   - An all-users uninstaller started unelevated starts `uninstall.exe` again
@@ -63,14 +63,6 @@ The Installed apps entry carries `DisplayIcon` `qconvoy-send.exe`, publisher
     for all users and on the user's desktop for the current user. Setup never
     removes one; the uninstaller does, retrying each for up to 10 s while
     another process holds it open.
-- `/WINGET` makes a regular install write `package.txt`, one line `winget`,
-  beside the programs; the update check then points the user at WinGet. A
-  regular install without `/WINGET` keeps a `package.txt` already there, a
-  portable copy ignores the switch, and the uninstaller deletes the file.
-- The WinGet manifests map setup's exit 2 to `invalidParameter`, exit 7 to
-  `packageInUse` and exit 8 to `fileInUse`
-  ([WinGet](../../docs/distribution.md#winget)); a winget uninstall gets no
-  code.
 
 ## Receive service
 
@@ -218,11 +210,11 @@ a file in place of `nsExec`'s pipes runs it (measured on `windows-11-arm`).
   stage file, a `Push`/`Call` per file for the uninstaller's delete and for
   the held-file and leftover checks, and an `RMDir` per folder
   ([testing](../TESTING.md)).
-- The uninstaller removes exactly those, `package.txt`, `uninstall.exe`, the
+- The uninstaller removes exactly those, `uninstall.exe`, the
   shortcuts, its `Path` entry and then the registry key; the settings under
   `%APPDATA%\QConvoy` stay.
 - Every delete retries every 200 ms for up to 10 s. `DeleteInstalled`
-  covers the installed files and `package.txt` and queues no restart delete:
+  covers the installed files and queues no restart delete:
   a queued delete would remove the same file of a reinstall made before the
   restart, and a file left fails the uninstall instead (below).
   `DeleteWithRetry` covers `uninstall.exe` and the shortcuts and then queues
@@ -230,7 +222,7 @@ a file in place of `nsExec`'s pipes runs it (measured on `windows-11-arm`).
   (`PendingFileRenameOperations`, which needs an elevated uninstaller).
   Deleting the install folder retries the same way and stops at once when
   the folder holds an entry the install did not write, which stays.
-- After the deletes, `LeftFile` checks each installed file and `package.txt`.
+- After the deletes, `LeftFile` checks each installed file.
   When one is still there, the uninstaller keeps `uninstall.exe` and the
   Installed apps entry so it can run again, still removes the shortcuts and
   the `Path` entry, and exits 4 (`LEFT_FILES_EXIT`) with `QConvoy uninstall:

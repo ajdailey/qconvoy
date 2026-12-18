@@ -279,12 +279,12 @@ QConvoy trusts the local accounts that can write its directories:
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
 | `packaging/` | Inputs of the setup, packages and disk images, the rendered `.ico` and `.icns` icons, the systemd unit and its account and state files ([packaging](packaging/README.md)) |
 | `scripts/` | The build gate, the pinned tool versions, `THIRD-PARTY.txt` generation, coverage, release builds, packaging and icon rendering, the container build and the GTK input harness (`gui-check/`) |
-| `.github/` | The `ci`, `codeql`, `packages`, `sign-check` and `winget` workflows, the scripts their steps run and the CodeQL configuration |
+| `.github/` | The `ci`, `codeql`, `packages` and `sign-check` workflows, the scripts their steps run and the CodeQL configuration |
 | `docs/user-guide.md`, `docs/images/guide/` | The user guide and its screenshots; the package build converts it to the `guide.html` Help > User Guide opens |
 | `docs/command-line.md` | Usage lines and exit statuses |
 | `scripts/screenshots.sh`, `docs/images/` | Writes the light and dark screenshots and the user guide's images under Xvfb from generated mock files (Linux) |
 | `docs/installing.md`, `packaging/docs/windows-setup.md` | Downloads, Windows setup, silent setup |
-| `docs/building.md`, `docs/ci.md`, `docs/distribution.md` | Building, CI, releases, package repository, Homebrew tap, WinGet |
+| `docs/building.md`, `docs/ci.md`, `docs/distribution.md` | Building, CI, releases, package repository, Homebrew tap |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |
 
 ## Documents
@@ -299,7 +299,7 @@ QConvoy trusts the local accounts that can write its directories:
 | [`docs/installing.md`](docs/installing.md) | Each download, Windows setup choices, silent setup and exit codes, Homebrew trust, switching package repositories |
 | [`docs/building.md`](docs/building.md) | Build commands, third-party licenses, GUI tests, split gate, coverage, archives, container build, screenshots |
 | [`docs/ci.md`](docs/ci.md) | CI jobs, signing and its setup, releases, code scanning, dependency checks |
-| [`docs/distribution.md`](docs/distribution.md) | Package repository, Homebrew tap, WinGet |
+| [`docs/distribution.md`](docs/distribution.md) | Package repository, Homebrew tap |
 | [`packaging/docs/windows-setup.md`](packaging/docs/windows-setup.md) | The NSIS setup and uninstaller |
 | [`PROTOCOL.md`](PROTOCOL.md) | The wire protocol, normative |
 | [`PRIVACY.md`](PRIVACY.md) | Privacy policy: network connections, stored data, retention |

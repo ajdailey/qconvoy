@@ -81,8 +81,6 @@ pub enum Manager {
     Apt,
     /// yum or dnf.
     Yum,
-    /// WinGet.
-    Winget,
 }
 
 /// How this copy was installed.
@@ -95,9 +93,8 @@ pub enum Install {
     Managed(Manager),
 }
 
-/// The package marker: a file beside the binaries that the .deb, the .rpm
-/// and a WinGet install write, one line naming the package manager (`apt`,
-/// `yum` or `winget`).
+/// The package marker: a file beside the binaries that the .deb and the
+/// .rpm install, one line naming the package manager (`apt` or `yum`).
 pub const PACKAGE_MARKER: &str = "package.txt";
 /// The most of the marker read, in bytes.
 const MARKER_LIMIT: u64 = 64;
@@ -116,7 +113,6 @@ pub fn installed(install_dir: &Path) -> Install {
     match (read, text.trim()) {
         (Ok(_), "apt") => Install::Managed(Manager::Apt),
         (Ok(_), "yum") => Install::Managed(Manager::Yum),
-        (Ok(_), "winget") => Install::Managed(Manager::Winget),
         _ => Install::Standalone,
     }
 }
@@ -178,7 +174,7 @@ mod tests {
         for (text, install) in [
             ("apt\n", Install::Managed(Manager::Apt)),
             ("yum", Install::Managed(Manager::Yum)),
-            ("winget\r\n", Install::Managed(Manager::Winget)),
+            ("apt\r\n", Install::Managed(Manager::Apt)),
             ("brew\n", Install::Standalone),
             ("", Install::Standalone),
         ] {

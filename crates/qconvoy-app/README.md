@@ -362,7 +362,7 @@ WARN naming the channel, the endpoint path and the error, escaped and cut at
 200 characters (`update::failure_log`).
 
 Each check reads the package marker on its worker (`update::installed`):
-`package.txt` beside the binaries, holding `apt`, `yum` or `winget`, read up
+`package.txt` beside the binaries, holding `apt` or `yum`, read up
 to 64 bytes. A package-managed install (`Install::Managed`) is told to update
 through its package manager and gets no Open Release Page. Nothing is
 downloaded. Tests use a fake `Fetch` and make no outbound call.
