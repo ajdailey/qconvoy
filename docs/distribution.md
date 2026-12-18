@@ -167,8 +167,9 @@ Job `test` runs on `windows-2025` and `windows-11-arm`:
 
 1. `Manifests`: `winget-manifests.sh`; the x64 job uploads them as
    `winget-manifests`.
-2. `winget`: `winget-setup.ps1` installs WinGet 1.29.380, SHA-256 checked,
-   when the image has none or one older than 1.28, and enables
+2. `winget`: when no winget 1.28 or later is on `PATH`, `winget-setup.ps1`
+   registers the image's App Installer if it is 1.28 or later, and otherwise
+   installs WinGet 1.29.380, SHA-256 checked; then it enables
    `LocalManifestFiles`.
 3. `Validate`: `winget validate --manifest`.
 4. `Install, run and uninstall`: `winget-install-test.ps1` once per scope,

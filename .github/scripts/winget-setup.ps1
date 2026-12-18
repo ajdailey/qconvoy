@@ -1,6 +1,8 @@
 # Makes winget available on the runner and enables LocalManifestFiles, which install --manifest
-# needs. An image without winget 1.28 or later, the first that reads manifest schema 1.28.0, gets
-# WinGet 1.29.380 from its GitHub release, each file checked against its SHA-256. Needs an
+# needs. With no winget 1.28 or later on PATH (1.28 is the first that reads manifest schema
+# 1.28.0), App Installer 1.28 or later already on the image is registered for this account;
+# otherwise WinGet 1.29.380 is provisioned from its GitHub release, each file checked against its
+# SHA-256. Provisioning an older App Installer than the image's fails with 0xc1570118. Needs an
 # elevated caller.
 $ErrorActionPreference = 'Stop'
 
@@ -13,7 +15,14 @@ function Get-WingetVersion {
 
 $found = Get-WingetVersion
 Write-Output "winget on the image: $(if ($found) { $found } else { 'none' })"
-if (-not $found -or $found -lt [version] '1.28') {
+$need = -not $found -or $found -lt [version] '1.28'
+$present = $null
+if ($need) {
+  $present = Get-AppxPackage -AllUsers -Name Microsoft.DesktopAppInstaller |
+    Where-Object { [version] $_.Version -ge [version] '1.28' }
+  Write-Output "App Installer on the image: $(if ($present) { ($present.Version | Sort-Object -Unique) -join ', ' } else { 'none at 1.28 or later' })"
+}
+if ($need -and -not $present) {
   $release = 'https://github.com/microsoft/winget-cli/releases/download/v1.29.380'
   $files = [ordered] @{
     'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle' = '65dea9c01ce08ee7b763366b27c0e651f97db857c11ca9b9c301826c10092f2e'
@@ -34,7 +43,9 @@ if (-not $found -or $found -lt [version] '1.28') {
   $depFiles = @(Get-ChildItem -Recurse (Join-Path $deps $arch) -Filter '*.appx').FullName
   Add-AppxProvisionedPackage -Online -PackagePath (Join-Path $work 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle') `
     -DependencyPackagePath $depFiles -LicensePath (Join-Path $work 'e53e159d00e04f729cc2180cffd1c02e_License1.xml') | Out-Null
-  # Provisioning covers new accounts; an image with no WinGet also needs it registered for this one.
+}
+if ($need) {
+  # Provisioning covers new accounts; this account needs App Installer registered.
   Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
   $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
   $env:PATH = "$env:PATH;$alias"
