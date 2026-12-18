@@ -147,10 +147,10 @@ an install it replaces, and the uninstaller its own folder:
 - `IsRunning` opens `qconvoy.exe`, `qconvoy-send.exe` and
   `qconvoy-receive.exe`. `HeldFile` requests `DELETE` for each file the
   uninstaller deletes, and `GENERIC_WRITE` and `DELETE` for each file setup
-  writes (`QCONVOY_FIND_HELD` in `files.nsh`).
-- Without the held-file check a silent run exits 0 and leaves the file: NSIS
-  skips a `File` it cannot write (silent default Ignore), and an unelevated
-  uninstaller cannot schedule a restart delete.
+  writes (`QCONVOY_EACH_FILE` in `files.nsh`).
+- Without the held-file check a silent setup exits 0 and leaves the file: NSIS
+  skips a `File` it cannot write (silent default Ignore). A file held after
+  the check fails the uninstall with exit 4 ([Uninstall](#uninstall)).
 - An uninstaller started without `_?=<folder>` runs from a copy in `%TEMP%`
   and returns at once, so only `uninstall.exe /S _?=<folder>` returns the
   code.
@@ -215,19 +215,29 @@ a file in place of `nsExec`'s pipes runs it (measured on `windows-11-arm`).
 ## Uninstall
 
 - `scripts/nsis-files.py` writes `files.nsh`, sorted by name: a `File` per
-  stage file, a `Delete /REBOOTOK` and `RMDir /REBOOTOK` per file and folder
-  for the uninstaller, and a `Push`/`Call` per file for the held-file check
+  stage file, a `Push`/`Call` per file for the uninstaller's delete and for
+  the held-file and leftover checks, and an `RMDir` per folder
   ([testing](../TESTING.md)).
 - The uninstaller removes exactly those, `package.txt`, `uninstall.exe`, the
-  shortcuts and then the registry key; the settings under
+  shortcuts, its `Path` entry and then the registry key; the settings under
   `%APPDATA%\QConvoy` stay.
-- Deleting `uninstall.exe` and the install folder retries for up to 10 s, as
-  shortcuts do. The folder retry stops at once when the folder holds an entry
-  the install did not write, which stays.
-- A file held open after the held-file check, or a held folder, which the
-  check does not cover, is deleted at the next restart
-  (`PendingFileRenameOperations`, which needs an elevated uninstaller; an
-  unelevated one leaves it).
+- Every delete retries every 200 ms for up to 10 s. `DeleteInstalled`
+  covers the installed files and `package.txt` and queues no restart delete:
+  a queued delete would remove the same file of a reinstall made before the
+  restart, and a file left fails the uninstall instead (below).
+  `DeleteWithRetry` covers `uninstall.exe` and the shortcuts and then queues
+  a file still held for deletion at the next restart
+  (`PendingFileRenameOperations`, which needs an elevated uninstaller).
+  Deleting the install folder retries the same way and stops at once when
+  the folder holds an entry the install did not write, which stays.
+- After the deletes, `LeftFile` checks each installed file and `package.txt`.
+  When one is still there, the uninstaller keeps `uninstall.exe` and the
+  Installed apps entry so it can run again, still removes the shortcuts and
+  the `Path` entry, and exits 4 (`LEFT_FILES_EXIT`) with `QConvoy uninstall:
+  could not delete <file> in <folder>. Close the program using it and run the
+  uninstaller again.` on standard error; interactively it shows the same text
+  in a message box. `uninstall.exe` itself still there after its retry counts
+  the same way. A file the user added does not count.
 - Run in place (`_?=`), as setup runs the uninstaller of an install it
   replaces, the uninstaller leaves `uninstall.exe` and the folder to its
   caller.

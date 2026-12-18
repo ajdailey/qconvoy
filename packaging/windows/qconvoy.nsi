@@ -23,7 +23,8 @@
 ; uninstaller exit 7 with a message,
 ; changing nothing, while a QConvoy program runs from a folder they would
 ; change, and exit 8 the same way while another program holds a file there
-; open.
+; open. The uninstaller exits ${LEFT_FILES_EXIT} with a message when an
+; installed file is still there after the deletes.
 ;
 ; Setup runs unelevated. Choosing all users on the type page starts setup
 ; again through ShellExecute's runas verb with /MACHINE /ELEVATED and the
@@ -79,6 +80,8 @@ SetCompressor /SOLID lzma
 !define OUTSIDE_PROGRAM_FILES_EXIT 2
 ; The exit code of a silent setup whose service install failed.
 !define SERVICE_EXIT 6
+; The exit code of an uninstall that could not delete an installed file.
+!define LEFT_FILES_EXIT 4
 !define SERVICE_NAME "QConvoyReceive"
 !define SERVICE_KEY "SYSTEM\CurrentControlSet\Services\QConvoyReceive"
 
@@ -150,6 +153,7 @@ Var SvcExists ; 1 when the service was registered before setup ran
 Var SvcWasRunning ; 1 when setup stopped the service
 Var SvcDesc ; the component's description for $Mode
 Var SvcOutput ; what "qconvoy service install" printed, for the finish page
+Var LeftFile ; the first installed file the uninstall could not delete, else ""
 Var SvcPortField
 Var SvcLandingField
 Var SvcGenerate
@@ -328,7 +332,7 @@ FunctionEnd
 !macro FIND_HELD UN
 Function ${UN}FindHeld
   StrCpy $R1 ""
-  !insertmacro QCONVOY_FIND_HELD ${UN}HeldFile
+  !insertmacro QCONVOY_EACH_FILE ${UN}HeldFile
 FunctionEnd
 !macroend
 !insertmacro FIND_HELD ""
@@ -1128,11 +1132,13 @@ Function un.onInit
   ${EndIf}
 FunctionEnd
 
-; Deletes the file named on the stack, retrying for up to 10 s: a desktop
-; link can be open for a moment without delete sharing, and uninstall.exe stays
-; mapped until the process that started this temporary copy exits. A file
-; still held after that is deleted at the next restart.
-Function un.DeleteWithRetry
+; Deletes the file named on the stack, retrying every 200 ms for up to 10 s: a
+; shortcut or a program can be open for a moment without delete sharing after
+; the held-file check. A file still held after that stays; the uninstall then
+; keeps its entry and exits ${LEFT_FILES_EXIT}. Installed files queue no
+; restart delete, which would remove the file of a reinstall made before the
+; restart.
+Function un.DeleteInstalled
   Exch $0
   Push $1
   StrCpy $1 0
@@ -1145,8 +1151,18 @@ Function un.DeleteWithRetry
     IntOp $1 $1 + 1
     Sleep 200
   ${Loop}
-  Delete /REBOOTOK "$0"
   Pop $1
+  Pop $0
+FunctionEnd
+
+; un.DeleteInstalled, then a file still held is queued for deletion at the next
+; restart, which needs an elevated caller. For the shortcuts and uninstall.exe,
+; which stays mapped until the process that started this temporary copy exits.
+Function un.DeleteWithRetry
+  Exch $0
+  Push $0
+  Call un.DeleteInstalled
+  Delete /REBOOTOK "$0"
   Pop $0
 FunctionEnd
 
@@ -1199,10 +1215,26 @@ Function un.RMDirWithRetry
   Pop $0
 FunctionEnd
 
-; Removes what the install wrote, then the shortcuts and the registry key. A
-; file held after the checks is left to the next restart. Settings live
-; outside $INSTDIR and stay. Run in place (_?=), the uninstaller leaves
-; uninstall.exe and the folder to its caller.
+; Callback for QCONVOY_EACH_FILE: sets $R1 to the file on the stack, a path
+; relative to $INSTDIR, when it still exists. Does nothing while $R1 names a
+; file.
+Function un.LeftFile
+  Exch $0
+  ${If} $R1 == ""
+  ${AndIf} ${FileExists} "$INSTDIR\$0"
+    StrCpy $R1 $0
+  ${EndIf}
+  Pop $0
+FunctionEnd
+
+; Removes what the install wrote, then the shortcuts, the Path entry and the
+; registry key. Settings live outside $INSTDIR and stay. Run in place (_?=),
+; the uninstaller leaves uninstall.exe and the folder to its caller.
+;
+; When an installed file is still there after its delete retry, the uninstall
+; keeps uninstall.exe and the Installed apps entry so it can run again,
+; reports the file, and exits ${LEFT_FILES_EXIT}. A file the user added does
+; not count.
 
 Section "Uninstall"
   Call un.RemoveService
@@ -1210,13 +1242,26 @@ Section "Uninstall"
   Call un.CloseRunning
   Push $INSTDIR
   Call un.CloseHeld
-  !insertmacro QCONVOY_UNINSTALL_FILES
-  Delete /REBOOTOK "$INSTDIR\package.txt"
-  ${If} $EXEPATH != "$INSTDIR\uninstall.exe"
+  !insertmacro QCONVOY_UNINSTALL_FILES un.DeleteInstalled
+  Push "$INSTDIR\package.txt"
+  Call un.DeleteInstalled
+  StrCpy $R1 ""
+  !insertmacro QCONVOY_EACH_FILE un.LeftFile
+  ${If} $R1 == ""
+  ${AndIf} ${FileExists} "$INSTDIR\package.txt"
+    StrCpy $R1 "package.txt"
+  ${EndIf}
+  StrCpy $LeftFile $R1
+  ${If} $LeftFile == ""
+  ${AndIf} $EXEPATH != "$INSTDIR\uninstall.exe"
     Push "$INSTDIR\uninstall.exe"
     Call un.DeleteWithRetry
-    Push "$INSTDIR"
-    Call un.RMDirWithRetry
+    ${If} ${FileExists} "$INSTDIR\uninstall.exe"
+      StrCpy $LeftFile "uninstall.exe"
+    ${Else}
+      Push "$INSTDIR"
+      Call un.RMDirWithRetry
+    ${EndIf}
   ${EndIf}
   Push "$SMPROGRAMS\${SEND_LINK}"
   Call un.DeleteWithRetry
@@ -1229,6 +1274,18 @@ Section "Uninstall"
 
   StrCpy $0 remove
   Call un.EditPath
-  DeleteRegKey SHCTX $UninstKey
+  ${If} $LeftFile == ""
+    DeleteRegKey SHCTX $UninstKey
+  ${EndIf}
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ${If} $LeftFile != ""
+    StrCpy $0 "could not delete $LeftFile in $INSTDIR. Close the program using it and run the uninstaller again."
+    ${If} ${Silent}
+      Push "QConvoy uninstall: $0"
+      Call un.WriteStderr
+    ${Else}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "QConvoy was not removed completely: $0"
+    ${EndIf}
+    SetErrorLevel ${LEFT_FILES_EXIT}
+  ${EndIf}
 SectionEnd

@@ -58,12 +58,13 @@ standard error, without a UAC prompt:
 |---|---|
 | 2 | The folder, including an all-users folder outside Program Files or an existing all-users install outside it; a bad service switch ([Receive service](#receive-service)) |
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` |
+| 4 | Uninstall only: a file stayed held for the 10 s delete retry; the uninstaller and its Installed apps entry stay, so run it again once the program holding the file has closed |
 | 5 | `/MACHINE` from a caller that is not elevated |
 | 6 | The service install failed, or the service did not keep running after its start; the files are installed |
 | 7 | `qconvoy.exe`, `qconvoy-send.exe` or `qconvoy-receive.exe` runs from the folder; nothing changed |
 | 8 | Another program holds open a file setup or the uninstaller would change; nothing changed |
 
-`uninstall.exe` returns 7 or 8 only when run as
+`uninstall.exe` returns 4, 7 or 8 only when run as
 `"<folder>\uninstall.exe" /S _?=<folder>`.
 
 ## Receive service

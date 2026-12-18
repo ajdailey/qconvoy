@@ -50,18 +50,18 @@ class NsisFilesTest(unittest.TestCase):
 
     def test_uninstall_deletes_each_file_then_each_folder_deepest_first(self):
         self.assertEqual(
-            macro(self.nsh, "QCONVOY_UNINSTALL_FILES"),
-            "!macro QCONVOY_UNINSTALL_FILES\n"
-            '  Delete /REBOOTOK "$INSTDIR\\$$mock.txt"\n'
-            '  Delete /REBOOTOK "$INSTDIR\\docs\\guide.html"\n'
-            '  Delete /REBOOTOK "$INSTDIR\\docs\\img\\a.png"\n'
-            '  Delete /REBOOTOK "$INSTDIR\\qconvoy.exe"\n'
-            '  RMDir /REBOOTOK "$INSTDIR\\docs\\img"\n'
-            '  RMDir /REBOOTOK "$INSTDIR\\docs"\n'
+            macro(self.nsh, "QCONVOY_UNINSTALL_FILES DELETE"),
+            "!macro QCONVOY_UNINSTALL_FILES DELETE\n"
+            + "".join(
+                f'  Push "$INSTDIR\\{f}"\n  Call ${{DELETE}}\n'
+                for f in ["$$mock.txt", "docs\\guide.html", "docs\\img\\a.png", "qconvoy.exe"]
+            )
+            + '  RMDir "$INSTDIR\\docs\\img"\n'
+            '  RMDir "$INSTDIR\\docs"\n'
             "!macroend\n",
         )
 
-    def test_uninstall_and_held_check_cover_the_installed_files(self):
+    def test_uninstall_and_each_file_cover_the_installed_files(self):
         installed, folder = set(), None
         for line in macro(self.nsh, "QCONVOY_INSTALL_FILES").splitlines():
             line = line.strip()
@@ -71,12 +71,12 @@ class NsisFilesTest(unittest.TestCase):
                 installed.add(folder + "\\" + line.split('"')[1].rsplit("/", 1)[1])
         deleted = {
             line.split('"')[1]
-            for line in macro(self.nsh, "QCONVOY_UNINSTALL_FILES").splitlines()
-            if line.strip().startswith("Delete ")
+            for line in macro(self.nsh, "QCONVOY_UNINSTALL_FILES DELETE").splitlines()
+            if line.strip().startswith("Push ")
         }
         held = {
             "$INSTDIR\\" + line.split('"')[1]
-            for line in macro(self.nsh, "QCONVOY_FIND_HELD FUNC").splitlines()
+            for line in macro(self.nsh, "QCONVOY_EACH_FILE FUNC").splitlines()
             if line.strip().startswith("Push ")
         }
         self.assertEqual(len(installed), 4)

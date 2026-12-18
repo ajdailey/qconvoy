@@ -9,12 +9,12 @@ target's packages.
 | List | Expected |
 |---|---|
 | `QCONVOY_INSTALL_FILES` | a `File` per file under its folder |
-| `QCONVOY_UNINSTALL_FILES` | a `Delete /REBOOTOK` per file, then an `RMDir /REBOOTOK` per folder, deepest first |
-| `QCONVOY_FIND_HELD` | one call per file by relative path |
+| `QCONVOY_UNINSTALL_FILES` | one call per file by installed path, then an `RMDir` per folder, deepest first |
+| `QCONVOY_EACH_FILE` | one call per file by relative path |
 | `QCONVOY_OWNED_NAME` | one `${If}` per top-level entry |
 
 It also checks that `$` is written `$$` and `"` written `$\"`. The install,
-uninstall and held-file lists must name the same files, or the gate fails with
+uninstall and per-file lists must name the same files, or the gate fails with
 "the setup's uninstall list does not match its install list".
 
 ## Package upgrade
@@ -149,9 +149,19 @@ The script walks the setup's pages by window message and saves each with
 - Held file: with `LICENSE` held open, both exit 8 the same way.
 - Uninstall: `uninstall.exe /S _?=<folder>` exits 0 and leaves only
   `uninstall.exe`; the shortcuts, `package.txt` and the entry are gone, the
-  settings stay, and a `.cmd` still runs.
+  settings stay, and a `.cmd` still runs. A failed uninstall logs the
+  processes Restart Manager reports holding each file left.
 - Side by side: both scopes installed give two entries, QConvoy and QConvoy
   (current user), and each uninstaller removes only its own folder and key.
+- File left: deny ACEs for Everyone on deleting `LICENSE` and on deleting
+  entries of the folder. The held-file check counts only a sharing violation
+  and passes; every delete of `LICENSE` fails. The per-user uninstaller exits
+  `$leftFilesExit` (4) after the 10 s retry naming `LICENSE` on standard
+  error, leaves `LICENSE`, `uninstall.exe` and the entry, and queues no
+  `PendingFileRenameOperations` entry for `LICENSE`. With the ACEs
+  removed, a second uninstall exits 0 and removes the entry. A mapped view
+  does not serve as the holder: Windows deletes a mapped file (measured on
+  `windows-2025`).
 - Standard user: installs for itself at medium integrity, unelevated;
   `/S /USER` with the caller's profile variables exits 3 and `/S /MACHINE`
   exits 5, each with its message.

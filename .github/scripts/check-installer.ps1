@@ -9,8 +9,11 @@
 # in place (_?=) exit 7, and with LICENSE held open by another program exit 8, each with its
 # message and nothing changed. The uninstaller run in place exits 0 and leaves only
 # uninstall.exe; shortcuts, package.txt and the entry are gone, the settings stay and a .cmd
-# still runs. Both scopes side by side give two entries, QConvoy and QConvoy (current user), and
-# each uninstaller removes only its own. A standard local user installs for itself at medium
+# still runs. With LICENSE undeletable through the delete retry, it exits $leftFilesExit
+# naming LICENSE, keeps the entry and queues no restart delete, and a second run after
+# LICENSE becomes deletable completes. A failed uninstall logs the Restart Manager holders
+# of each file left. Both scopes side by side give two entries, QConvoy and QConvoy (current
+# user), and each uninstaller removes only its own. A standard local user installs for itself at medium
 # integrity, is refused /MACHINE with exit 5 and, with its caller's profile variables, a per-user
 # install with exit 3. A portable install writes portable.txt, registers nothing, ignores
 # /DESKTOP and /WINGET, runs qconvoy.exe --version, and an install over it keeps qconvoy.toml.
@@ -31,8 +34,9 @@ $version = (Split-Path -Leaf $setup) -replace '^qconvoy-', '' -replace "-$env:TA
 $cliVersion = "qconvoy $version"
 $uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\QConvoy'
 $userUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\QConvoy.User'
-# OUTSIDE_PROGRAM_FILES_EXIT in qconvoy.nsi.
+# OUTSIDE_PROGRAM_FILES_EXIT and LEFT_FILES_EXIT in qconvoy.nsi.
 $outsideProgramFilesExit = 2
+$leftFilesExit = 4
 $links = @('QConvoy Send.lnk', 'QConvoy Receive.lnk')
 $linkTargets = @{ 'QConvoy Send.lnk' = 'qconvoy-send.exe'; 'QConvoy Receive.lnk' = 'qconvoy-receive.exe' }
 $programs = @('qconvoy.exe', 'qconvoy-send.exe', 'qconvoy-receive.exe')
@@ -124,14 +128,80 @@ function Remove-Folder([string] $Dir) {
   }
 }
 
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class InstallerHolders {
+    [StructLayout(LayoutKind.Sequential)]
+    struct RM_UNIQUE_PROCESS { public int dwProcessId; public uint StartLow; public uint StartHigh; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct RM_PROCESS_INFO {
+        public RM_UNIQUE_PROCESS Process;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string strAppName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string strServiceShortName;
+        public int ApplicationType;
+        public uint AppStatus;
+        public uint TSSessionId;
+        [MarshalAs(UnmanagedType.Bool)] public bool bRestartable;
+    }
+
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    static extern int RmStartSession(out uint handle, int flags, StringBuilder key);
+    [DllImport("rstrtmgr.dll")]
+    static extern int RmEndSession(uint handle);
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    static extern int RmRegisterResources(uint handle, uint files, string[] names, uint apps, IntPtr app, uint services, string[] serviceNames);
+    [DllImport("rstrtmgr.dll")]
+    static extern int RmGetList(uint handle, out uint needed, ref uint count, [In, Out] RM_PROCESS_INFO[] info, ref uint reasons);
+
+    // The processes Restart Manager reports holding the file, as "pid name [service]", or
+    // "none", or the failing call and its error.
+    public static string RestartManager(string path) {
+        uint handle;
+        int r = RmStartSession(out handle, 0, new StringBuilder(64));
+        if (r != 0) return "RmStartSession error " + r;
+        try {
+            r = RmRegisterResources(handle, 1, new string[] { path }, 0, IntPtr.Zero, 0, null);
+            if (r != 0) return "RmRegisterResources error " + r;
+            uint needed = 0, count = 0, reasons = 0;
+            r = RmGetList(handle, out needed, ref count, null, ref reasons);
+            if (r == 0) return "none";
+            // 234 ERROR_MORE_DATA: count is too small for the list.
+            if (r != 234) return "RmGetList error " + r;
+            RM_PROCESS_INFO[] info = new RM_PROCESS_INFO[needed + 4];
+            count = (uint)info.Length;
+            r = RmGetList(handle, out needed, ref count, info, ref reasons);
+            if (r != 0) return "RmGetList error " + r;
+            List<string> parts = new List<string>();
+            for (int i = 0; i < count; i++) {
+                string service = info[i].strServiceShortName.Length > 0 ? " [" + info[i].strServiceShortName + "]" : "";
+                parts.Add(info[i].Process.dwProcessId + " " + info[i].strAppName + service);
+            }
+            return parts.Count == 0 ? "none" : string.Join("; ", parts.ToArray());
+        } finally {
+            RmEndSession(handle);
+        }
+    }
+}
+'@
+
 # Runs the uninstaller in $Dir in place, whose exit code reaches the caller and which leaves
 # uninstall.exe and the folder; throws unless it exits 0 and only uninstall.exe stays, then
-# deletes both.
+# deletes both. Before throwing it logs the processes Restart Manager reports holding each file
+# left.
 function Invoke-Uninstall([string] $Dir, [string] $What) {
   $process = Start-Wait (Join-Path $Dir 'uninstall.exe') @('/S', "_?=$Dir")
-  if ($process.ExitCode -ne 0) { throw "$What uninstall exited $($process.ExitCode)" }
   $left = @(Get-ChildItem -LiteralPath $Dir -Recurse -Force -Name)
-  if (($left -join ',') -ne 'uninstall.exe') { throw "$What uninstall left [$($left -join ', ')] in $Dir" }
+  if ($process.ExitCode -ne 0 -or ($left -join ',') -ne 'uninstall.exe') {
+    foreach ($name in ($left | Where-Object { $_ -ne 'uninstall.exe' })) {
+      Write-Output "$What uninstall left $name, held by: $([InstallerHolders]::RestartManager((Join-Path $Dir $name)))"
+    }
+    throw "$What uninstall exited $($process.ExitCode) and left [$($left -join ', ')] in $Dir"
+  }
   Remove-Folder $Dir
 }
 
@@ -414,6 +484,53 @@ if ((Get-ItemProperty "HKCU:\$userUninstallKey" -ErrorAction SilentlyContinue).I
 Invoke-Uninstall $userDir 'per-user'
 if (Test-Path "HKCU:\$userUninstallKey") { throw 'per-user uninstall left its entry' }
 Write-Output 'PASS: side by side, the entries QConvoy and QConvoy (current user) each removed only their own install'
+
+# LICENSE undeletable for the whole delete retry: deny ACEs for Everyone on DELETE of the file
+# and on deleting entries of the folder. The held-file check counts only a sharing violation, so
+# it passes (the DELETE open fails with access denied), and every delete of LICENSE fails. A
+# mapped view does not block the delete: Windows unlinks it (measured on windows-2025). The
+# uninstaller exits $leftFilesExit naming LICENSE and keeps the entry; once the ACEs are
+# removed, a second uninstall completes.
+$code = Invoke-Setup @('/S', '/USER')
+if ($code -ne 0) { throw "setup /S /USER before the undeletable-file case exited $code" }
+$license = Join-Path $userDir 'LICENSE'
+$everyone = New-Object Security.Principal.SecurityIdentifier('S-1-1-0')
+$denied = @(
+  @($license, (New-Object Security.AccessControl.FileSystemAccessRule($everyone, 'Delete', 'Deny'))),
+  @($userDir, (New-Object Security.AccessControl.FileSystemAccessRule($everyone, 'DeleteSubdirectoriesAndFiles', 'Deny')))
+)
+try {
+  foreach ($entry in $denied) {
+    $acl = Get-Acl -LiteralPath $entry[0]
+    $acl.AddAccessRule($entry[1])
+    Set-Acl -LiteralPath $entry[0] -AclObject $acl
+  }
+  $err = Join-Path $work 'left.err'
+  $started = Get-Date
+  $process = Start-Wait (Join-Path $userDir 'uninstall.exe') @('/S', "_?=$userDir") $err
+  $elapsed = ((Get-Date) - $started).TotalSeconds
+  $seconds = [int]$elapsed
+  $text = Get-Content -LiteralPath $err -Raw
+  if ($process.ExitCode -ne $leftFilesExit) { throw "uninstall with LICENSE undeletable exited $($process.ExitCode) after $seconds s, expected $leftFilesExit`: $text" }
+  if (-not $text -or -not $text.Contains("QConvoy uninstall: could not delete LICENSE in $userDir.")) { throw "uninstall with LICENSE undeletable wrote [$text] to standard error" }
+  if ($elapsed -lt 10) { throw "uninstall with LICENSE undeletable exited after $seconds s, before the 10 s retry" }
+  $left = @(Get-ChildItem -LiteralPath $userDir -Force -Name | Sort-Object)
+  if (($left -join ',') -ne 'LICENSE,uninstall.exe') { throw "uninstall with LICENSE undeletable left [$($left -join ', ')] in $userDir" }
+  if ((Get-ItemProperty "HKCU:\$userUninstallKey" -ErrorAction SilentlyContinue).InstallLocation -ne $userDir) { throw 'uninstall with LICENSE undeletable removed the Installed apps entry' }
+  $pending = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations
+  if (@($pending | Where-Object { $_ -and $_.EndsWith($license, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { throw 'uninstall with LICENSE undeletable queued it for deletion at restart' }
+} finally {
+  foreach ($entry in $denied) {
+    if (Test-Path -LiteralPath $entry[0]) {
+      $acl = Get-Acl -LiteralPath $entry[0]
+      $null = $acl.RemoveAccessRule($entry[1])
+      Set-Acl -LiteralPath $entry[0] -AclObject $acl
+    }
+  }
+}
+Invoke-Uninstall $userDir 'per-user after LICENSE became deletable'
+if (Test-Path "HKCU:\$userUninstallKey") { throw 'the second uninstall left the per-user entry' }
+Write-Output "PASS: with LICENSE undeletable, uninstall /S _?= exited $leftFilesExit after $seconds s naming LICENSE, kept uninstall.exe and the entry, queued no restart delete, and a second uninstall after the ACEs were removed removed the rest"
 
 # Runs silent setup with $Arguments and throws unless it exits $outsideProgramFilesExit with
 # $Expected on standard error, $Absent does not exist, and no Installed apps key exists. Returns

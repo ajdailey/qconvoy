@@ -7,9 +7,9 @@ files.nsh defines four macros, every list sorted by path, so the setup does
 not depend on the order the host lists a directory:
 
 - QCONVOY_INSTALL_FILES: a File command for every file under DIR.
-- QCONVOY_UNINSTALL_FILES: a Delete /REBOOTOK for each of those files, then
-  an RMDir /REBOOTOK for each directory, deepest first.
-- QCONVOY_FIND_HELD FUNC: pushes each file's path relative to DIR and calls
+- QCONVOY_UNINSTALL_FILES DELETE: pushes each of those files' installed path
+  and calls DELETE, then an RMDir for each directory, deepest first.
+- QCONVOY_EACH_FILE FUNC: pushes each file's path relative to DIR and calls
   FUNC.
 - QCONVOY_OWNED_NAME: sets $R1 to 1 when $R0 names an entry directly under
   DIR, else to 0.
@@ -56,12 +56,14 @@ def render(root):
     out.append('  SetOutPath "$INSTDIR"\n')
     out.append("!macroend\n\n")
 
-    out.append("!macro QCONVOY_UNINSTALL_FILES\n")
-    out.extend(f'  Delete /REBOOTOK "{target(f)}"\n' for f in files)
-    out.extend(f'  RMDir /REBOOTOK "{target(d)}"\n' for d in reversed(dirs))
+    out.append("!macro QCONVOY_UNINSTALL_FILES DELETE\n")
+    for f in files:
+        out.append(f'  Push "{target(f)}"\n')
+        out.append("  Call ${DELETE}\n")
+    out.extend(f'  RMDir "{target(d)}"\n' for d in reversed(dirs))
     out.append("!macroend\n\n")
 
-    out.append("!macro QCONVOY_FIND_HELD FUNC\n")
+    out.append("!macro QCONVOY_EACH_FILE FUNC\n")
     for f in files:
         relative = escape(f.replace("/", "\\"))
         out.append(f'  Push "{relative}"\n')
