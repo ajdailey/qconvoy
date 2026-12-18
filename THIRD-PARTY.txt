@@ -2,9 +2,9 @@ Third-party software in QConvoy distributions
 
 The license texts follow the list.
 
-Rust standard library 1.97.1
+Rust standard library 1.100.1
   License: MIT OR Apache-2.0, used under Apache-2.0
-  Source: https://github.com/rust-lang/rust/tree/1.97.1/library
+  Source: https://github.com/rust-lang/rust/tree/1.100.1/library
   Ships in: every program on every platform.
 
 aead 0.6.1
@@ -664,7 +664,7 @@ zmij 1.0.23
   Ships in: qconvoy-send and qconvoy-receive on every platform.
 
 ==============================================================================
-Apache License 2.0: Rust standard library 1.97.1, blake3 1.8.9 and
+Apache License 2.0: Rust standard library 1.100.1, blake3 1.8.9 and
 constant_time_eq 0.6.2
 ==============================================================================
 

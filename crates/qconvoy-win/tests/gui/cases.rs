@@ -15,7 +15,7 @@ use qconvoy_win::frame::{CommandHandler, handler};
 use qconvoy_win::menus::{self, Commands};
 use qconvoy_win::shell::Stop;
 use qconvoy_win::sys::menu::{ItemState, Menu};
-use qconvoy_win::sys::{Hwnd, process, theme};
+use qconvoy_win::sys::{Hwnd, process, svg, theme};
 use qconvoy_win::sys::{controls, droptarget};
 
 use super::harness::*;
@@ -126,6 +126,7 @@ pub fn main() -> ExitCode {
         println!("stall: {line}");
     }
     println!("{failed} failed");
+    svg::release();
     if failed == 0 {
         ExitCode::SUCCESS
     } else {

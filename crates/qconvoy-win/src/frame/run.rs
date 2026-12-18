@@ -16,7 +16,7 @@ use qconvoy_app::{Startup, catalog, launch, logs};
 
 use crate::shell::Stop;
 use crate::sys::window::{self, Accel};
-use crate::sys::{Hwnd, message, process, theme};
+use crate::sys::{Hwnd, message, process, svg, theme};
 
 /// A program window [`run`] starts.
 pub trait MainWindow: 'static {
@@ -109,6 +109,7 @@ pub fn run<F: Fields, W: MainWindow>(program: Program, build: fn(Startup<F>) -> 
         Stop::Clean | Stop::Running => 0,
     };
     drop(app);
+    svg::release();
     info!("stopped, exit code {code}");
     log::logger().flush();
     // Last: Windows ends the process once a held console handler returns.

@@ -55,11 +55,8 @@ impl Psk {
             .ok_or(KeyTextError)?;
         // Filled in place, so no copy of the key outlives the parse.
         let mut psk = Psk([0u8; 32]);
-        for (out, pair) in psk.0.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
-            let [high, low] = pair else {
-                return Err(KeyTextError);
-            };
-            *out = (hex_digit(*high)? << 4) | hex_digit(*low)?;
+        for (out, &[high, low]) in psk.0.iter_mut().zip(hex.as_bytes().as_chunks::<2>().0) {
+            *out = (hex_digit(high)? << 4) | hex_digit(low)?;
         }
         Ok(psk)
     }
@@ -123,7 +120,7 @@ pub struct Fingerprint(pub [u8; 8]);
 
 impl fmt::Display for Fingerprint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, pair) in self.0.chunks_exact(2).enumerate() {
+        for (i, pair) in self.0.as_chunks::<2>().0.iter().enumerate() {
             if i > 0 {
                 f.write_str("-")?;
             }

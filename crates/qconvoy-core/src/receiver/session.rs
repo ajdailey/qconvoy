@@ -214,7 +214,7 @@ impl Driver<'_> {
                     let admitted =
                         self.ctx
                             .sessions
-                            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
                                 (n < max).then(|| n.saturating_add(1))
                             });
                     self.admitted = admitted.is_ok();

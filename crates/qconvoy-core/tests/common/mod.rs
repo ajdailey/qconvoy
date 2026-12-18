@@ -227,11 +227,11 @@ pub fn generate(path: &Path, size: u64, seed: u64) {
     let mut left = size;
     let mut block = vec![0u8; MIB as usize];
     while left > 0 {
-        for w in block.chunks_exact_mut(8) {
+        for w in block.as_chunks_mut::<8>().0 {
             x ^= x << 13;
             x ^= x >> 7;
             x ^= x << 17;
-            w.copy_from_slice(&x.to_le_bytes());
+            *w = x.to_le_bytes();
         }
         let n = left.min(block.len() as u64) as usize;
         f.write_all(&block[..n]).unwrap();

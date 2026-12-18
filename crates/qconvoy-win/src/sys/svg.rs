@@ -2,6 +2,7 @@
 //! later) on a WIC bitmap: software rendering, no device.
 
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_SIZE_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
@@ -29,7 +30,12 @@ struct Factories {
     wic: IWICImagingFactory,
 }
 
-thread_local!(static FACTORIES: RefCell<Option<Factories>> = const { RefCell::new(None) });
+// ManuallyDrop: factories still cached when the thread-local is destroyed
+// are leaked. On the main thread that is inside process exit, after the
+// thread pool is shut down, and a Direct2D release there under WARP raises
+// STATUS_INVALID_PARAMETER.
+thread_local!(static FACTORIES: ManuallyDrop<RefCell<Option<Factories>>> =
+    const { ManuallyDrop::new(RefCell::new(None)) });
 
 fn factories() -> windows::core::Result<(ID2D1Factory, IWICImagingFactory)> {
     FACTORIES.with(|f| {
@@ -50,6 +56,12 @@ fn factories() -> windows::core::Result<(ID2D1Factory, IWICImagingFactory)> {
     })
 }
 
+/// Releases this thread's cached factories; the next render makes new ones.
+/// Call on the UI thread after its last render, while COM is initialized.
+pub fn release() {
+    let _ = FACTORIES.try_with(|f| f.borrow_mut().take());
+}
+
 /// Runs `f`, which renders, on a worker thread: COM is initialized for the
 /// call, and the thread's factories are released before COM is
 /// uninitialized, on a panic too.
@@ -57,7 +69,7 @@ pub fn on_worker<T>(f: impl FnOnce() -> T) -> T {
     struct Scope(bool);
     impl Drop for Scope {
         fn drop(&mut self) {
-            let _ = FACTORIES.try_with(|f| f.borrow_mut().take());
+            release();
             if self.0 {
                 // SAFETY: pairs the successful CoInitializeEx of this scope,
                 // on the same thread, after every COM object it made is

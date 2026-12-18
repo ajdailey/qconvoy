@@ -329,7 +329,7 @@ pub fn set_items(control: Hwnd, items: &[String], selected: Option<usize>) {
         let text = HSTRING::from(item.as_str());
         control.send(add, 0, text.as_ptr() as isize);
     }
-    let at = selected.map_or(usize::MAX, |i| i);
+    let at = selected.unwrap_or(usize::MAX);
     control.send(select, at, 0);
 }
 
