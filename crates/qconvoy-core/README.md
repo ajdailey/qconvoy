@@ -17,7 +17,8 @@ identity, write-through renames and the directory flush.
 
 | Module | Responsibility |
 |---|---|
-| `receiver` | `Receiver::bind` and `start`: directories, recovery, pruning, the accept loop, connection, handshake and session limits |
+| `receiver` | `Receiver::bind` and `start`: directories, recovery and pruning at bind, then the landing and accept threads |
+| `receiver::accept` | The accept thread: admission through `Gate`, the connection and handshake caps, one `session-N` thread per admitted connection, hourly pruning |
 | `receiver::admission` | `Gate`, owned by the accept thread: the connections awaiting their first flight, the admission block check, the replay cache |
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::lookup` | The records an `OFFER` is resolved against, read in the reverse order of the landing thread's writes |
@@ -30,11 +31,13 @@ identity, write-through renames and the directory flush.
 | `records` | Landed records in an append-only log per id hour with an on-disk hash index (`records::landed`, `index`, `scan`, `entry`); resume and landing records, one checked text file per id; pruning |
 | `sender` | `send`: items over N sessions, retry with backoff, outcomes and events |
 | `sender::link` | `Link`: one connection, `deliver` of one file, the second-read prefix hash |
+| `sender::window` | `RetryWindow`: how long one file is retried without progress ([Sender retry window](#sender-retry-window)) |
 | `sender::verify` | The end-of-file and stamp check before `DIGEST`, the source hash compared with the `ACK` hash |
 | `sender::outbox` | Pending message ids by source path and stamp, and the landed mark until the source is removed, kept across sender restarts |
 | `sender::collect` | The files a send names: files as given, folders walked without following links, up to a cap; `default_outbox`, one outbox per peer |
 | `wire` | `Conn`: tick-bounded reads, the 2-byte framing, the lingering close after a write |
 | `workers`, `cancel` | `Workers`, `CancelToken`, `BusyGuard` |
+| `clock` | Wall-clock milliseconds, fresh message ids and nonces, `random_key` |
 | `config` | The TOML file and its `.invalid` handling; `load_file` and `save_file` for any settings file |
 | `settings` | The settings directory (explicit, portable, per user) and stored-path resolution |
 | `keyfile` | Key file, environment variable, prompt; key file writing |
@@ -99,9 +102,9 @@ the slot, under the slot lock. `Action::Displace` makes the new session the
 owner and closes the old staging file under that lock, so the displaced
 session has stopped writing before the new session sends `ACCEPT`. The
 displaced session sees the change on its next tick or write and ends with
-`ERROR` `DISPLACED`. The slot lock is held across staging writes, a recorded
-exception to no lock across I/O; `receiver::registry` states it and the lock
-order.
+`ERROR` `DISPLACED`. The slot lock is held across staging I/O, an exception
+to "no lock across I/O"; the `receiver::registry` module doc lists the
+operations it covers and the lock order.
 
 ## Placement
 
@@ -260,11 +263,12 @@ already synced.
   record, its path and the sender's address; `peer` is `None` for a landing
   finished at start from its landing record.
 - `clock::random_key` returns a `Zeroizing` array.
-- `Receiver::transfers` reads how many sessions are admitted; a GUI asks
-  before stopping a receiver while it is above zero.
+- `Receiver::transfers` returns a handle to the count of authenticated
+  sessions; a GUI asks the user to confirm before stopping a receiver while
+  it is above zero.
 - `Receiver::watch_transfers`, set before `start`, is called on the session's
-  thread with the new count when a session is admitted and when one ends, a
-  dropped connection included.
+  thread with the new count when a session authenticates and takes a slot, and
+  when one ends, a dropped connection included.
 
 ## Settings directory
 
@@ -302,8 +306,7 @@ allows any size; a full disk then fails as `STAGING_FAILED`.
 On Windows a rename or removal fails while another process (a scanner, an
 indexer) holds the file. `durable::rename` and `durable::remove` retry such a
 failure every 50 ms for up to 2 s; on Unix they try once. Every rename and
-removal in the crate goes through them, and callers outside it removing a file
-another program may hold must use them too.
+removal in the crate goes through them.
 
 On Windows every rename, placement included, uses `MoveFileExW` with
 `MOVEFILE_WRITE_THROUGH`, and directory sync is `FlushFileBuffers` on a handle
@@ -331,7 +334,7 @@ Windows give no hint.
 | Admitted connections in the handshake | `MAX_HANDSHAKES` (16, the default session limit, so every default session can reconnect at once) and `MAX_HANDSHAKES_PER_SOURCE` (4) per IPv4 address or IPv6 /64; an admitted connection past either is closed with no thread started. A session leaves both counts at authentication |
 | WARN lines | admission and handshake failures together at most `FAILURE_WARNS` (10) a minute; `closed at accept` at most one a minute ([Failure WARN lines](#failure-warn-lines)) |
 | Thread handles | `Workers` holds one per task running, plus those ended since the last `Workers::spawn` |
-| Sessions in `RECEIVING` | `ReceiverSettings::sessions` (default 16) |
+| Sessions | `ReceiverSettings::sessions` (default 16) authenticated sessions, in any state; one past it gets `ERROR` `TOO_MANY_SESSIONS` |
 | Staged bytes | the free space at each `OFFER`, and `max_file_size` per file when set |
 | Catch-up hashing | 8 MiB per call into one 256 KiB buffer |
 | Sender reads | one chunk per frame; prefix hash through a 1 MiB buffer |
@@ -339,7 +342,7 @@ Windows give no hint.
 | Records, configuration, key files | read with a cap: resume and landing records 4 KiB, configuration 1 MiB, key files 4 KiB; a landed entry's `len` is checked against 81 to 336 before the entry is read |
 | Landings placed and not recorded | retried every 2 s until recorded |
 | Landed records | one per id landed in the last 7 days, at most `max_landed_records` (default 1,000,000); past it `NAK` `LANDED_RECORDS_FULL` for an id not landed, one WARN per run of refusals, until pruning removes records |
-| Landed record disk use | 83 bytes plus the name (104 to 338 bytes); at the cap about 100 to 340 MB of logs plus the 64 MiB index (computed); process memory does not grow with the records |
+| Landed record disk use | 83 bytes plus the name (84 to 338 bytes); at the cap 84 to 338 MB of logs plus the 64 MiB index (computed); process memory does not grow with the records |
 
 Pruning (at start and hourly) and the prefix hash check their cancel token per
 log, per record or per read.
@@ -380,7 +383,7 @@ hung test.
 | `tests/admission.rs` | `AUTH_FAILED`, replay and `CLOCK_SKEW` at admission, the 2 s first-flight close, keyed connects reaching `WELCOME` within 1 s during a flood (not on macOS) |
 | `tests/limits.rs` | connection and handshake caps, the handshake deadline, the WARN rate limits, a landed name with no free suffix |
 | `tests/sources.rs` | `collect` errors and cancel, `hash_file`, deleted, unreadable and locked (Windows) sources |
-| `tests/sessions.rs` | the admitted-session count and watcher after a clean end and a killed sender process |
+| `tests/sessions.rs` | the authenticated-session count and watcher after a clean end and a killed sender process |
 | `tests/stress.rs` | receiver and sender stopped in random order and restarted until each file lands once; no thread, busy count, panic or (Linux) descriptor left |
 | `tests/slow.rs` | ignored: a 3 GiB transfer with a cut halfway, and two deadline measurements |
 
@@ -400,8 +403,7 @@ is Unix-only because a read-only Windows directory still allows file creation.
 
 `tests/stress.rs` prints its seed first. `QCONVOY_STRESS_SEED` replays a seed
 and `QCONVOY_STRESS_ITERATIONS` sets the rounds: 3 in the gate, 40 in
-`scripts/slow-tests.sh`. It found the padding regression in
-`tests/lifecycle.rs`.
+`scripts/slow-tests.sh`.
 
 Unit tests:
 

@@ -73,11 +73,11 @@ returns them. One listener exists per process.
 | Windows | CTRL_C, CTRL_BREAK, CTRL_CLOSE, CTRL_LOGOFF, CTRL_SHUTDOWN | Queues the event; for the last three then blocks until `StopListener::finished` or 20 s |
 | Windows service | Stop and Preshutdown controls | Queues `ServiceStop` or `ServiceShutdown`; ignores CTRL_CLOSE, CTRL_LOGOFF and CTRL_SHUTDOWN, since Windows sends a service CTRL_LOGOFF whenever a user signs out |
 
-Windows ends the process when the handler of CTRL_CLOSE, CTRL_LOGOFF or
-CTRL_SHUTDOWN returns, and at its own limit regardless (5 s for CTRL_CLOSE).
 Callers must call `finished` last, after the final log line is written and
-flushed; dropping the listener also calls it. Windows can end the process
-before work after `finished` runs.
+flushed; dropping the listener also calls it. Windows ends the process when
+the handler of CTRL_CLOSE, CTRL_LOGOFF or CTRL_SHUTDOWN returns, and at its own
+limit regardless (5 s for CTRL_CLOSE), so work after `finished` can be cut
+off.
 
 Two helpers serve tests:
 

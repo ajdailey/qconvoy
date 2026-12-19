@@ -3,9 +3,9 @@
 This document specifies the QConvoy wire protocol. The key words MUST, MUST
 NOT, SHOULD and MAY are used as described in RFC 2119.
 
-Status: implemented by QConvoy 0.1.0. Release candidate `v0.1.0-rc1`
-implements a draft of version 1 with another `ACK` layout and no admission
-block, and does not interoperate with it.
+Status: implemented by QConvoy since `v0.1.0-rc2`. Release candidate
+`v0.1.0-rc1` implements a draft of version 1 with a different `ACK` layout and
+no admission block, and does not interoperate with later releases.
 
 ## Roles and transport
 
@@ -139,8 +139,8 @@ time in portable software on every target, with no dependence on AES hardware.
 | Static key pair | a fresh X25519 key pair per connection on each side |
 | Handshake payloads | empty in all three messages |
 
-The prologue binds the version negotiation: a peer that altered either
-preamble causes the handshake to fail. Static keys carry no identity in this
+The prologue binds the version negotiation: a change to either preamble in
+transit fails the handshake. Static keys carry no identity in this
 version and are not checked against a stored key; the PSK provides
 authentication. A static key MUST NOT be derived from the PSK.
 
@@ -721,11 +721,12 @@ later PSK compromise and a broken X25519 together expose past sessions.
 |---|---|
 | Keys | a fixed PSK, its key text, the key text as a writer emits it, and its fingerprint; key-text inputs that parse and that are rejected |
 | Fixed handshake inputs | sender and receiver static and ephemeral private keys |
+| Files | the generated source file the `DATA` frames and transcripts name, a copy with one byte changed and a copy one byte longer, each with its size and BLAKE3 hash |
 | Preambles | sender and receiver preambles, accepted and `VERSION_UNSUPPORTED`; the prologue |
 | Admission | the admission key, a first flight at the receiver clock with its tag, and cases in order against one receiver: admitted at both window edges, `CLOCK_SKEW` 1 ms outside each, `AUTH_FAILED` for a wrong PSK, a flipped tag bit and a replay |
 | Handshake | messages 1 to 3 as framed bytes and the handshake hash |
 | Transport frames | for each frame type: the plaintext fields, the nonce and the framed ciphertext in each direction; `DATA` for a full and a short last chunk of a generated file, and the `DIGEST` carrying its BLAKE3 hash |
-| Negative cases | message 3 under a wrong PSK, a tampered tag, a truncated frame, a cleartext refusal, a wrong magic, a non-empty handshake payload |
+| Negative cases | message 3 under a wrong PSK, a tampered tag, a truncated frame, a cleartext refusal, a wrong magic, an inverted version range, a non-empty handshake payload |
 | Names | offered names with their landed names or `NAME_INVALID`; collision candidates, including names shortened to 255 bytes |
 | Transcripts | frame sequences with the expected receiver replies: a whole transfer, a zero-byte file, a duplicate offer, an abort, a resume across two sessions, a resume of a changed file ending in `HASH_MISMATCH`, a size change restarting from chunk 0, a displacement, a staging failure mid-transfer resumed on a new session, and an offer refused `LANDED_RECORDS_FULL` at the landed-record cap |
 

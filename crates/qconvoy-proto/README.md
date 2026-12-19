@@ -74,12 +74,12 @@ Caller requirements:
 
 ## Test-only ephemeral keys
 
-`Handshake::with_fixed_keys` is `#[cfg(test)]`, so no build of the crate
-outside its own unit tests contains a call to `snow`'s
-`Builder::fixed_ephemeral_key_for_testing_only`. The workspace `clippy.toml`
-disallows that method; its one call carries
-`#[allow(clippy::disallowed_methods)]`, and the gate fails any other call in
-any crate.
+Only the crate's unit tests call `snow`'s
+`Builder::fixed_ephemeral_key_for_testing_only`: `Handshake::with_fixed_keys`
+and the cacophony cross-check (`src/vectors/cacophony.rs`), both
+`#[cfg(test)]`. The workspace `clippy.toml` disallows the method; those two
+calls carry `#[allow(clippy::disallowed_methods)]`, and the gate fails any
+other call in any crate.
 
 ## Key zeroization
 
@@ -114,8 +114,8 @@ of Bits finding TOB-SNOW-8):
 
 ## Dependencies
 
-`snow` is built without default features, with no resolver and without `std`,
-which enables `ring` and `sha2`. The cipher suite's crates are direct
+`snow` is built without default features: no default resolver, none of its
+crypto crates and no `std`. The cipher suite's crates are direct
 dependencies with exact pins, independent of the versions `snow`'s own
 resolver would use. The `clatter` dev-dependency resolves older copies of the
 same crates for the cross-check; they never reach a shipped binary.
