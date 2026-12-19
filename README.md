@@ -12,30 +12,27 @@
 [![License](https://img.shields.io/github/license/ajdailey/qconvoy)](LICENSE)
 [![Continuous build](https://img.shields.io/github/release-date-pre/ajdailey/qconvoy?label=continuous)](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
 
-QConvoy moves files between two hosts on Linux, Windows and macOS, through a
-command-line program, `qconvoy`, and two desktop programs, QConvoy Send
-(`qconvoy-send`) and QConvoy Receive (`qconvoy-receive`). The sender gives
-each file a message id that survives a reconnect, and the receiver lands each
-id exactly once, under the conditions in
-[Delivery guarantees](docs/user-guide.md#delivery-guarantees). The receiver
-acknowledges a file only after it is durably landed. Both ends prove to each
-other that they hold the same pre-shared key, and nothing on the wire can be
-replayed; the key proves membership, not which host a peer is
-([Security model](#security-model)). Multi-gigabyte files stream in
-integrity-checked chunks, and an interrupted transfer resumes from the last
-confirmed chunk. It needs no account and has no telemetry.
+QConvoy moves files between two computers on Linux, Windows and macOS. It has
+a command line, `qconvoy`, and two desktop programs, QConvoy Send
+(`qconvoy-send`) and QConvoy Receive (`qconvoy-receive`).
 
-QConvoy is written in Rust; QConvoy Send and QConvoy Receive are native GTK 4,
-Win32 and AppKit programs ([Targets](#targets)). The only network connections
-are the transfer connection the operator configures and the desktop programs'
-update check, on Help > Check for Updates and at each start once "Check for
-updates at startup" is turned on. A check is one HTTPS GET of the GitHub
-releases API ([endpoints](crates/qconvoy-app/README.md#update-check)) and
-downloads nothing. The CLI makes no update call and holds no HTTP client
-(`scripts/check-mvc.sh`).
+- Each file is delivered once, also after a lost connection, under the
+  conditions in [Delivery guarantees](docs/user-guide.md#delivery-guarantees).
+- The receiver confirms a file only after it is saved to disk.
+- Both sides prove that they hold the same key before anything is sent. The
+  key proves that a computer holds it, not which computer it is
+  ([Security model](#security-model)).
+- Files of any size are sent in checked parts, and an interrupted transfer
+  resumes from the last confirmed part.
 
-QConvoy is a file mover, not a pipeline: the receiver writes files into a
-directory and does not validate, inspect or execute their content.
+QConvoy needs no account and has no telemetry. It connects only to the
+receiver you configure, plus the desktop programs' update check: **Help >
+Check for Updates...**, and a check at each start that is off by default. The
+check reads the GitHub releases API and downloads nothing; the command line
+makes no update check ([PRIVACY.md](PRIVACY.md)).
+
+QConvoy is a file mover, not a pipeline: the receiver saves files into a
+folder and does not validate, inspect or run their content.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/qconvoy-dark.png">
@@ -44,35 +41,34 @@ directory and does not validate, inspect or execute their content.
 
 ## Features
 
-| Area | Summary | Details |
+| Area | What it does | Details |
 |---|---|---|
-| Exactly once | The sender assigns each file a message id that survives a reconnect; the receiver lands a repeated id once, and the sender checks the receiver's hash of a landed file against its own | [Delivery guarantees](docs/user-guide.md#delivery-guarantees), [Duplicate rule](PROTOCOL.md#duplicate-rule) |
-| Durable acknowledgement | The receiver acknowledges a file only after it is synced to disk under its final name | [Landing](PROTOCOL.md#landing-and-acknowledgement) |
-| Resume | An interrupted transfer restarts from the last confirmed chunk | [Resume](PROTOCOL.md#resume) |
-| Mutual authentication | Both ends prove they hold the same pre-shared key through a Noise `XXpsk3` handshake; nothing on the wire can be replayed; operators compare keys by fingerprint | [Handshake](PROTOCOL.md#handshake) |
-| Admission | A connection proves the key in its first 40 bytes before the receiver gives it a handshake slot or a thread, so connections without the key do not hold senders out; the two clocks must agree within 10 minutes | [Admission block](PROTOCOL.md#admission-block) |
-| Streaming | Files of any size stream in authenticated chunks without being held in memory | [Framing](PROTOCOL.md#framing) |
-| Command line | `send` (files, walked folders, a watched directory), `receive`, `keygen`, `fingerprint`; a TOML configuration file under the command-line options; `service install` runs the receiver as a systemd unit or a Windows service | [Command line](#command-line) |
-| QConvoy Send | A file table filled by Add Files, Add Folder or a drop; table order is send order, changed by row drag or the Move commands; a Text tab queued as one file; 1 to 4 parallel sessions; Test Connection, Cancel, row states and a Details panel; Export CLI Configuration | [Sending files](docs/user-guide.md#sending-files) |
-| QConvoy Receive | Receive and Stop, Receive at Startup, a Received log of the newest 10,000 landings with Show in Folder and Copy Path, Generate Key and Export Key | [Receiving files](docs/user-guide.md#receiving-files) |
-| Profiles | Named connections in both programs: a switcher, Save As, Rename, Delete, Manage Profiles, Export and Import of one profile; a profile stores the key file path, never the key | [Profiles](docs/user-guide.md#profiles) |
-| Both programs | Light, Dark and System themes switched at run time, zoom, command palette, Keyboard Shortcuts, Show Log and Debug Log File, Check for Updates, Report an Issue, About; every control reachable by keyboard | [User guide](docs/user-guide.md) |
-| Portable settings | Settings beside the binary when `portable.txt` or `qconvoy.toml` is there, or in `--settings <dir>` | [Settings directory](docs/user-guide.md#settings-directory) |
+| Delivered once | Each file has an id that survives a reconnect; the receiver saves a repeated id once, and the sender checks that the saved file matches | [Delivery guarantees](docs/user-guide.md#delivery-guarantees), [Duplicate rule](PROTOCOL.md#duplicate-rule) |
+| Confirmed after saving | The receiver confirms a file only after it is synced to disk under its final name | [Landing](PROTOCOL.md#landing-and-acknowledgement) |
+| Resume | An interrupted transfer restarts from the last confirmed part | [Resume](PROTOCOL.md#resume) |
+| Shared key | Both sides prove they hold the same key, and nothing sent can be replayed; operators compare keys by fingerprint. The two clocks must agree within 10 minutes | [Handshake](PROTOCOL.md#handshake), [Admission block](PROTOCOL.md#admission-block) |
+| Large files | Files of any size are sent in authenticated parts without being held in memory | [Framing](PROTOCOL.md#framing) |
+| Command line | `send` (files, folders, a watched folder), `receive`, `keygen`, `fingerprint`; a configuration file; `service install` runs the receiver as a systemd unit or a Windows service | [Command line](#command-line) |
+| QConvoy Send | A file list filled by Add Files, Add Folder or a drop, sent in list order; a Text tab sent as one file; 1 to 4 files at once; Test Connection, Cancel, a status per file and a Details panel; Export CLI Configuration | [Send files](docs/user-guide.md#send-files) |
+| QConvoy Receive | Receive and Stop, Receive at Startup, a Received log of the newest 10,000 files with Show in Folder and Copy Path, Generate Key and Export Key | [Receive files](docs/user-guide.md#receive-files) |
+| Profiles | Named connections in both programs, with Manage Profiles, Export and Import; a profile stores the key file's path, never the key | [Save connections as profiles](docs/user-guide.md#save-connections-as-profiles) |
+| Both programs | Light, Dark and System themes, zoom, Command Palette, Keyboard Shortcuts, Show Log and Debug Log File, Check for Updates, Report an Issue, About; every control reachable by keyboard | [User guide](docs/user-guide.md) |
+| Portable copy | Settings beside the programs when `portable.txt` or `qconvoy.toml` is there, or in `--settings <dir>` | [Settings folder](docs/user-guide.md#settings-folder) |
 
 ## Installing
 
-The setups and Linux packages hold the same programs as the target's portable
-archive; on macOS the disk image holds QConvoy Send and QConvoy Receive and the
-portable zip the command line ([Targets](#targets)).
+Each release on the [Releases](https://github.com/ajdailey/qconvoy/releases)
+page offers a Windows setup and portable zip, Linux `.deb` and `.rpm`
+packages and a portable tar.gz, and a macOS disk image. The steps for each
+are in the user guide's [Install QConvoy](docs/user-guide.md#install-qconvoy);
+silent setup and its exit statuses are in [docs/installing.md](docs/installing.md).
 
-Each release offers a Windows setup, portable zip and tar.gz archives, `.deb`
-and `.rpm` packages and a macOS disk image. Each download, the Windows setup
-choices, silent setup and its exit codes, Homebrew trust and switching package
-repositories are in [docs/installing.md](docs/installing.md).
-
-On Debian and Ubuntu, or Fedora and RHEL, install from the signed package
-repository, amd64 or arm64, and upgrade with the system's updates. apt needs
-version 2.0 or later (Ubuntu 20.04, Debian 11).
+- Windows: run the setup and choose For all users, For me only or Portable.
+- Debian and Ubuntu, or Fedora and RHEL: install from the signed package
+  repository, amd64 or arm64, and the system's updates keep QConvoy current.
+  apt must be version 2.0 or later (Debian 11, Ubuntu 20.04).
+- macOS: install with Homebrew, or drag the apps from the disk image to
+  Applications.
 
 Releases, Debian and Ubuntu:
 
@@ -118,31 +114,29 @@ brew tap ajdailey/tap && brew trust ajdailey/tap
 brew install --cask ajdailey/tap/qconvoy@beta
 ```
 
-Each cask also puts the `qconvoy` command line on the path. The two casks
-conflict; `brew uninstall --zap --cask qconvoy` (or `qconvoy@beta`) removes
-QConvoy Send, QConvoy Receive, the command and their settings. On
-Windows, install with the setup from the
-[Releases](https://github.com/ajdailey/qconvoy/releases) page.
+Each cask also puts `qconvoy` on the path. The two casks conflict; `brew
+uninstall --zap --cask qconvoy` (or `qconvoy@beta`) removes QConvoy Send,
+QConvoy Receive, the command and their settings.
 
 ### First launch
 
 Releases, release candidates and the `continuous` build (every push to
-`main`) are signed: the Windows executables and setups with Authenticode, the
+`main`) are signed: the Windows programs and setups with Authenticode, the
 macOS apps, disk images and `qconvoy` with Developer ID and notarized by
 Apple, and the Linux packages through the signed package repository. A
-downloaded copy can show these prompts at first launch:
+downloaded copy can show one prompt at first launch:
 
-| Platform | First launch |
-|---|---|
-| Windows | A new release can show SmartScreen's "Windows protected your PC"; choose More info, then Run anyway. |
-| macOS | macOS asks once whether to open an app downloaded from the Internet; choose Open. |
+| Platform | Prompt | Action |
+|---|---|---|
+| Windows | "Windows protected your PC" (SmartScreen) | Select More info, then Run anyway |
+| macOS | Whether to open an app downloaded from the Internet | Select Open |
 
 A local, container or probe-branch build signs no Windows file and only
-ad-hoc signs the macOS files. On Windows, choose More info, then Run anyway at
-SmartScreen; on macOS, choose Open Anyway in System Settings > Privacy &
-Security, or run `xattr -dr com.apple.quarantine "QConvoy Send.app"` before
-the first launch. Signing detail is in [docs/ci.md](docs/ci.md#signing); each
-release lists the SHA-256 of every package file in `SHA256SUMS`.
+ad-hoc signs the macOS files. On macOS, select Open Anyway in
+System Settings > Privacy & Security, or run
+`xattr -dr com.apple.quarantine "QConvoy Send.app"` before the first launch. Each release lists the SHA-256 of every
+package file in `SHA256SUMS`; signing detail is in
+[docs/ci.md](docs/ci.md#signing).
 
 ## Building
 
@@ -179,7 +173,7 @@ checks.
 - The Linux CLI is a static musl binary, and the Windows programs link the C
   runtime statically.
 - The portable archives hold `portable.txt` and run in
-  [portable mode](#settings-directory); the setups, packages and disk images
+  [portable mode](#settings-folder); the setups, packages and disk images
   hold no marker.
 - Releases, release candidates and `continuous` sign the Windows executables
   and setups with Authenticode and the macOS files with Developer ID; local
@@ -190,57 +184,58 @@ checks.
 
 The Linux desktop programs link glibc 2.35 and need GTK 4.12 or later; below
 4.12 they exit with status 1, and the host runs the command line only. The
-user guide's [Installing](docs/user-guide.md#installing) lists the
+user guide's [Install on Linux from the package repository](docs/user-guide.md#install-on-linux-from-the-package-repository) lists the
 distributions that have it.
 
 ## Command line
 
 ```sh
-qconvoy keygen receive.key                 # new key file, owner-only; copy it to the sender
+qconvoy keygen receive.key
 qconvoy receive --landing /srv/in --key-file receive.key
-qconvoy send --peer host.example --key-file send.key report.pdf photos/
-qconvoy send --peer host.example --key-file send.key --watch outgoing/
-qconvoy fingerprint --key-file send.key    # compare with the receiver's
+qconvoy send --peer receiver.example.test --key-file send.key report.pdf photos/
+qconvoy send --peer receiver.example.test --key-file send.key --watch outgoing/
+qconvoy fingerprint --key-file send.key
 ```
 
-- `send` walks folders without following symbolic links and offers each file
-  under its own name.
-- `receive` lands a repeated name as `name (1).ext` and prints `received
-  <name> (<size> bytes) from <address>:<port>` for each file; a landing
-  finished at start, after a crash, has no `from`. It runs until SIGINT,
-  SIGTERM, SIGHUP or a console close, then finishes the landing in progress
-  and exits 0.
-- `send --watch` sends each file that appears in the directory once it is
-  unchanged for 2 s, and removes it after it lands; a producer writes each
-  file elsewhere and renames it in
-  ([Watched folder](docs/user-guide.md#watched-folder)).
-- The default port is 7655, for `--peer` and `--listen` alike; it is
-  unassigned in the IANA registry and below the default ephemeral ranges of
-  Linux and Windows.
+- `keygen` writes a new key file readable by your account only; copy it to
+  the sender, and compare the `fingerprint` output on both sides.
+- `send` sends each file under its own name; folders are walked and symbolic
+  links in them are skipped.
+- `receive` saves a repeated name as `name (1).ext` and prints a line for
+  each file. It runs until it is stopped (`Ctrl+C`, SIGTERM, SIGHUP or a
+  console close), then finishes saving the file in progress and exits 0.
+- `send --watch` sends each file that appears in the folder once it is
+  unchanged for 2 seconds, and deletes it after it lands. Write each file
+  elsewhere and rename it into the folder
+  ([Send from a watched folder](docs/user-guide.md#send-from-a-watched-folder)).
+- The default port is 7655, for `--peer` and `--listen` alike.
 
 The key is read from `--key-file` or the configuration file, then from the
 `QCONVOY_KEY` environment variable, then from a prompt with echo off. It is
-never read from the command line. A key file other users can read is warned
-about. Logs show the key's fingerprint, never the key.
+never read from the command line. QConvoy warns about a key file other users
+can read. Logs show the key's fingerprint, never the key.
 
-`sudo qconvoy service install --generate-key --start`, or `qconvoy service
-install` from an administrator prompt on Windows, runs the receiver as a
-system service from startup
-([Receive service](docs/command-line.md#receive-service)).
+To run the receiver as a system service from startup, run `sudo qconvoy
+service install --generate-key --start` on Linux, or `qconvoy service
+install --generate-key --start` from an administrator command prompt on
+Windows ([Receive service](docs/command-line.md#receive-service)).
 
 `qconvoy --help` prints every option and where the user guide is installed.
-The user guide's [Command line](docs/user-guide.md#command-line) has the full
-table; [Command line](docs/command-line.md) has the exit statuses.
+The options are in the user guide's [Options](docs/user-guide.md#options);
+the exit statuses are in [docs/command-line.md](docs/command-line.md#exit-status).
 
-## Settings directory
+## Settings folder
 
-QConvoy keeps its configuration, profiles, outbox and logs per user (Linux
-`$XDG_CONFIG_HOME/qconvoy`, by default `~/.config/qconvoy`; Windows
-`%APPDATA%\QConvoy`; macOS `~/Library/Application Support/QConvoy`), beside
-the binary when `portable.txt` or `qconvoy.toml` is there, or in
-`--settings <dir>`. The user guide's
-[Settings directory](docs/user-guide.md#settings-directory) has the rules and
-the files.
+QConvoy keeps its configuration, profiles, outbox and logs in a settings
+folder:
+
+- per user: Windows `%APPDATA%\QConvoy`; Linux `$XDG_CONFIG_HOME/qconvoy`, by
+  default `~/.config/qconvoy`; macOS `~/Library/Application Support/QConvoy`;
+- beside the programs when `portable.txt` or `qconvoy.toml` is there;
+- in `<dir>` with `--settings <dir>`.
+
+**Help > Open Settings Folder** opens it. The rules and the files are in the
+user guide's [Settings folder](docs/user-guide.md#settings-folder).
 
 ## Security model
 

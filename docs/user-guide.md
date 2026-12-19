@@ -1,375 +1,702 @@
 # QConvoy User Guide
 
-QConvoy moves files from a sender to a receiver: QConvoy Send and QConvoy
-Receive are the desktop programs, and `qconvoy` the command line. Each file is
-delivered exactly once, under the conditions in
-[Delivery guarantees](#delivery-guarantees), and acknowledged only after it is
-on the receiver's disk. Both ends hold the same key file, and a transfer
-starts only when each proves it holds that key. QConvoy has no telemetry or
-account; its only connections are the transfers and Check for Updates.
+QConvoy moves files between two computers on Windows, Linux and macOS. QConvoy
+Send sends files, QConvoy Receive saves them in a landing folder, and the
+`qconvoy` command line does both without a window. Each file is delivered
+once, the receiver confirms a file only after it is saved to disk, and both
+sides must hold the same key file before anything is sent.
 
-On macOS, `Ctrl` in this guide is `Cmd` and `Alt` is `Option`; Help >
-Keyboard Shortcuts lists every key for your platform. Menus on Linux show
-modifiers in GTK's order, `Shift+Ctrl+T` for `Ctrl+Shift+T`.
-
-- [Installing](#installing)
-- [Keys](#keys)
-- [Sending files](#sending-files)
-- [Receiving files](#receiving-files)
-- [Delivery guarantees](#delivery-guarantees)
-- [Profiles](#profiles)
-- [Menus](#menus)
-- [Preferences](#preferences)
-- [Help menu and logs](#help-menu-and-logs)
+- [Network use and privacy](#network-use-and-privacy)
+- [Install QConvoy](#install-qconvoy)
+- [Start QConvoy](#start-qconvoy)
+- [Create and share a key](#create-and-share-a-key)
+- [Send files](#send-files)
+- [Receive files](#receive-files)
+- [Delivery and the landing folder](#delivery-and-the-landing-folder)
+- [Save connections as profiles](#save-connections-as-profiles)
+- [Send from a watched folder](#send-from-a-watched-folder)
+- [Customize QConvoy](#customize-qconvoy)
+- [Settings folder](#settings-folder)
 - [Command line](#command-line)
-- [Known issues](#known-issues)
+- [Logs and troubleshooting](#logs-and-troubleshooting)
+- [Uninstall QConvoy](#uninstall-qconvoy)
+- [Menus](#menus)
 
-## Installing
+## Network use and privacy
 
-| System | Download | Result |
+QConvoy has no account, no telemetry and no crash upload. It makes these
+connections only:
+
+| Connection | When | What is sent |
 |---|---|---|
-| Windows | `qconvoy-<version>-windows-<arch>-setup.exe` | Setup asks for all users (Program Files; Windows then asks for administrator approval), for you only (your profile), or portable (a folder you choose, with the settings kept in it). The first two add Start menu shortcuts for QConvoy Send and QConvoy Receive, an Installed apps entry, and desktop shortcuts when you tick them on the last page; a portable copy registers nothing, and deleting its folder removes it. Run QConvoy Send on the last page starts it without administrator rights |
-| Debian, Ubuntu | `qconvoy-<version>-linux-<arch>.deb` | `sudo apt install ./<file>.deb`: `qconvoy`, `qconvoy-send` and `qconvoy-receive` on the path, QConvoy Send and QConvoy Receive in the applications menu |
-| Fedora, RHEL | `qconvoy-<version>-linux-<arch>.rpm` | `sudo dnf install ./<file>.rpm`, the same |
-| Windows, Linux, no install | `qconvoy-<version>-windows-<arch>-portable.zip`, `qconvoy-<version>-linux-<arch>-portable.tar.gz` | Extract it and run the programs in it. The folder holds `portable.txt`, so QConvoy keeps its settings, logs and outbox there; extracting a newer version over it keeps the settings |
-| macOS | `qconvoy-<version>-macos-<arch>.dmg` | Open it and drag QConvoy Send and QConvoy Receive onto the Applications folder beside them; settings are per user. The `qconvoy` command line is inside QConvoy Send, at `QConvoy Send.app/Contents/MacOS/qconvoy`. Delete them from Applications to remove them |
+| Transfer | QConvoy Send or `qconvoy send` connects to the receiver address you enter | The files you choose, encrypted, to that receiver only |
+| Update check | **Help > Check for Updates...**, or at program start when **Check for updates at startup** is on (off by default) | One HTTPS request to the GitHub releases API (`api.github.com`). Nothing is downloaded |
+| Report an Issue, Open Release Page | You select the item | Your browser opens the GitHub page; QConvoy sends nothing |
 
-On Debian, Ubuntu, Fedora and RHEL, QConvoy also installs from a signed
-package repository, which the system's updates then keep current. On macOS,
-`brew install --cask ajdailey/tap/qconvoy` installs QConvoy Send and QConvoy
-Receive from Homebrew and puts the `qconvoy` command line on the path, and `brew upgrade` upgrades them once `brew trust ajdailey/tap` has
-trusted the tap; the `qconvoy@beta` cask adds the release candidates. The
-commands are under Installing in the README, and setup's command-line switches
-and exit codes in `docs/installing.md`, at `github.com/ajdailey/qconvoy`.
+The `qconvoy` command line makes no update check. QConvoy needs no internet
+access: a transfer needs only a network path from the sender to the
+receiver's port. Every download in [Downloads](#downloads) can be copied to a
+computer without network access and installed there; the package repository
+and Homebrew need network access.
 
-Running a newer setup or package upgrades QConvoy in place. On Windows, setup
-and the uninstaller ask you to close QConvoy when a QConvoy program is running
-from the install folder: close it and click Retry, or click Cancel to leave
-QConvoy as it is. They ask the same, naming the file, when another program has
-a file in the install folder open. Installed apps lists an install for all
-users as QConvoy and one for you only as QConvoy (current user); each
-uninstalls only itself. Uninstalling keeps your settings, and an upgrade of a
-portable copy keeps the settings in its folder.
+The privacy policy is `PRIVACY.md` at `github.com/ajdailey/qconvoy`.
 
-![Windows setup: installation type](images/guide/installer-type.png)
+### Check for updates
 
-![Windows setup: install folder](images/guide/installer-folder.png)
+1. In QConvoy Send or QConvoy Receive, select **Help > Check for Updates...**.
+2. Optional: select **Check for updates at startup** to check at each start.
+   A startup check opens the dialog only when a newer release exists.
+3. Optional: under **Release channel**, select **Stable (final releases)** or
+   **Testing (release candidates too)**. Changing the channel closes the
+   dialog and checks the new channel.
 
-![Windows setup: last page with Run QConvoy Send and the desktop shortcuts box](images/guide/installer-finish.png)
+The dialog shows the newest version and its notes, with **Open Release
+Page**. A copy installed by apt or dnf names the package manager to update
+with instead. A check ends within 8 seconds.
 
-![Windows setup for all users: the Receive service page with port, landing folder and key](images/guide/installer-service.png)
+![Check for Updates on a computer with no network: the error, Check for updates at startup and Release channel](images/guide/update-check.png)
 
-QConvoy Send and QConvoy Receive on Linux need GTK 4.12 or later and exit
-with status 1 below it; a host with an older GTK runs the command line only.
-The oldest release of each distribution whose packaged GTK 4 meets the floor:
+## Install QConvoy
 
-| Distribution | Oldest release with GTK 4.12 or later | Supported releases below it (command line only) |
+### Downloads
+
+Each release on the GitHub releases page offers these files. `<arch>` is
+`x86_64` or `aarch64`.
+
+| File | Platform | Install type |
 |---|---|---|
-| Debian | 13 trixie (4.18.6) | 12 bookworm (4.8.3) |
-| Ubuntu LTS | 24.04 (4.14.5) | 22.04 (4.6.9) |
-| Fedora | 43 (4.20.4), every supported release | none |
-| RHEL, Rocky Linux, AlmaLinux | 9 (4.12.3) | 8 (no GTK 4 package) |
-| openSUSE Leap | 16.0 (4.18.6) | none |
-| Linux Mint | 22 (4.14.5), LMDE 7 (4.18.6) | 21.x (4.6.9) |
+| `qconvoy-<version>-windows-<arch>-setup.exe` | Windows 10 or later | For all users, for you only, or portable |
+| `qconvoy-<version>-windows-<arch>-portable.zip` | Windows 10 or later | Portable |
+| `qconvoy-<version>-linux-<arch>.deb` | Debian, Ubuntu | System package |
+| `qconvoy-<version>-linux-<arch>.rpm` | Fedora, RHEL | System package |
+| `qconvoy-<version>-linux-<arch>-portable.tar.gz` | Linux | Portable |
+| `qconvoy-<version>-macos-<arch>.dmg` | macOS 11 or later | Applications folder |
 
-## Keys
+QConvoy Send and QConvoy Receive need Windows 10 version 1709 or later.
 
-The sender and the receiver use the same key file. Make one with File >
-Generate Key (`Ctrl+G`) in QConvoy Receive or `qconvoy keygen <file>`, then
-copy it to the other host. In either program, choose the key file with Browse
-or drop it on the Key file field.
+### Install on Windows
 
-| Item | Action |
+1. Run `qconvoy-<version>-windows-<arch>-setup.exe`.
+2. On the **Installation Type** page, select one:
+   - **For all users (administrator rights required)**: installs in
+     `C:\Program Files\QConvoy`. Windows asks for administrator approval when
+     you select **Next**.
+   - **For me only**: installs in `%LOCALAPPDATA%\Programs\QConvoy`, without
+     administrator rights.
+   - **Portable**: copies QConvoy into a folder you choose and keeps its
+     settings there. Nothing is registered with Windows.
+
+   ![Windows setup: the Installation Type page](images/guide/installer-type.png)
+
+3. On the **Choose Install Location** page, keep the folder or select
+   **Browse...**. An install for all users must be under Program Files; a
+   portable folder must be outside Program Files and Windows.
+
+   ![Windows setup: the Choose Install Location page](images/guide/installer-folder.png)
+
+4. On the **Choose Components** page, select **Receive service** to run
+   QConvoy Receive's receiver as a Windows service from startup, with no one
+   signed in. The component is available only for all users; see
+   [Run the receive service](#run-the-receive-service). Portable setup skips
+   this page.
+5. If you selected **Receive service**, set the **Port**, the **Landing
+   folder** and the **Key** (**Generate a new key** or **Import a key
+   file**), and keep **Start the service now** selected.
+
+   ![Windows setup: the Receive Service page with port 7655, the landing folder and a new key](images/guide/installer-service.png)
+
+6. On the last page, optionally select **Create desktop shortcuts** and
+   **Run QConvoy Send**, then select **Finish**. With the receive service,
+   this page shows the key's fingerprint and where `sender.key` is.
+
+   ![Windows setup: the last page with Run QConvoy Send and Create desktop shortcuts](images/guide/installer-finish.png)
+
+An install for all users or for you only adds QConvoy Send and QConvoy
+Receive to the Start menu, adds an entry to Installed apps, and adds its
+folder to the `Path`, so `qconvoy` runs from a new command prompt.
+
+Setup's command-line switches for an unattended install, and its exit
+statuses, are in `docs/installing.md` at `github.com/ajdailey/qconvoy`.
+
+### Install on Linux from the package repository
+
+QConvoy Send and QConvoy Receive need GTK 4.12 or later. Below it they exit
+with status 1, and the computer runs the `qconvoy` command line only.
+
+| Distribution | Oldest release with GTK 4.12 or later | Supported releases with the command line only |
+|---|---|---|
+| Debian | 13 trixie | 12 bookworm |
+| Ubuntu LTS | 24.04 | 22.04 |
+| Fedora | 43, every supported release | none |
+| RHEL, Rocky Linux, AlmaLinux | 9 | 8 |
+| openSUSE Leap | 16.0 | none |
+| Linux Mint | 22, LMDE 7 | 21.x |
+
+The signed package repository serves amd64 and arm64 packages, and the
+system's updates then upgrade QConvoy. On Debian and Ubuntu, apt must be
+version 2.0 or later (Debian 11, Ubuntu 20.04).
+
+Debian and Ubuntu, releases:
+
+```sh
+sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/ajdailey-packages.asc https://ajdailey.github.io/packages/ajdailey-packages.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/ajdailey.sources https://ajdailey.github.io/packages/ajdailey.sources
+sudo apt update && sudo apt install qconvoy
+```
+
+Fedora and RHEL, releases:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/ajdailey.repo https://ajdailey.github.io/packages/ajdailey.repo && sudo dnf install qconvoy
+```
+
+Debian and Ubuntu, release candidates and releases:
+
+```sh
+sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/ajdailey-packages.asc https://ajdailey.github.io/packages/ajdailey-packages.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/ajdailey.sources https://ajdailey.github.io/packages/ajdailey-testing.sources
+sudo apt update && sudo apt install qconvoy
+```
+
+Fedora and RHEL, release candidates and releases:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/ajdailey.repo https://ajdailey.github.io/packages/ajdailey-testing.repo && sudo dnf install qconvoy
+```
+
+The release and testing files are saved under the same local name, so
+running one set of commands replaces the other. After a switch back to
+releases, an installed release candidate stays until the next release
+upgrades it.
+
+The package installs QConvoy in `/opt/qconvoy`, puts `qconvoy`,
+`qconvoy-send` and `qconvoy-receive` on the path, and adds QConvoy Send and
+QConvoy Receive to the applications menu.
+
+### Install a downloaded Linux package
+
+Run the command for the downloaded file:
+
+```sh
+sudo apt install ./qconvoy-<version>-linux-<arch>.deb
+sudo dnf install ./qconvoy-<version>-linux-<arch>.rpm
+```
+
+The GTK 4.12 requirement and the installed files are the same as for the
+package repository. A downloaded package is not upgraded by the system's
+updates.
+
+### Install on macOS
+
+With Homebrew:
+
+```sh
+brew tap ajdailey/tap && brew trust ajdailey/tap
+brew install --cask ajdailey/tap/qconvoy
+```
+
+The cask installs QConvoy Send and QConvoy Receive in Applications and puts
+`qconvoy` on the path; `brew upgrade` upgrades them. For release candidates
+as well as releases, install `ajdailey/tap/qconvoy@beta` instead. The two
+casks cannot be installed together.
+
+With the disk image:
+
+1. Open `qconvoy-<version>-macos-<arch>.dmg`.
+2. Drag **QConvoy Send** and **QConvoy Receive** onto the **Applications**
+   folder beside them.
+3. Optional: to run `qconvoy` by name, link it onto the path:
+
+   ```sh
+   sudo mkdir -p /usr/local/bin
+   sudo ln -s "/Applications/QConvoy Send.app/Contents/MacOS/qconvoy" /usr/local/bin/qconvoy
+   ```
+
+### Use a portable copy
+
+A portable copy keeps its settings, logs and outbox in its own folder and
+registers nothing with the system.
+
+1. Extract `qconvoy-<version>-windows-<arch>-portable.zip` or
+   `qconvoy-<version>-linux-<arch>-portable.tar.gz`. Either creates a
+   `qconvoy` folder holding the three programs and `portable.txt`.
+2. Run `qconvoy-send`, `qconvoy-receive` or `qconvoy` from that folder.
+
+The Windows setup's **Portable** type creates the same layout. While
+`portable.txt` is in the folder, QConvoy uses the folder as its settings
+folder.
+
+### Upgrade QConvoy
+
+| Install | Upgrade |
 |---|---|
-| Export Key (QConvoy Receive, `Ctrl+Shift+G`) | Writes a copy of the key file; enabled while a valid key is loaded |
-| Show Key (QConvoy Send, `Ctrl+K`) | Shows the key text, with Copy Key |
-| Enter Key (QConvoy Send, `Ctrl+Shift+K`) | Saves pasted key text as a key file |
+| Windows setup | Run the newer setup |
+| Package repository | The system's updates, or `sudo apt upgrade` or `sudo dnf upgrade` |
+| Downloaded `.deb` or `.rpm` | Install the newer package as in [Install a downloaded Linux package](#install-a-downloaded-linux-package) |
+| Homebrew | `brew upgrade` |
+| Disk image | Drag the newer apps onto Applications and replace the old ones |
+| Portable copy | Extract the newer archive over the folder |
 
-Key files are written readable by your account only and never replace an
-existing file. Anyone holding the key file or its text can send to or receive
-as this pair, so copy it only to the other side. Each window shows the key's
-fingerprint; compare it on both sides. QConvoy logs and shows the
-fingerprint, never the key.
+An upgrade keeps the settings. When a QConvoy program runs from the install
+folder, setup shows `QConvoy is running from <folder>`: close every QConvoy
+window and command, then select **Retry**. When another program holds a file
+in the folder open, setup names the file; close that program and select
+**Retry**. **Cancel** leaves QConvoy as it is.
+
+## Start QConvoy
+
+### Start QConvoy for the first time
+
+1. Start QConvoy Send or QConvoy Receive:
+   - Windows: from the Start menu, or `qconvoy-send.exe` or
+     `qconvoy-receive.exe` in a portable folder.
+   - Linux: from the applications menu, or run `qconvoy-send` or
+     `qconvoy-receive`.
+   - macOS: from Applications.
+2. If Windows shows `Windows protected your PC`, select **More info**, then
+   **Run anyway**. If macOS asks whether to open an app downloaded from the
+   Internet, select **Open**.
+
+Releases, release candidates and the `continuous` build are signed:
+Authenticode on Windows, Developer ID and notarization on macOS.
+
+**Note:** A copy you build yourself is unsigned on Windows and ad-hoc signed
+on macOS. On macOS, select **Open Anyway** in **System Settings > Privacy &
+Security**, or run `xattr -dr com.apple.quarantine "QConvoy Send.app"` before
+the first start.
+
+### Main window
+
+QConvoy Send and QConvoy Receive share these parts:
+
+- **Profile**: switches between saved connections
+  ([Save connections as profiles](#save-connections-as-profiles)).
+- **Key file** and **Key fingerprint**: the key in use and its fingerprint.
+- The status row: a connection indicator, then the current message.
+- **New warning** in the status row after a warning is logged;
+  **Help > Show Log** shows the warning and clears the marker.
+
+| Indicator | QConvoy Send | QConvoy Receive |
+|---|---|---|
+| Grey | Not connected | Stopped |
+| Amber | Connecting | Starting |
+| Green | Connected | Listening |
+| Red | Failed: the message says why | Failed: the message says why |
+
+### Find a command or key
+
+- **View > Command Palette** (`Ctrl+Shift+P` (macOS: `Cmd+Shift+P`)) lists
+  every command with its menu and keys, and each profile. Type letters of a
+  name to filter, then press `Enter` to run the command or switch to the
+  profile.
+- **Help > Keyboard Shortcuts** (`Ctrl+/` (macOS: `Cmd+/`)) lists every
+  command with its menu and keys for your platform, with a filter and
+  **Copy**.
+- **Help > User Guide** (`F1`) opens this guide in your browser.
+- **Help > Command-Line Options** (`Ctrl+F1` (macOS: `Cmd+F1`)) shows the
+  program's options.
+
+Linux menus show modifiers in GTK's order: `Shift+Ctrl+T` for
+`Ctrl+Shift+T`.
+
+![Command Palette filtered by prof: the profile commands and a Connect entry for each profile](images/guide/palette.png)
+
+### Use QConvoy with the keyboard or a screen reader
+
+- `Tab` and `Shift+Tab` reach every control.
+- `Left` and `Right` switch between the **Files** and **Text** tabs in QConvoy
+  Send.
+- `Shift+F10` or the Menu key opens a table's context menu at the focused
+  row. On Windows and Linux they also open a text field's menu at the caret.
+- Each control has a name for screen readers. Orca on Linux does not speak
+  changes of the status line or the indicator
+  ([Known issues](#known-issues)).
+
+## Create and share a key
+
+The sender and the receiver must use the same key file. Anyone holding the
+key file or its text can send to or receive from this pair.
+
+**Warning:** Copy the key only to the other side of the transfer. Give each
+receiver and its senders their own key.
+
+1. In QConvoy Receive, select **File > Generate Key...** (`Ctrl+G` (macOS:
+   `Cmd+G`)) and choose a new file name. On the command line, run:
+
+   ```sh
+   qconvoy keygen receive.key
+   ```
+
+   The key file is readable by your account only. QConvoy never replaces an
+   existing file.
+
+2. Copy the key file to the sending computer. **File > Export Key...**
+   (`Ctrl+Shift+G` (macOS: `Cmd+Shift+G`)) in QConvoy Receive writes a copy.
+3. On each side, select the key file with **Browse...** beside **Key file**,
+   or drop it on the field.
+4. Compare **Key fingerprint** on both sides. The fingerprints must match.
+   `qconvoy fingerprint --key-file receive.key` prints it on the command line.
+
+To move the key as text instead of a file, use QConvoy Send:
+
+- **File > Show Key...** (`Ctrl+K` (macOS: `Cmd+K`)) shows the key text, with
+  **Copy Key**.
+- **File > Enter Key...** (`Ctrl+Shift+K` (macOS: `Cmd+Shift+K`)) saves pasted
+  key text as a key file.
 
 ![Enter Key, waiting for the key text from the receiver](images/guide/enter-key.png)
 
-## Sending files
+QConvoy logs and shows the fingerprint, never the key.
 
-Enter the receiver's host and port (7655 by default), choose the key file
-and add files: File > Add Files (`Ctrl+O`), File > Add Folder
-(`Ctrl+Shift+O`), or a drop of files and folders on the table. A folder adds
-every file under it, without following symbolic links. The table holds at most
-100,000 rows.
+## Send files
+
+Start the receiver first ([Receive files](#receive-files)).
 
 ![QConvoy Send part way through a run: three rows Landed, two Sending with their progress, two Queued](images/guide/send.png)
 
+### Add files and folders
+
+1. In QConvoy Send, enter **Receiver host** and its port (7655 by default),
+   and select the **Key file**.
+2. Add files to the **Files** tab:
+   - **File > Add Files...** (`Ctrl+O` (macOS: `Cmd+O`)).
+   - **File > Add Folder...** (`Ctrl+Shift+O` (macOS: `Cmd+Shift+O`)). A folder
+     adds every file under it and skips symbolic links.
+   - Drop files and folders on the table.
+
+The table holds at most 100,000 rows. Each file lands under its own name.
+
+### Send text
+
+1. Type or paste up to 1 MiB of text in the **Text** tab.
+2. Select **File > Queue Text** (`Ctrl+T` (macOS: `Cmd+T`)).
+
+The text is added as a row named `text-YYYYMMDD-HHMMSS.txt`, in UTC.
+
+### Change the send order
+
 The table order is the send order. These keys act while the table has focus:
 
-- Edit > Move Up (`Alt+Up`), Move Down (`Alt+Down`), Move to Top
-  (`Alt+Home`) and Move to Bottom (`Alt+End`) move the selected rows. Rows
-  also move by dragging; a drop line shows where they land, and a file
-  dropped from outside queues at the line.
-- Edit > Remove Selected (`Delete`) removes rows that are not sending.
-- Edit > Delete (`Shift+Delete`) removes the sending ones too and cancels
-  their transfers.
+| Edit menu item | Windows and Linux | macOS |
+|---|---|---|
+| **Move Up** | `Alt+Up` | `Cmd+Option+Up` |
+| **Move Down** | `Alt+Down` | `Cmd+Option+Down` |
+| **Move to Top** | `Alt+Home` | `Cmd+Option+Home` |
+| **Move to Bottom** | `Alt+End` | `Cmd+Option+End` |
+| **Remove Selected**: removes rows that are not sending | `Delete` | `Delete` |
+| **Delete**: removes rows and cancels their transfers | `Shift+Delete` | `Shift+Delete` |
 
-Neither removal deletes a file.
+You can also drag rows; a line shows where they land, and a file dropped from
+outside is added at the line. Removing a row never deletes the file.
 
-The Text tab sends up to 1 MiB of text as one file named
-`text-YYYYMMDD-HHMMSS.txt` (UTC time): File > Queue Text (`Ctrl+T`) adds it
-as a row.
+### Start and cancel a send
 
-File > Send (`Ctrl+Enter`) sends the Queued and Canceled rows, from the top,
-over 1 to 4 connections at once (Sessions, 2 by default). File > Cancel
-(`Ctrl+.`) stops the run; Send then sends the Canceled rows again, each from
-its last confirmed chunk. File > Test Connection (`Ctrl+Shift+T`) connects
-and checks that both ends hold the same key, and sends nothing.
+1. Select **File > Send** (`Ctrl+Enter` (macOS: `Cmd+Enter`)). QConvoy Send
+   sends the Queued and Canceled rows from the top, over **Sessions**
+   connections at once (1 to 4, 2 by default).
+2. To stop, select **File > Cancel** (`Ctrl+.` (macOS: `Cmd+.`)). **File >
+   Send** then sends the Canceled rows again, each from its last confirmed
+   chunk.
 
-| Row status | Meaning |
+The status message shows the counts, for example `Sending 2 of 7 - 3 landed,
+0 failed`, and ends with `Done - <n> landed, <n> failed, <n> canceled, <n>
+outcome unknown`.
+
+**File > Test Connection** (`Ctrl+Shift+T` (macOS: `Cmd+Shift+T`)) checks
+that the receiver answers and holds the same key, and sends nothing. On
+success the message reads `Connected to <receiver>; the key matches`.
+
+### File status
+
+| Status | Meaning |
 |---|---|
 | Queued | Waiting to send |
-| Connecting | Connecting, or waiting to retry after a lost connection or a file it could not read, such as one another program holds open (the status line then names the file) |
-| Sending | Sending, with the percent sent |
-| Awaiting acknowledgement | Sent; waiting for the receiver to confirm the file is on its disk |
-| Landed | On the receiver's disk, under the name in Details |
-| Failed | Refused by the receiver, or retried without progress for an hour; Details says why |
-| Canceled | Stopped by Cancel; Send sends it again |
-| Outcome unknown | The connection ended before the receiver confirmed the file, so whether it landed is not known; Details says why |
+| Connecting | Connecting, or waiting to retry after a lost connection or a file it could not read; the status message names the file |
+| Sending | Sending; **Progress** shows the percent sent |
+| Awaiting acknowledgement | Sent; waiting for the receiver to confirm the file is saved |
+| Landed | Saved by the receiver, under the name in **Details** |
+| Failed | Refused by the receiver, or retried without progress for an hour; **Details** says why |
+| Canceled | Stopped by **Cancel**; **Send** sends it again |
+| Outcome unknown | The connection ended before the receiver confirmed the file; **Details** says why |
 
-A sender connects only while its clock and the receiver's agree within 10
-minutes. Otherwise Details reads `refused: CLOCK_SKEW`: set both clocks from a
-time server and send again. `refused: AUTH_FAILED` means the two key files
-differ: compare the fingerprints. Neither is retried.
+QConvoy Send retries a lost connection. Landed, Failed and Outcome unknown
+rows are not sent again.
 
-A lost connection is retried. Landed, Failed and Outcome unknown rows are not
-sent again. Details shows the selected row, and its Copy, or Edit > Copy
-Details (`Ctrl+Shift+C`), copies it with the last 20 log lines naming the
-file. Edit > Show in Folder (`Ctrl+Shift+F`)
-shows the selected file in the file manager.
+**Details** shows the selected row. **Copy** there, or **Edit > Copy
+Details** (`Ctrl+Shift+C` (macOS: `Cmd+Shift+C`)), copies it with the last 20
+log lines naming the file. **Edit > Show in Folder** (`Ctrl+Shift+F` (macOS:
+`Cmd+Shift+F`)) shows the file in the file manager.
 
-The indicator at the left of the status row reads Not connected (grey),
-Connecting (amber), Connected (green) or Failed (red), and the message after
-it the run's counts or the last error. Test Connection reports in that message
-and leaves the indicator unchanged.
-
-## Receiving files
-
-Enter the address to listen on (`0.0.0.0`, every interface, by default) and
-the port (7655 by default), choose the landing folder, where files land, and
-the key file, then File > Receive (`Ctrl+R`). The fields are disabled while
-the receiver runs, and File > Stop (`Ctrl+.`) stops it after the landing in
-progress.
-
-The staging folder holds files while they arrive and must be on the landing
-folder's disk. Without one it is `<landing>.staging` beside the landing
-folder; the clear button, Delete or Backspace in the staging field return it
-to that default.
+## Receive files
 
 ![QConvoy Receive listening on 127.0.0.1 and receiving two files, with three in the Received log](images/guide/receive.png)
 
+### Start the receiver
+
+1. In QConvoy Receive, enter **Listen address** (`0.0.0.0`, every interface,
+   by default) and its port (7655 by default).
+2. Select **Landing folder**, where received files are saved.
+3. Optional: select **Staging folder**, which holds files while they arrive.
+   It must be on the same disk as the landing folder. Without one, QConvoy
+   Receive uses `<landing>.staging` beside the landing folder; the clear
+   button, `Delete` or `Backspace` in the field restores that default.
+4. Select the **Key file**.
+5. Select **File > Receive** (`Ctrl+R` (macOS: `Cmd+R`)).
+
+**Verification:** the indicator reads **Listening** and the message reads
+`Receiving on <address> - <n> receiving`.
+
+The fields are disabled while the receiver runs. **File > Stop** (`Ctrl+.`
+(macOS: `Cmd+.`)) stops it after the file being saved.
+
+On Windows, the first receiver that listens on an address other than
+`127.0.0.1` raises the Windows Defender Firewall prompt; see
+[Known issues](#known-issues).
+
+### Find received files
+
 A file whose name is already in the landing folder lands as `name (1).ext`.
-The Received log keeps the newest 10,000 files with their local time, landed
-name, size and the sender's address. Edit > Show in Folder (`Ctrl+Shift+F`)
-and Copy Path (`Ctrl+Shift+C`) act on the selected file, and Remove from Log
-(`Delete`) removes rows; the files stay. QConvoy Receive never opens a
-received file.
+The **Received** log keeps the newest 10,000 files with the local time, the
+landed name, the size and the sender's address.
 
-File > Receive at Startup (`Ctrl+Shift+R`) starts the receiver when the
-program starts. To receive with no one signed in, an administrator installs
-the receive service instead: the Receive service component of the Windows
-setup for all users, or `qconvoy service install`
-([Command line](#command-line)). The indicator reads Stopped (grey), Starting (amber),
-Listening (green) or Failed (red), and the message after it the address and
-the number of transfers in progress.
+| Edit menu item | Windows and Linux | macOS | Action |
+|---|---|---|---|
+| **Show in Folder** | `Ctrl+Shift+F` | `Cmd+Shift+F` | Shows the selected file in the file manager |
+| **Copy Path** | `Ctrl+Shift+C` | `Cmd+Shift+C` | Copies the selected file's path |
+| **Remove from Log** | `Delete` | `Delete` | Removes the selected rows; the files stay |
 
-## Delivery guarantees
+QConvoy Receive never opens a received file.
 
-The receiver lands each file once, by its message id, and the sender reports a
-file landed only when the receiver's hash of it matches its own. This holds
-while:
+### Receive at startup
+
+**File > Receive at Startup** (`Ctrl+Shift+R` (macOS: `Cmd+Shift+R`)), or
+the **Receive at Startup** check box, starts the receiver each time QConvoy
+Receive starts. On macOS it is also in **QConvoy Receive > Preferences...**
+(**Settings...** on macOS 13 and later).
+
+### Run the receive service
+
+The receive service runs the receiver from startup with no one signed in. It
+needs administrator rights.
+
+- Windows, during setup: select the **Receive service** component of an
+  install for all users ([Install on Windows](#install-on-windows)).
+- Windows, after setup: from an administrator command prompt, run
+  `qconvoy service install --generate-key --start`. `qconvoy.exe` must be
+  under Program Files.
+- Linux: run `sudo qconvoy service install --generate-key --start`.
+
+The command prints the key's fingerprint and the file to copy to the senders:
+
+| | Windows | Linux |
+|---|---|---|
+| Key for senders | `C:\ProgramData\QConvoy\sender.key` | `/etc/qconvoy/sender.key` |
+| Default landing folder | `C:\ProgramData\QConvoy\landing` | `/var/lib/qconvoy/landing` |
+| Log | `C:\ProgramData\QConvoy\qconvoy.log` | `/var/log/qconvoy/qconvoy.log` |
+| Service | `QConvoyReceive` (QConvoy Receive) | `qconvoy-receive.service` |
+
+**Verification:** `sc query QConvoyReceive` (Windows) or `systemctl status
+qconvoy-receive` (Linux) shows the service running.
+
+`--port <n>` and `--landing <dir>` change the port and the landing folder;
+`--key-file <file>` copies an existing key instead of generating one.
+`qconvoy service remove` stops and removes the service and keeps its
+settings, key and landing folder. The service's options, folders and
+refusals are in `docs/command-line.md` at `github.com/ajdailey/qconvoy`.
+
+## Delivery and the landing folder
+
+### Delivery guarantees
+
+QConvoy Receive lands each file once, and QConvoy Send reports a file Landed
+only after the receiver confirms that the saved file matches the file sent.
+This holds while:
 
 - the receiver keeps its staging folder, which holds its records, and the
-  sender keeps its outbox ([Settings directory](#settings-directory));
-- the sender names the receiver the same way on every run: the outbox is kept
-  per receiver address, so `host.example` and `192.0.2.10` are two receivers;
-- the two clocks differ by less than 24 hours, and a file whose outcome is
+  sender keeps its outbox ([Files in the settings folder](#files-in-the-settings-folder));
+- the sender names the receiver the same way on every run. The outbox is kept
+  per receiver address, so `receiver.example.test` and `192.0.2.10` are two
+  receivers;
+- the two clocks differ by less than 24 hours, and a file with outcome
   unknown is sent again within 7 days of its first attempt. After 7 days the
-  receiver refuses the id and the sender reports the file failed, although it
-  may have landed.
+  receiver refuses the file and the sender reports it Failed, although it may
+  have landed.
 
-Exactly once covers placing the file in the landing folder. A program that
-processes landed files and must handle each once keeps its own record: a file
-sent again on purpose lands again, under a new name.
+Once covers saving the file in the landing folder. A file you send again on
+purpose lands again, under a new name. A program that processes landed files
+and must handle each file once keeps its own record.
 
-### Landing folder
+A file that changes on the sender before it is confirmed is sent as a new
+file.
 
-A program may move or delete landed files: the receiver keeps its own record
-of each landed id for 7 days. Do not write in the staging folder.
+### Programs that read the landing folder
 
-The receiver places each file with a rename that never replaces an existing
-file. Where the file system has no such rename (some network file systems), it
-uses a hard link. It logs the method at start, and does not start where
-neither works or where the landing, staging or records folder cannot be synced
-to disk. Tests cover the default file systems of Linux, Windows and macOS
-only.
+- A program may move or delete landed files. The receiver keeps its own
+  record of each landed file for 7 days.
+- Do not write in the staging folder.
+- On Linux, a receive service whose landing folder is outside
+  `/var/lib/qconvoy` stages files in a hidden `.qconvoy-staging` folder
+  inside the landing folder. A program that reads that landing folder must
+  skip `.qconvoy-staging`.
 
-### Backup and restore
+At start, the receiver checks that it can save files in the landing folder
+without replacing an existing file and can sync the landing, staging and
+records folders to disk. Where it cannot, it does not start, and the status
+message or the log says why.
 
-Back up and restore the staging folder with the receiver stopped. The
-receiver rebuilds `records/landed-*.index` at each start, so a backup can
-leave those files out. A receiver that lost its records, or runs on an older
-copy of them, lands again each file a sender still holds as unconfirmed; confirmed files are not offered again.
-The sender's outbox records each file's identity, size and modification time,
-so a different file at a pending path gets a new id instead of being reported
-as landed earlier.
+### Back up and restore the receiver
 
-## Profiles
+1. Stop the receiver.
+2. Back up or restore the staging folder. The backup can leave out
+   `records/landed-*.index`, which the receiver rebuilds at each start.
+3. Start the receiver.
 
-A profile is a named set of the window's fields: host or address, port,
-folders, sessions and the key file's path, never the key. Each program has
-its own list, up to 256 profiles, and the Profile drop-down switches between
-them.
+A receiver restored from an older backup, or one that lost its records, lands
+again each file a sender still holds as unconfirmed. Files already confirmed
+are not sent again.
 
-- The fields as they stand at quit return at the next start, whether or not
-  they were saved to a profile; a saved value that does not read takes its
-  default.
-- The profile selected at quit stays selected when its fields match them;
-  otherwise the drop-down shows no profile until you choose one.
+## Save connections as profiles
 
-| Item | Action |
-|---|---|
-| Save Profile (`Ctrl+S`) | Stores the fields in the selected profile, or asks for a name when none is selected |
-| Save Profile As (`Ctrl+Shift+S`) | Stores the fields as a new profile |
-| Rename Profile (`F2`), Delete Profile (`Ctrl+Shift+D`) | Act on the selected profile |
-| Manage Profiles (`Ctrl+Shift+M`) | Lists the profiles, with Rename, Delete, Export and Import |
-| Import Profile (`Ctrl+I`), Export Profile (`Ctrl+Shift+E`) | Reads or writes one profile as a `.toml` file; an imported name already in the list gets ` (2)`, ` (3)` and so on |
+A profile stores the window's fields under a name: host or address, port,
+folders, sessions and the key file's path. It never stores the key. Each
+program keeps its own list of up to 256 profiles.
+
+1. Fill in the fields.
+2. Select **File > Save Profile** (`Ctrl+S` (macOS: `Cmd+S`)). With no
+   profile selected, enter a name.
+3. To switch, select a profile in **Profile** or in the Command Palette.
+
+| File menu item | Windows and Linux | macOS | Action |
+|---|---|---|---|
+| **Save Profile As...** | `Ctrl+Shift+S` | `Cmd+Shift+S` | Saves the fields as a new profile |
+| **Rename Profile...** | `F2` | `F2` | Renames the selected profile |
+| **Delete Profile...** | `Ctrl+Shift+D` | `Cmd+Shift+D` | Deletes the selected profile |
+| **Manage Profiles...** | `Ctrl+Shift+M` | `Cmd+Shift+M` | Lists the profiles, with **Rename...**, **Delete...**, **Export...** and **Import...** |
+| **Import Profile...** | `Ctrl+I` | `Cmd+I` | Reads one profile from a `.toml` file; a name already in the list gets ` (2)`, ` (3)` and so on |
+| **Export Profile...** | `Ctrl+Shift+E` | `Cmd+Shift+E` | Writes the selected profile to a `.toml` file |
 
 ![Manage Profiles with three profiles](images/guide/manage-profiles.png)
 
-Switching profiles in QConvoy Receive stops the receiver, and asks first
-while files are arriving. In QConvoy Send a profile without a key file asks
-for the key text when selected and keeps it in memory only.
+- The fields at quit return at the next start, saved to a profile or not. The
+  profile selected at quit stays selected when the fields still match it;
+  otherwise **Profile** shows no profile until you choose one.
+- In QConvoy Receive, switching profiles stops the receiver, and asks first
+  while files are arriving.
+- In QConvoy Send, a profile without a key file asks for the key text when
+  selected and keeps it in memory only.
 
-In QConvoy Send, File > Export CLI Configuration (`Ctrl+E`) writes the host,
-port, sessions and key file as a `qconvoy.toml` that `qconvoy send --config`
-reads; the key itself is not written.
+### Export a command-line configuration
 
-## Menus
+In QConvoy Send, **File > Export CLI Configuration...** (`Ctrl+E` (macOS:
+`Cmd+E`)) writes the host, port, sessions and key file path as a
+`qconvoy.toml` for `qconvoy send --config`. The key itself is not written.
 
-Each menu in order; `;` separates the groups and a cascade's items are in
-parentheses.
+## Send from a watched folder
 
-| Menu | Items |
-|---|---|
-| File (QConvoy Send) | Add Files, Add Folder, Queue Text; Send, Test Connection, Cancel; Show Key, Enter Key; Save Profile, Save Profile As, Rename Profile, Delete Profile, Manage Profiles; Import Profile, Export Profile, Export CLI Configuration; Quit |
-| File (QConvoy Receive) | Receive, Stop; Generate Key, Export Key, Receive at Startup; Save Profile, Save Profile As, Rename Profile, Delete Profile, Manage Profiles; Import Profile, Export Profile; Quit |
-| Edit (QConvoy Send) | Cut, Copy, Paste, Select All; Remove Selected, Delete; Move Up, Move Down, Move to Top, Move to Bottom; Copy Details, Show in Folder |
-| Edit (QConvoy Receive) | Cut, Copy, Paste, Select All; Show in Folder, Copy Path, Remove from Log |
-| View | Theme (Light, Dark, System); Zoom In, Zoom Out, Reset Zoom; Command Palette |
-| Help | User Guide, Keyboard Shortcuts, Command-Line Options; Show Log, Debug Log File, Open Log Folder, Open Settings Folder; Report an Issue, Check for Updates; About |
+`qconvoy send --watch <dir>` sends each file that appears in the folder and
+deletes it after it lands.
 
-On macOS the application menu holds About, Hide and Quit, named for the
-program (About QConvoy Send), with Preferences in QConvoy Receive. The table keys (Delete, Shift+Delete and the moves) are not
-shown on the macOS menu items and act while the table has focus.
+**Caution:** A program writing into the watched folder must write each file
+elsewhere on the same disk, or under a name starting with `.`, then rename it
+into the folder. A file written in place can stay unchanged for 2 seconds
+part way through and be sent incomplete.
 
-View > Command Palette (`Ctrl+Shift+P`) lists every command with its menu
-and keys, and each profile; type letters of a name to filter, and Enter runs
-the selected entry or switches to the profile. Shift+F10 or the Menu key
-opens a table's right-click menu at the focused row and, on Linux and
-Windows, a field's at the caret.
+1. Run the sender:
 
-![Command Palette filtered by prof: the profile commands and a Connect entry per profile](images/guide/palette.png)
+   ```sh
+   qconvoy send --peer receiver.example.test --key-file send.key --watch outgoing
+   ```
 
-## Preferences
+2. Rename each finished file into `outgoing`.
+
+- A file is sent once its size and modification time are the same in two
+  scans 2 seconds apart. Names starting with `.` are skipped.
+- A file that changes after it was offered does not land; the sender retries
+  it from the start until it stops changing.
+- A landed file is deleted only while its size and modification time match
+  the file sent; otherwise it stays and is skipped until it changes.
+- When the delete fails, the next `send --watch` with the same outbox deletes
+  the file without sending it again.
+
+## Customize QConvoy
+
+### Change preferences
 
 | Setting | Where | Default | Effect |
 |---|---|---|---|
-| Theme | View > Theme (`Ctrl+Shift+1` to `3`) | System | Light or Dark, or System, which follows the operating system while running; applies at once |
-| Zoom | View > Zoom In (`Ctrl+=`), Zoom Out (`Ctrl+-`), Reset Zoom (`Ctrl+0`) | 100 % | 50 % to 200 %; not saved |
-| Debug Log File | Help | Off | See [Help menu and logs](#help-menu-and-logs) |
-| Check for updates at startup, Release channel | Help > Check for Updates | Off, Stable | See [Help menu and logs](#help-menu-and-logs) |
-| Receive at Startup | File in QConvoy Receive; on macOS the application menu's Preferences | Off | Starts the receiver when the program starts |
+| Theme | **View > Theme** | System | See [Change the theme](#change-the-theme) |
+| Zoom | **View > Zoom In** (`Ctrl+=`), **Zoom Out** (`Ctrl+-`), **Reset Zoom** (`Ctrl+0`); macOS `Cmd` | 100% | 50% to 200%; not saved |
+| Receive at Startup | **File** in QConvoy Receive; macOS also **QConvoy Receive > Preferences...** | Off | Starts the receiver when QConvoy Receive starts |
+| Debug Log File | **Help** | Off | See [Write a debug log file](#write-a-debug-log-file) |
+| Check for updates at startup, Release channel | **Help > Check for Updates...** | Off, Stable | See [Check for updates](#check-for-updates) |
 
-Each program also saves its window size. On macOS the Preferences item reads
-Settings on macOS 13 and later.
+Each program also saves its window size.
+
+### Change the theme
+
+Select **View > Theme**, then **Light** (`Ctrl+Shift+1`), **Dark**
+(`Ctrl+Shift+2`) or **System** (`Ctrl+Shift+3`); on macOS use `Cmd` in place
+of `Ctrl`. **System** follows the operating system's light or dark setting
+while the program runs. The theme applies at once.
+
+On Windows, the file choosers follow the Windows app mode, not the QConvoy
+theme.
 
 ![QConvoy Send in the Dark theme](images/guide/send-dark.png)
 
-### Settings directory
+## Settings folder
 
-QConvoy keeps its files in the first of these that applies:
+### Find the settings folder
 
-| Mode | When | Directory |
+**Help > Open Settings Folder** (`Ctrl+Shift+J` (macOS: `Cmd+Shift+J`))
+opens it, and **Help > About** shows its path and mode. QConvoy uses the
+first mode that applies:
+
+| Mode | When | Settings folder |
 |---|---|---|
-| Explicit | `--settings <dir>` | `<dir>`, a relative one against the working directory |
-| Portable | `portable.txt` or `qconvoy.toml` exists beside the program | The program's folder |
-| Per-user | Otherwise | Linux `$XDG_CONFIG_HOME/qconvoy` (default `~/.config/qconvoy`, also when the variable is relative), Windows `%APPDATA%\QConvoy`, macOS `~/Library/Application Support/QConvoy` |
+| Explicit | The program starts with `--settings <dir>` | `<dir>`; a relative path is taken from the working folder |
+| Portable | `portable.txt` or `qconvoy.toml` is beside the program | The program's folder |
+| Per-user | Otherwise | Windows `%APPDATA%\QConvoy`; Linux `$XDG_CONFIG_HOME/qconvoy`, by default `~/.config/qconvoy`; macOS `~/Library/Application Support/QConvoy` |
 
-Either file selects portable mode whatever it holds; `qconvoy-send.toml` or
-`qconvoy-receive.toml` beside the program does not. About shows the
-directory in use and its mode. Each start of QConvoy Send or QConvoy Receive
-is its own process: two copies of one program write the same files, and the
-last write wins.
+Either portable file selects portable mode, whatever it holds;
+`qconvoy-send.toml` or `qconvoy-receive.toml` beside the program does not.
+
+Each start of QConvoy Send or QConvoy Receive is a separate process. Two
+copies of one program write the same files, and the last write wins.
+
+### Files in the settings folder
 
 | File | Contents |
 |---|---|
 | `qconvoy-send.toml`, `qconvoy-receive.toml` | Each program's settings and the fields at the last quit |
 | `qconvoy-send-profiles.toml`, `qconvoy-receive-profiles.toml` | Each program's profiles and the selected one |
 | `qconvoy.toml` | The command line's configuration |
-| `outbox/` | Message ids of files not yet confirmed, one folder per receiver, shared by QConvoy Send and `qconvoy send` |
+| `outbox/` | Files not yet confirmed, one folder per receiver, shared by QConvoy Send and `qconvoy send`. Back it up with the settings |
 | `text/` | Text tab files waiting to send |
 | `logs/` | Debug log files |
-| `cache/shaders` | On Linux in explicit and portable mode, the graphics driver's shader cache |
+| `cache/shaders` | Linux, explicit and portable mode: the graphics driver's shader cache |
 
-A settings or profiles file that does not parse, is of another version or
-holds more than 1 MiB is renamed to `<name>.invalid`, the defaults load and a
+A settings or profiles file that cannot be read, is from another version or
+is larger than 1 MiB is renamed to `<name>.invalid`. The defaults load and a
 warning is logged.
 
-In explicit and portable mode a path under the settings directory (explicit)
-or the program's folder (portable) is saved relative to it, so a moved
-folder keeps working; other paths are saved in full. Export Profile and
-Export CLI Configuration write full paths.
+On Linux in explicit and portable mode, QConvoy Send and QConvoy Receive put
+the shader cache in `cache/shaders` unless `MESA_SHADER_CACHE_DIR` or
+`__GL_SHADER_DISK_CACHE_PATH` is set. Under the home folder they then create
+only an empty `~/.config/ibus/bus` folder.
 
-On Linux in explicit and portable mode, QConvoy Send and QConvoy Receive set
-`MESA_SHADER_CACHE_DIR` and `__GL_SHADER_DISK_CACHE_PATH` to `cache/shaders`
-in the settings directory, unless either is already set, even empty, so the
-graphics driver's shader cache lands there. Under the home folder they then
-write only an empty `~/.config/ibus/bus` directory.
+### Move a portable installation
 
-## Help menu and logs
-
-| Item | Action |
-|---|---|
-| User Guide (`F1`) | This guide in the browser: `guide.html` beside the programs, on macOS in the app's `Contents/Resources`; the status line names the file when it is missing |
-| Keyboard Shortcuts (`Ctrl+/`) | Every command with its menu and keys, with a filter and Copy |
-| Command-Line Options (`Ctrl+F1`) | The program's options |
-| Show Log (`Ctrl+L`) | The last 500 log lines at INFO and above, with Copy; hides the New warning marker the status row shows after a warning |
-| Debug Log File (`Ctrl+Shift+L`) | Writes the log at DEBUG to `logs/qconvoy-send-<pid>.log` or `logs/qconvoy-receive-<pid>.log` in the settings directory until turned off; saved |
-| Open Log Folder (`Ctrl+J`), Open Settings Folder (`Ctrl+Shift+J`) | The folder in the file manager |
-| Report an Issue (`Ctrl+Shift+B`) | Opens the project's issue page in the browser; paste About > Copy Details into the report: the version, the system and the settings folder, and no key material |
-| Check for Updates | Reads the newest release from GitHub and shows its version and notes, with Open Release Page; nothing is downloaded |
-| About (`Shift+F1`) | Version, runtime and settings directory; Licenses shows the license notices and Copy Details copies the details |
-
-![Keyboard Shortcuts](images/guide/shortcuts.png)
-
-![About QConvoy Send](images/guide/about.png)
-
-Each start deletes the `qconvoy-*.log` files in `logs/` older than 7 days.
-
-The Check for Updates dialog holds two settings:
-
-- Check for updates at startup, off by default, checks at each start and
-  opens the dialog only for a newer release.
-- Release channel: Stable offers final releases, and Testing release
-  candidates too. Changing it closes the dialog and checks the new channel.
-
-Check for Updates stays disabled while a check runs; a check ends within 8
-seconds. In a copy installed by apt or yum, the dialog names the
-package manager to update with and offers no release page.
-
-![Check for Updates on a host with no network: the error, then the two settings](images/guide/update-check.png)
+In explicit and portable mode, a path inside the settings folder is saved
+relative to it, so the folder can be moved or copied as a whole. Other paths
+are saved in full. **Export Profile...** and **Export CLI Configuration...**
+always write full paths.
 
 ## Command line
+
+### Command syntax
 
 ```text
 qconvoy send [options] <file-or-folder>...
@@ -384,6 +711,17 @@ qconvoy-send [--settings <dir>]
 qconvoy-receive [--settings <dir>]
 ```
 
+Options follow the command, in any order with its files, as `--opt value` or
+`--opt=value`. `--` ends the options.
+
+```sh
+qconvoy keygen receive.key
+qconvoy receive --landing /srv/in --key-file receive.key
+qconvoy send --peer receiver.example.test --key-file send.key report.pdf photos/
+```
+
+### Options
+
 | Option | Effect |
 |---|---|
 | `-h`, `--help` | Print usage and the installed path of this guide, and exit 0 |
@@ -391,9 +729,9 @@ qconvoy-receive [--settings <dir>]
 | `send --peer <host[:port]>` | Receiver address; port 7655 when none is given |
 | `send --sessions <n>` | Files sent at once, 1 to 16; 2 by default |
 | `send --retry-for <seconds>` | How long one file is retried without progress; 3600 by default |
-| `send --outbox <dir>` | Message ids of files not yet confirmed; `<settings>/outbox/<receiver>` by default |
-| `send --watch <dir>` | Send each file that appears in `<dir>` once it is unchanged for 2 s, and delete it after it lands; instead of files ([Watched folder](#watched-folder)) |
-| `<file-or-folder>` | Sent under its own name; a folder sends every file under it, without following symbolic links |
+| `send --outbox <dir>` | Folder for files not yet confirmed; `<settings>/outbox/<receiver>` by default |
+| `send --watch <dir>` | Send from a watched folder instead of named files ([Send from a watched folder](#send-from-a-watched-folder)) |
+| `<file-or-folder>` | Sent under its own name; a folder sends every file under it and skips symbolic links |
 | `receive --listen <addr[:port]>` | Address to listen on; `0.0.0.0:7655` by default |
 | `receive --landing <dir>` | Folder files land in |
 | `receive --staging <dir>` | Folder for files while they arrive, on the landing folder's disk; `<landing>.staging` by default |
@@ -401,27 +739,37 @@ qconvoy-receive [--settings <dir>]
 | `receive --sessions <n>` | Senders received from at once; 16 by default |
 | `keygen <key-file>` | Write a new key file, readable by your account only |
 | `fingerprint` | Print the key's fingerprint |
-| `service install` | Run the receiver as a system service from startup, with no one signed in: `--port <n>` (7655 by default), `--landing <dir>`, `--key-file <file>` or `--generate-key`, `--start`. Needs `sudo` or an administrator command prompt; prints the key's fingerprint, for a generated key where the copy for senders is, and the old fingerprint when it replaces a service key. `service install --help` prints this command's help, as do `service remove` and `service run`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 s later |
-| `service remove` | Stop and remove the service; its settings, key and landing folder stay |
-| `--settings <dir>` | [Settings directory](#settings-directory); the only option of `qconvoy-send` and `qconvoy-receive`; any other option exits 2 with the reason and usage line on stderr and, on Windows, in an error box |
-| `--config <file>` | Configuration file; `qconvoy.toml` in the settings directory by default |
+| `service install` | Install the receive service ([Run the receive service](#run-the-receive-service)): `--port <n>` (7655 by default), `--landing <dir>`, `--key-file <file>` or `--generate-key`, `--start`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 seconds later |
+| `service remove` | Stop and remove the receive service; its settings, key and landing folder stay |
+| `--settings <dir>` | Settings folder ([Find the settings folder](#find-the-settings-folder)); the only option of `qconvoy-send` and `qconvoy-receive` |
+| `--config <file>` | Configuration file; `qconvoy.toml` in the settings folder by default |
 | `--key-file <file>` | Key file |
 | `--log <file>` | Also write the log to `<file>` at INFO |
-| `--debug` | Log at DEBUG, to `logs/qconvoy-<pid>.log` in the settings directory unless `--log` is given |
-| `--save` | `send` and `receive`: write the options given to the configuration file; `send --save` with no files or `--watch` exits 0 after the write, without connecting |
+| `--debug` | Log at DEBUG, to `logs/qconvoy-<pid>.log` in the settings folder unless `--log` is given |
+| `--save` | `send` and `receive`: write the options given to the configuration file. `send --save` with no files and no `--watch` exits 0 after the write, without connecting |
 | `--` | End of options; the remaining arguments are files |
 
-The key comes from `--key-file` or the configuration file, then the
-`QCONVOY_KEY` environment variable, then a prompt with echo off; never from
-the command line. Without `--log` or `--debug` only warnings and errors are
-logged, to stderr. `qconvoy send` prints a line for each file. `qconvoy receive` prints a line
-for each landed file and runs until it is stopped; a stop finishes the
-landing in progress.
+- The key comes from `--key-file` or the configuration file, then the
+  `QCONVOY_KEY` environment variable, then a prompt with echo off. It is
+  never read from the command line.
+- Without `--log` or `--debug`, only warnings and errors are logged, to
+  standard error.
+- `qconvoy send` prints a line for each file.
+- `qconvoy receive` prints a line for each landed file and runs until it is
+  stopped, for example with `Ctrl+C`. A stop finishes saving the file in
+  progress.
+- `qconvoy service install --help`, `service remove --help` and `service run
+  --help` print that command's help.
 
-The configuration file's `[send]`, `[receive]` and `[log]` keys match the
-long options, and an option given on the command line wins. A relative path
-in it resolves against the settings directory with `--settings`, else
-against the program's folder. `--save` is the only thing that writes it.
+`qconvoy send`'s output lines and the exit statuses of every program are in
+`docs/command-line.md` at `github.com/ajdailey/qconvoy`.
+
+### Configuration file
+
+The configuration file's `[send]`, `[receive]` and `[log]` keys match the long
+options, and an option given on the command line wins. A relative path in it
+is taken from the settings folder with `--settings`, otherwise from the
+program's folder. Only `--save` writes the file.
 
 ```toml
 [receive]
@@ -430,38 +778,102 @@ landing_dir = "/srv/in"
 key_file = "receive.key"
 ```
 
-Send's output lines and the exit statuses are in `docs/command-line.md`, at
-`github.com/ajdailey/qconvoy`.
+## Logs and troubleshooting
 
-### Watched folder
+### Show the log
 
-`send --watch` sends a file once its size and modification time are the same
-in two scans 2 s apart, and skips names that start with `.`. A program writing
-into the folder must write each file elsewhere on the same disk, or under a
-name starting with `.`, then rename it into place: a file written in place can
-stay unchanged for 2 s part way through.
+**Help > Show Log** (`Ctrl+L` (macOS: `Cmd+L`)) shows the last 500 log lines
+at INFO and above, with **Copy**, and clears the **New warning** marker.
 
-A file that changes after it was offered is not landed; the sender retries it
-from the start until it stops changing. A landed file is removed only while its size and modification time
-match the file sent; otherwise it stays, skipped until it changes. When the
-removal fails, the next `send --watch` with the same outbox removes the file
-without sending it again.
+### Write a debug log file
 
-## Known issues
+1. Select **Help > Debug Log File** (`Ctrl+Shift+L` (macOS: `Cmd+Shift+L`)).
+2. Repeat the problem.
+3. Select **Help > Open Log Folder** (`Ctrl+J` (macOS: `Cmd+J`)).
 
-- Windows: the first `qconvoy receive` listening on an address other than
-  loopback raises the Windows Defender Firewall prompt; one on `127.0.0.1`
-  raises none. Allowing it adds broad TCP and UDP inbound allow rules for
-  `qconvoy.exe`. QConvoy uses TCP only: in Windows Defender Firewall with
-  Advanced Security, under Inbound Rules, limit the TCP rules to the
-  `--listen` port and the senders' addresses and delete the UDP rules, or
-  delete every `qconvoy.exe` rule to block the receiver.
+The log is `qconvoy-send-<pid>.log` or `qconvoy-receive-<pid>.log` in the
+`logs` folder of the settings folder, at DEBUG. The setting is saved; select
+the item again to turn it off. Each start deletes `qconvoy-*.log` files in
+`logs` older than 7 days.
+
+### Report an issue
+
+1. Select **Help > About** (`Shift+F1`), then **Copy Details**. The details
+   hold the version, the system and the settings folder, and no key.
+2. Select **Help > Report an Issue** (`Ctrl+Shift+B` (macOS: `Cmd+Shift+B`)),
+   which opens the project's issue page in your browser.
+3. Paste the details into the report.
+
+![About QConvoy Send](images/guide/about.png)
+
+### Troubleshooting
+
+| Problem | Action |
+|---|---|
+| **Details** reads `refused: AUTH_FAILED` | The key files differ. Compare **Key fingerprint** on both sides and copy the receiver's key again |
+| **Details** reads `refused: CLOCK_SKEW` | The two clocks differ by more than 10 minutes. Set both from a time server and send again |
+| A row stays Connecting and the status message names a file | Another program holds the file open. Close that program; QConvoy Send retries |
+| A row reads Outcome unknown | Remove the row, add the same file again and select **File > Send**. The receiver lands the file once; if it had already landed, **Details** reads `Landed as <name> (earlier)` |
+| QConvoy Receive shows Failed at start | Read the status message. Check that the port is free, and that the staging folder is on the landing folder's disk |
+| **Help > User Guide** reports `The user guide is not installed` | The message names the missing `guide.html`; reinstall QConvoy |
+| QConvoy Send or QConvoy Receive exits at start on Linux | GTK is older than 4.12; use the `qconvoy` command line |
+
+### Known issues
+
+- Windows: the first receiver that listens on an address other than
+  `127.0.0.1` raises the Windows Defender Firewall prompt. Allowing it adds
+  broad TCP and UDP inbound rules for the program. QConvoy uses TCP only: in
+  **Windows Defender Firewall with Advanced Security > Inbound Rules**, limit
+  the TCP rules to the listening port and the senders' addresses and delete
+  the UDP rules. A standard user needs an administrator to allow the prompt.
+  The receive service adds its own rule, `QConvoyReceive`, for its port only.
 - macOS: `qconvoy`, QConvoy Send and QConvoy Receive started from a terminal
-  app reach other hosts on the local network only while that app has Local
-  Network permission (System Settings > Privacy & Security > Local Network);
-  without it a connection to a LAN address fails with "No route to host",
-  and the error names that setting.
-- Windows: the file choosers follow the Windows app mode, not the QConvoy
-  theme.
+  app reach other computers on the local network only while that app has
+  Local Network permission (**System Settings > Privacy & Security > Local
+  Network**). Without it, a connection to a local address fails with `No
+  route to host`, and the error names that setting.
 - Linux: Orca does not speak changes of the status line or the connection
   indicator.
+
+## Uninstall QConvoy
+
+| Install | Uninstall |
+|---|---|
+| Windows setup | In Windows Settings, open **Installed apps**, select **QConvoy** (all users) or **QConvoy (current user)**, then **Uninstall**. Each entry removes only its own install; the all-users entry also removes the receive service |
+| `.deb` | `sudo apt remove qconvoy` |
+| `.rpm` | `sudo dnf remove qconvoy` |
+| Homebrew | `brew uninstall --zap --cask qconvoy` (or `qconvoy@beta`), which also removes the settings |
+| Disk image | Delete QConvoy Send and QConvoy Receive from Applications |
+| Portable copy | Delete its folder |
+
+Removing a Linux package also removes the receive service. To remove the
+package repository, delete `/etc/apt/sources.list.d/ajdailey.sources` and
+`/etc/apt/keyrings/ajdailey-packages.asc`, or `/etc/yum.repos.d/ajdailey.repo`.
+
+Uninstalling keeps the settings folder, and the receive service's settings,
+key and landing folder. To remove every file QConvoy wrote, delete:
+
+- the settings folder ([Find the settings folder](#find-the-settings-folder));
+- the landing and staging folders;
+- for the receive service, `C:\ProgramData\QConvoy` on Windows, or
+  `/etc/qconvoy`, `/var/lib/qconvoy` and `/var/log/qconvoy` on Linux.
+
+## Menus
+
+Groups within a menu are separated by `;`. A cascade's items are in
+parentheses.
+
+| Menu | Items |
+|---|---|
+| File (QConvoy Send) | Add Files, Add Folder, Queue Text; Send, Test Connection, Cancel; Show Key, Enter Key; Save Profile, Save Profile As, Rename Profile, Delete Profile, Manage Profiles; Import Profile, Export Profile, Export CLI Configuration; Quit |
+| File (QConvoy Receive) | Receive, Stop; Generate Key, Export Key, Receive at Startup; Save Profile, Save Profile As, Rename Profile, Delete Profile, Manage Profiles; Import Profile, Export Profile; Quit |
+| Edit (QConvoy Send) | Cut, Copy, Paste, Select All; Remove Selected, Delete; Move Up, Move Down, Move to Top, Move to Bottom; Copy Details, Show in Folder |
+| Edit (QConvoy Receive) | Cut, Copy, Paste, Select All; Show in Folder, Copy Path, Remove from Log |
+| View | Theme (Light, Dark, System); Zoom In, Zoom Out, Reset Zoom; Command Palette |
+| Help | User Guide, Keyboard Shortcuts, Command-Line Options; Show Log, Debug Log File, Open Log Folder, Open Settings Folder; Report an Issue, Check for Updates; About |
+| Application menu (macOS) | About, Preferences (QConvoy Receive), Hide, Hide Others, Show All, Quit; About, Hide and Quit carry the program's name. File holds no Quit and Help no About |
+
+On macOS, **Remove Selected**, **Delete**, **Remove from Log** and the move
+items show no keys in the menu; their keys act while the table has focus.
+
+![Keyboard Shortcuts](images/guide/shortcuts.png)

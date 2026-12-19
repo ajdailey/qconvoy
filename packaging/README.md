@@ -46,7 +46,7 @@ Each target's portable archive holds `qconvoy/`:
 `portable.txt` holds one line, `While this file is here, QConvoy keeps its
 settings, logs and outbox in this folder.`, and puts every program in the
 folder in portable mode
-([Settings directory](../docs/user-guide.md#settings-directory)). Only the
+([Settings folder](../docs/user-guide.md#settings-folder)). Only the
 archives hold it: `package.sh` writes it into the stage for the archive and
 deletes it before the setup and packages take the stage. No archive holds
 `qconvoy.toml`, which QConvoy writes at its first save, so unpacking a newer
