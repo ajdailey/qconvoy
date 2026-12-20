@@ -137,4 +137,9 @@ mkdir -p "$out"
 install -m 755 "$target_dir/$cli/release/qconvoy$exe" "$out/"
 for b in qconvoy-send qconvoy-receive; do
     install -m 755 "$target_dir/$gui/release/$b$exe" "$out/"
+    # UBSan's message text means its runtime was linked (see CFLAGS above).
+    if [[ "$name" == linux-* ]] && grep -qaF 'cannot be represented in type' "$out/$b"; then
+        echo "build: $out/$b links the UBSan runtime" >&2
+        exit 1
+    fi
 done
