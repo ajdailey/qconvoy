@@ -198,9 +198,10 @@ subject the token carried.
 
 The draft Release carries the 12 package files the `bundle` jobs ran (four
 portable archives, two setups, four Linux packages, two disk images),
-`SHA256SUMS` and `qconvoy-<version>-sbom.cdx.json`, with GitHub's generated
-release notes. A tag with a suffix (`v0.1.0-rc1`) drafts a pre-release, which
-never becomes the repository's latest release.
+`SHA256SUMS` and `qconvoy-<version>-sbom.cdx.json`, the SBOM of every program
+([Dependencies](#dependencies)), with GitHub's generated release notes. A tag
+with a suffix (`v0.1.0-rc1`) drafts a pre-release, which never becomes the
+repository's latest release.
 
 The [`continuous`](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
 pre-release holds the build of the newest `main` commit whose CI run passed,
@@ -268,12 +269,14 @@ without a build for its OS, and `actions` checks the workflows.
   there would edit it without the root `Cargo.lock`.
   Dependabot security updates are off. Tools pinned in `scripts/tools.env` are
   updated by hand.
-- `scripts/sbom.sh` writes the CycloneDX 1.6 SBOM with cargo-cyclonedx:
-  `qconvoy-cli` and every normal dependency of it for any target
-  (`--target all`), build dependencies left out. The desktop programs'
-  crates (GTK, Win32, AppKit, the update check's TLS) are not in it. One SBOM
-  covers the six targets, so it also lists dependencies of targets QConvoy
-  does not ship, such as `r-efi`.
+- `scripts/sbom.sh` writes the CycloneDX 1.6 SBOM to `dist/`: `qconvoy-cli`
+  and `qconvoy-gui` with every normal dependency for any target
+  (`--target all`), build dependencies left out, plus the musl, glibc
+  startup, MSVC CRT, UCRT and NSIS releases the packages carry
+  ([packaging](../packaging/README.md#release-artifacts)). One SBOM covers the
+  six targets, so it also lists dependencies of targets QConvoy does not ship,
+  such as `r-efi`. Libraries the programs load from the host (`libc.so.6`,
+  GTK 4, Win32, AppKit) are not in it.
 - `cargo deny check`, run by the gate, enforces `deny.toml` over the targets
   it lists: advisories, yanked crates, the permissive license list, and no
   registry or git source other than crates.io.

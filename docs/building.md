@@ -314,6 +314,10 @@ scripts/sbom.sh
   without it runs `build.sh` first. A macOS target builds only on macOS and
   packages only on Linux, so it takes `BIN`: the folder a macOS `build.sh`
   wrote, or the `qconvoy-bin-<target>` artifact of a CI `build` job.
+- `scripts/sbom.sh` writes `dist/qconvoy-<version>-sbom.cdx.json`
+  ([packaging](../packaging/README.md#release-artifacts)) with
+  cargo-cyclonedx from `scripts/install-tools.sh`, Python 3, and `ar` and
+  `readelf` from binutils.
 - `<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which CI's
   `build`, `package` and `release` jobs set to the tag without its `v` on a
   `v*` tag, else the workspace version plus `+<short commit>`

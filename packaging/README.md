@@ -29,7 +29,8 @@ The scripts live in `scripts/`:
 | `scripts/windows-setup.sh STAGE OUT.exe` | One setup from a stage folder |
 | `scripts/nsis-files.py` | The setup's `files.nsh` |
 | `scripts/archive.py` | A portable `.zip` or `.tar.gz` |
-| `scripts/sbom.sh` | The CycloneDX SBOM |
+| `scripts/sbom.sh` | The CycloneDX SBOM ([Release artifacts](#release-artifacts)) |
+| `scripts/sbom.py` | Merges and checks the SBOM |
 | `scripts/version.sh` | The version every file name carries |
 | `scripts/install-package-tools.sh DIR` | nfpm, makensis, rcodesign, a Temurin JDK, jsvg and commonmark-java, at the `scripts/tools.env` versions |
 | `scripts/icons.sh` | The committed `.ico` and `.icns` files in `packaging/icons/` ([Icons](#icons)) |
@@ -172,9 +173,29 @@ unsigned hashes ([Rebuild and compare](../docs/ci.md#rebuild-and-compare)).
 
 ## Release artifacts
 
-`scripts/sbom.sh` writes `dist/qconvoy-<version>-sbom.cdx.json` with
-cargo-cyclonedx: `qconvoy-cli` and every normal dependency of it on any
-target, build dependencies left out. One SBOM covers the six targets. The
+`scripts/sbom.sh` writes `dist/qconvoy-<version>-sbom.cdx.json`, the
+CycloneDX 1.6 SBOM of every program in every package:
+
+- cargo-cyclonedx lists `qconvoy-cli` and `qconvoy-gui`, each with every
+  normal dependency on any target, build dependencies left out.
+- `scripts/sbom.py merge` puts both under one `qconvoy` root, lists each
+  component once, writes `/qconvoy` for the checkout path in the `path+file`
+  references, and adds a `pkg:generic` component for each item cargo cannot
+  see (table below).
+- `scripts/sbom.py check` fails the run unless the file holds both crates,
+  `gtk4`, `windows`, `objc2`, `objc2-app-kit`, `ureq`, `rustls`, `aws-lc-sys`
+  and the five generic components.
+
+| Component | In | Version from |
+|---|---|---|
+| `musl` | The Linux CLI, static | `.rodata.__libc_version` of the toolchain's self-contained musl `libc.a`; `sbom.sh` adds the two musl targets when missing |
+| `glibc` | The Linux desktop programs: the startup objects zig builds and links; libc itself loads from the host | The `-linux-gnu.<version>` target in `scripts/cross/gnu-cc.sh` |
+| `msvc-crt` | The Windows programs, `+crt-static` | `XWIN_CRT_VERSION` in `scripts/tools.env` |
+| `ucrt` | The Windows programs, `+crt-static` | `XWIN_SDK_VERSION` |
+| `nsis` | The Windows setups' stubs and plugins | `NSIS_DEB` |
+
+Libraries the programs load from the host at run time (glibc's `libc.so.6`,
+GTK 4, Win32, AppKit) are not in any package and not in the SBOM. The
 `release` and `continuous` jobs write `SHA256SUMS` over the 12 package files;
 the draft Release, `continuous` and the release steps are in
 [docs/ci.md](../docs/ci.md#releases).
