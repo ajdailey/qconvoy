@@ -43,7 +43,7 @@ macro_rules! install_options {
                           or C:\\ProgramData\\QConvoy\\landing on Windows)
   --key-file <file>       copy this key to the service
   --generate-key          keep the service's existing key, or generate one
-                          when there is none, and export a copy for senders
+                          when there is none
   --start                 start the service and enable it at boot
 "
     };
@@ -138,8 +138,7 @@ Options:
 ",
     install_options!(),
     "
-Prints the key's fingerprint and, for a generated key, the file to copy to
-the senders. A run that replaces an existing service key prints the old
+Prints the key's fingerprint and the file to copy to the senders. A run that replaces an existing service key prints the old
 fingerprint. With --start, exits 1 with the service's state and last error
 line when the service is not running about 5 s later; every line then goes
 to stderr, in the order the steps ran.

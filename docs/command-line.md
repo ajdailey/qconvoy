@@ -35,12 +35,12 @@ from startup with no one signed in. Run it as `root` (`sudo`) or from an
 administrator command prompt; otherwise it exits 1 and says so.
 
 - It writes the configuration and the key into the service's folder, owned by
-  the service account, and prints the key's fingerprint. The key is never an
-  argument.
+  the service account, and a copy of the key for the senders, `sender.key`.
+  It prints the key's fingerprint. The key is never an argument.
 - `--generate-key` keeps the service's existing `receive.key`, or makes a new
-  key when there is none, and writes a copy, `sender.key`, for the senders.
-  A reinstall after `service remove` or an uninstall keeps the key the
-  senders hold. To make a new key, delete `receive.key` first.
+  key when there is none. A reinstall after `service remove` or an uninstall
+  keeps the key the senders hold. To make a new key, delete `receive.key`
+  first.
 - `--key-file` copies the key in that file instead. A key that differs from
   the existing service key replaces it, and the command prints the old
   fingerprint and the file senders now need.

@@ -7,9 +7,10 @@
 # over loopback with sender.key lands. Setup over the install restarts the stopped service.
 # Stop ends the process with exit code 0 and the log's last line. The uninstaller removes the
 # service and the rule and keeps the settings; a reinstall with /SERVICE keeps the key, and
-# sender.key matches it. /KEYFILE= installs that key and writes no sender.key, and a missing
-# /KEYFILE= exits 2. A service install that fails exits 6 with the message qconvoy wrote, and
-# so does one whose service stops after the start, with its state and the log's error line.
+# sender.key matches it. /KEYFILE= over the kept key writes that key to receive.key and
+# sender.key, and a missing /KEYFILE= exits 2. A service install that fails exits 6 with the
+# message qconvoy wrote, and so does one whose service stops after the start, with its state
+# and the log's error line.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
@@ -148,7 +149,6 @@ Invoke-Uninstall
 Assert-NoService 'the uninstaller after the reinstall'
 Write-Output 'PASS: a reinstall with /SERVICE kept the existing key and sender.key still matches it'
 
-Remove-Item -Recurse -Force -LiteralPath $data
 $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/KEYFILE=$(Join-Path $work 'missing.key')")
 if ($result.Code -ne 2 -or "$($result.Err)" -notlike '*does not exist*') { throw "setup /SERVICE with a missing key file exited $($result.Code): $($result.Err)" }
 $mockKey = Join-Path $work 'mock.key'
@@ -158,14 +158,15 @@ if ($result.Code -ne 0) { throw "setup /S /MACHINE exited $($result.Code)" }
 $fingerprint = (& $qconvoy fingerprint --key-file $mockKey | Out-String).Trim()
 $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/KEYFILE=$mockKey")
 if ($result.Code -ne 0) { throw "setup /S /MACHINE /SERVICE /KEYFILE= exited $($result.Code): $($result.Err)" }
-$installedKey = (& $qconvoy fingerprint --key-file (Join-Path $data 'receive.key') | Out-String).Trim()
-if ($installedKey -ne $fingerprint) { throw "receive.key has fingerprint $installedKey, the imported key $fingerprint" }
-if (Test-Path (Join-Path $data 'sender.key')) { throw 'an imported key wrote sender.key' }
+foreach ($file in @('receive.key', 'sender.key')) {
+  $installedKey = (& $qconvoy fingerprint --key-file (Join-Path $data $file) | Out-String).Trim()
+  if ($installedKey -ne $fingerprint) { throw "$file has fingerprint $installedKey, the imported key $fingerprint" }
+}
 if ((Get-Service QConvoyReceive).Status -ne 'Running') { throw 'the service with an imported key is not running' }
 Invoke-Uninstall
 Assert-NoService 'the uninstaller after /KEYFILE='
 Remove-Item -Recurse -Force -LiteralPath $data
-Write-Output 'PASS: /KEYFILE= installed that key without sender.key, and a missing key file exited 2'
+Write-Output 'PASS: /KEYFILE= over the kept key replaced receive.key and sender.key with that key, and a missing key file exited 2'
 
 $blocked = Join-Path $work 'not-a-folder'
 Set-Content -LiteralPath $blocked -Value 'mock'

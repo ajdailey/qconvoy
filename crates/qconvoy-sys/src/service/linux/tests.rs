@@ -77,7 +77,6 @@ fn spec<'a>(exe: &'a Path, landing: &'a Path, staging: &'a Path) -> Spec<'a> {
         staging,
         config: b"[receive]\n",
         key: b"mock-key\n",
-        export: Some(b"mock-key\n"),
     }
 }
 

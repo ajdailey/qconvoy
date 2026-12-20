@@ -214,9 +214,7 @@ impl Linux {
             Owner::RootGroup,
         )?;
         self.write_at(&paths.key_file, spec.key, 0o600, Owner::Service)?;
-        if let Some(export) = spec.export {
-            self.write_at(&paths.export_file, export, 0o600, Owner::Root)?;
-        }
+        self.write_at(&paths.export_file, spec.key, 0o600, Owner::Root)?;
         for dir in [spec.landing, spec.staging] {
             if self.at(dir).exists() {
                 notes.push(format!(

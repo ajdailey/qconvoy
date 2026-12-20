@@ -161,7 +161,6 @@ fn install(
     };
     let config = config::to_text(&config).map_err(|e| failed("configuration", e))?;
     let key = psk.to_key_line();
-    let exported = key_file.is_none();
     let spec = Spec {
         exe,
         port,
@@ -169,7 +168,6 @@ fn install(
         staging: &staging,
         config: config.as_bytes(),
         key: key.as_bytes(),
-        export: exported.then_some(key.as_bytes()),
     };
     let mut lines = warnings;
     lines.extend(
@@ -188,12 +186,10 @@ fn install(
     }
     let fingerprint = psk.fingerprint().to_string();
     lines.push(format!("key fingerprint {fingerprint}"));
-    if exported {
-        lines.push(format!(
-            "the key for senders is in {}",
-            paths.export_file.display()
-        ));
-    }
+    lines.push(format!(
+        "the key for senders is in {}",
+        paths.export_file.display()
+    ));
     if let Some(old) = old_fingerprint.filter(|old| old.as_deref() != Ok(fingerprint.as_str())) {
         let senders = key_file.unwrap_or(&paths.export_file);
         lines.push(usage::replaced_key(

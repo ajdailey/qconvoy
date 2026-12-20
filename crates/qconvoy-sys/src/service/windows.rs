@@ -185,9 +185,7 @@ impl Windows {
         let read_only = format!("D:P(A;;FA;;;BA)(A;;FR;;;{sid})");
         write_file(&root.join("qconvoy.toml"), spec.config, Some(&read_only))?;
         write_file(&paths.key_file, spec.key, Some(&read_only))?;
-        if let Some(export) = spec.export {
-            write_file(&paths.export_file, export, Some("D:P(A;;FA;;;BA)"))?;
-        }
+        write_file(&paths.export_file, spec.key, Some("D:P(A;;FA;;;BA)"))?;
         let mut notes = Vec::new();
         for dir in [spec.landing, spec.staging] {
             create_dir(dir)?;

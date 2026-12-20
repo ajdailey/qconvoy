@@ -41,7 +41,7 @@ pub struct Paths {
     /// The key the service reads, readable by the service account only
     /// (and on Windows by Administrators).
     pub key_file: PathBuf,
-    /// A copy of a generated key for senders, readable by administrators.
+    /// A copy of the installed key for senders, readable by administrators.
     pub export_file: PathBuf,
     /// The landing directory when `--landing` is not given.
     pub default_landing: PathBuf,
@@ -61,10 +61,8 @@ pub struct Spec<'a> {
     pub staging: &'a Path,
     /// `qconvoy.toml` text.
     pub config: &'a [u8],
-    /// Key text for [`Paths::key_file`].
+    /// Key text for [`Paths::key_file`] and [`Paths::export_file`].
     pub key: &'a [u8],
-    /// Key text for [`Paths::export_file`], for a generated key.
-    pub export: Option<&'a [u8]>,
 }
 
 /// The installed service's state.

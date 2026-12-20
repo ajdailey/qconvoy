@@ -201,8 +201,8 @@ The script walks the setup's pages by window message and saves each with
 - Uninstall removes the service and the rule and keeps the settings. A
   silent reinstall with `/SERVICE` keeps the key: `receive.key` and
   `sender.key` match its fingerprint.
-- Keys: a missing `/KEYFILE=` exits 2; `/KEYFILE=` installs that key, checked
-  by fingerprint, without `sender.key`.
+- Keys: a missing `/KEYFILE=` exits 2; `/KEYFILE=` over the kept key writes
+  that key to `receive.key` and `sender.key`, checked by fingerprint.
 - Failures: a file as `/LANDING=` exits 6 with `qconvoy`'s message and
   registers nothing. With the port in use, setup exits 6 naming the service
   installed but not running, with its state and the bind error, and the

@@ -17,7 +17,6 @@ struct Installed {
     staging: PathBuf,
     config: String,
     key: String,
-    export: Option<String>,
 }
 
 #[derive(Default)]
@@ -91,7 +90,6 @@ impl Host for Fake {
             staging: spec.staging.to_path_buf(),
             config: text(spec.config),
             key: text(spec.key),
-            export: spec.export.map(text),
         });
         Ok(vec!["mock note".into()])
     }
@@ -136,7 +134,7 @@ fn exe() -> &'static Path {
 }
 
 #[test]
-fn a_generated_key_is_written_and_exported_and_the_config_names_it() {
+fn a_generated_key_is_written_and_the_config_names_it() {
     let host = Fake {
         elevated: true,
         ..Fake::default()
@@ -146,7 +144,6 @@ fn a_generated_key_is_written_and_exported_and_the_config_names_it() {
     assert_eq!(got.port, DEFAULT_PORT);
     assert_eq!(got.landing, PathBuf::from("/svc/landing"));
     assert_eq!(got.staging, PathBuf::from("/svc/landing/.mock-staging"));
-    assert_eq!(got.export.as_deref(), Some(got.key.as_str()));
     let psk = Psk::parse(&got.key).unwrap();
     assert!(lines.contains(&format!("key fingerprint {}", psk.fingerprint())));
     let export = format!("{}", Path::new("/svc").join("sender.key").display());
@@ -177,7 +174,7 @@ fn a_generated_key_is_written_and_exported_and_the_config_names_it() {
 }
 
 #[test]
-fn an_imported_key_is_copied_without_an_export_and_start_starts() {
+fn an_imported_key_is_copied_and_named_for_senders_and_start_starts() {
     let dir = TempDir::new("svc-import");
     let file = dir.path().join("mock.key");
     let psk = Psk::from_bytes([7; 32]);
@@ -193,7 +190,11 @@ fn an_imported_key_is_copied_without_an_export_and_start_starts() {
     let lines = command(&a, Some(&file), exe(), &host, FAST).unwrap();
     let got = host.got.lock().unwrap().clone().unwrap();
     assert_eq!(got.key, *psk.to_key_line());
-    assert_eq!(got.export, None);
+    let export = format!("{}", Path::new("/svc").join("sender.key").display());
+    assert!(
+        lines.contains(&format!("the key for senders is in {export}")),
+        "{lines:?}"
+    );
     assert_eq!(got.port, 7700);
     assert_eq!(got.staging, PathBuf::from("/srv/in/.mock-staging"));
     assert!(got.config.contains("0.0.0.0:7700"));
@@ -431,7 +432,7 @@ impl qconvoy_sys::service::Ops for RootOps {
 }
 
 #[test]
-fn generate_key_keeps_an_existing_key_and_exports_it_for_senders() {
+fn generate_key_keeps_an_existing_key() {
     let dir = TempDir::new("svc-keep");
     let psk = Psk::from_bytes([5; 32]);
     keyfile::write_key_file(&dir.path().join("receive.key"), &psk).unwrap();
@@ -443,7 +444,6 @@ fn generate_key_keeps_an_existing_key_and_exports_it_for_senders() {
     let lines = command(&args(true, false), None, exe(), &host, FAST).unwrap();
     let got = host.got.lock().unwrap().clone().unwrap();
     assert_eq!(got.key, *psk.to_key_line());
-    assert_eq!(got.export.as_deref(), Some(got.key.as_str()));
     let key = format!("{}", Path::new("/svc").join("receive.key").display());
     assert!(
         lines.contains(&format!("kept the existing key in {key}")),
@@ -503,4 +503,32 @@ fn a_reinstall_keeps_the_key_and_sender_key_still_matches() {
     let (sender, _) = keyfile::read_key_file(&etc.join("sender.key")).unwrap();
     assert_eq!(receive.fingerprint().to_string(), fingerprint(&first));
     assert_eq!(sender.fingerprint(), receive.fingerprint());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_key_file_install_rewrites_a_sender_key_that_differs() {
+    let dir = TempDir::new("svc-import-over");
+    let exe = dir.path().join("mock-qconvoy");
+    std::fs::write(&exe, b"mock binary").unwrap();
+    let host = qconvoy_sys::service::Linux::new(dir.path().join("root"), Box::new(RootOps));
+    command(&args(true, false), None, &exe, &host, FAST).unwrap();
+    let remove = ServiceArgs {
+        action: Some(ServiceAction::Remove),
+        ..ServiceArgs::default()
+    };
+    command(&remove, None, &exe, &host, FAST).unwrap();
+    let file = dir.path().join("mock.key");
+    let psk = Psk::from_bytes([8; 32]);
+    keyfile::write_key_file(&file, &psk).unwrap();
+    let lines = command(&args(false, false), Some(&file), &exe, &host, FAST).unwrap();
+    assert!(
+        lines.contains(&"the key for senders is in /etc/qconvoy/sender.key".to_string()),
+        "{lines:?}"
+    );
+    let etc = dir.path().join("root/etc/qconvoy");
+    for name in ["receive.key", "sender.key"] {
+        let (got, _) = keyfile::read_key_file(&etc.join(name)).unwrap();
+        assert_eq!(got.fingerprint(), psk.fingerprint(), "{name}");
+    }
 }

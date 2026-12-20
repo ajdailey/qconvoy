@@ -205,7 +205,7 @@ Function ServicePage
   ${NSD_OnClick} $0 BrowseKey
   ${NSD_CreateCheckbox} 0 94u 100% 12u "&Start the service now"
   Pop $SvcStartBox
-  ${NSD_CreateLabel} 0 112u 100% 26u "A new or existing key is also written to sender.key in the service's folder under ProgramData; copy it to the senders. An inbound Windows Firewall rule opens the port to this service only."
+  ${NSD_CreateLabel} 0 112u 100% 26u "The key is also written to sender.key in the service's folder under ProgramData; copy it to the senders. An inbound Windows Firewall rule opens the port to this service only."
   Pop $0
   ${If} $SvcKeyFile != ""
     ${NSD_Check} $SvcImport
