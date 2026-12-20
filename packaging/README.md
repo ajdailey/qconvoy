@@ -190,7 +190,7 @@ CycloneDX 1.6 SBOM of every program in every package:
 |---|---|---|
 | `musl` | The Linux CLI, static | `.rodata.__libc_version` of the toolchain's self-contained musl `libc.a`; `sbom.sh` adds the two musl targets when missing |
 | `glibc` | The Linux desktop programs: the startup objects zig builds and links; libc itself loads from the host | The `-linux-gnu.<version>` target in `scripts/cross/gnu-cc.sh` |
-| `zig` | The Linux desktop programs: LLVM libunwind, linked for `-lgcc_s`; zig's UBSan runtime and `compiler_rt`, for aws-lc's jitterentropy, which aws-lc compiles at `-O0` and `zig cc` then instruments | `ZIG_VERSION` in `scripts/tools.env` |
+| `zig` | The Linux desktop programs: zig's build of LLVM libunwind, linked for `-lgcc_s` | `ZIG_VERSION` in `scripts/tools.env` |
 | `msvc-crt` | The Windows programs, `+crt-static` | `XWIN_CRT_VERSION` in `scripts/tools.env` |
 | `ucrt` | The Windows programs, `+crt-static` | `XWIN_SDK_VERSION` |
 | `nsis` | The Windows setups' stubs and plugins | `NSIS_DEB` |

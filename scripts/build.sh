@@ -64,6 +64,8 @@ linux-*)
     # no pkg-config: the build host's GTK takes no part.
     gtk=$QCONVOY_CROSS/gtk/$arch
     cross_cc "$gui" gnu-cc.sh musl-ar.sh
+    # zig cc adds UBSan to C built at -O0 (aws-lc's jitterentropy) and links its runtime.
+    export "CFLAGS_${gui//-/_}=-fno-sanitize=undefined"
     export "CARGO_TARGET_$(upper "$gui")_LINKER=$PWD/scripts/cross/gnu-cc.sh"
     for dep in gtk4:gtk-4 cairo:cairo cairo_gobject:cairo-gobject gdk_pixbuf_2_0:gdk_pixbuf-2.0 \
         gio_2_0:gio-2.0 glib_2_0:glib-2.0 gobject_2_0:gobject-2.0 \

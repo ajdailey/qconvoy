@@ -372,6 +372,9 @@ bindings for all six targets, so it needs no CMake, bindgen or libclang.
 - aws-lc-sys maps its source path out of `__FILE__` for gcc and clang but not
   clang-cl, so for the Windows targets `build.sh` passes `-ffile-prefix-map`
   for the Cargo home and target directory through `CFLAGS_<triple>`.
+- aws-lc-sys compiles jitterentropy at `-O0`, where `zig cc` adds UBSan
+  checks and links zig's UBSan runtime. For the Linux desktop programs
+  `build.sh` passes `-fno-sanitize=undefined` through `CFLAGS_<triple>`.
 - `AWS_LC_SYS_USE_SYSTEM=0`: an AWS-LC that `OPENSSL_DIR` or `pkg-config`
   names is never linked.
 
