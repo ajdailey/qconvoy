@@ -58,7 +58,7 @@ Run setup with `/S` and these switches:
 | `/SERVICE` | With `/MACHINE`: install and start the receive service |
 | `/PORT=<n>` | The service's port; 7655 by default |
 | `/LANDING=<folder>` | The service's landing folder; `C:\ProgramData\QConvoy\landing` by default |
-| `/KEYFILE=<file>` | Import this key for the service; without it, setup generates a key |
+| `/KEYFILE=<file>` | Import this key for the service. Without it, setup keeps the key in `C:\ProgramData\QConvoy\receive.key`, or generates one when there is none |
 
 `/S` alone installs for the current user, or upgrades the all-users install
 when the caller is elevated and one exists. Silent setup never starts a
@@ -101,10 +101,13 @@ installs it on Windows and Linux, and
 and refusals.
 
 - Windows setup for all users has an optional **Receive service** component,
-  not selected by default. Its page takes the port, the landing folder, a new
-  key or a key file to import, and **Start the service now**.
+  not selected by default. Its page takes the port, the landing folder, the
+  key, and **Start the service now**. For the key, **Use the existing key**
+  is selected when an earlier service left one in `C:\ProgramData\QConvoy`;
+  **Generate a new key** replaces it, and **Import a key file** installs the
+  key in that file.
 - The last page shows the key's fingerprint, where `sender.key` is, and the
-  old fingerprint when setup replaced an existing service key.
+  old fingerprint when an imported key replaced an existing service key.
 - For the current user the component is unavailable and reads "Receive
   service (requires an install for all users)": a service running a
   `qconvoy.exe` the user can replace would run that user's code with the

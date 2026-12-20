@@ -430,9 +430,46 @@ impl qconvoy_sys::service::Ops for RootOps {
     }
 }
 
+#[test]
+fn generate_key_keeps_an_existing_key_and_exports_it_for_senders() {
+    let dir = TempDir::new("svc-keep");
+    let psk = Psk::from_bytes([5; 32]);
+    keyfile::write_key_file(&dir.path().join("receive.key"), &psk).unwrap();
+    let host = Fake {
+        elevated: true,
+        root: Some(dir.path().to_path_buf()),
+        ..Fake::default()
+    };
+    let lines = command(&args(true, false), None, exe(), &host, FAST).unwrap();
+    let got = host.got.lock().unwrap().clone().unwrap();
+    assert_eq!(got.key, *psk.to_key_line());
+    assert_eq!(got.export.as_deref(), Some(got.key.as_str()));
+    let key = format!("{}", Path::new("/svc").join("receive.key").display());
+    assert!(
+        lines.contains(&format!("kept the existing key in {key}")),
+        "{lines:?}"
+    );
+    assert!(lines.contains(&format!("key fingerprint {}", psk.fingerprint())));
+    assert!(
+        !lines.iter().any(|l| l.starts_with("replaced")),
+        "{lines:?}"
+    );
+    let other = dir.path().join("other.key");
+    keyfile::write_key_file(&other, &Psk::from_bytes([6; 32])).unwrap();
+    let lines = command(&args(false, false), Some(&other), exe(), &host, FAST).unwrap();
+    assert_eq!(
+        lines.last(),
+        Some(&format!(
+            "replaced the key in {key}, fingerprint {}; senders need the new key in {}",
+            psk.fingerprint(),
+            other.display()
+        ))
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
-fn a_second_generated_key_names_the_replaced_fingerprint() {
+fn a_reinstall_keeps_the_key_and_sender_key_still_matches() {
     let dir = TempDir::new("svc-twice");
     let exe = dir.path().join("mock-qconvoy");
     std::fs::write(&exe, b"mock binary").unwrap();
@@ -449,18 +486,21 @@ fn a_second_generated_key_names_the_replaced_fingerprint() {
             .to_string()
     };
     let first = command(&args(true, false), None, &exe, &host, FAST).unwrap();
-    assert!(
-        !first.iter().any(|l| l.starts_with("replaced")),
-        "{first:?}"
-    );
+    assert!(!first.iter().any(|l| l.starts_with("kept")), "{first:?}");
     command(&remove, None, &exe, &host, FAST).unwrap();
     let second = command(&args(true, false), None, &exe, &host, FAST).unwrap();
-    let (old, new) = (fingerprint(&first), fingerprint(&second));
-    assert_ne!(old, new);
-    assert_eq!(
-        second.last(),
-        Some(&format!(
-            "replaced the key in /etc/qconvoy/receive.key, fingerprint {old}; senders need the new key in /etc/qconvoy/sender.key"
-        ))
+    assert_eq!(fingerprint(&second), fingerprint(&first));
+    assert!(
+        second.contains(&"kept the existing key in /etc/qconvoy/receive.key".to_string()),
+        "{second:?}"
     );
+    assert!(
+        !second.iter().any(|l| l.starts_with("replaced")),
+        "{second:?}"
+    );
+    let etc = dir.path().join("root/etc/qconvoy");
+    let (receive, _) = keyfile::read_key_file(&etc.join("receive.key")).unwrap();
+    let (sender, _) = keyfile::read_key_file(&etc.join("sender.key")).unwrap();
+    assert_eq!(receive.fingerprint().to_string(), fingerprint(&first));
+    assert_eq!(sender.fingerprint(), receive.fingerprint());
 }

@@ -6,11 +6,11 @@
 # service only, and sender.key; the firewall rule allows the port to the service. A file sent
 # over loopback with sender.key lands. Setup over the install restarts the stopped service.
 # Stop ends the process with exit code 0 and the log's last line. The uninstaller removes the
-# service and the rule and keeps the settings. /KEYFILE= installs that key and writes no
-# sender.key, and a missing /KEYFILE= exits 2. A service install that fails exits 6 with the
-# message qconvoy wrote, and so does one whose service stops after the start, with its state
-# and the log's error line. Run with pwsh as an administrator from the
-# repository root with no QConvoy installed.
+# service and the rule and keeps the settings; a reinstall with /SERVICE keeps the key, and
+# sender.key matches it. /KEYFILE= installs that key and writes no sender.key, and a missing
+# /KEYFILE= exits 2. A service install that fails exits 6 with the message qconvoy wrote, and
+# so does one whose service stops after the start, with its state and the log's error line.
+# Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
 $setup = (Get-Item "dist\qconvoy-*-$env:TARGET-setup.exe").FullName
@@ -130,12 +130,23 @@ if (-not ($log | Select-String -SimpleMatch 'stop requested: SERVICE_CONTROL_STO
 if ($log[-1] -notlike '*stopped, exit code 0') { throw "the log ends [$($log[-1])]" }
 Write-Output "PASS: Stop ended service process $servicePid with exit code 0 through the ordered shutdown"
 
+$keptKey = (& $qconvoy fingerprint --key-file (Join-Path $data 'receive.key') | Out-String).Trim()
 Invoke-Uninstall
 Assert-NoService 'the uninstaller'
 foreach ($file in @('qconvoy.toml', 'receive.key')) {
   if (-not (Test-Path (Join-Path $data $file))) { throw "the uninstaller removed $data\$file" }
 }
 Write-Output 'PASS: the uninstaller removed the service and its firewall rule and kept the settings and key'
+
+$result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/PORT=$port", "/LANDING=`"$landing`"")
+if ($result.Code -ne 0) { throw "setup /S /MACHINE /SERVICE over the kept key exited $($result.Code): $($result.Err)" }
+foreach ($file in @('receive.key', 'sender.key')) {
+  $fingerprint = (& $qconvoy fingerprint --key-file (Join-Path $data $file) | Out-String).Trim()
+  if ($fingerprint -ne $keptKey) { throw "after the reinstall $file has fingerprint $fingerprint, the kept key $keptKey" }
+}
+Invoke-Uninstall
+Assert-NoService 'the uninstaller after the reinstall'
+Write-Output 'PASS: a reinstall with /SERVICE kept the existing key and sender.key still matches it'
 
 Remove-Item -Recurse -Force -LiteralPath $data
 $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/KEYFILE=$(Join-Path $work 'missing.key')")

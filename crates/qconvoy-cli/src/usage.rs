@@ -42,8 +42,8 @@ macro_rules! install_options {
   --landing <dir>         landing folder (default /var/lib/qconvoy/landing,
                           or C:\\ProgramData\\QConvoy\\landing on Windows)
   --key-file <file>       copy this key to the service
-  --generate-key          generate a key and export a copy for senders; an
-                          existing service key is replaced
+  --generate-key          keep the service's existing key, or generate one
+                          when there is none, and export a copy for senders
   --start                 start the service and enable it at boot
 "
     };

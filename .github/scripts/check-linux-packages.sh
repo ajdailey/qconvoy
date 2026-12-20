@@ -61,8 +61,15 @@ for path in /usr/local/bin/qconvoy /etc/systemd/system/qconvoy-receive.service /
 done
 ! systemctl is-enabled --quiet qconvoy-receive.service 2>/dev/null || fail "service remove left the unit enabled"
 sudo test -f /etc/qconvoy/receive.key || fail "service remove deleted the key"
+kept=$(sudo "$work/qconvoy/qconvoy" fingerprint --key-file /etc/qconvoy/receive.key)
+sudo "$work/qconvoy/qconvoy" service install --generate-key --port 7715
+for key in receive.key sender.key; do
+    [ "$(sudo "$work/qconvoy/qconvoy" fingerprint --key-file "/etc/qconvoy/$key")" = "$kept" ] \
+        || fail "a reinstall changed $key"
+done
+sudo "$work/qconvoy/qconvoy" service remove
 sudo rm -rf /etc/qconvoy /var/lib/qconvoy "$work/outbox"
-echo "PASS: the archive's qconvoy installed the service with a copy in /usr/local/bin, a file landed, it stopped with status 0, and service remove deleted the copy and the unit"
+echo "PASS: the archive's qconvoy installed the service with a copy in /usr/local/bin, a file landed, it stopped with status 0, service remove deleted the copy and the unit, and a reinstall kept the key"
 
 echo "--- $deb"
 dpkg-deb --info "$deb"

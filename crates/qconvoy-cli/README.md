@@ -54,9 +54,12 @@ shutdown. From a console, and on Linux and macOS, `service run` exits 2.
 - Writes `0.0.0.0:<port>`, the landing directory, the staging directory
   `Host::staging` returns, the key file and the log file into `qconvoy.toml`.
   The key goes only into the key files.
-- Reads the fingerprint of the key at `Host::local(key_file)` before
-  `Host::install` replaces it, and prints a line naming it when it differs
-  from the new key.
+- Reads the key at `Host::local(key_file)` before `Host::install` rewrites
+  it. `--generate-key` installs that key when it parses, and a new one when
+  the file is missing or unusable, and exports it to `export_file`
+  either way, so a reinstall over kept settings keeps the senders' key.
+  When the installed key differs from the old one, a line names the old
+  fingerprint.
 - With `--start`, `service/watch.rs` samples `Host::state` 20 times, 250 ms
   apart. A sample not running, or running another process than the first,
   exits 1 with the state and a reason line: the last ERROR line the receiver

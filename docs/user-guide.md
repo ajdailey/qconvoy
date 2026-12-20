@@ -100,8 +100,14 @@ QConvoy Send and QConvoy Receive need Windows 10 version 1709 or later.
    [Run the receive service](#run-the-receive-service). Portable setup skips
    this page.
 5. If you selected **Receive service**, set the **Port**, the **Landing
-   folder** and the **Key** (**Generate a new key** or **Import a key
-   file**), and keep **Start the service now** selected.
+   folder** and the **Key**, and keep **Start the service now** selected.
+   For the key, select one:
+   - **Use the existing key**: keeps the key an earlier receive service left
+     in `C:\ProgramData\QConvoy`, so senders keep working. Selected when
+     that key exists.
+   - **Generate a new key**: replaces any existing key. Copy the new
+     `sender.key` to every sender.
+   - **Import a key file**: installs the key in the file you select.
 
    ![Windows setup: the Receive Service page with port 7655, the landing folder and a new key](images/guide/installer-service.png)
 
@@ -385,7 +391,7 @@ The table order is the send order. These keys act while the table has focus:
 | **Move Down** | `Alt+Down` | `Cmd+Option+Down` |
 | **Move to Top** | `Alt+Home` | `Cmd+Option+Home` |
 | **Move to Bottom** | `Alt+End` | `Cmd+Option+End` |
-| **Remove Selected**: removes rows that are not sending | `Delete` | `Delete` |
+| **Remove Selected**: removes rows that are not sending | `Delete` | `Delete` or `Fn+Delete` |
 | **Delete**: removes rows and cancels their transfers | `Shift+Delete` | `Shift+Delete` |
 
 You can also drag rows; a line shows where they land, and a file dropped from
@@ -451,8 +457,8 @@ log lines naming the file. **Edit > Show in Folder** (`Ctrl+Shift+F` (macOS:
 The fields are disabled while the receiver runs. **File > Stop** (`Ctrl+.`
 (macOS: `Cmd+.`)) stops it after the file being saved.
 
-On Windows, the first receiver that listens on an address other than
-`127.0.0.1` raises the Windows Defender Firewall prompt; see
+On Windows, the first time QConvoy Receive listens on an address other than
+`127.0.0.1`, Windows Defender Firewall prompts for it; see
 [Known issues](#known-issues).
 
 ### Find received files
@@ -465,7 +471,7 @@ landed name, the size and the sender's address.
 |---|---|---|---|
 | **Show in Folder** | `Ctrl+Shift+F` | `Cmd+Shift+F` | Shows the selected file in the file manager |
 | **Copy Path** | `Ctrl+Shift+C` | `Cmd+Shift+C` | Copies the selected file's path |
-| **Remove from Log** | `Delete` | `Delete` | Removes the selected rows; the files stay |
+| **Remove from Log** | `Delete` | `Delete` or `Fn+Delete` | Removes the selected rows; the files stay |
 
 QConvoy Receive never opens a received file.
 
@@ -500,10 +506,12 @@ The command prints the key's fingerprint and the file to copy to the senders:
 **Verification:** `sc query QConvoyReceive` (Windows) or `systemctl status
 qconvoy-receive` (Linux) shows the service running.
 
-`--port <n>` and `--landing <dir>` change the port and the landing folder;
-`--key-file <file>` copies an existing key instead of generating one.
-`qconvoy service remove` stops and removes the service and keeps its
-settings, key and landing folder. The service's options, folders and
+`--port <n>` and `--landing <dir>` change the port and the landing folder.
+`--generate-key` keeps the key in the service's settings folder when one is
+there, and prints its fingerprint; otherwise it generates a key. To make a
+new key, delete `receive.key` first. `--key-file <file>` installs the key in
+that file instead. `qconvoy service remove` stops and removes the service and
+keeps its settings, key and landing folder. The service's options, folders and
 refusals are in `docs/command-line.md` at `github.com/ajdailey/qconvoy`.
 
 ## Delivery and the landing folder
@@ -815,14 +823,16 @@ the item again to turn it off. Each start deletes `qconvoy-*.log` files in
 | A row stays Connecting and the status message names a file | Another program holds the file open. Close that program; QConvoy Send retries |
 | A row reads Outcome unknown | Remove the row, add the same file again and select **File > Send**. The receiver lands the file once; if it had already landed, **Details** reads `Landed as <name> (earlier)` |
 | QConvoy Receive shows Failed at start | Read the status message. Check that the port is free, and that the staging folder is on the landing folder's disk |
+| The receiver or the receive service fails to start on Windows with `os error 10013` | Windows reserves the port. Run `netsh interface ipv4 show excludedportrange protocol=tcp` and choose a port outside every listed range |
 | **Help > User Guide** reports `The user guide is not installed` | The message names the missing `guide.html`; reinstall QConvoy |
 | QConvoy Send or QConvoy Receive exits at start on Linux | GTK is older than 4.12; use the `qconvoy` command line |
 
 ### Known issues
 
-- Windows: the first receiver that listens on an address other than
-  `127.0.0.1` raises the Windows Defender Firewall prompt. Allowing it adds
-  broad TCP and UDP inbound rules for the program. QConvoy uses TCP only: in
+- Windows: the first time `qconvoy.exe` or QConvoy Receive listens on an
+  address other than `127.0.0.1`, Windows Defender Firewall prompts for that
+  program. Allowing it adds broad TCP and UDP inbound rules for the program.
+  QConvoy uses TCP only: in
   **Windows Defender Firewall with Advanced Security > Inbound Rules**, limit
   the TCP rules to the listening port and the senders' addresses and delete
   the UDP rules. A standard user needs an administrator to allow the prompt.
@@ -851,7 +861,8 @@ package repository, delete `/etc/apt/sources.list.d/ajdailey.sources` and
 `/etc/apt/keyrings/ajdailey-packages.asc`, or `/etc/yum.repos.d/ajdailey.repo`.
 
 Uninstalling keeps the settings folder, and the receive service's settings,
-key and landing folder. To remove every file QConvoy wrote, delete:
+key and landing folder. Installing the receive service again keeps that key,
+so senders keep working. To remove every file QConvoy wrote, delete:
 
 - the settings folder ([Find the settings folder](#find-the-settings-folder));
 - the landing and staging folders;

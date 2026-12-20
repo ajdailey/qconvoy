@@ -78,8 +78,13 @@ components page, after the folder page and skipped for portable.
   `ImagePath`) the section shows selected and greyed, and its page is
   skipped.
 - The page takes Port (7655), Landing folder
-  (`C:\ProgramData\QConvoy\landing`), Generate a new key or Import a key
-  file, and Start the service now (checked). A trailing backslash is
+  (`C:\ProgramData\QConvoy\landing`), Use the existing key, Generate a new
+  key or Import a key file, and Start the service now (checked). Use the
+  existing key is selected when `C:\ProgramData\QConvoy\receive.key` exists
+  and disabled otherwise. Generate a new key over an existing one deletes
+  `receive.key` before the install, since `--generate-key` keeps a key it
+  finds; the delete is skipped when `C:\ProgramData\QConvoy` is a junction
+  or link. A trailing backslash is
   stripped from the landing folder, since it would escape the argument's
   closing quote.
 - After the files, the section runs `"<folder>\qconvoy.exe" service install
@@ -91,7 +96,8 @@ components page, after the folder page and skipped for portable.
   none. When the service is registered after a failure, the box names it
   installed but not running, and the finish page shows the output too.
 - `/SERVICE` selects the section for `/MACHINE`, with `/PORT=`, `/LANDING=`,
-  `/KEYFILE=` (none means a generated key) and Start the service now. The
+  `/KEYFILE=` (none keeps an existing `receive.key` or generates one) and
+  Start the service now. The
   type page's elevated restart passes them on. Silent exits, each with the
   reason on standard error:
   - 2: `/SERVICE` for the current user or portable, a `/PORT=` outside 1 to

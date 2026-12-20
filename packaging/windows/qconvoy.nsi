@@ -35,7 +35,8 @@
 ;
 ; /SERVICE (all users only) selects the Receive service component: setup runs
 ; "qconvoy service install" with /PORT=<n> (default 7655), /LANDING=<folder>
-; and /KEYFILE=<file> (none means a generated key), then starts the service.
+; and /KEYFILE=<file> (none keeps an existing service key or generates one),
+; then starts the service.
 ; A silent /SERVICE for the current user or portable exits 2 with a message;
 ; a failed service install exits 6 the same way after the files are in place.
 ; A service already registered keeps its settings, and is stopped while the
@@ -145,7 +146,9 @@ Var OutsidePF ; 1 when CheckDir refused an all-users folder outside $PROGRAMFILE
 Var SvcSwitch ; 1 when /SERVICE was given
 Var SvcPort
 Var SvcLanding
-Var SvcKeyFile ; "" for a generated key
+Var SvcKeyFile ; "" for the existing key, or a generated one when none exists
+Var SvcHasKey ; 1 when ProgramData\QConvoy holds a receive.key at startup
+Var SvcNewKey ; 1 when the page chose a new key over the existing one
 Var SvcStart ; 1 to start the service at the end of setup
 Var SvcExists ; 1 when the service was registered before setup ran
 Var SvcWasRunning ; 1 when setup stopped the service
@@ -154,6 +157,7 @@ Var SvcOutput ; what "qconvoy service install" printed, for the finish page
 Var LeftFile ; the first installed file the uninstall could not delete, else ""
 Var SvcPortField
 Var SvcLandingField
+Var SvcReuse
 Var SvcGenerate
 Var SvcImport
 Var SvcKeyField

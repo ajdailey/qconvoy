@@ -37,10 +37,13 @@ administrator command prompt; otherwise it exits 1 and says so.
 - It writes the configuration and the key into the service's folder, owned by
   the service account, and prints the key's fingerprint. The key is never an
   argument.
-- `--generate-key` makes a new key and writes a copy, `sender.key`, for the
-  senders. `--key-file` copies an existing key instead.
-- A key that differs from the existing service key replaces it, and the
-  command prints the old fingerprint and the file senders now need.
+- `--generate-key` keeps the service's existing `receive.key`, or makes a new
+  key when there is none, and writes a copy, `sender.key`, for the senders.
+  A reinstall after `service remove` or an uninstall keeps the key the
+  senders hold. To make a new key, delete `receive.key` first.
+- `--key-file` copies the key in that file instead. A key that differs from
+  the existing service key replaces it, and the command prints the old
+  fingerprint and the file senders now need.
 - `--start` starts the service, enables it at boot and watches it for about
   5 seconds. If the service stops or restarts in that time, the command exits
   1 with the service's state and the last error line from its log, and writes

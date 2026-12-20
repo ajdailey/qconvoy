@@ -117,14 +117,24 @@ fn install(
         ));
     }
     // Read before `host.install` replaces it.
-    let old = old_fingerprint(&host.local(&paths.key_file));
-    let (psk, warnings) = match key_file {
-        Some(path) => {
-            keyfile::read_key_file(path).map_err(|e| Failure(Exit::Key, e.0, Vec::new()))?
+    let old = old_key(&host.local(&paths.key_file));
+    let old_fingerprint = old.as_ref().map(|key| match key {
+        Ok(psk) => Ok(psk.fingerprint().to_string()),
+        Err(e) => Err(e.clone()),
+    });
+    // `--generate-key` keeps a usable existing key, so a reinstall over kept
+    // settings does not cut off the senders that hold it.
+    let (psk, warnings, kept) = match (key_file, old) {
+        (Some(path), _) => {
+            let (psk, warnings) =
+                keyfile::read_key_file(path).map_err(|e| Failure(Exit::Key, e.0, Vec::new()))?;
+            (psk, warnings, false)
         }
-        None => (
+        (None, Some(Ok(psk))) => (psk, Vec::new(), true),
+        (None, _) => (
             Psk::from_bytes(*random_key().map_err(|e| failed("random source", e))?),
             Vec::new(),
+            false,
         ),
     };
     let port = args.port.unwrap_or(DEFAULT_PORT);
@@ -151,7 +161,7 @@ fn install(
     };
     let config = config::to_text(&config).map_err(|e| failed("configuration", e))?;
     let key = psk.to_key_line();
-    let generated = key_file.is_none();
+    let exported = key_file.is_none();
     let spec = Spec {
         exe,
         port,
@@ -159,7 +169,7 @@ fn install(
         staging: &staging,
         config: config.as_bytes(),
         key: key.as_bytes(),
-        export: generated.then_some(key.as_bytes()),
+        export: exported.then_some(key.as_bytes()),
     };
     let mut lines = warnings;
     lines.extend(
@@ -170,15 +180,21 @@ fn install(
         "installed the receive service on port {port}, landing in {}",
         landing.display()
     ));
+    if kept {
+        lines.push(format!(
+            "kept the existing key in {}",
+            paths.key_file.display()
+        ));
+    }
     let fingerprint = psk.fingerprint().to_string();
     lines.push(format!("key fingerprint {fingerprint}"));
-    if generated {
+    if exported {
         lines.push(format!(
             "the key for senders is in {}",
             paths.export_file.display()
         ));
     }
-    if let Some(old) = old.filter(|old| old.as_deref() != Ok(fingerprint.as_str())) {
+    if let Some(old) = old_fingerprint.filter(|old| old.as_deref() != Ok(fingerprint.as_str())) {
         let senders = key_file.unwrap_or(&paths.export_file);
         lines.push(usage::replaced_key(
             &paths.key_file,
@@ -206,9 +222,9 @@ fn install(
     Ok(lines)
 }
 
-/// The fingerprint of the key at `path`; `None` when no file is there, the
-/// error text when one is there but does not read as a key.
-fn old_fingerprint(path: &Path) -> Option<Result<String, String>> {
+/// The key at `path`; `None` when no file is there, the error text when one
+/// is there but does not read as a key.
+fn old_key(path: &Path) -> Option<Result<Psk, String>> {
     if let Err(e) = path.symlink_metadata()
         && e.kind() == std::io::ErrorKind::NotFound
     {
@@ -216,7 +232,7 @@ fn old_fingerprint(path: &Path) -> Option<Result<String, String>> {
     }
     Some(
         keyfile::read_key_file(path)
-            .map(|(psk, _)| psk.fingerprint().to_string())
+            .map(|(psk, _)| psk)
             .map_err(|e| e.0),
     )
 }

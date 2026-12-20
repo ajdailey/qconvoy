@@ -4,7 +4,8 @@
 ; after its main section.
 
 ; Reads /PORT=, /LANDING= and /KEYFILE= from the parameters in $R0, with the
-; defaults for the ones not given, and whether the service is registered.
+; defaults for the ones not given, whether the service is registered, and
+; whether an earlier service left its key in ProgramData.
 Function ServiceOptions
   StrCpy $SvcPort 7655
   ClearErrors
@@ -14,6 +15,10 @@ Function ServiceOptions
   ${EndIf}
   SetShellVarContext all
   StrCpy $SvcLanding "$APPDATA\QConvoy\landing"
+  StrCpy $SvcHasKey 0
+  ${If} ${FileExists} "$APPDATA\QConvoy\receive.key"
+    StrCpy $SvcHasKey 1
+  ${EndIf}
   SetShellVarContext current
   ClearErrors
   ${GetOptions} $R0 "/LANDING=" $1
@@ -26,6 +31,7 @@ Function ServiceOptions
   ${IfNot} ${Errors}
     StrCpy $SvcKeyFile $1
   ${EndIf}
+  StrCpy $SvcNewKey 0
   StrCpy $SvcStart 1
   StrCpy $SvcExists 0
   ReadRegStr $1 HKLM "${SERVICE_KEY}" "ImagePath"
@@ -65,7 +71,8 @@ Function CheckServiceOptions
 FunctionEnd
 
 ; Runs "qconvoy service install" with the page's or the switches' choices. A
-; service registered before setup ran keeps its settings.
+; service registered before setup ran keeps its settings. --generate-key keeps
+; an existing key, so a new key chosen on the page deletes it first.
 Section /o "Receive service" SecService
   ${If} $Mode != machine
     Return
@@ -75,6 +82,17 @@ Section /o "Receive service" SecService
   ${AndIf} $0 != ""
     DetailPrint "The receive service is already installed; its settings are kept."
     Return
+  ${EndIf}
+  ${If} $SvcNewKey == 1
+    SetShellVarContext all
+    ; Never through a junction or link a user put in its place; -1, an
+    ; error, also has the bit set.
+    System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\QConvoy") i .r0'
+    IntOp $0 $0 & 0x400
+    ${If} $0 == 0
+      Delete "$APPDATA\QConvoy\receive.key"
+    ${EndIf}
+    SetShellVarContext current
   ${EndIf}
   StrCpy $1 '"$INSTDIR\qconvoy.exe" service install --port $SvcPort --landing "$SvcLanding"'
   ${If} $SvcKeyFile == ""
@@ -174,23 +192,30 @@ Function ServicePage
   ${NSD_OnClick} $0 BrowseLanding
   ${NSD_CreateLabel} 0 40u 70u 10u "Key:"
   Pop $0
-  ${NSD_CreateRadioButton} 72u 38u -72u 12u "&Generate a new key"
+  ${NSD_CreateRadioButton} 72u 38u -72u 12u "Use the &existing key"
+  Pop $SvcReuse
+  ${NSD_CreateRadioButton} 72u 50u -72u 12u "&Generate a new key"
   Pop $SvcGenerate
-  ${NSD_CreateRadioButton} 72u 54u -72u 12u "&Import a key file:"
+  ${NSD_CreateRadioButton} 72u 62u -72u 12u "&Import a key file:"
   Pop $SvcImport
-  ${NSD_CreateText} 84u 70u -144u 12u "$SvcKeyFile"
+  ${NSD_CreateText} 84u 76u -144u 12u "$SvcKeyFile"
   Pop $SvcKeyField
-  ${NSD_CreateBrowseButton} -56u 69u 56u 14u "B&rowse..."
+  ${NSD_CreateBrowseButton} -56u 75u 56u 14u "B&rowse..."
   Pop $0
   ${NSD_OnClick} $0 BrowseKey
-  ${NSD_CreateCheckbox} 0 92u 100% 12u "&Start the service now"
+  ${NSD_CreateCheckbox} 0 94u 100% 12u "&Start the service now"
   Pop $SvcStartBox
-  ${NSD_CreateLabel} 0 112u 100% 26u "A generated key is also written to sender.key in the service's folder under ProgramData; copy it to the senders. An inbound Windows Firewall rule opens the port to this service only."
+  ${NSD_CreateLabel} 0 112u 100% 26u "A new or existing key is also written to sender.key in the service's folder under ProgramData; copy it to the senders. An inbound Windows Firewall rule opens the port to this service only."
   Pop $0
-  ${If} $SvcKeyFile == ""
-    ${NSD_Check} $SvcGenerate
-  ${Else}
+  ${If} $SvcKeyFile != ""
     ${NSD_Check} $SvcImport
+  ${ElseIf} $SvcHasKey == 1
+    ${NSD_Check} $SvcReuse
+  ${Else}
+    ${NSD_Check} $SvcGenerate
+  ${EndIf}
+  ${If} $SvcHasKey != 1
+    EnableWindow $SvcReuse 0
   ${EndIf}
   ${If} $SvcStart == 1
     ${NSD_Check} $SvcStartBox
@@ -217,6 +242,7 @@ Function BrowseKey
     ${NSD_SetText} $SvcKeyField $0
     ${NSD_Check} $SvcImport
     ${NSD_Uncheck} $SvcGenerate
+    ${NSD_Uncheck} $SvcReuse
   ${EndIf}
 FunctionEnd
 
@@ -224,6 +250,12 @@ Function ServicePageLeave
   ${NSD_GetText} $SvcPortField $SvcPort
   ${NSD_GetText} $SvcLandingField $SvcLanding
   StrCpy $SvcKeyFile ""
+  StrCpy $SvcNewKey 0
+  ${NSD_GetState} $SvcGenerate $0
+  ${If} $0 == ${BST_CHECKED}
+  ${AndIf} $SvcHasKey == 1
+    StrCpy $SvcNewKey 1
+  ${EndIf}
   ${NSD_GetState} $SvcImport $0
   ${If} $0 == ${BST_CHECKED}
     ${NSD_GetText} $SvcKeyField $SvcKeyFile
