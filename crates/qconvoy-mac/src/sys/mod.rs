@@ -260,8 +260,8 @@ thread_local! {
     static KEEP: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Keeps `object` alive until the process ends: the application delegate
-/// and the main menu's target, which AppKit holds unretained.
+/// Keeps `object` alive until the process ends: the delegates of the main
+/// windows' text fields and Send's text view, which AppKit holds unretained.
 pub fn keep(object: Retained<AnyObject>) {
     KEEP.with(|k| k.borrow_mut().push(object));
 }

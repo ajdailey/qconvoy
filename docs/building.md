@@ -1,13 +1,23 @@
 # Building
 
 QConvoy builds with the Rust toolchain that `rust-toolchain.toml` pins,
-installed through `rustup`. `scripts/check.sh` is the gate CI runs: rustfmt,
-TOML, shell and YAML formatting, Clippy with `-D warnings`, the Semgrep project
-rules and their test cases, `cargo deny check`, the `THIRD-PARTY.txt` check,
-the toolkit-free dependency check (`scripts/check-mvc.sh`) and the tests. Fix
-formatting with `cargo fmt --all`, `taplo fmt`, `shfmt -w scripts` and
-`yamlfmt .github/workflows compose.yaml`. CI jobs, signing and releases are in
+installed through `rustup`. CI jobs, signing and releases are in
 [ci.md](ci.md).
+
+`scripts/check.sh` is the gate CI runs:
+
+- rustfmt over the workspace and the fuzz targets, and TOML, shell and YAML
+  formatting;
+- Clippy with `-D warnings`;
+- the Semgrep project rules and their test cases;
+- `cargo deny check`;
+- the `THIRD-PARTY.txt` check and the setup file list test
+  (`scripts/nsis-files-test.py`);
+- the toolkit-free dependency check (`scripts/check-mvc.sh`);
+- the tests, through `scripts/test.sh`.
+
+Fix formatting with `cargo fmt --all`, `taplo fmt`, `shfmt -w scripts` and
+`yamlfmt .github/workflows compose.yaml`.
 
 ## Build commands
 
@@ -15,7 +25,7 @@ formatting with `cargo fmt --all`, `taplo fmt`, `shfmt -w scripts` and
 cargo build --release
 scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run
 scripts/check.sh       # the gate
-scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows, macOS) the Send row cap
+scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows, macOS) the row-cap cases
 scripts/repeat-test.sh # one test QCONVOY_REPEAT_RUNS times (Repeating a test)
 scripts/repeat-gui.sh  # (Windows, macOS) the display tests QCONVOY_GUI_RUNS times, with failure and stall rates
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
@@ -40,11 +50,12 @@ scripts/package-upgrade.sh [TAG]  # .deb and .rpm receive service upgrade from r
   nightly.
 - Semgrep runs with metrics and the version check off; traced under
   `strace`, its scan and test runs made no network connection.
-- A fuzz input that crashed a target is kept in `fuzz/regressions/<target>/`
-  and replayed by `cargo test`.
-- On Windows and macOS, `scripts/slow-tests.sh` runs the Send table row-cap
-  case in a release build, which fails when any UI task at 100,000 rows takes
-  100 ms or more; on Linux the script skips it.
+- `scripts/fuzz.sh` keeps a fuzz input that crashed a target in
+  `fuzz/regressions/<target>/`, and `cargo test` replays it.
+- `scripts/slow-tests.sh` runs the row-cap cases in a release build: on
+  Windows the Win32 Send table and Add Folder of 100,000 files, on macOS the
+  AppKit Send table. Each fails when a UI task takes 100 ms or more. On Linux
+  the script skips them.
 
 ### Third-party licenses
 
@@ -163,7 +174,8 @@ picks the disk the folders are on.
 | `QCONVOY_SOAK_DRAIN_MIN` | 30 | Longest wait at the end for the folders to empty |
 | `QCONVOY_SOAK_OUT` | `target/soak/<UTC time>` | Output folder, which must be empty |
 
-An interval of 0 turns the event off. The output folder holds:
+An interval of 0 turns its event off, except `QCONVOY_SOAK_SAMPLE_MIN`, which
+must be over 0. The output folder holds:
 
 - `samples.csv`: per process RSS, threads, descriptor table size, open
   descriptors and TCP sockets; the staging, records, outbox and log folder
@@ -198,13 +210,14 @@ every send. It also runs under Git Bash on Windows.
 | `QCONVOY_BENCH_SMALL_COUNT`, `QCONVOY_BENCH_SMALL_KIB` | 1000, 4 | Small file count and size |
 | `QCONVOY_BENCH_SESSIONS` | 2 | `--sessions` |
 | `QCONVOY_BENCH_DIR` | `target/bench` | Random inputs, removed at exit |
+| `QCONVOY_BENCH_BIN` | none | A `qconvoy` binary to run; without it, a release build of `qconvoy-cli` |
 
 Each run lands under names of its own, so a remote landing folder keeps every
 run's files. The header gives the version, `uname -srm`, the peer and the
 source folder with its file system type. A run is the wall time from starting
 `qconvoy send` to its exit, connection and handshake included; MiB is 2^20
-bytes. A measurement made another way, such as PowerShell's `Measure-Command`
-around the same `qconvoy send`, compares when it times the same span:
+bytes. Another timer, such as PowerShell's `Measure-Command`, compares only
+when it times the same span:
 
 ```text
 run large 1 1 files 1024.0 MiB 2.155 s 475.2 MiB/s 0.5 files/s
@@ -261,14 +274,13 @@ directories, the test-only modules (`testutil.rs`, `testdir.rs`, `testkit.rs`,
 (`qconvoy-proto/src/vectors/`); inline `#[cfg(test)]` modules stay in. The
 `fuzz/` crate is outside the workspace and is not measured.
 
-The badge is the line coverage of the shipped crates (`qconvoy-proto`,
-`qconvoy-core`, `qconvoy-sys`, `qconvoy-app`, `qconvoy-cli`, `qconvoy-gui`, on
-Linux `qconvoy-gtk` and on Windows `qconvoy-win`) merged over CI's Linux,
-Windows and macOS reports, rounded down to one decimal. `coverage-badge.py`
-counts the lcov `DA` records: a line once when any report instruments it, and
-as covered when any report ran it. cargo-llvm-cov's own line summary counts
-more lines per file, so for a single report it reads lower than the badge. CI
-enforces no coverage floor.
+The badge is the line coverage of the workspace crates merged over CI's
+Linux, Windows and macOS reports, each frontend crate measured on its own
+platform, rounded down to one decimal. `coverage-badge.py` counts the lcov
+`DA` records: a line once when any report instruments it, and as covered when
+any report ran it. cargo-llvm-cov's own line summary counts more lines per
+file, so for a single report it reads lower than the badge. CI enforces no
+coverage floor.
 
 ## Archives
 
@@ -302,11 +314,12 @@ scripts/sbom.sh
   without it runs `build.sh` first. A macOS target builds only on macOS and
   packages only on Linux, so it takes `BIN`: the folder a macOS `build.sh`
   wrote, or the `qconvoy-bin-<target>` artifact of a CI `build` job.
-- `<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which the
-  `package` job sets to the tag without its `v` on a `v*` tag, else the
-  workspace version plus `+<short commit>` (`0.1.1-dev+efcb5f4`). `build.sh`
-  builds it into the programs, which print it in `qconvoy --version` and
-  About; a plain `cargo build` prints the workspace version.
+- `<version>` comes from `scripts/version.sh`: `QCONVOY_VERSION`, which CI's
+  `build`, `package` and `release` jobs set to the tag without its `v` on a
+  `v*` tag, else the workspace version plus `+<short commit>`
+  (`0.1.1-dev+efcb5f4`). `build.sh` builds it into the programs, which print
+  it in `qconvoy --version` and About; a plain `cargo build` prints the
+  workspace version.
 - `scripts/icons.sh` renders the committed `.ico` and `.icns` files in
   `packaging/icons/` from the SVGs in `assets/icons/app/` with ImageMagick 6
   (`convert`) and Python 3 with Pillow; the build reads the committed files.
@@ -320,8 +333,9 @@ What each package holds is in [packaging](../packaging/README.md).
 | Windows programs | zig's clang as clang-cl, CRT and SDK headers from xwin | `rust-lld` against the CRT and SDK from xwin, `+crt-static` |
 
 `+crt-static` links the C runtime into the Windows programs, so they need no
-Visual C++ Redistributable. The Linux desktop programs run on glibc 2.35 or later with the host's GTK 4; the build
-host's GTK takes no part. How each format is made reproducible is in
+Visual C++ Redistributable. The Linux desktop programs run on glibc 2.35 or
+later with the host's GTK 4; the build host's GTK takes no part. How each
+format is made reproducible is in
 [packaging](../packaging/README.md#reproducible-output); checking a build
 against a CI run's hashes is in [ci.md](ci.md#rebuild-and-compare).
 
@@ -361,6 +375,9 @@ bindings for all six targets, so it needs no CMake, bindgen or libclang.
 
 A host with Docker as the only requirement builds in the image
 `docker/Dockerfile` defines; `compose.yaml` holds its mounts and caches.
+`container.sh` also runs under Podman with compose support:
+`QCONVOY_CONTAINER_ENGINE` names `docker` or `podman`, by default whichever is
+on `PATH`.
 
 | Command | Runs |
 |---|---|
@@ -414,7 +431,11 @@ committed images.
   and network, and copies the user guide's Windows setup pages from the
   `installer-screenshots-windows-x86_64` artifact of a CI run, by default the
   latest successful one on `main`.
-- With `QCONVOY_SHOTS` naming a directory, the Win32 layout case writes a BMP
-  of every window and dialog there, and the AppKit screenshot case a PNG of
-  each window and dialog in Light and Dark to `$QCONVOY_SHOTS/macos`. The
-  `test` job sets it and uploads the images as `layout-shots-<os>`.
+- With `QCONVOY_SHOTS` naming a directory, the Win32 and AppKit display tests
+  write images of both programs' windows and dialogs there. The Windows and
+  macOS `test` jobs set it and upload the images as `layout-shots-<runner>`.
+
+| Frontend | Case | Writes |
+|---|---|---|
+| Win32 | `shot_cases.rs`, the layout case | A BMP of each window and dialog, in Light and Dark at 100% and 150% zoom, to `$QCONVOY_SHOTS` |
+| AppKit | `shot_cases.rs` | A PNG of each window and dialog, in Light and Dark, to `$QCONVOY_SHOTS/macos` |

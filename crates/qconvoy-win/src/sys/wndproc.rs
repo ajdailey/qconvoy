@@ -133,6 +133,8 @@ unsafe fn decode<'a>(msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Event<'
         WM_NOTIFY => {
             // SAFETY: WM_NOTIFY's lparam points at an NMHDR for the call.
             let hdr = unsafe { &*(lparam.0 as *const NMHDR) };
+            // SAFETY: `lparam` is this WM_NOTIFY's own pointer and `hdr` was
+            // read from it, as `decode_notify` requires.
             let what = unsafe { super::controls::decode_notify(hdr, lparam.0) };
             Event::Notify {
                 from: Hwnd::of(hdr.hwndFrom),

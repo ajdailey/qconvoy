@@ -11,10 +11,10 @@ run repeats one named test, the multi-GB test or the display tests
 - Actions are pinned by commit SHA, and every checkout sets
   `persist-credentials: false`.
 - Every pinned tool is downloaded through `scripts/fetch.sh` and checked
-  against a pinned SHA-256, from `scripts/tools.env` unless the workflow pins
-  it. `fetch.sh` retries a transient error or HTTP 429 with a doubling wait or
-  the `Retry-After` time, then tries a second source where one is given (the
-  NSIS packages and the jars).
+  against a pinned SHA-256, from `scripts/tools.env` or, for jsign,
+  `.github/scripts/sign.sh`. `fetch.sh` retries a transient error or HTTP 429
+  with a doubling wait or the `Retry-After` time, then tries a second source
+  where one is given (the NSIS packages and the jars).
 
 ```text
 gate --------------------------------+
@@ -32,9 +32,9 @@ coverage x3 -----------------------------> coverage-badge  push to main
 | `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov, on Linux inside `xvfb-run` after `install-gtk-deps.sh`; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
 | `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` runs `scripts/coverage-badge.py` over the three reports and commits `coverage.svg` as the only file on the `badges` branch, creating it as an orphan when missing; it skips a commit older than the one the branch measured unless it is the `main` head |
 | `build` | `ubuntu-24.04` (Linux and Windows targets), `macos-15-intel`, `macos-15` | `scripts/build.sh <target>` for each of the six targets, the Linux and Windows ones through the cross toolchain (`install-cross.sh`); uploads the three programs as `qconvoy-bin-<target>`, kept 14 days |
-| `package` | `ubuntu-24.04` | `scripts/package.sh <target> bin/qconvoy-bin-<target>` for the six targets and `scripts/sbom.sh`, with the tools of `install-package-tools.sh`; uploads the `SHA256SUMS` of the 14 package files as `qconvoy-unsigned-sha256`; a push to `main` or a `v*` tag then packages again signed ([Signing](#signing)). Uploads the packages and the SBOM as `qconvoy-archives`. Both artifacts are kept 90 days for a tag, 14 otherwise |
+| `package` | `ubuntu-24.04` | `scripts/package.sh <target> bin/qconvoy-bin-<target>` for the six targets and `scripts/sbom.sh`, with the tools of `install-package-tools.sh`; uploads the `SHA256SUMS` of the 12 package files as `qconvoy-unsigned-sha256`; a push to `main` or a `v*` tag then packages again signed ([Signing](#signing)). Uploads the packages and the SBOM as `qconvoy-archives`. Both artifacts are kept 90 days for a tag, 14 otherwise |
 | `bundle` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`, `macos-15-intel`, `macos-15` | Checks the target's packages on its own platform: the Linux archive and packages installed with apt and dnf, the macOS disk image, the CLI in QConvoy Send.app and notarization, the Windows signatures, setup pages, installs, upgrades and uninstalls, and the receive service on Linux and Windows ([packaging testing](../packaging/TESTING.md#ci-bundle-check)) |
-| `release` | `ubuntu-24.04` | Pushed `v*` tags only, after `gate`, `fuzz` and every `test` and `bundle` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`; rebuilds the Linux and Windows programs from source, packages the six targets again, checks them against `qconvoy-unsigned-sha256`, writes `SHA256SUMS` over the 14 signed package files and creates a draft GitHub Release ([Releases](#releases)) |
+| `release` | `ubuntu-24.04` | Pushed `v*` tags only, after `gate`, `fuzz` and every `test` and `bundle` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`; rebuilds the Linux and Windows programs from source, packages the six targets again, checks them against `qconvoy-unsigned-sha256`, writes `SHA256SUMS` over the 12 signed package files and creates a draft GitHub Release ([Releases](#releases)) |
 | `continuous` | `ubuntu-24.04` | Pushes to `main` only, after `gate`, `fuzz` and every `test` and `bundle` job pass: writes `SHA256SUMS` and runs `publish-continuous.sh`, which replaces the `continuous` pre-release with the packages, the SBOM and `SHA256SUMS` and moves the `continuous` tag to the commit |
 | `analyze` (`codeql.yml`) | `ubuntu-24.04`, one job per language | CodeQL code scanning of `rust` and `actions`; skipped while the repository is private ([Code scanning](#code-scanning)) |
 
@@ -247,9 +247,10 @@ extracts every workspace crate from source, so a platform module is scanned
 without a build for its OS, and `actions` checks the workflows.
 
 - `.github/codeql/codeql-config.yml`, passed to `init` as `config-file`,
-  selects the `security-extended` query suite and skips the test-only files
-  `coverage.sh` leaves out ([Coverage](building.md#coverage)) and the `fuzz/`
-  crate.
+  selects the `security-extended` query suite and skips the `fuzz/` crate
+  and the test-only files `coverage.sh` leaves out
+  ([Coverage](building.md#coverage)), except `qconvoy-app/src/testkit.rs`,
+  which CodeQL scans.
 - Alerts appear on the repository's Security tab under Code scanning, for the
   ref the run analyzed.
 - The job condition `github.event.repository.private == false` skips
@@ -268,13 +269,14 @@ without a build for its OS, and `actions` checks the workflows.
   there would edit it without the root `Cargo.lock`.
   Dependabot security updates are off. Tools pinned in `scripts/tools.env` are
   updated by hand.
-- `scripts/sbom.sh` writes the CycloneDX 1.6 SBOM with cargo-cyclonedx: the
-  workspace crates and every normal dependency for any target
-  (`--target all`), build dependencies left out. One SBOM covers the six
-  targets, so it also lists the dependencies of targets QConvoy does not
-  ship, such as `wasip2`.
+- `scripts/sbom.sh` writes the CycloneDX 1.6 SBOM with cargo-cyclonedx:
+  `qconvoy-cli` and every normal dependency of it for any target
+  (`--target all`), build dependencies left out. The desktop programs'
+  crates (GTK, Win32, AppKit, the update check's TLS) are not in it. One SBOM
+  covers the six targets, so it also lists dependencies of targets QConvoy
+  does not ship, such as `r-efi`.
 - `cargo deny check`, run by the gate, enforces `deny.toml` over the targets
   it lists: advisories, yanked crates, the permissive license list, and no
   registry or git source other than crates.io.
-- `Cargo.lock` is committed; `build`, `release`, `coverage` and the slow tests build
-  with `--locked`.
+- `Cargo.lock` is committed; `build.sh`, `coverage.sh`, `repeat-test.sh` and
+  the slow tests build with `--locked`.

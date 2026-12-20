@@ -2,11 +2,11 @@
 
 The inputs `scripts/package.sh TARGET [BIN]` uses to write a target's portable
 archive, setup, packages or disk image to the top-level `dist/`, which no
-build step deletes. Packaging runs on Linux x86_64: `package.sh` refuses any
-other host, and `scripts/install-package-tools.sh` installs its tools with
-`dpkg-deb`. Without `BIN`, `package.sh` builds the three programs with
-`scripts/build.sh`; a macOS target takes `BIN`, the binaries a macOS host
-built. Commands are in [Archives](../docs/building.md#archives).
+build step deletes. Packaging runs on Linux x86_64: `package.sh` refuses a
+host other than Linux, and `scripts/install-package-tools.sh` installs x86_64
+builds of its tools and unpacks NSIS with `dpkg-deb`. Without `BIN`,
+`package.sh` builds the three programs with `scripts/build.sh`; a macOS target
+takes `BIN`, the binaries a macOS host built. Commands are in [Archives](../docs/building.md#archives).
 
 | Path | Holds |
 |---|---|
@@ -15,7 +15,7 @@ built. Commands are in [Archives](../docs/building.md#archives).
 | `build/java/` | The disk image writer, package `io.github.ajdailey.qlogg.dist.dmg` ([macOS disk images](#macos-disk-images)) |
 | `linux/nfpm.yaml`, `linux/*.desktop`, `linux/prerm.sh` | The `.deb` and `.rpm` configuration, the two desktop entries and the removal script |
 | `macos/qconvoy-send.plist`, `macos/qconvoy-receive.plist` | Each bundle's `Info.plist`, with `@VERSION@` for the release number |
-| `windows/qconvoy.nsi`, `windows/service.nsh` | The setup of both Windows targets, and its Receive service component ([Windows setup](docs/windows-setup.md)) |
+| `windows/qconvoy.nsi`, `windows/service.nsh`, `windows/run.nsh`, `windows/path.ps1` | The setup of both Windows targets, its Receive service component, its hidden command runner and its `Path` editor ([Windows setup](docs/windows-setup.md)) |
 | `icons/` | `qconvoy.ico`, `qconvoy-receive.ico`, `qconvoy.icns` and `qconvoy-receive.icns`, rendered from the SVGs ([Icons](#icons)) |
 | `systemd/qconvoy-receive.service`, `qconvoy.sysusers`, `qconvoy.tmpfiles` | The receive service's unit, its `qconvoy` account and `/var/lib/qconvoy`; the packages install them, not enabled, and `qconvoy service install` writes them under `/etc` without a package |
 
@@ -53,11 +53,9 @@ deletes it before the setup and packages take the stage. No archive holds
 archive over a portable folder keeps the settings.
 
 The Linux CLI is static musl and the Windows programs link the C runtime
-statically. The Linux desktop programs link glibc 2.35 and the GTK 4
-libraries of pinned Debian trixie packages (`scripts/gtk-sysroot.txt`)
-through zig, with no `pkg-config`, so they run on glibc 2.35 or later with the
-system's GTK 4.12 or later; the build host's GTK takes no part. Toolchain
-detail is in [Cross toolchain](../docs/building.md#cross-toolchain).
+statically. The Linux desktop programs run on glibc 2.35 or later with the
+system's GTK 4.12 or later. Toolchain detail is in
+[Cross toolchain](../docs/building.md#cross-toolchain).
 
 ## Installers and packages
 
@@ -152,8 +150,8 @@ a git tree) unless it is set, and every stored time comes from it:
   0755 for an executable or `.exe` file and 0644 otherwise.
 - `nfpm`, `makensis` and `DmgImage` store file times, so `package.sh` dates
   its work folder before `nfpm` runs and the bundles before `DmgImage`, and
-  `windows-setup.sh` its copies before `makensis`. `nfpm.yaml` sets that time and
-  umask 022 for the files outside the stage, and gives each `/usr/bin` link
+  `windows-setup.sh` its copies before `makensis`. `nfpm.yaml` sets that time
+  and umask 022 for the files outside the stage, and gives each `/usr/bin` link
   mode `0777`: without it the entry takes the mode of its target on the build
   host, 0 where it is absent.
 - `windows-setup.sh` copies the stage and the bitmaps and writes
@@ -165,20 +163,17 @@ a git tree) unless it is set, and every stored time comes from it:
 - The Windows link writes no PDB and passes `/Brepro`, which puts a content
   hash in place of the PE timestamp.
 
-The ad-hoc rcodesign signature holds no build time. The version is part of
-every file name, so two runs compare equal only with the same version.
-`scripts/version.sh` gives the workspace version plus `+<short commit>`, or
-`QCONVOY_VERSION`, which CI sets from a `v*` tag. `build.sh` builds it into the
-programs as `QCONVOY_BUILD_VERSION`, which `qconvoy --version` and About
-print; without it they print the crate version. The `release` job rebuilds
-the Linux and Windows programs from source and packages all six targets
-again, then checks every file against the `package` job's unsigned hashes
-([Rebuild and compare](../docs/ci.md#rebuild-and-compare)).
+The ad-hoc rcodesign signature holds no build time. The version
+(`scripts/version.sh`, [Archives](../docs/building.md#archives)) is part of
+every file name, so two runs compare equal only with the same version. The
+`release` job rebuilds the Linux and Windows programs from source, packages
+all six targets again and checks every file against the `package` job's
+unsigned hashes ([Rebuild and compare](../docs/ci.md#rebuild-and-compare)).
 
 ## Release artifacts
 
 `scripts/sbom.sh` writes `dist/qconvoy-<version>-sbom.cdx.json` with
-cargo-cyclonedx: the workspace crates and every normal dependency on any
+cargo-cyclonedx: `qconvoy-cli` and every normal dependency of it on any
 target, build dependencies left out. One SBOM covers the six targets. The
 `release` and `continuous` jobs write `SHA256SUMS` over the 12 package files;
 the draft Release, `continuous` and the release steps are in
@@ -195,18 +190,17 @@ the draft Release, `continuous` and the release steps are in
 - The command takes file arguments and signs each in place; it must hold no
   quote, `$`, backquote or backslash.
 
-CI passes
-`.github/scripts/sign.sh`, which signs with Authenticode through Azure Artifact
-Signing with an RFC 3161 timestamp, on a push to `main` or a `v*` tag only
-([docs/ci.md](../docs/ci.md#signing)). Without it nothing is signed, so local
-and container builds match the CI build's unsigned hashes.
+CI passes `.github/scripts/sign.sh`, which signs with Authenticode through
+Azure Artifact Signing with an RFC 3161 timestamp, on a push to `main` or a
+`v*` tag only ([docs/ci.md](../docs/ci.md#signing)). Without it nothing is
+signed, so local and container builds match the CI build's unsigned hashes.
 
 `rcodesign` 0.29.0 ad-hoc signs each bundle on Linux, every Mach-O file in it
 included. `QCONVOY_MACSIGN=<command>` then runs the command, with `RCODESIGN`
 set to the rcodesign binary, once with both bundles before the disk image
-takes them, then on the disk image. CI passes `.github/scripts/macsign.sh`, which signs
-with the Developer ID certificate, the hardened runtime and an Apple
-timestamp, notarizes and staples the ticket
+takes them, then on the disk image. CI passes `.github/scripts/macsign.sh`,
+which signs with the Developer ID certificate, the hardened runtime and an
+Apple timestamp, notarizes and staples the ticket
 ([docs/ci.md](../docs/ci.md#macos-signing)).
 
 ## Icons

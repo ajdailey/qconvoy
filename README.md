@@ -150,9 +150,9 @@ cargo build --release
 ```
 
 [docs/building.md](docs/building.md) covers the gate, the GUI tests,
-coverage, the soak and throughput scripts, the release builds and packages of every target and the container
-build; [docs/ci.md](docs/ci.md) covers CI, signing, releases and dependency
-checks.
+coverage, the soak and throughput scripts, the release builds and packages of
+every target and the container build; [docs/ci.md](docs/ci.md) covers CI,
+signing, releases and dependency checks.
 
 ## Targets
 
@@ -175,10 +175,7 @@ checks.
 - The portable archives hold `portable.txt` and run in
   [portable mode](#settings-folder); the setups, packages and disk images
   hold no marker.
-- Releases, release candidates and `continuous` sign the Windows executables
-  and setups with Authenticode and the macOS files with Developer ID; local
-  and container builds sign no Windows file and only ad-hoc sign the macOS
-  files. See [First launch](#first-launch).
+- Which builds are signed, and how, is in [First launch](#first-launch).
 
 ### GTK 4 floor
 
@@ -274,7 +271,7 @@ QConvoy trusts the local accounts that can write its directories:
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
 | `packaging/` | Inputs of the setup, packages and disk images, the rendered `.ico` and `.icns` icons, the systemd unit and its account and state files ([packaging](packaging/README.md)) |
 | `scripts/` | The build gate, the pinned tool versions, `THIRD-PARTY.txt` generation, coverage, release builds, packaging and icon rendering, the container build and the GTK input harness (`gui-check/`) |
-| `.github/` | The `ci`, `codeql`, `packages` and `sign-check` workflows, the scripts their steps run and the CodeQL configuration |
+| `.github/` | The `ci`, `codeql`, `packages` and `sign-check` workflows, the scripts their steps run, the CodeQL configuration and the Dependabot configuration |
 | `docs/user-guide.md`, `docs/images/guide/` | The user guide and its screenshots; the package build converts it to the `guide.html` Help > User Guide opens |
 | `docs/command-line.md` | Usage lines and exit statuses |
 | `scripts/screenshots.sh`, `docs/images/` | Writes the light and dark screenshots and the user guide's images under Xvfb from generated mock files (Linux) |
@@ -292,7 +289,7 @@ QConvoy trusts the local accounts that can write its directories:
 | [`docs/user-guide.md`](docs/user-guide.md) | The user guide |
 | [`docs/command-line.md`](docs/command-line.md) | Usage lines, exit statuses |
 | [`docs/installing.md`](docs/installing.md) | Each download, Windows setup choices, silent setup and exit codes, Homebrew trust, switching package repositories |
-| [`docs/building.md`](docs/building.md) | Build commands, third-party licenses, GUI tests, split gate, coverage, archives, container build, screenshots |
+| [`docs/building.md`](docs/building.md) | Build commands, third-party licenses, repeat, soak and throughput scripts, GUI tests, split gate, coverage, archives, container build, screenshots |
 | [`docs/ci.md`](docs/ci.md) | CI jobs, signing and its setup, releases, code scanning, dependency checks |
 | [`docs/distribution.md`](docs/distribution.md) | Package repository, Homebrew tap |
 | [`packaging/docs/windows-setup.md`](packaging/docs/windows-setup.md) | The NSIS setup and uninstaller |
