@@ -120,9 +120,10 @@ mod tests {
             let mut hello = [0u8; 512];
             let _ = conn.read(&mut hello);
             let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
-            // Hold the connection until the client closes: closing first can
-            // reset it on Windows before the client reads the reply.
-            let _ = conn.read(&mut hello);
+            // Drain until the client closes: closing with unread data resets
+            // the connection on Windows, which discards the client's unread
+            // reply.
+            let _ = std::io::copy(&mut conn, &mut std::io::sink());
         });
         let start = Instant::now();
         let err = HttpsFetch::new("0.0.0").get(&url, 1024).unwrap_err();
