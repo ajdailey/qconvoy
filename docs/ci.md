@@ -272,7 +272,7 @@ without a build for its OS, and `actions` checks the workflows.
 - `scripts/sbom.sh` writes the CycloneDX 1.6 SBOM to `dist/`: `qconvoy-cli`
   and `qconvoy-gui` with every normal dependency for any target
   (`--target all`), build dependencies left out, plus the musl, glibc
-  startup, MSVC CRT, UCRT and NSIS releases the packages carry
+  startup, zig runtime, MSVC CRT, UCRT and NSIS releases the packages carry
   ([packaging](../packaging/README.md#release-artifacts)). One SBOM covers the
   six targets, so it also lists dependencies of targets QConvoy does not ship,
   such as `r-efi`. Libraries the programs load from the host (`libc.so.6`,

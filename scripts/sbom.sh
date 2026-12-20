@@ -3,8 +3,9 @@
 # dist/qconvoy-<version>-sbom.cdx.json, <version> from scripts/version.sh:
 # cargo-cyclonedx's SBOMs of qconvoy-cli and qconvoy-gui, each crate with
 # every normal dependency on any target, merged by scripts/sbom.py with the
-# C runtimes and NSIS, then checked for each program's stack. Adds the musl
-# targets when missing, as build.sh does, to read the musl version.
+# C runtimes, zig's runtime and NSIS, then checked for each program's stack.
+# Adds the musl targets when missing, as build.sh does, to read the musl
+# version.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -56,6 +57,6 @@ mkdir -p dist
 python3 -I scripts/sbom.py merge "$version" "$PWD" \
     "$work/qconvoy-cli.json" "$work/qconvoy-gui.json" \
     "$out" "musl=$musl" "glibc=$glibc" "msvc-crt=$XWIN_CRT_VERSION" \
-    "ucrt=$XWIN_SDK_VERSION" "nsis=$nsis"
+    "ucrt=$XWIN_SDK_VERSION" "nsis=$nsis" "zig=$ZIG_VERSION"
 python3 -I scripts/sbom.py check "$out"
 echo "$out"

@@ -38,6 +38,14 @@ GENERIC = {
         "Startup objects zig builds from glibc and links into the Linux desktop programs; "
         "libc itself loads from the host",
     ),
+    "zig": (
+        "ziglang",
+        "library",
+        {"expression": "MIT AND Apache-2.0 WITH LLVM-exception"},
+        ["qconvoy-gui"],
+        "Runtime zig builds and links into the Linux desktop programs: LLVM libunwind, "
+        "and the UBSan runtime and compiler_rt for aws-lc's jitterentropy, built at -O0",
+    ),
     "msvc-crt": (
         "microsoft",
         "library",
