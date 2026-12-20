@@ -48,7 +48,9 @@ pub fn text(t: Text) -> &'static str {
         Text::DeleteProfileTitle => "Delete Profile",
         Text::ProfileNamePrompt => "Profile name",
         Text::SwitchProfileTitle => "Switch Profile",
-        Text::KeyTextInvalid => "That is not QConvoy key text",
+        Text::KeyTextInvalid => {
+            "The text is not a QConvoy key; paste the key text from the receiver"
+        }
         Text::TextRowSource => "Text tab",
         Text::Stopped => "Stopped",
         Text::Starting => "Starting the receiver",
@@ -173,7 +175,7 @@ pub fn profile_error(e: ProfileError) -> &'static str {
         ProfileError::Full => "The profile list is full",
         ProfileError::NameEmpty => "A profile needs a name",
         ProfileError::NameInvalid => {
-            "Profile names are at most 100 characters, without control or format characters"
+            "A profile name must be at most 100 characters, with no control or invisible formatting characters"
         }
         ProfileError::NameTaken => "Another profile has that name",
         ProfileError::Unknown => "That profile no longer exists",
@@ -370,9 +372,12 @@ pub fn confirm_switch(name: &str, transfers: usize) -> String {
     )
 }
 
-/// The receiver status line.
+/// The receiver status line; `transfers` counts authenticated connections.
 pub fn receiving(address: &str, transfers: usize) -> String {
-    format!("Receiving on {address} - {transfers} receiving")
+    format!(
+        "Receiving on {address} - {}",
+        count_of(transfers, "connection")
+    )
 }
 
 /// A Received log announcement.
@@ -427,6 +432,8 @@ mod tests {
         assert!(added_with_errors(1, 1, "x").starts_with("Added 1 file; 1 not added"));
         assert!(confirm_switch("b", 1).starts_with("1 transfer is in progress."));
         assert!(confirm_switch("b", 3).starts_with("3 transfers are in progress."));
+        assert_eq!(receiving("h:1", 1), "Receiving on h:1 - 1 connection");
+        assert_eq!(receiving("h:1", 2), "Receiving on h:1 - 2 connections");
     }
 
     #[test]

@@ -446,7 +446,7 @@ log lines naming the file. **Edit > Show in Folder** (`Ctrl+Shift+F` (macOS:
 5. Select **File > Receive** (`Ctrl+R` (macOS: `Cmd+R`)).
 
 **Verification:** the indicator reads **Listening** and the message reads
-`Receiving on <address> - <n> receiving`.
+`Receiving on <address> - <n> connections`.
 
 The fields are disabled while the receiver runs. **File > Stop** (`Ctrl+.`
 (macOS: `Cmd+.`)) stops it after the file being saved.
@@ -736,7 +736,7 @@ qconvoy send --peer receiver.example.test --key-file send.key report.pdf photos/
 | `receive --landing <dir>` | Folder files land in |
 | `receive --staging <dir>` | Folder for files while they arrive, on the landing folder's disk; `<landing>.staging` by default |
 | `receive --max-file-size <bytes>` | Largest file accepted; 0, the default, for no limit |
-| `receive --sessions <n>` | Senders received from at once; 16 by default |
+| `receive --sessions <n>` | Connections received at once; 16 by default |
 | `keygen <key-file>` | Write a new key file, readable by your account only |
 | `fingerprint` | Print the key's fingerprint |
 | `service install` | Install the receive service ([Run the receive service](#run-the-receive-service)): `--port <n>` (7655 by default), `--landing <dir>`, `--key-file <file>` or `--generate-key`, `--start`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 seconds later |

@@ -39,7 +39,7 @@ impl From<Exit> for ExitCode {
 macro_rules! install_options {
     () => {
         "  --port <n>              port to listen on (default 7655)
-  --landing <dir>         landing directory (default /var/lib/qconvoy/landing,
+  --landing <dir>         landing folder (default /var/lib/qconvoy/landing,
                           or C:\\ProgramData\\QConvoy\\landing on Windows)
   --key-file <file>       copy this key to the service
   --generate-key          generate a key and export a copy for senders; an
@@ -67,35 +67,36 @@ Usage:
 
 send:
   --peer <host[:port]>    receiver address
-  --sessions <n>          parallel connections, 1 to 16 (default 2)
+  --sessions <n>          files sent at once, 1 to 16 (default 2)
   --retry-for <seconds>   how long one file is retried without progress (default 3600)
-  --outbox <dir>          pending message ids (default <settings>/outbox)
+  --outbox <dir>          folder for files not yet confirmed
+                          (default <settings>/outbox)
   --watch <dir>           send each file that appears in <dir> and stays
-                          unchanged for 2 s, then remove it once it lands;
-                          write each file elsewhere, then rename it in
-  Folders are walked; symbolic links inside them are skipped.
+                          unchanged for 2 s, then delete it once it lands;
+                          write each file elsewhere, then rename it into <dir>
+  A folder sends every file under it and skips symbolic links.
 
 receive:
   --listen <addr[:port]>  address to listen on (default 0.0.0.0:7655)
-  --landing <dir>         directory files land in
-  --staging <dir>         staging directory, on the landing file system
-                          (default <landing>.staging)
+  --landing <dir>         folder files land in
+  --staging <dir>         folder for files while they arrive, on the landing
+                          folder's disk (default <landing>.staging)
   --max-file-size <bytes> largest file accepted, 0 for no limit (default 0)
-  --sessions <n>          concurrent sessions (default 16)
+  --sessions <n>          connections received at once (default 16)
 
 service install (as root, or from an administrator prompt):
 ",
     install_options!(),
     "\
 service remove stops and removes the service; its settings, key and landing
-directory stay.
+folder stay.
 qconvoy service <install|remove|run> --help prints that command's help.
 
 Every command:
-  --settings <dir>        settings directory
+  --settings <dir>        settings folder
   --config <file>         configuration file (default <settings>/qconvoy.toml)
   --key-file <file>       key file
-  --log <file>            write the log to <file> at INFO level
+  --log <file>            also write the log to <file>, at INFO level
   --debug                 log at DEBUG level, to <settings>/logs without --log
   --save                  write the send or receive options given to the
                           configuration file; send --save with no files or
@@ -114,7 +115,7 @@ User guide (guide.html):
   macOS                   QConvoy Send.app/Contents/Resources/guide.html
 
 Exit codes:
-  0  every file landed, or the receiver stopped cleanly
+  0  every file landed, the command completed, or the receiver stopped cleanly
   1  a file was refused or ran out of retry time, or the command failed
   2  the command line or the configuration is not usable
   3  no usable key
@@ -147,10 +148,10 @@ to stderr, in the order the steps ran.
 
 /// `qconvoy service remove --help`.
 pub const SERVICE_REMOVE_HELP: &str = "\
-Stops and removes the receive service with its Windows firewall rule, or the
+Stops and removes the receive service with its Windows Firewall rule, or the
 systemd unit files and binary copy that service install wrote. The
-configuration, key and landing directory stay. Run it as root, or from an
-administrator prompt. Without a service it prints so and exits 0.
+configuration, key and landing folder stay. Run it as root, or from an
+administrator prompt. If no service is installed, it says so and exits 0.
 
 Usage:
   qconvoy service remove
@@ -159,7 +160,7 @@ Usage:
 /// `qconvoy service run --help`.
 pub const SERVICE_RUN_HELP: &str = "\
 The Windows service process. The service control manager starts it with the
-service's settings directory, and it runs the receiver until a stop request.
+service's settings folder, and it runs the receiver until a stop request.
 It is not run from a prompt; on Linux the systemd unit runs qconvoy receive.
 
 Usage:

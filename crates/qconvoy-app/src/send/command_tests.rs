@@ -16,7 +16,7 @@ use crate::keymap::CommandId;
 use crate::testkit::{FakeEngine, key_file};
 use crate::view::{Answer, Ask, FileKind, Request, Secret};
 
-const INVALID: &str = "That is not QConvoy key text";
+const INVALID: &str = "The text is not a QConvoy key; paste the key text from the receiver";
 
 fn last(r: &Rig) -> Ask {
     r.c.view().rec.asks.last().expect("a dialog").1.clone()

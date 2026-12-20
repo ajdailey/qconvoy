@@ -249,8 +249,7 @@ without a build for its OS, and `actions` checks the workflows.
 - `.github/codeql/codeql-config.yml`, passed to `init` as `config-file`,
   selects the `security-extended` query suite and skips the `fuzz/` crate
   and the test-only files `coverage.sh` leaves out
-  ([Coverage](building.md#coverage)), except `qconvoy-app/src/testkit.rs`,
-  which CodeQL scans.
+  ([Coverage](building.md#coverage)).
 - Alerts appear on the repository's Security tab under Code scanning, for the
   ref the run analyzed.
 - The job condition `github.event.repository.private == false` skips

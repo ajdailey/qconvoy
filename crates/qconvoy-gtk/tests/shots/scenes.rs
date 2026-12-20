@@ -260,11 +260,7 @@ pub fn run(out: &Path, demo: &Path) {
         rx.frame.shell.with("shots", |c| n = c.log().rows().len());
         n == LANDED
             && engine.held.load(Ordering::SeqCst) == held
-            && rx
-                .frame
-                .status
-                .text()
-                .ends_with(&format!("{held} receiving"))
+            && rx.frame.status.text() == catalog::receiving(&format!("127.0.0.1:{port}"), held)
     };
     if !pump_until(BOUND, landed) {
         let mut n = 0;

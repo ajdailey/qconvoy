@@ -115,7 +115,7 @@ fn service_run(cli: Cli, dumps: std::io::Result<()>) -> ExitCode {
 }
 
 fn dump_warning(e: &std::io::Error) -> String {
-    format!("core dumps not disabled: {e}")
+    format!("could not turn off core dumps: {e}")
 }
 
 fn keygen(path: &Path) -> ExitCode {
@@ -165,7 +165,7 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit
     let mut run = match Run::new() {
         Ok(r) => r,
         Err(e) => {
-            error!("stop handlers: {e}");
+            error!("could not set up stop handling: {e}");
             return Exit::Failed;
         }
     };

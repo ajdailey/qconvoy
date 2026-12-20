@@ -54,7 +54,7 @@ pub fn receive_control(c: ReceiveControl) -> (&'static str, &'static str) {
         R::BrowseLanding => ("Browse for landing folder", "Choose the landing folder"),
         R::StagingField => (
             "Staging folder",
-            "Folder for partial files; empty for one beside the landing folder",
+            "Folder for partial files; leave empty to use one beside the landing folder",
         ),
         R::BrowseStaging => ("Browse for staging folder", "Choose the staging folder"),
         R::KeyField => ("Key file", "The key file shared with the sender"),
@@ -67,7 +67,7 @@ pub fn receive_control(c: ReceiveControl) -> (&'static str, &'static str) {
         ),
         R::ProfileSwitcher => ("Profile", "Switch to a saved profile"),
         R::Receive => ("Receive", "Start receiving"),
-        R::Stop => ("Stop", "Stop receiving after the landing in progress"),
+        R::Stop => ("Stop", "Stop receiving after the file being saved"),
         R::ShowInFolder => ("Show in folder", "Show the selected file in its folder"),
         R::CopyPath => ("Copy path", "Copy the selected file's path"),
         R::RemoveFromLog => (
@@ -83,7 +83,7 @@ pub fn part(p: Part) -> (&'static str, &'static str) {
         Part::SendTable => ("Files to send", "Files in send order"),
         Part::SendTabs => (
             "What to send",
-            "The Files and Text tabs; Left and Right switch",
+            "The Files and Text tabs; the Left and Right arrow keys switch tabs",
         ),
         Part::TextField => ("Text to send", "Text sent as one file, up to 1 MiB"),
         Part::Details => ("Details", "The selected row"),

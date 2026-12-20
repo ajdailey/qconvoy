@@ -75,7 +75,7 @@ pub fn resolve(
 pub fn disable_core_dumps() -> Result<(), String> {
     qconvoy_sys::dump::core_dumps()
         .disable()
-        .map_err(|e| format!("core dumps not disabled: {e}"))
+        .map_err(|e| format!("could not turn off core dumps: {e}"))
 }
 
 /// The graphics shader cache variables a GUI program points at

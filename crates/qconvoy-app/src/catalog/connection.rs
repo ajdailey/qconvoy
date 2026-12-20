@@ -31,14 +31,12 @@ pub fn connection_hint(program: Program, c: Connection) -> &'static str {
         (Program::Send, Connection::Idle) => "No connection to the receiver is open",
         (Program::Send, Connection::Pending) => "Connecting to the receiver",
         (Program::Send, Connection::Up) => "Connected to the receiver",
-        (Program::Send, Connection::Failed) => {
-            "The last connection failed; the status message says why"
-        }
+        (Program::Send, Connection::Failed) => "The last connection failed; see the status message",
         (Program::Receive, Connection::Idle) => "The receiver is stopped",
         (Program::Receive, Connection::Pending) => "The receiver is starting",
         (Program::Receive, Connection::Up) => "The receiver is listening for senders",
         (Program::Receive, Connection::Failed) => {
-            "The receiver did not start; the status message says why"
+            "The receiver did not start; see the status message"
         }
     }
 }

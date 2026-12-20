@@ -366,8 +366,8 @@ jobs:
         run: .github/scripts/macsign.sh setup
       # package.sh signs the three executables before the zip and setup take
       # them; makensis signs each uninstaller, then each setup. It signs and
-      # notarizes the CLI before its zip, and each bundle before the disk
-      # image, then the disk image.
+      # notarizes each bundle, QConvoy Send.app with the CLI inside, before
+      # the disk image, then the disk image.
       - name: Signed packages
         if: env.SIGN == 'true'
         env:
@@ -397,11 +397,11 @@ jobs:
   # programs and its receive service, then the .deb installed with apt with
   # its receive service, and the .rpm with dnf in a Fedora container
   # (check-linux-packages.sh). macOS: the disk image's volume, bundles and
-  # programs and the CLI zip (check-dmg.sh), and on main and v* the Developer
-  # ID signatures and stapled tickets (check-notarized.sh). Windows: the
-  # Authenticode signatures (signed on main and v* only), every setup page as
-  # a PNG, then silent installs, upgrades and uninstalls in both scopes, a
-  # portable install, the portable zip, and the receive service
+  # programs and the CLI in QConvoy Send.app (check-dmg.sh), and on main and
+  # v* the Developer ID signatures and stapled tickets (check-notarized.sh).
+  # Windows: the Authenticode signatures (signed on main and v* only), every
+  # setup page as a PNG, then silent installs, upgrades and uninstalls in both
+  # scopes, a portable install, the portable zip, and the receive service
   # (check-service.ps1).
   bundle:
     name: Bundle (${{ matrix.target }})

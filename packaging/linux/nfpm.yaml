@@ -14,16 +14,16 @@ homepage: https://github.com/ajdailey/qconvoy
 license: Apache-2.0
 description: |-
   Cross-platform file mover for exactly-once, authenticated host-to-host transfers
-  QConvoy is a free, open-source file mover between two hosts on Windows,
-  macOS and Linux, with a command-line program, qconvoy, and two desktop
-  programs, QConvoy Send and QConvoy Receive. It delivers each file exactly
-  once through a message id that survives a reconnect, acknowledges a file
-  only after it is durably landed, has both ends prove that they hold the same
-  pre-shared key with nothing replayable on the wire, and streams
-  multi-gigabyte files in integrity-checked chunks that resume after an
-  interruption. It needs no account and has no telemetry; it connects only to
-  the peer the operator configures, plus an update check that is off by
-  default.
+  QConvoy is a free, open-source file mover between two computers on Linux,
+  Windows and macOS, with a command-line program, qconvoy, and two desktop
+  programs, QConvoy Send and QConvoy Receive. Each file is delivered once,
+  also after a lost connection. The receiver confirms a file only after it is
+  saved to disk. Both sides prove that they hold the same key before anything
+  is sent, without sending the key. Files of any size are sent in checked
+  parts, and an interrupted transfer resumes from the last confirmed part.
+  QConvoy needs no account and has no telemetry. It connects only to the
+  receiver you configure, and to GitHub when a desktop program checks for
+  updates; the check at each start is off by default.
 mtime: "@MTIME@"
 umask: 0o022
 # GTK is recommended, not required: a host below GTK 4.12 runs the CLI.

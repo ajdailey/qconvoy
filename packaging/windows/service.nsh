@@ -73,7 +73,7 @@ Section /o "Receive service" SecService
   ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
   ${If} $SvcExists == 1
   ${AndIf} $0 != ""
-    DetailPrint "The receive service is registered; its settings stay."
+    DetailPrint "The receive service is already installed; its settings are kept."
     Return
   ${EndIf}
   StrCpy $1 '"$INSTDIR\qconvoy.exe" service install --port $SvcPort --landing "$SvcLanding"'
@@ -185,7 +185,7 @@ Function ServicePage
   ${NSD_OnClick} $0 BrowseKey
   ${NSD_CreateCheckbox} 0 92u 100% 12u "&Start the service now"
   Pop $SvcStartBox
-  ${NSD_CreateLabel} 0 112u 100% 26u "A generated key is also written to sender.key in the service's folder under ProgramData, for the senders. Windows Firewall gets an inbound rule for the port, for this service only."
+  ${NSD_CreateLabel} 0 112u 100% 26u "A generated key is also written to sender.key in the service's folder under ProgramData; copy it to the senders. An inbound Windows Firewall rule opens the port to this service only."
   Pop $0
   ${If} $SvcKeyFile == ""
     ${NSD_Check} $SvcGenerate

@@ -27,7 +27,7 @@ pub const NO_PROFILE: &str = "No saved profile";
 /// The status-bar marker after a new warning.
 pub const NEW_WARNING: &str = "New warning";
 /// The marker's tooltip.
-pub const NEW_WARNING_HINT: &str = "A warning was logged; Help > Show Log shows it";
+pub const NEW_WARNING_HINT: &str = "A warning was logged; select Help > Show Log to read it";
 
 /// Dialog button: OK.
 pub const OK: &str = "&OK";
@@ -51,8 +51,7 @@ pub const PROFILE_KEY_TITLE: &str = "Key for This Profile";
 /// The Show Key dialog's title.
 pub const SHOW_KEY_TITLE: &str = "Key Text";
 /// The Show Key dialog's text.
-pub const SHOW_KEY_TEXT: &str =
-    "Anyone holding this text can send to or receive as this pair. Copy it only to the other side.";
+pub const SHOW_KEY_TEXT: &str = "Anyone with this text can send to the receiver or act as it. Copy it only to the other computer.";
 
 /// Help > Show Log: the window title.
 pub const LOG_TITLE: &str = "Log";
@@ -150,7 +149,7 @@ pub fn staging_default(path: &str) -> String {
 }
 /// The staging field's clear icon.
 pub const STAGING_RESET_HINT: &str =
-    "Use the default beside the landing folder (Delete or Backspace in the field)";
+    "Use the default staging folder (or press Delete or Backspace in the field)";
 /// The staging field's clear icon while the default is in use.
 pub const STAGING_RESET_DEFAULT: &str = "The default staging folder is in use";
 
@@ -196,9 +195,9 @@ pub fn command_line_help(program: &str) -> String {
     format!(
         "usage: {program} [--settings <dir>]\n\n\
          --settings <dir>\n    Keep the settings, profiles and logs in <dir>.\n\n\
-         Without --settings the settings directory is the program's own folder when it \
-         holds portable.txt or qconvoy.toml, else the per-user folder. About shows the \
-         one in use."
+         Without --settings, the settings folder is the program's own folder if it \
+         contains portable.txt or qconvoy.toml, otherwise the per-user folder. About \
+         shows the folder in use."
     )
 }
 

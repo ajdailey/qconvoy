@@ -739,7 +739,7 @@ Function .onInit
   ${If} $Mode == user
   ${AndIf} $LOCALAPPDATA == ""
   ${AndIf} ${Silent}
-    Push "QConvoy setup: Windows gives this account no local application data folder (LOCALAPPDATA), so QConvoy cannot be installed for the current user. Run setup from the account's own sign-in, or use /MACHINE or /PORTABLE."
+    Push "QConvoy setup: This account has no local application data folder (LOCALAPPDATA), so QConvoy cannot be installed for the current user. Run setup from the account's own sign-in, or use /MACHINE or /PORTABLE."
     Call WriteStderr
     SetErrorLevel 3
     Quit
@@ -841,7 +841,7 @@ Function ScopePageLeave
   ${EndIf}
   ${If} $Mode == user
   ${AndIf} $LOCALAPPDATA == ""
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Windows gives this account no local application data folder, so QConvoy cannot be installed for you only. Choose For all users or Portable, or run setup from the account's own sign-in."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "This account has no local application data folder, so QConvoy cannot be installed for you only. Choose For all users or Portable, or run setup from the account's own sign-in."
     Abort
   ${EndIf}
   Call ApplyModeDir
@@ -852,7 +852,7 @@ Function ScopePageLeave
       SetErrorLevel 0
       Quit
     ${EndIf}
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Installing for all users needs administrator rights, and Windows did not grant them. Choose For me only or Portable, or choose For all users again."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Installing for all users requires administrator rights, which were not granted. Choose For me only or Portable, or choose For all users again."
     Abort
   ${EndIf}
 FunctionEnd
@@ -1104,7 +1104,7 @@ Function un.onInit
       ClearErrors
       ExecShell "runas" "$INSTDIR\uninstall.exe"
       ${If} ${Errors}
-        MessageBox MB_OK|MB_ICONSTOP "Removing QConvoy for all users needs administrator rights, and Windows did not grant them."
+        MessageBox MB_OK|MB_ICONSTOP "Removing QConvoy for all users requires administrator rights, which were not granted."
         SetErrorLevel 5
       ${Else}
         SetErrorLevel 0

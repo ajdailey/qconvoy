@@ -57,7 +57,7 @@ cr_staging() {
     else
         gc_result "staging Browse sets the staging folder" FAIL "$(gc_shot receive-staging)" "field: $(st)"
     fi
-    gc_click --title "$GC_TITLE" --name "Use the default beside the landing folder (Delete or Backspace in the field)" \
+    gc_click --title "$GC_TITLE" --name "Use the default staging folder (or press Delete or Backspace in the field)" \
         --role "push button"
     sleep 0.5
     if [[ -z $(st) ]]; then
@@ -215,7 +215,7 @@ cr_switch_asks() {
     "$GC_BIN/qconvoy" send --settings "$GC_TMP/cli" --key-file "$GC_KEY" --peer "127.0.0.1:$GC_PORT" \
         "$W/files/big.bin" >>"$GC_OUT/$GC_SERVER/cli-send.log" 2>&1 &
     local cli=$!
-    gc_until 10 gc_status_has "- 1 receiving"
+    gc_until 10 gc_status_has "- 1 connection"
     local status
     status=$(gc_status)
     gc_click --title "$GC_TITLE" --name Profile --role "toggle button"

@@ -34,9 +34,9 @@ gh release list --repo "$repo" --json tagName,isDraft \
     done
 
 cat >notes.md <<EOF
-Built from \`$branch\` at $sha by [CI run $GITHUB_RUN_ID]($run_url) on $(date -u +%Y-%m-%d). The archives are named \`$version\`, and \`qconvoy --version\` and About print it.
+Built from \`$branch\` at $sha by [CI run $GITHUB_RUN_ID]($run_url) on $(date -u +%Y-%m-%d). The version is \`$version\`: the file names carry it, and \`qconvoy --version\` and About show it.
 
-Every gate, fuzz, test and bundle job in that run passed; the build is not tested by hand. The Windows executables and setups are signed with Authenticode; QConvoy Send.app, QConvoy Receive.app, \`qconvoy\` and the disk images are signed with Developer ID and notarized by Apple: see [First launch](https://github.com/$repo#first-launch). The next push to \`$branch\` that passes CI replaces this pre-release.
+Every gate, fuzz, test and bundle job in that run passed. This build is not tested by hand. The Windows executables and setups are Authenticode signed. QConvoy Send.app, QConvoy Receive.app, \`qconvoy\` and the disk images are Developer ID signed and notarized by Apple; see [First launch](https://github.com/$repo#first-launch). The next push to \`$branch\` that passes CI replaces this pre-release.
 EOF
 
 # Assets go up on a draft; the page is missing only between the delete and

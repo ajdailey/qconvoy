@@ -17,8 +17,9 @@ Display tests of `qconvoy-win`. Crate overview: [README.md](README.md).
 ## Screenshots
 
 With `QCONVOY_SHOTS` set, `shot_cases.rs` writes a `WM_PRINT` BMP of each
-window and dialog of both programs in Light and Dark, uploaded as
-`layout-shots-<os>`.
+window and dialog of both programs in Light and Dark at 100 % and 150 % zoom.
+CI uploads them as `layout-shots-<runner>`, named after the test job's runner
+image (`windows-latest`, `windows-11-arm`).
 
 ## Coverage
 
