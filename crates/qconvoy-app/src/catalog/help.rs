@@ -91,6 +91,21 @@ pub fn update_failed(why: &str) -> String {
     format!("The update check failed: {why}")
 }
 
+/// The update server could not be reached; `cause` is the network error.
+pub fn update_unreachable(cause: &str) -> String {
+    format!("could not reach the update server ({cause})")
+}
+
+/// The secure connection to the update server failed; `cause` is the TLS error.
+pub fn update_insecure(cause: &str) -> String {
+    format!("could not make a secure connection to the update server ({cause})")
+}
+
+/// The update server answered with an HTTP error status.
+pub fn update_status(status: u16) -> String {
+    format!("the update server returned an error (HTTP status {status})")
+}
+
 /// The palette's group of a command: its menu path.
 pub fn menu_path(menu: Menu) -> String {
     let name = |m| crate::keymap::display(super::menu(m));

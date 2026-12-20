@@ -27,6 +27,7 @@ mod verify;
 mod window;
 
 pub use collect::{collect, default_outbox, named_item};
+use describe::{CANCELED_UNCONFIRMED, Why};
 pub use describe::{describe_code, describe_end, describe_refusal};
 pub use link::{Attempt, Link, LinkError, hash_file};
 pub use outbox::{Outbox, Pending};
@@ -454,11 +455,7 @@ fn attempt(
     };
     let peer = l.peer();
     let result = l.deliver(id, item, workers, token, &progress);
-    let end = l.end().map(|e| describe_end(&e));
-    let why = |what: String| match &end {
-        Some(e) => format!("{peer}: {what}: {e}"),
-        None => format!("{peer}: {what}"),
-    };
+    let why = Why { peer, end: l.end() };
     match result {
         Attempt::Done(Outcome::Landed { name, earlier, .. }) => Step::Final(
             ItemOutcome::Landed {
@@ -468,36 +465,32 @@ fn attempt(
             l.sent(),
         ),
         Attempt::Done(Outcome::Failed(Failure::Refused(code))) => {
-            Step::Final(ItemOutcome::Failed(why(describe_refusal(code))), None)
+            Step::Final(ItemOutcome::Failed(why.refused(code)), None)
         }
-        Attempt::Done(Outcome::Failed(Failure::Protocol(r))) => Step::Final(
-            ItemOutcome::Failed(why(format!("protocol error {r}"))),
-            None,
-        ),
+        Attempt::Done(Outcome::Failed(Failure::Protocol(r))) => {
+            Step::Final(ItemOutcome::Failed(why.protocol(r)), None)
+        }
         Attempt::Done(Outcome::Retry(code)) => Step::Retry {
-            reason: why(code.map_or("no reply".into(), describe_code)),
+            reason: why.retry(code),
             after_digest: false,
             source: false,
         },
         Attempt::Done(Outcome::Unknown(code)) => Step::Retry {
-            reason: why(format!(
-                "outcome unknown: {}",
-                code.map_or("no reply".into(), describe_code)
-            )),
+            reason: why.unknown(code),
             after_digest: true,
             source: false,
         },
         Attempt::Canceled => Step::Final(ItemOutcome::Canceled, None),
         Attempt::CanceledUnknown => {
             *link = None;
-            Step::Final(ItemOutcome::Unknown("canceled after DIGEST".into()), None)
+            Step::Final(ItemOutcome::Unknown(CANCELED_UNCONFIRMED.into()), None)
         }
         Attempt::SourceChanged(text) => Step::Retry {
             reason: text,
             after_digest: false,
             source: true,
         },
-        Attempt::Conflict(text) => Step::Final(ItemOutcome::Failed(why(text)), None),
+        Attempt::Conflict(text) => Step::Final(ItemOutcome::Failed(why.text(&text)), None),
         Attempt::Unusable(text) => Step::Final(ItemOutcome::Failed(text), None),
     }
 }

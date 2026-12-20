@@ -154,6 +154,8 @@ pub struct Offline;
 
 impl Fetch for Offline {
     fn get(&self, _url: &str, _limit: u64) -> Result<Vec<u8>, String> {
-        Err("io: failed to lookup address information: Temporary failure in name resolution".into())
+        Err(qconvoy_app::catalog::update_unreachable(
+            "failed to lookup address information: Temporary failure in name resolution",
+        ))
     }
 }

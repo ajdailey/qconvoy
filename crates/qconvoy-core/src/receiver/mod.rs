@@ -23,6 +23,7 @@ use crate::workers::Workers;
 
 mod accept;
 mod admission;
+mod describe;
 mod handshakes;
 mod lookup;
 pub(crate) mod registry;

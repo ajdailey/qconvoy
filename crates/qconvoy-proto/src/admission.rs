@@ -152,16 +152,6 @@ impl NotAdmitted {
             NotAdmitted::ClockSkew => Some(refusing_preamble(Reason::ClockSkew, ours)),
         }
     }
-
-    /// The cause as a log line names it.
-    pub fn cause(self) -> &'static str {
-        match self {
-            NotAdmitted::Malformed => "malformed preamble",
-            NotAdmitted::VersionUnsupported(_) => "no common version",
-            NotAdmitted::WrongKey => "AUTH_FAILED",
-            NotAdmitted::ClockSkew => "CLOCK_SKEW",
-        }
-    }
 }
 
 #[cfg(test)]

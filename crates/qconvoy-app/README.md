@@ -347,6 +347,10 @@ offers the hybrid post-quantum group X25519MLKEM768 first:
 - At most 3 redirects, 8 s for the whole request, a body of up to 1 MiB.
 - Each request builds its own `ureq` agent and drops it on return, so no
   connection stays open after the check.
+- A failure is reported through the catalog: `could not reach the update
+  server (<cause>)` for a name lookup, connect or timeout error, `could not
+  make a secure connection to the update server (<cause>)` for a TLS error,
+  and `the update server returned an error (HTTP status <n>)`.
 
 A tag that does not parse as `vX.Y.Z` or `vX.Y.Z-rcN` (`continuous`
 among them) is skipped, and so is a draft. Release notes are escaped line by
@@ -360,8 +364,9 @@ A channel change sends `Request::CloseUpdate`, which closes the dialog showing
 the old channel's result, and checks the new channel; a check still running is
 superseded and its result dropped by generation. The check at startup opens
 the dialog only for a newer release and logs the rest. A failed check logs a
-WARN naming the channel, the endpoint path and the error, escaped and cut at
-200 characters (`update::failure_log`).
+WARN naming the channel, the endpoint path and the error
+(`update::failure_log`); the WARN and the dialog show the error escaped and cut
+at 200 characters (`update::excerpt`).
 
 Each check reads the package marker on its worker (`update::installed`):
 `package.txt` beside the binaries, holding `apt` or `yum`, read up

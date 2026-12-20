@@ -436,7 +436,7 @@ impl SendEngine for FakeEngine {
         }
         if self.retries_connected {
             progress(Progress::Retrying {
-                why: "no reply".into(),
+                why: "the receiver did not reply".into(),
                 connected: true,
                 source: false,
             });

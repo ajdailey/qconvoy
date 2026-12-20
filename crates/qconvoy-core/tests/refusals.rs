@@ -161,7 +161,7 @@ fn an_unreachable_receiver_is_reported_with_its_address() {
     assert!(text.starts_with("gave up after "), "{text}");
     assert!(
         text.contains(&format!(
-            "s without progress; the next retry would pass the 0.0s retry limit: connect {addr}: "
+            "s without progress; the next retry would pass the 0.0s retry limit: could not connect to {addr} ("
         )),
         "{text}"
     );
@@ -306,7 +306,7 @@ fn each_session_end_has_operator_text() {
         ),
         (
             SessionEnd::Sent(Reason::MalformedFrame),
-            "receiver broke the protocol (MALFORMED_FRAME)",
+            "the receiver sent a message this sender could not read (MALFORMED_FRAME)",
         ),
         (
             SessionEnd::Refused(Reason::AuthFailed.into()),
@@ -321,7 +321,7 @@ fn each_session_end_has_operator_text() {
         (SessionEnd::Lost, "connection lost"),
         (
             SessionEnd::TimedOut(DeadlineKind::Welcome),
-            "timed out (Welcome)",
+            "timed out waiting for the receiver to accept the connection",
         ),
     ];
     for (end, text) in ends {

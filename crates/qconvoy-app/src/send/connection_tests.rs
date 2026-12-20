@@ -135,7 +135,7 @@ fn a_retry_on_an_established_session_stays_up() {
             && c.table
                 .rows()
                 .first()
-                .is_some_and(|row| row.note.as_deref() == Some("no reply"))
+                .is_some_and(|row| row.note.as_deref() == Some("the receiver did not reply"))
     });
     r.engine.release();
     r.until(|c| c.batch.is_none());

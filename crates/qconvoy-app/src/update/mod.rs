@@ -29,7 +29,7 @@ pub const STABLE_URL: &str = "https://api.github.com/repos/ajdailey/qconvoy/rele
 pub const TESTING_URL: &str = "https://api.github.com/repos/ajdailey/qconvoy/releases?per_page=10";
 /// The largest response read, in bytes.
 pub const MAX_RESPONSE: u64 = 1024 * 1024;
-/// The most characters of an error a failed check logs.
+/// The most characters of an error a failed check logs or shows.
 const LOG_EXCERPT: usize = 200;
 
 /// The endpoint `channel` reads.
@@ -52,14 +52,18 @@ pub fn failure_log(channel: Channel, error: &str) -> String {
         Channel::Stable => "stable",
         Channel::Testing => "testing",
     };
-    let excerpt: String = error.chars().take(LOG_EXCERPT).collect();
-    let more = if excerpt.len() < error.len() {
-        "..."
-    } else {
-        ""
-    };
-    let excerpt = qconvoy_core::escape::escape(excerpt.as_bytes());
-    format!("update check failed: channel {name}, GET {path}: {excerpt}{more}")
+    format!(
+        "update check failed: channel {name}, GET {path}: {}",
+        excerpt(error)
+    )
+}
+
+/// `error` as a log line or the dialog shows it: its first [`LOG_EXCERPT`]
+/// characters escaped, then `...` when cut.
+pub fn excerpt(error: &str) -> String {
+    let cut: String = error.chars().take(LOG_EXCERPT).collect();
+    let more = if cut.len() < error.len() { "..." } else { "" };
+    format!("{}{more}", qconvoy_core::escape::escape(cut.as_bytes()))
 }
 
 /// An HTTPS GET. Runs on a worker; tests supply a fake.
@@ -266,5 +270,7 @@ mod tests {
         assert!(line.contains("GET /repos/ajdailey/qconvoy/releases?per_page=10: bad\\u{1b}[2J"));
         assert!(line.ends_with("x..."), "{line}");
         assert!(line.len() < 320, "{}", line.len());
+        assert_eq!(excerpt("short"), "short");
+        assert!(line.ends_with(&format!(": {}", excerpt(&long))), "{line}");
     }
 }

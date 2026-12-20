@@ -164,7 +164,8 @@ fn failed_admissions_log_one_warn_each_up_to_the_rate() {
             .unwrap()
             .iter()
             .filter(|l| {
-                l.starts_with("WARN 127.0.0.1:") && l.ends_with(": not admitted: AUTH_FAILED")
+                l.starts_with("WARN 127.0.0.1:")
+                    && l.ends_with(": not admitted: the sender holds a different key (AUTH_FAILED)")
             })
             .count()
     };
@@ -203,7 +204,7 @@ fn a_malformed_preamble_logs_its_cause() {
     assert!(wait_until(Duration::from_secs(10), || warns(
         logs,
         peer,
-        "not admitted: malformed preamble"
+        "not admitted: not a QConvoy sender"
     ) == 1));
     rx.stop();
 }
@@ -231,7 +232,7 @@ fn an_admitted_connection_that_stops_is_refused_timeout_at_the_handshake_deadlin
     assert!(wait_until(Duration::from_secs(10), || warns(
         logs,
         peer,
-        "handshake failed: TIMEOUT"
+        "handshake failed: the sender did not answer in time (TIMEOUT)"
     ) == 1));
     rx.stop();
 }

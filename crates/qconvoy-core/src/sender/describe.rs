@@ -1,7 +1,10 @@
 //! Operator text for a session end and a refusal reason: a phrase with the
 //! reason name in parentheses, so a script can still match the name.
 
+use std::net::SocketAddr;
+
 use qconvoy_proto::admission::WINDOW_MS;
+use qconvoy_proto::deadline::DeadlineKind;
 use qconvoy_proto::limits::{ID_WINDOW_FUTURE_MS, ID_WINDOW_PAST_MS};
 use qconvoy_proto::reason::{Reason, ReasonCode};
 use qconvoy_proto::sender::SessionEnd;
@@ -17,11 +20,94 @@ pub fn describe_end(end: &SessionEnd) -> String {
             "no common protocol version (receiver {}-{}, sender {}-{})",
             receiver.lowest, receiver.highest, sender.lowest, sender.highest
         ),
-        SessionEnd::Sent(r) => format!("receiver broke the protocol ({r})"),
+        SessionEnd::Sent(r) => describe_sent(*r),
         SessionEnd::BadPeer => "not a QConvoy receiver, or the handshake failed".into(),
         SessionEnd::AuthFailed => "the receiver holds a different key".into(),
         SessionEnd::Lost => "connection lost".into(),
-        SessionEnd::TimedOut(kind) => format!("timed out ({kind:?})"),
+        SessionEnd::TimedOut(kind) => format!("timed out waiting for {}", waited_for(*kind)),
+    }
+}
+
+/// The text of an `ERROR` this sender sent: what the receiver sent wrong, and
+/// the reason name.
+pub(super) fn describe_sent(reason: Reason) -> String {
+    let what = match reason {
+        Reason::MalformedFrame => "the receiver sent a message this sender could not read",
+        Reason::UnexpectedFrame => "the receiver sent a message out of order",
+        _ => "this sender ended the connection",
+    };
+    format!("{what} ({})", reason.name())
+}
+
+/// The item text of a cancel after the whole file was sent.
+pub(super) const CANCELED_UNCONFIRMED: &str =
+    "canceled after the whole file was sent, before the receiver confirmed it";
+
+/// The text of a failed attempt against `peer`: what failed, then the session
+/// end unless that text already shows the same reason.
+pub(super) struct Why {
+    pub peer: SocketAddr,
+    pub end: Option<SessionEnd>,
+}
+
+impl Why {
+    /// `what`, then the session end.
+    pub fn text(&self, what: &str) -> String {
+        self.join(what, None)
+    }
+
+    /// A refusal that finished the item.
+    pub fn refused(&self, code: ReasonCode) -> String {
+        self.join(&describe_refusal(code), Some(SessionEnd::Refused(code)))
+    }
+
+    /// An `ERROR` this sender sent.
+    pub fn protocol(&self, reason: Reason) -> String {
+        self.join(&describe_sent(reason), Some(SessionEnd::Sent(reason)))
+    }
+
+    /// A retry: the receiver's reason, else the session end.
+    pub fn retry(&self, code: Option<ReasonCode>) -> String {
+        let (what, shown) = self.reply(code);
+        self.join(&what, shown)
+    }
+
+    /// No outcome after `DIGEST`: the receiver's reason, else the session end.
+    pub fn unknown(&self, code: Option<ReasonCode>) -> String {
+        let (what, shown) = self.reply(code);
+        self.join(
+            &format!("the receiver did not confirm that the file landed: {what}"),
+            shown,
+        )
+    }
+
+    fn reply(&self, code: Option<ReasonCode>) -> (String, Option<SessionEnd>) {
+        match (code, self.end) {
+            (Some(c), _) => (describe_code(c), Some(SessionEnd::Refused(c))),
+            (None, Some(e)) => (describe_end(&e), Some(e)),
+            (None, None) => ("the receiver did not reply".into(), None),
+        }
+    }
+
+    fn join(&self, what: &str, shown: Option<SessionEnd>) -> String {
+        match self.end.filter(|e| Some(*e) != shown) {
+            Some(e) => format!("{}: {what}: {}", self.peer, describe_end(&e)),
+            None => format!("{}: {what}", self.peer),
+        }
+    }
+}
+
+/// What a deadline of `kind` waits for.
+fn waited_for(kind: DeadlineKind) -> &'static str {
+    match kind {
+        DeadlineKind::Handshake => "the handshake to finish",
+        DeadlineKind::Welcome => "the receiver to accept the connection",
+        DeadlineKind::Idle => "the next file",
+        DeadlineKind::FirstData => "the file's first data",
+        DeadlineKind::DataGap => "more of the file's data",
+        DeadlineKind::Digest => "the end of the file",
+        DeadlineKind::OfferReply => "the receiver's answer to the file offer",
+        DeadlineKind::Outcome => "the receiver to confirm that the file landed",
     }
 }
 
@@ -112,6 +198,85 @@ mod tests {
             describe_code(Reason::IdOutOfWindow.into()),
             "this send began more than 7 days ago, or this computer's clock is more than 24 \
              hours ahead of the receiver's (ID_OUT_OF_WINDOW)"
+        );
+    }
+
+    #[test]
+    fn every_deadline_kind_has_a_distinct_word() {
+        let kinds = [
+            DeadlineKind::Handshake,
+            DeadlineKind::Welcome,
+            DeadlineKind::Idle,
+            DeadlineKind::FirstData,
+            DeadlineKind::DataGap,
+            DeadlineKind::Digest,
+            DeadlineKind::OfferReply,
+            DeadlineKind::Outcome,
+        ];
+        let mut words: Vec<&str> = kinds.into_iter().map(waited_for).collect();
+        assert!(words.iter().all(|w| !w.is_empty() && w.is_ascii()));
+        words.sort_unstable();
+        words.dedup();
+        assert_eq!(words.len(), kinds.len());
+        assert_eq!(
+            describe_end(&SessionEnd::TimedOut(DeadlineKind::Welcome)),
+            "timed out waiting for the receiver to accept the connection"
+        );
+    }
+
+    #[test]
+    fn a_sent_error_names_what_the_receiver_sent() {
+        assert_eq!(
+            describe_end(&SessionEnd::Sent(Reason::MalformedFrame)),
+            "the receiver sent a message this sender could not read (MALFORMED_FRAME)"
+        );
+        assert_eq!(
+            describe_end(&SessionEnd::Sent(Reason::UnexpectedFrame)),
+            "the receiver sent a message out of order (UNEXPECTED_FRAME)"
+        );
+    }
+
+    #[test]
+    fn a_failure_shows_its_reason_once() {
+        let peer: SocketAddr = "192.0.2.1:7000".parse().unwrap();
+        let code = ReasonCode::from(Reason::ShuttingDown);
+        let why = Why {
+            peer,
+            end: Some(SessionEnd::Refused(code)),
+        };
+        let stopping = "the receiver is stopping (SHUTTING_DOWN)";
+        assert_eq!(why.refused(code), format!("{peer}: refused: {stopping}"));
+        assert_eq!(why.retry(Some(code)), format!("{peer}: {stopping}"));
+        assert_eq!(
+            why.unknown(None),
+            format!(
+                "{peer}: the receiver did not confirm that the file landed: refused: {stopping}"
+            )
+        );
+        let other = ReasonCode::from(Reason::TooLarge);
+        assert_eq!(
+            why.refused(other),
+            format!(
+                "{peer}: refused: the file is larger than the receiver accepts (TOO_LARGE): \
+                 refused: {stopping}"
+            )
+        );
+        let sent = Why {
+            peer,
+            end: Some(SessionEnd::Sent(Reason::UnexpectedFrame)),
+        };
+        assert_eq!(
+            sent.protocol(Reason::UnexpectedFrame),
+            format!("{peer}: the receiver sent a message out of order (UNEXPECTED_FRAME)")
+        );
+        let lost = Why {
+            peer,
+            end: Some(SessionEnd::Lost),
+        };
+        assert_eq!(lost.retry(None), format!("{peer}: connection lost"));
+        assert_eq!(
+            Why { peer, end: None }.retry(None),
+            format!("{peer}: the receiver did not reply")
         );
     }
 

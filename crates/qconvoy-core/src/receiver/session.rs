@@ -2,6 +2,7 @@
 //! and carries out its actions against the registry, the staging files and
 //! the landing thread.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
@@ -12,11 +13,13 @@ use log::{debug, error, warn};
 use qconvoy_proto::deadline::DeadlineKind;
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::preamble::{Preamble, SUPPORTED};
+use qconvoy_proto::reason::Reason;
 use qconvoy_proto::receiver::{
     Action, LandingFailure, OfferRecords, ReceiverOutput, ReceiverSession, ReceiverState, Transfer,
 };
 
 use super::Ctx;
+use super::describe::describe_reason;
 use super::handshakes::{Ticket, failure, preamble_cause};
 use super::registry::{SessionNo, Slot, lock};
 use crate::cancel::CancelToken;
@@ -56,7 +59,7 @@ struct Driver<'a> {
     /// handshake limits.
     handshake: Option<Ticket>,
     /// Why the handshake failed, once it has.
-    failed: Option<&'static str>,
+    failed: Option<String>,
 }
 
 /// An admitted connection.
@@ -107,11 +110,11 @@ pub(super) fn run(
         failed: None,
     };
     let out = d.session.on_preamble(&preamble);
-    d.note_failure(&out, preamble_cause(&out));
+    d.note_failure(&out, &preamble_cause(&out));
     d.apply(out);
     d.serve(token);
-    if let Some(cause) = d.failed.filter(|_| !d.stopping) {
-        ctx.handshake_failed(peer, cause);
+    if let Some(cause) = d.failed.take().filter(|_| !d.stopping) {
+        ctx.handshake_failed(peer, &cause);
     }
     if d.admitted {
         let before = ctx.sessions.fetch_sub(1, Ordering::SeqCst);
@@ -142,7 +145,7 @@ impl Driver<'_> {
             }
             if self.deadline_passed() {
                 let out = self.session.deadline_expired();
-                self.note_failure(&out, "TIMEOUT");
+                self.note_failure(&out, &describe_reason(Reason::Timeout));
                 self.apply(out);
                 continue;
             }
@@ -159,18 +162,24 @@ impl Driver<'_> {
                 Ok(Some(Ok(preamble))) => {
                     let out = self.session.on_preamble(&preamble);
                     let cause = preamble_cause(&out);
-                    (out, cause)
+                    (out, Cow::Owned(cause))
                 }
-                Ok(Some(Err(Input::Refusal(r)))) => {
-                    (self.session.on_refusal(r), "refusal from the sender")
+                Ok(Some(Err(Input::Refusal(r)))) => (
+                    self.session.on_refusal(r),
+                    Cow::Borrowed("refusal from the sender"),
+                ),
+                Ok(Some(Err(Input::Message(m)))) => {
+                    (self.session.on_message(m), Cow::Borrowed("handshake error"))
                 }
-                Ok(Some(Err(Input::Message(m)))) => (self.session.on_message(m), "handshake error"),
                 Err(e) => {
                     debug!("{}: connection lost: {e}", self.peer);
-                    (self.session.connection_lost(), "connection closed")
+                    (
+                        self.session.connection_lost(),
+                        Cow::Borrowed("connection closed"),
+                    )
                 }
             };
-            self.note_failure(&out, cause);
+            self.note_failure(&out, &cause);
             self.last_input = Instant::now();
             self.apply(out);
         }
@@ -178,7 +187,7 @@ impl Driver<'_> {
 
     /// Records why the handshake failed when `out` ends it before
     /// authentication.
-    fn note_failure(&mut self, out: &[ReceiverOutput], cause: &'static str) {
+    fn note_failure(&mut self, out: &[ReceiverOutput], cause: &str) {
         if self.handshake.is_some() && self.failed.is_none() {
             self.failed = failure(out, cause);
         }

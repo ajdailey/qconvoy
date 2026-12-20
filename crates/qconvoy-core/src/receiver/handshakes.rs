@@ -11,6 +11,8 @@ use qconvoy_proto::framing::{Header, header};
 use qconvoy_proto::reason::Reason;
 use qconvoy_proto::receiver::{Action, ReceiverOutput};
 
+use super::describe::{MALFORMED_PREAMBLE, describe_reason};
+
 /// Connections in the preamble or handshake at once. The default session
 /// limit, so every default session can reconnect together after a restart.
 pub const MAX_HANDSHAKES: usize = 16;
@@ -136,7 +138,7 @@ impl Drop for Ticket {
 
 /// The cause of a handshake that ended in `out`: the reason of the cleartext
 /// refusal sent, else `fallback`. `None` when `out` does not close.
-pub(crate) fn failure(out: &[ReceiverOutput], fallback: &'static str) -> Option<&'static str> {
+pub(crate) fn failure(out: &[ReceiverOutput], fallback: &str) -> Option<String> {
     let closes = out
         .iter()
         .any(|o| matches!(o, ReceiverOutput::Act(Action::Close)));
@@ -150,16 +152,16 @@ pub(crate) fn failure(out: &[ReceiverOutput], fallback: &'static str) -> Option<
         },
         _ => None,
     });
-    Some(refused.map_or(fallback, Reason::name))
+    Some(refused.map_or_else(|| fallback.into(), describe_reason))
 }
 
 /// The cause of a preamble answered by `out` that closes: a receiver
 /// preamble sent means no common version.
-pub(crate) fn preamble_cause(out: &[ReceiverOutput]) -> &'static str {
+pub(crate) fn preamble_cause(out: &[ReceiverOutput]) -> String {
     if out.iter().any(|o| matches!(o, ReceiverOutput::Wire(_))) {
-        "no common version"
+        describe_reason(Reason::VersionUnsupported)
     } else {
-        "malformed preamble"
+        MALFORMED_PREAMBLE.into()
     }
 }
 
@@ -264,15 +266,21 @@ mod tests {
         let close = ReceiverOutput::Act(Action::Close);
         let refusal =
             ReceiverOutput::Wire(qconvoy_proto::framing::refusal(Reason::AuthFailed).to_vec());
-        assert_eq!(failure(&[refusal, close.clone()], "x"), Some("AUTH_FAILED"));
-        let preamble = ReceiverOutput::Wire(vec![0; 8]);
         assert_eq!(
-            failure(&[preamble.clone(), close.clone()], "no common version"),
-            Some("no common version")
+            failure(&[refusal, close.clone()], "x").as_deref(),
+            Some("the sender holds a different key (AUTH_FAILED)")
         );
+        let preamble = ReceiverOutput::Wire(vec![0; 8]);
+        let version = preamble_cause(std::slice::from_ref(&preamble));
+        assert!(version.ends_with("(VERSION_UNSUPPORTED)"), "{version}");
         assert_eq!(
-            failure(&[close], "malformed preamble"),
-            Some("malformed preamble")
+            failure(&[preamble.clone(), close.clone()], &version),
+            Some(version)
+        );
+        assert_eq!(preamble_cause(&[]), "not a QConvoy sender");
+        assert_eq!(
+            failure(&[close], "connection closed").as_deref(),
+            Some("connection closed")
         );
         assert_eq!(failure(&[preamble], "x"), None);
     }

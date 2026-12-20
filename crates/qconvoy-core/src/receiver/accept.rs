@@ -72,7 +72,7 @@ pub(super) fn run(
         for event in events.drain(..) {
             match event {
                 Event::Admitted(a) => limits.start(a, ctx, workers),
-                Event::Closed { peer, cause } => ctx.not_admitted(peer, cause),
+                Event::Closed { peer, cause } => ctx.not_admitted(peer, &cause),
             }
         }
         if idle {

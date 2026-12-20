@@ -20,7 +20,7 @@ use crate::keymap::CommandId;
 use crate::prefs::{Channel, Theme};
 use crate::receive::{ReceiveControl, ReceivedRow};
 use crate::send::{RowView, SendControl};
-use crate::update::{Found, Manager};
+use crate::update::{self, Found, Manager};
 
 /// Key text: zeroized on drop, and its `Debug` shows no text.
 pub struct Secret(pub Zeroizing<String>);
@@ -84,7 +84,7 @@ impl UpdateAsk {
                 catalog::update_with(m)
             ),
             (Ok(Found::Current(v)), _) => catalog::up_to_date(&v.to_string()),
-            (Err(e), _) => catalog::update_failed(e),
+            (Err(e), _) => catalog::update_failed(&update::excerpt(e)),
         }
     }
 

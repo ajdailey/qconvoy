@@ -5,10 +5,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::{Agent, Error};
 
 use super::Fetch;
+use crate::catalog;
 
 /// The whole request, from resolving to the last body byte.
 pub const TIMEOUT: Duration = Duration::from_secs(8);
@@ -61,14 +62,35 @@ impl Fetch for HttpsFetch {
             .get(url)
             .header("X-GitHub-Api-Version", "2022-11-28")
             .call()
-            .map_err(|e| e.to_string())?;
+            .map_err(describe)?;
         response
             .body_mut()
             .with_config()
             .limit(limit)
             .read_to_vec()
-            .map_err(|e| e.to_string())
+            .map_err(describe)
     }
+}
+
+/// The text of a failed request: what failed, with the error as the cause.
+fn describe(e: Error) -> String {
+    match e {
+        Error::Io(io) if is_tls(&io) => catalog::update_insecure(&io.to_string()),
+        Error::Io(io) => catalog::update_unreachable(&io.to_string()),
+        Error::HostNotFound | Error::ConnectionFailed | Error::Timeout(_) => {
+            catalog::update_unreachable(&e.to_string())
+        }
+        Error::Tls(_) | Error::Rustls(_) | Error::Pem(_) => {
+            catalog::update_insecure(&e.to_string())
+        }
+        Error::StatusCode(status) => catalog::update_status(status),
+        other => other.to_string(),
+    }
+}
+
+/// True when `e` carries a TLS failure, as `rustls` reports a handshake error.
+fn is_tls(e: &std::io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<rustls::Error>())
 }
 
 #[cfg(test)]
@@ -100,9 +122,37 @@ mod tests {
             let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
         });
         let start = Instant::now();
-        assert!(HttpsFetch::new("0.0.0").get(&url, 1024).is_err());
+        let err = HttpsFetch::new("0.0.0").get(&url, 1024).unwrap_err();
         assert!(start.elapsed() < TIMEOUT + Duration::from_secs(2));
+        assert!(
+            err.starts_with("could not make a secure connection to the update server ("),
+            "{err}"
+        );
         server.join().unwrap();
+    }
+
+    #[test]
+    fn a_closed_port_is_unreachable_and_an_error_status_is_named() {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let err = HttpsFetch::new("0.0.0")
+            .get(&format!("https://127.0.0.1:{port}/"), 1024)
+            .unwrap_err();
+        assert!(
+            err.starts_with("could not reach the update server (") && !err.contains("io:"),
+            "{err}"
+        );
+        assert_eq!(
+            describe(Error::StatusCode(404)),
+            "the update server returned an error (HTTP status 404)"
+        );
+        assert_eq!(
+            describe(Error::HostNotFound),
+            "could not reach the update server (host not found)"
+        );
     }
 
     #[test]

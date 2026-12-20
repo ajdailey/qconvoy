@@ -85,11 +85,12 @@ impl Link {
     pub fn connect(peer: &str, psk: &Psk, token: &CancelToken) -> Result<Link, LinkError> {
         let start = Instant::now();
         let limit = Deadline::new(DeadlineKind::Welcome, 0).after;
+        let shown = crate::escape::escape(peer.as_bytes());
         let addrs: Vec<SocketAddr> = peer
             .to_socket_addrs()
-            .map_err(|e| retryable(format!("resolve {peer}: {e}")))?
+            .map_err(|e| retryable(format!("could not find {shown} ({e})")))?
             .collect();
-        let mut last_err = format!("resolve {peer}: no address");
+        let mut last_err = format!("could not find {shown} (no address)");
         let mut stream = None;
         for addr in &addrs {
             let left = limit.saturating_sub(start.elapsed());
@@ -103,8 +104,8 @@ impl Link {
                 }
                 Err(e) => {
                     last_err = match crate::platform::connect_hint(addr, &e) {
-                        Some(hint) => format!("connect {addr}: {e}; {hint}"),
-                        None => format!("connect {addr}: {e}"),
+                        Some(hint) => format!("could not connect to {addr} ({e}); {hint}"),
+                        None => format!("could not connect to {addr} ({e})"),
                     }
                 }
             }

@@ -23,6 +23,7 @@ identity, write-through renames and the directory flush.
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::lookup` | The records an `OFFER` is resolved against, read in the reverse order of the landing thread's writes |
 | `receiver::handshakes` | The handshake caps, the cause of a failed handshake, the WARN rate limits |
+| `receiver::describe` | The cause in a not-admitted or failed-handshake line: a phrase from the receiver's side, then the reason name in parentheses (`the sender holds a different key (AUTH_FAILED)`) |
 | `receiver::stoplog` | The INFO line for each session a stop ends |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
 | `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 2048 chunks and the resume record update on the file's sync thread |
@@ -31,7 +32,7 @@ identity, write-through renames and the directory flush.
 | `records` | Landed records in an append-only log per id hour with an on-disk hash index (`records::landed`, `index`, `scan`, `entry`); resume and landing records, one checked text file per id; pruning |
 | `sender` | `send`: items over N sessions, retry with backoff, outcomes and events |
 | `sender::link` | `Link`: one connection, `deliver` of one file, the second-read prefix hash |
-| `sender::describe` | Operator text for a session end and a refusal: a phrase, then the reason name in parentheses (`the file is larger than the receiver accepts (TOO_LARGE)`) |
+| `sender::describe` | Operator text for a session end, a refusal and a failed attempt: a phrase, then the reason name in parentheses (`the file is larger than the receiver accepts (TOO_LARGE)`); a session end that repeats the attempt's reason is left out |
 | `sender::window` | `RetryWindow`: how long one file is retried without progress ([Sender retry window](#sender-retry-window)) |
 | `sender::verify` | The end-of-file and stamp check before `DIGEST`, the source hash compared with the `ACK` hash |
 | `sender::outbox` | Pending message ids by source path and stamp, and the landed mark until the source is removed, kept across sender restarts |
@@ -355,8 +356,8 @@ log, per record or per read.
 
 | Line | Causes |
 |---|---|
-| `<peer>: not admitted: <cause>` | `AUTH_FAILED`, `AUTH_FAILED (replayed block)`, `CLOCK_SKEW`, `malformed preamble`, `no common version`, `no first flight within 2 s`, `evicted from the full pending list`, `replay cache full`, `connection closed` |
-| `<peer>: handshake failed: <cause>` | the cleartext refusal sent (`AUTH_FAILED`, `MALFORMED_FRAME`, `TIMEOUT`), or `TIMEOUT` or `connection closed` |
+| `<peer>: not admitted: <cause>` | `the sender holds a different key (AUTH_FAILED)`, `a copy of an earlier connection's first message (AUTH_FAILED)`, `<phrase> (CLOCK_SKEW)`, `<phrase> (VERSION_UNSUPPORTED)`, `not a QConvoy sender`, `no first flight within 2 s`, `evicted from the full pending list`, `replay cache full`, `connection closed` |
+| `<peer>: handshake failed: <cause>` | the cleartext refusal sent as `<phrase> (<NAME>)` (`AUTH_FAILED`, `MALFORMED_FRAME`, `TIMEOUT`), else `refusal from the sender`, `handshake error` or `connection closed` |
 | `<peer>: closed at accept: <limit>` | a connection or handshake limit |
 
 After the minute one line counts the suppressed lines. A stop logs no failure

@@ -14,6 +14,8 @@ use qconvoy_proto::deadline::FIRST_FLIGHT;
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::preamble::{Preamble, SUPPORTED};
 
+use super::describe;
+
 /// Connections waiting for their first flight; a new one past this evicts
 /// the oldest.
 pub const MAX_PENDING: usize = 256;
@@ -39,7 +41,7 @@ pub(crate) enum Event {
     /// Closed, after a refusing receiver preamble when the cause has one.
     Closed {
         peer: SocketAddr,
-        cause: &'static str,
+        cause: String,
     },
 }
 
@@ -151,7 +153,7 @@ impl Gate {
         if stream.set_nonblocking(true).is_err() {
             out.push(Event::Closed {
                 peer,
-                cause: "socket setup failed",
+                cause: "socket setup failed".into(),
             });
             return;
         }
@@ -168,7 +170,7 @@ impl Gate {
         {
             out.push(Event::Closed {
                 peer: old.peer,
-                cause: "evicted from the full pending list",
+                cause: "evicted from the full pending list".into(),
             });
         }
     }
@@ -185,12 +187,12 @@ impl Gate {
             Fill::Complete => out.push(self.judge(p, now_ms)),
             Fill::Closed => out.push(Event::Closed {
                 peer: p.peer,
-                cause: "connection closed",
+                cause: "connection closed".into(),
             }),
             Fill::Waiting if now.saturating_duration_since(p.accepted) >= FIRST_FLIGHT => {
                 out.push(Event::Closed {
                     peer: p.peer,
-                    cause: "no first flight within 2 s",
+                    cause: "no first flight within 2 s".into(),
                 });
             }
             Fill::Waiting => self.pending.push_back(p),
@@ -208,15 +210,15 @@ impl Gate {
                         accepted: p.accepted,
                     });
                 }
-                Replay::Seen => (NotAdmitted::WrongKey, "AUTH_FAILED (replayed block)"),
+                Replay::Seen => (NotAdmitted::WrongKey, describe::replayed()),
                 Replay::Full => {
                     return Event::Closed {
                         peer: p.peer,
-                        cause: "replay cache full",
+                        cause: "replay cache full".into(),
                     };
                 }
             },
-            Err(e) => (e, e.cause()),
+            Err(e) => (e, describe::not_admitted(e)),
         };
         let (not, cause) = refused;
         if let Some(reply) = not.reply(SUPPORTED) {
@@ -277,11 +279,11 @@ mod tests {
             client
         }
 
-        fn causes(&mut self) -> Vec<&'static str> {
+        fn causes(&mut self) -> Vec<String> {
             self.out
                 .drain(..)
                 .map(|e| match e {
-                    Event::Admitted(_) => "admitted",
+                    Event::Admitted(_) => "admitted".into(),
                     Event::Closed { cause, .. } => cause,
                 })
                 .collect()
@@ -305,7 +307,10 @@ mod tests {
         let _a = r.connect(&f, now);
         assert_eq!(r.causes(), ["admitted"]);
         let mut again = r.connect(&f, now);
-        assert_eq!(r.causes(), ["AUTH_FAILED (replayed block)"]);
+        assert_eq!(
+            r.causes(),
+            ["a copy of an earlier connection's first message (AUTH_FAILED)"]
+        );
         assert_eq!(reply(&mut again), b"QCVY\x00\x02\x01\x01");
     }
 
@@ -316,7 +321,12 @@ mod tests {
         let mut wrong = r.connect(&flight(&Psk::from_bytes([9; 32]), NOW, 1), now);
         let mut ahead = r.connect(&flight(&psk(), NOW + WINDOW_MS + 1, 2), now);
         let mut behind = r.connect(&flight(&psk(), NOW - WINDOW_MS - 1, 3), now);
-        assert_eq!(r.causes(), ["AUTH_FAILED", "CLOCK_SKEW", "CLOCK_SKEW"]);
+        let skew = "this computer's clock and the sender's differ by more than 10 minutes \
+                    (CLOCK_SKEW)";
+        assert_eq!(
+            r.causes(),
+            ["the sender holds a different key (AUTH_FAILED)", skew, skew]
+        );
         assert_eq!(reply(&mut wrong), b"QCVY\x00\x02\x01\x01");
         assert_eq!(reply(&mut ahead), b"QCVY\x00\x03\x01\x01");
         assert_eq!(reply(&mut behind), b"QCVY\x00\x03\x01\x01");
