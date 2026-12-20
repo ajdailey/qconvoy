@@ -136,7 +136,7 @@ impl Ctx {
         }
     }
 
-    /// Reports `count` admitted sessions to the watcher, if one is set.
+    /// Reports `count` authenticated sessions to the watcher, if one is set.
     pub fn transfers_changed(&self, count: usize) {
         if let Some(f) = self.on_transfers.get() {
             f(count);
@@ -160,16 +160,16 @@ pub struct Receiver {
     resume_retention_ms: u64,
 }
 
-/// Called with the new count each time a session is admitted or an
-/// admitted session ends, on that session's thread.
+/// Called with the new count each time a session authenticates or an
+/// authenticated session ends, on that session's thread.
 pub type OnTransfers = Arc<dyn Fn(usize) + Send + Sync>;
 
-/// The number of sessions of one receiver in `RECEIVING`.
+/// The number of authenticated sessions of one receiver, in any state.
 #[derive(Clone)]
 pub struct Transfers(Arc<Ctx>);
 
 impl Transfers {
-    /// Sessions receiving a file now.
+    /// Authenticated sessions now.
     pub fn count(&self) -> usize {
         self.0.sessions.load(Ordering::SeqCst)
     }
@@ -283,7 +283,7 @@ impl Receiver {
         })
     }
 
-    /// A handle reading how many sessions are receiving a file, valid after
+    /// A handle reading how many sessions are authenticated, valid after
     /// [`Self::start`].
     pub fn transfers(&self) -> Transfers {
         Transfers(Arc::clone(&self.ctx))

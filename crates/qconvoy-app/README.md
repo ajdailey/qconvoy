@@ -12,6 +12,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 
 | Module | Responsibility |
 |---|---|
+| `base` | `Base`, embedded in both controllers: the settings files, profiles, theme and zoom, the key read, open dialogs |
 | `send` | `SendController`: the Send table, fields, key, Test Connection and the running batch |
 | `send::table` | Rows in send order, row states, the selection and every move |
 | `send::change` | Row changes as a view receives them, applied to a view's copy |
@@ -177,9 +178,9 @@ The receiver runs on its own `Run`:
 - Switching profile stops the receiver, and asks first while
   `Receiver::transfers` is above zero.
 - With Receive at Startup on, the receiver starts once the key is read.
-- The status line's count of receiving sessions is read again at each
+- The status line's count of authenticated sessions is read again at each
   landing and at each `ReceiveMsg::Transfers`, which
-  `Receiver::watch_transfers` posts when a session is admitted or ends.
+  `Receiver::watch_transfers` posts when a session authenticates or ends.
 - After a failed start the status line keeps the reason.
 
 The Received log keeps the newest 10,000 rows in id order, so selecting and
@@ -206,7 +207,8 @@ commands cause: Narrator speaks the focus move a command makes, not the state.
 | `Pending` | amber | Test Connection running; a delivery connecting, or once a retry starts | starting |
 | `Up` | green | a delivery connected, sending, or waiting on a retry with its session up | listening |
 | `Failed` | red | the last test failed; a delivery lost its connection and waits to retry; a batch ended with a failed row and never connected | the last start failed |
- While a delivery waits to retry without a session, the status line shows its
+
+While a delivery waits to retry without a session, the status line shows its
 error and wait (`catalog::send_retry_wait`) in place of the counts. While one
 waits after a failed source read (`SendEvent::Retrying` `source`), the line is
 the row's escaped name, error and wait (`catalog::source_retry_wait`), with or

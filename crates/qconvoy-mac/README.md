@@ -56,10 +56,11 @@ skipped, since the change came from the controller.
   thread-local table, so nothing that touches a view crosses a thread.
 - The watchdog thread starts two run-loop turns after the window shows, so its
   first display is not reported as a stall; its probe posts to the main queue.
-- A request that ends the controller call (`CloseWindow`), every dialog and
-  every dialog answer run from a later run-loop turn (`wake::later`), never
-  inside the controller call that caused them. No dialog runs a nested run
-  loop ([Dialogs](#dialogs)), so no stall is hidden from the watchdog.
+- A request that ends the controller call (`CloseWindow`), every dialog a
+  controller request opens and every dialog answer run from a later run-loop
+  turn (`wake::later`), never inside the controller call that caused them. No
+  dialog runs a nested run loop ([Dialogs](#dialogs)), so no stall is hidden
+  from the watchdog.
 
 ## Menus and keys
 
@@ -78,8 +79,9 @@ skipped, since the change came from the controller.
   responder, so a field, the Text tab or a table runs them.
 - Automatic window tabbing is off, so View holds no Show Tab Bar or Show All
   Tabs.
-- Every item has an icon from `assets/icons/ui/`; check and radio items show
-  the checked and unchecked icons in place of the check mark.
+- Every command item and Preferences has an icon from `assets/icons/ui/`;
+  check and radio items show the checked and unchecked icons in place of the
+  check mark. Hide, Hide Others and Show All carry none.
 
 ### Context menus
 
@@ -247,7 +249,7 @@ runs `NSApplication`.
 
 | Stop path | Runs | Exit code |
 |---|---|---|
-| Close button, Quit (`Cmd+Q`, a command like any other), SIGINT, SIGTERM, SIGHUP (flags the main thread reads every 100 ms) | `Frame::close_window`: the ordered quit, then the run loop ends and `run` returns | 0 after a clean close; 1 when a thread outlived the bound or a worker panicked |
+| Close button, Quit (`Cmd+Q`, a command like any other), SIGINT, SIGTERM, SIGHUP (flags the main thread reads every 100 ms) | `Frame::close_window`: the ordered quit, then the run loop ends and `run` returns | 0 after a clean close; 1 when a thread outlived the bound, a worker panicked or more than 10 UI-task panics came within 1 s |
 | Quit from the Dock, logout, shutdown | The same ordered quit from `applicationShouldTerminate:`, then AppKit ends the process | 0 |
 
 The ordered quit publishes the window size, ends the sheets, hides the window,

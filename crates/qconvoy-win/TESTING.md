@@ -35,7 +35,7 @@ window and dialog of both programs in Light and Dark, uploaded as
 | `edit_cases.rs` | Edit margins stay 0 after a zoom and a theme switch |
 | `indicator_cases.rs` | The indicator's word, UI Automation name and dot color |
 | `announce_cases.rs` | An in-process UI Automation client hears each change once over a loopback send; prints whether a notification on a static's host provider arrived |
-| `about_cases.rs` | About and Licenses within 100 ms; Licenses past 32,767 characters and its copy; the update dialog handle |
+| `about_cases.rs` | About's part timings; Licenses within 100 ms; Licenses past 32,767 characters and its copy; the update dialog handle |
 | `startup_cases.rs` | A rejected command line reaches the `Notice` once with the escaped reason and usage; an accepted one reaches none |
 | `cap_cases.rs` | 100,000 Send rows keep every UI task under 100 ms; Add Folder of 100,000 files keeps the window answering `WM_NULL` under 100 ms (release only) |
 

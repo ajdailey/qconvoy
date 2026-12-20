@@ -36,8 +36,8 @@ crate is empty.
 
 ## Platform module
 
-- Every `unsafe` block is in `sys`, each with a `// SAFETY:` comment; the
-  workspace lints deny `unsafe_code` elsewhere in the crate.
+- Every `unsafe` block is in `sys` with a `// SAFETY:` comment; the workspace
+  lints deny `unsafe_code` elsewhere in the crate.
 - `sys` exposes handles as values (`Hwnd` is a number, so it crosses threads
   for a post) and decodes the messages the frontend handles into `sys::Event`.
 - A window of the crate's class owns an `Rc<dyn Handler>` in `GWLP_USERDATA`
@@ -214,8 +214,8 @@ The Send table is a virtual list view over the view's copy of the controller's
 `RowView`s in send order:
 
 - `rows_inserted`, `rows_removed` and `rows_moved` apply each change to the
-  copy (`send::change`) and set the row count or repaint; `set_row` repaints
-  one row.
+  copy (`qconvoy_app::send::change`) and set the row count or repaint;
+  `set_row` repaints one row.
 - A cell's text is formatted when the list asks for it, so only rows on screen
   cost a format.
 - `set_selection` returns early when the list already shows that selection,
@@ -267,9 +267,11 @@ interfaces the menu bar and scroll bars use, are in
   at the window's DPI, scaled by the zoom; the layout is in multiples of the
   font height.
 - `WM_DPICHANGED` moves the window to the suggested rectangle, rebuilds fonts
-  and icons (window icons included) and reapplies the theme. A zoom rebuilds
-  the fonts only and repaints, since the window icons and control themes
-  depend on the DPI. A dialog moved to another monitor keeps its font.
+  and icons (window icons included) and reapplies the theme. A zoom at the
+  same DPI rebuilds the fonts, reapplies the menu and button icons, grows the
+  window to its minimum size and lays it out again; it keeps the window icons
+  and control themes, which depend on the DPI only. A dialog moved to another
+  monitor keeps its font.
 - Each main window and dialog is shrunk to its monitor's work area and moved
   inside it when it opens, and the main window again after `WM_DPICHANGED`: a
   900 by 640 logical client area at 150 % is taller than a 1080 px screen's
@@ -350,9 +352,9 @@ assumed, not measured).
 
 The window's close, File > Quit, `WM_ENDSESSION` (logoff and shutdown) and a
 console close all run `Frame::quit` once. It publishes the window size in
-logical pixels, destroys the open dialogs, hides the window, calls the
-controller's `close(10 s)` (which stops a running receiver) and disposes the
-dispatcher and the log listener.
+logical pixels, destroys the open dialogs, hides the window, removes the log
+listener, drops deferred work, calls the controller's `close(10 s)` (which
+stops a running receiver) and disposes the dispatcher.
 
 - File > Quit posts `WM_CLOSE`, so its quit runs as the close box's does,
   outside every `Runner` task: the wait for the workers is not a UI task.
@@ -363,8 +365,9 @@ dispatcher and the log listener.
 - A program built for the `windows` subsystem has no console and gets
   `WM_QUERYENDSESSION` and `WM_ENDSESSION` instead.
 
-The exit code is 0 after a clean close and 1 when a thread outlived the bound
-or a worker panicked.
+The exit code is 0 after a clean close; 1 when a thread outlived the bound, a
+worker panicked or more than 10 UI-task panics came within 1 s; and 2 when
+`start` rejected the command line.
 
 ## Testing
 

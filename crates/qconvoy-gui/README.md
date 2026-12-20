@@ -9,10 +9,11 @@ selects the frontend once, by target:
 | Windows | `qconvoy_win::send::run` | `qconvoy_win::receive::run` |
 | macOS | `qconvoy_mac::send::run` | `qconvoy_mac::receive::run` |
 
-A program without a frontend prints `<program>: the desktop program is not
-yet available on this platform` to stderr. `cfg` appears only in `lib.rs`,
-which picks one module of `src/frontend/`; the frontend crates are
-libraries, so `target/` holds one file per program name.
+On another target a program prints `<program>: the desktop program is not
+yet available on this platform` to stderr and exits 1. `lib.rs` picks one
+module of `src/frontend/` with `cfg`, and `Cargo.toml` depends on that
+target's frontend crate only. The frontend crates are libraries, so `target/`
+holds one file per program name.
 
 On Windows the binaries use the `windows` subsystem (no console window), and
 `build.rs` embeds an application manifest that loads Common Controls 6, which

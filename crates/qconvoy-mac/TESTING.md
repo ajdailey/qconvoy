@@ -16,9 +16,11 @@ Icon and display tests of `qconvoy-mac`. Crate overview:
 
 ## Screenshots
 
-With `QCONVOY_SHOTS` naming a directory, `shot_cases.rs` writes a PNG of every
-window and dialog in Light and Dark to `<dir>/macos`, which the `test` job
-uploads.
+With `QCONVOY_SHOTS` naming a directory, `shot_cases.rs` writes PNGs in Light
+and Dark to `<dir>/macos`, which the `test` job uploads: both windows, Send's
+Text tab, and the About, Keyboard Shortcuts, palette, Show Log, Manage
+Profiles, Command-Line Options, update, Save As, Preferences and Enter Key
+dialogs.
 
 ## Coverage
 
@@ -30,7 +32,7 @@ uploads.
 | `layout_cases.rs` | The layout rules at 100 % and 150 % zoom, at 1100 by 760 and at the least size; the first display laid out without a resize; a zoom growing the window to its least size |
 | `zoom_cases.rs` | Button bezels span their row, drop-down text centers in its bezel, table rows and headers scale with the zoom, read from pixels |
 | `about_cases.rs` | About's icon and text column; Licenses within 100 ms |
-| `shot_cases.rs` | Every window and dialog draws in Light and Dark |
+| `shot_cases.rs` | Both windows and ten dialogs draw in Light and Dark |
 | `cap_cases.rs` | 100,000 Send rows: add, select, moves, a drag, theme switches and removals each timed; of a selection change only the window's task is held to 100 ms, and AppKit's part is printed |
 
 ## Not covered

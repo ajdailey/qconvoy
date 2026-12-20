@@ -79,7 +79,9 @@ came from the controller.
 
 ## Menus and keys
 
-Every command is the window action `win.<name>` from the keymap table.
+Every command is a window action from the keymap table: `win.<name>`, or for
+the three theme commands the stateful `win.theme` with the target `light`,
+`dark` or `system`.
 `frame::handler` names how each runs: the focused field's own action (Cut,
 Copy, Paste, Select All), a window the frame opens (palette, Keyboard
 Shortcuts, Show Log, Command-Line Options), the user guide, the program's code
@@ -110,9 +112,10 @@ keymap consumed removed (measured on GTK 4.14, X11 and Wayland):
 | Ctrl+F1 on Wayland (key type `CTRL+ALT`) | keysym `F1`, Ctrl consumed | `F1` and `<Control>F1` both; the first registered runs |
 
 `keys::bind` requires the held Shift, Ctrl and Alt to equal the command's
-exactly, and the keysym or the key's unshifted keysym to be the command's key.
-A disabled action lets the key pass. GDK's X11 backend does not report Ctrl
-consumed on F1 (measured under Xvfb), so the second row is Wayland only.
+exactly, Super and Meta up, and the keysym or the key's unshifted keysym to be
+the command's key. A disabled action lets the key pass. GDK's X11 backend
+does not report Ctrl consumed on F1 (measured under Xvfb), so the second row
+is Wayland only.
 
 ### Context menus
 
@@ -139,8 +142,8 @@ the focus to the bar, and returns it:
   back to the bar.
 
 A menu counts as open until the main-loop turn after it hides, since the
-item's action runs in that turn. The window focus alone does not decide it: on
-X11 with no window manager GTK can leave the focus on a bar item while the
+item's action runs in that turn. `BarFocus` does not use the window focus alone:
+on X11 with no window manager GTK can leave the focus on a bar item while the
 operator types an accelerator, and returning the focus then lost the next
 accelerator typed after a file chooser closed (measured under Xvfb).
 
@@ -165,7 +168,8 @@ move the focus forward with `focus::leave` before they disable a button.
 ## Dialogs
 
 - Every dialog is built on `dialogs::window`: modal, transient for its owner,
-  the program icon, Escape to close.
+  the program icon, Escape to close. Show Log and Keyboard Shortcuts then turn
+  modality off. The file choosers are GTK `FileDialog`s.
 - `Frame::owner` is Manage Profiles while it is open, else the main window, so
   a dialog opened from Manage Profiles stays above it.
 - A search field (the palette, Keyboard Shortcuts) takes Escape for itself, so
@@ -202,8 +206,9 @@ as the window and dialog margins.
   row, right-aligned. Horizontal `SizeGroup`s give Receive and Stop one width,
   Send and Cancel another.
 - Each table keeps at least `widgets::TABLE_MIN` of height.
-  `table::fit_columns_later` sizes each column but the name column to its
-  title or its `catalog::SAMPLE_*` cell, after the first frame and each zoom.
+  `table::fit_columns_later` sizes each column but the name column to the
+  wider of its title and its `catalog::SAMPLE_*` cell, on a later main-loop
+  turn and after each zoom.
 - Dialog button rows put the default button last (Cancel OK, No Yes), per
   GNOME. The update dialog's Release channel takes the width of its widest
   item (`widgets::fit_widest`).
@@ -232,9 +237,10 @@ chunks. Cells of both tables set no tooltip: a cut cell shows its text on hover
 
 ### Row drag and drops
 
-- Each cell has a `GtkDragSource`. A drag from a selected row carries the
-  selection; from another row, that row alone, which it selects first. The
-  value is a `RowDrag`, a boxed type that never leaves the process.
+- Each text cell (name, size, status) has a `GtkDragSource`. A drag from a
+  selected row carries the selection; from another row, that row alone, which
+  it selects first. The value is a `RowDrag`, a boxed type that never leaves
+  the process.
 - One `GtkDropTarget` on the table's scrolled window takes a `RowDrag` (move)
   or a file list (copy). A drop passes the position to the controller: `drag`
   for rows, `add_paths` for files and folders. The order is the controller's.
@@ -275,8 +281,8 @@ asserts the 100 ms bound in a release build only.
   running.
 - The portal refuses a process that turned off core dumps (it reads
   `/proc/<pid>/root`), as both programs do at start; System then reads and
-  follows GNOME's `org.gnome.desktop.interface color-scheme`. On a desktop
-  other than GNOME, System is Light.
+  follows GNOME's `org.gnome.desktop.interface color-scheme`. Where that
+  schema is not installed, System is Light.
 - A switch reinks every UI icon. The zoom is a CSS font size on the program's
   windows.
 
@@ -348,11 +354,12 @@ Not measured: the NVIDIA shader cache, and a run under Wayland.
 
 The window's close, File > Quit, SIGINT, SIGTERM and SIGHUP (GLib Unix signal
 sources) and the application's `shutdown` all run `Frame::quit` once. It
-publishes the window size, closes Manage Profiles, hides the window, calls the
-controller's `close(10 s)` (which stops a running receiver), disposes the
-dispatcher and the log listener, and stops the theme portal. The exit code is
-0 after a clean close and 1 when a thread outlived the bound, a worker
-panicked or GTK failed.
+publishes the window size, closes Manage Profiles and Show Log, hides the
+window, removes the log listener, calls the controller's `close(10 s)` (which
+stops a running receiver), disposes the dispatcher and stops the theme portal.
+The exit code is 0 after a clean close; 1 when a thread outlived the bound, a
+worker panicked, UI tasks panicked more than 10 times within 1 s or GTK
+failed; and 2 for a rejected command line.
 
 ## Testing
 
