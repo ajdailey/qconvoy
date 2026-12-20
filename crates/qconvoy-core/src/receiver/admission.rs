@@ -170,7 +170,7 @@ impl Gate {
         {
             out.push(Event::Closed {
                 peer: old.peer,
-                cause: "evicted from the full pending list".into(),
+                cause: describe::pending_full(self.max_pending),
             });
         }
     }
@@ -192,7 +192,7 @@ impl Gate {
             Fill::Waiting if now.saturating_duration_since(p.accepted) >= FIRST_FLIGHT => {
                 out.push(Event::Closed {
                     peer: p.peer,
-                    cause: "no first flight within 2 s".into(),
+                    cause: describe::first_flight_late(),
                 });
             }
             Fill::Waiting => self.pending.push_back(p),
@@ -214,7 +214,7 @@ impl Gate {
                 Replay::Full => {
                     return Event::Closed {
                         peer: p.peer,
-                        cause: "replay cache full".into(),
+                        cause: describe::replay_full(self.replay.max),
                     };
                 }
             },
@@ -341,7 +341,7 @@ mod tests {
         r.gate.poll(t0 + FIRST_FLIGHT / 2, NOW, &mut r.out);
         assert!(r.causes().is_empty() && r.gate.waiting());
         r.gate.poll(t0 + FIRST_FLIGHT, NOW, &mut r.out);
-        assert_eq!(r.causes(), ["no first flight within 2 s"]);
+        assert_eq!(r.causes(), [describe::first_flight_late()]);
         assert!(!r.gate.waiting());
         drop(r);
         assert_eq!(reply(&mut silent), b"");
@@ -370,7 +370,7 @@ mod tests {
         let Event::Closed { peer, cause } = &out[0] else {
             panic!("evicted")
         };
-        assert_eq!(*cause, "evicted from the full pending list");
+        assert_eq!(*cause, describe::pending_full(MAX_PENDING));
         assert_eq!(*peer, held[0].local_addr().unwrap(), "the oldest");
         assert_eq!(r.gate.pending.len(), MAX_PENDING);
     }
@@ -381,7 +381,10 @@ mod tests {
         let now = Instant::now();
         let _a = r.connect(&flight(&psk(), NOW, 1), now);
         let _b = r.connect(&flight(&psk(), NOW, 2), now);
-        assert_eq!(r.causes(), ["admitted", "replay cache full"]);
+        assert_eq!(
+            r.causes(),
+            ["admitted".to_string(), describe::replay_full(1)]
+        );
         let mut cache = ReplayCache {
             until: HashMap::new(),
             max: 1,

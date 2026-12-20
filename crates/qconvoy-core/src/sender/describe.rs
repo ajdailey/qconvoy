@@ -43,6 +43,11 @@ pub(super) fn describe_sent(reason: Reason) -> String {
 pub(super) const CANCELED_UNCONFIRMED: &str =
     "canceled after the whole file was sent, before the receiver confirmed it";
 
+/// The item text of a cancel after an earlier attempt sent the whole file and
+/// had no confirmation.
+pub(super) const CANCELED_EARLIER_UNCONFIRMED: &str =
+    "canceled after an earlier attempt sent the whole file, before the receiver confirmed it";
+
 /// The text of a failed attempt against `peer`: what failed, then the session
 /// end unless that text already shows the same reason.
 pub(super) struct Why {
@@ -277,6 +282,19 @@ mod tests {
         assert_eq!(
             Why { peer, end: None }.retry(None),
             format!("{peer}: the receiver did not reply")
+        );
+    }
+
+    #[test]
+    fn each_unconfirmed_cancel_names_the_attempt_that_sent_the_file() {
+        assert_eq!(
+            CANCELED_UNCONFIRMED,
+            "canceled after the whole file was sent, before the receiver confirmed it"
+        );
+        assert_eq!(
+            CANCELED_EARLIER_UNCONFIRMED,
+            "canceled after an earlier attempt sent the whole file, before the receiver \
+             confirmed it"
         );
     }
 

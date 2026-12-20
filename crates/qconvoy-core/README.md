@@ -356,7 +356,7 @@ log, per record or per read.
 
 | Line | Causes |
 |---|---|
-| `<peer>: not admitted: <cause>` | `the sender holds a different key (AUTH_FAILED)`, `a copy of an earlier connection's first message (AUTH_FAILED)`, `<phrase> (CLOCK_SKEW)`, `<phrase> (VERSION_UNSUPPORTED)`, `not a QConvoy sender`, `no first flight within 2 s`, `evicted from the full pending list`, `replay cache full`, `connection closed` |
+| `<peer>: not admitted: <cause>` | `the sender holds a different key (AUTH_FAILED)`, `a copy of an earlier connection's first message (AUTH_FAILED)`, `<phrase> (CLOCK_SKEW)`, `<phrase> (VERSION_UNSUPPORTED)`, `not a QConvoy sender`, `the connection did not send its first message within 2 seconds`, `closed for a newer connection; 256 connections were already waiting to start`, `this receiver admitted 65536 connections in the last 10 minutes, as many as it checks for copies`, `connection closed` |
 | `<peer>: handshake failed: <cause>` | the cleartext refusal sent as `<phrase> (<NAME>)` (`AUTH_FAILED`, `MALFORMED_FRAME`, `TIMEOUT`), else `refusal from the sender`, `handshake error` or `connection closed` |
 | `<peer>: closed at accept: <limit>` | a connection or handshake limit |
 

@@ -3,6 +3,7 @@
 //! parentheses, so a script can still match the name.
 
 use qconvoy_proto::admission::{NotAdmitted, WINDOW_MS};
+use qconvoy_proto::deadline::FIRST_FLIGHT;
 use qconvoy_proto::limits::{ID_WINDOW_FUTURE_MS, ID_WINDOW_PAST_MS};
 use qconvoy_proto::reason::Reason;
 
@@ -26,6 +27,30 @@ pub(crate) fn replayed() -> String {
     format!(
         "a copy of an earlier connection's first message ({})",
         Reason::AuthFailed.name()
+    )
+}
+
+/// The cause of a connection closed when `waiting` newer ones fill the
+/// pending list.
+pub(crate) fn pending_full(waiting: usize) -> String {
+    format!("closed for a newer connection; {waiting} connections were already waiting to start")
+}
+
+/// The cause of a connection whose first message did not arrive in time.
+pub(crate) fn first_flight_late() -> String {
+    format!(
+        "the connection did not send its first message within {} seconds",
+        FIRST_FLIGHT.as_secs()
+    )
+}
+
+/// The cause of a verified first flight refused because the replay cache
+/// holds `max` unexpired tags.
+pub(crate) fn replay_full(max: usize) -> String {
+    format!(
+        "this receiver admitted {max} connections in the last {} minutes, as many as it checks \
+         for copies",
+        WINDOW_MS / 60_000
     )
 }
 
@@ -123,6 +148,23 @@ mod tests {
         assert_eq!(
             replayed(),
             "a copy of an earlier connection's first message (AUTH_FAILED)"
+        );
+    }
+
+    #[test]
+    fn the_admission_closes_without_a_reason_state_their_limits() {
+        assert_eq!(
+            pending_full(256),
+            "closed for a newer connection; 256 connections were already waiting to start"
+        );
+        assert_eq!(
+            first_flight_late(),
+            "the connection did not send its first message within 2 seconds"
+        );
+        assert_eq!(
+            replay_full(65_536),
+            "this receiver admitted 65536 connections in the last 10 minutes, as many as it \
+             checks for copies"
         );
     }
 }

@@ -86,7 +86,7 @@ fn a_silent_connection_is_closed_at_the_first_flight_deadline_without_a_thread()
         "closed after {waited:?}"
     );
     let line = format!(
-        "WARN {}: not admitted: no first flight within 2 s",
+        "WARN {}: not admitted: the connection did not send its first message within 2 seconds",
         silent.local_addr().unwrap()
     );
     assert!(wait_until(Duration::from_secs(5), || logs

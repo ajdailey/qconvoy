@@ -27,7 +27,7 @@ mod verify;
 mod window;
 
 pub use collect::{collect, default_outbox, named_item};
-use describe::{CANCELED_UNCONFIRMED, Why};
+use describe::{CANCELED_EARLIER_UNCONFIRMED, CANCELED_UNCONFIRMED, Why};
 pub use describe::{describe_code, describe_end, describe_refusal};
 pub use link::{Attempt, Link, LinkError, hash_file};
 pub use outbox::{Outbox, Pending};
@@ -273,7 +273,7 @@ fn deliver(
                         settle_landed(shared, item, p.id, &name, outcome, sent)
                     }
                     (ItemOutcome::Canceled, _) if unknown => {
-                        ItemOutcome::Unknown("canceled".into())
+                        ItemOutcome::Unknown(CANCELED_EARLIER_UNCONFIRMED.into())
                     }
                     (outcome @ (ItemOutcome::Canceled | ItemOutcome::Unknown(_)), _) => outcome,
                     (outcome, _) => {
@@ -321,7 +321,7 @@ fn deliver(
         });
         if token.wait(wait) {
             return if unknown {
-                ItemOutcome::Unknown("canceled".into())
+                ItemOutcome::Unknown(CANCELED_EARLIER_UNCONFIRMED.into())
             } else {
                 ItemOutcome::Canceled
             };
