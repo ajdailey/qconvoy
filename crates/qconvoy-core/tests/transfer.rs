@@ -294,9 +294,9 @@ fn content_changed_before_a_resume_is_hash_mismatch_then_restarts() {
         .collect();
     // A receiver's refusal is not a source retry.
     assert!(
-        reasons
-            .iter()
-            .any(|(r, source)| r.contains("HASH_MISMATCH") && !source),
+        reasons.iter().any(|(r, source)| r
+            .contains("the data the receiver got does not match the file (HASH_MISMATCH)")
+            && !source),
         "{reasons:?}"
     );
     // Each wait ends with RetryStarted before the next attempt reports.

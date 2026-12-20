@@ -97,7 +97,10 @@ fn a_file_over_the_receiver_limit_fails_without_a_retry() {
     std::fs::write(&a, b"0123456789").unwrap();
     let (out, events) = run(sender_settings(rx.addr), vec![item(&a, "a.bin")]);
     let text = failed(&out[0]);
-    assert!(text.contains("refused TOO_LARGE"), "{text}");
+    assert!(
+        text.contains("refused: the file is larger than the receiver accepts (TOO_LARGE)"),
+        "{text}"
+    );
     assert!(text.contains(&rx.addr.to_string()), "{text}");
     assert_eq!(retries(&events), 0);
     assert_eq!(std::fs::read_dir(&rx.landing).unwrap().count(), 0);
@@ -131,7 +134,12 @@ fn a_retryable_refusal_gives_up_at_the_retry_bound() {
         text.contains("; the next retry would pass the 1.5s retry limit: "),
         "{text}"
     );
-    assert!(text.contains("LANDED_RECORDS_FULL"), "{text}");
+    assert!(
+        text.ends_with(
+            ": the receiver keeps as many landed-file records as it allows (LANDED_RECORDS_FULL)"
+        ),
+        "{text}"
+    );
     // A NAK leaves the session established.
     assert_eq!(retried_connected(&events), [true]);
     rx.stop();
@@ -294,7 +302,7 @@ fn each_session_end_has_operator_text() {
         (SessionEnd::Closed, "closed"),
         (
             SessionEnd::Refused(Reason::ShuttingDown.into()),
-            "refused: SHUTTING_DOWN",
+            "refused: the receiver is stopping (SHUTTING_DOWN)",
         ),
         (
             SessionEnd::Sent(Reason::MalformedFrame),
@@ -302,11 +310,12 @@ fn each_session_end_has_operator_text() {
         ),
         (
             SessionEnd::Refused(Reason::AuthFailed.into()),
-            "refused: AUTH_FAILED, the receiver holds a different key",
+            "refused: the receiver holds a different key (AUTH_FAILED)",
         ),
         (
             SessionEnd::Refused(Reason::ClockSkew.into()),
-            "refused: CLOCK_SKEW, this clock and the receiver's differ by more than 10 minutes",
+            "refused: this computer's clock and the receiver's differ by more than 10 minutes \
+             (CLOCK_SKEW)",
         ),
         (SessionEnd::AuthFailed, "the receiver holds a different key"),
         (SessionEnd::Lost, "connection lost"),

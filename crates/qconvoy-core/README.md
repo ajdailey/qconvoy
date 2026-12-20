@@ -31,6 +31,7 @@ identity, write-through renames and the directory flush.
 | `records` | Landed records in an append-only log per id hour with an on-disk hash index (`records::landed`, `index`, `scan`, `entry`); resume and landing records, one checked text file per id; pruning |
 | `sender` | `send`: items over N sessions, retry with backoff, outcomes and events |
 | `sender::link` | `Link`: one connection, `deliver` of one file, the second-read prefix hash |
+| `sender::describe` | Operator text for a session end and a refusal: a phrase, then the reason name in parentheses (`the file is larger than the receiver accepts (TOO_LARGE)`) |
 | `sender::window` | `RetryWindow`: how long one file is retried without progress ([Sender retry window](#sender-retry-window)) |
 | `sender::verify` | The end-of-file and stamp check before `DIGEST`, the source hash compared with the `ACK` hash |
 | `sender::outbox` | Pending message ids by source path and stamp, and the landed mark until the source is removed, kept across sender restarts |
@@ -247,6 +248,9 @@ already synced.
   path: `<path>: <operation>: <error>`. `SendEvent::Retrying` `source` is
   true when reading the source failed, false for the connection or the
   receiver.
+- Match a refusal on its reason name in parentheses, not on its phrase:
+  `describe_refusal` gives `refused: <phrase> (<NAME>)`, and `unknown reason
+  0x<code>` for a code version 1 does not define.
 - Remove or rename a file another program may hold with `durable::remove` or
   `durable::rename`.
 - `keyfile::load_key` takes the key file, then `QCONVOY_KEY`, then the prompt

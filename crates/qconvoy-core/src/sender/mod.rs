@@ -20,13 +20,15 @@ use crate::workers::Workers;
 use window::{RetryWindow, Seen, Verdict};
 
 mod collect;
+mod describe;
 mod link;
 mod outbox;
 mod verify;
 mod window;
 
 pub use collect::{collect, default_outbox, named_item};
-pub use link::{Attempt, Link, LinkError, describe_code, describe_end, hash_file};
+pub use describe::{describe_code, describe_end, describe_refusal};
+pub use link::{Attempt, Link, LinkError, hash_file};
 pub use outbox::{Outbox, Pending};
 
 /// First wait before a reconnect; doubled on each failure up to [`MAX_BACKOFF`].
@@ -465,10 +467,9 @@ fn attempt(
             },
             l.sent(),
         ),
-        Attempt::Done(Outcome::Failed(Failure::Refused(code))) => Step::Final(
-            ItemOutcome::Failed(why(format!("refused {}", describe_code(code)))),
-            None,
-        ),
+        Attempt::Done(Outcome::Failed(Failure::Refused(code))) => {
+            Step::Final(ItemOutcome::Failed(why(describe_refusal(code))), None)
+        }
         Attempt::Done(Outcome::Failed(Failure::Protocol(r))) => Step::Final(
             ItemOutcome::Failed(why(format!("protocol error {r}"))),
             None,
@@ -480,7 +481,7 @@ fn attempt(
         },
         Attempt::Done(Outcome::Unknown(code)) => Step::Retry {
             reason: why(format!(
-                "outcome unknown ({})",
+                "outcome unknown: {}",
                 code.map_or("no reply".into(), describe_code)
             )),
             after_digest: true,

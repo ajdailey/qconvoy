@@ -810,8 +810,8 @@ the item again to turn it off. Each start deletes `qconvoy-*.log` files in
 
 | Problem | Action |
 |---|---|
-| **Details** reads `refused: AUTH_FAILED` | The key files differ. Compare **Key fingerprint** on both sides and copy the receiver's key again |
-| **Details** reads `refused: CLOCK_SKEW` | The two clocks differ by more than 10 minutes. Set both from a time server and send again |
+| **Details** reads `refused: the receiver holds a different key (AUTH_FAILED)` | The key files differ. Compare **Key fingerprint** on both sides and copy the receiver's key again |
+| **Details** reads `refused: this computer's clock and the receiver's differ by more than 10 minutes (CLOCK_SKEW)` | The two clocks differ by more than 10 minutes. Set both from a time server and send again |
 | A row stays Connecting and the status message names a file | Another program holds the file open. Close that program; QConvoy Send retries |
 | A row reads Outcome unknown | Remove the row, add the same file again and select **File > Send**. The receiver lands the file once; if it had already landed, **Details** reads `Landed as <name> (earlier)` |
 | QConvoy Receive shows Failed at start | Read the status message. Check that the port is free, and that the staging folder is on the landing folder's disk |

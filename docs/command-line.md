@@ -83,11 +83,19 @@ saving the file in progress before the service exits.
 | `canceled <path>` | Stopped before the file was sent |
 
 The reason names the operation that failed, such as `open: Permission
-denied`, or the receiver and its refusal. A named path that cannot be sent
-prints `failed <path>: <operation>: <error>` before the send starts. The
-operation is `read metadata`, `read folder`, `read file type`, `resolve link`
-or `open`; `not a file or folder` and `name is not UTF-8` replace the
-operation and error.
+denied`, or the receiver and its refusal:
+
+```text
+failed big.iso: 192.0.2.10:7655: refused: the file is larger than the receiver accepts (TOO_LARGE)
+```
+
+A refusal gives its reason name in parentheses; match that name in a
+script, not the words before it.
+
+A named path that cannot be sent prints `failed <path>: <operation>:
+<error>` before the send starts. The operation is `read metadata`, `read
+folder`, `read file type`, `resolve link` or `open`; `not a file or folder`
+and `name is not UTF-8` replace the operation and error.
 
 `qconvoy receive` prints `receiving on <address>, landing in <folder>` at
 start, then `received <name> (<size> bytes) from <address>:<port>` for each

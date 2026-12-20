@@ -9,17 +9,17 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use log::debug;
-use qconvoy_proto::admission::{AdmissionKey, WINDOW_MS};
+use qconvoy_proto::admission::AdmissionKey;
 use qconvoy_proto::deadline::{Deadline, DeadlineKind};
 use qconvoy_proto::frame::{Disposition, Offer};
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::limits::{CHUNK_SIZE, chunk_len};
 use qconvoy_proto::preamble::SUPPORTED;
-use qconvoy_proto::reason::Reason;
 use qconvoy_proto::sender::{Outcome, SenderAction, SenderOutput, SenderSession, SessionEnd};
 
 use super::Item;
+use super::describe::describe_end;
 use super::verify;
 use crate::cancel::CancelToken;
 use crate::clock::now_ms;
@@ -522,38 +522,4 @@ pub fn hash_file(path: &Path, token: &CancelToken) -> HashResult {
 
 fn retryable(text: String) -> LinkError {
     LinkError { retry: true, text }
-}
-
-/// Operator text for a session end.
-pub fn describe_end(end: &SessionEnd) -> String {
-    match end {
-        SessionEnd::Closed => "closed".into(),
-        SessionEnd::Refused(code) => match code.known() {
-            Some(Reason::AuthFailed) => {
-                "refused: AUTH_FAILED, the receiver holds a different key".into()
-            }
-            Some(Reason::ClockSkew) => format!(
-                "refused: CLOCK_SKEW, this clock and the receiver's differ by more than {} minutes",
-                WINDOW_MS / 60_000
-            ),
-            _ => format!("refused: {}", describe_code(*code)),
-        },
-        SessionEnd::VersionRefused { receiver, sender } => format!(
-            "no common protocol version (receiver {}-{}, sender {}-{})",
-            receiver.lowest, receiver.highest, sender.lowest, sender.highest
-        ),
-        SessionEnd::Sent(r) => format!("receiver broke the protocol ({r})"),
-        SessionEnd::BadPeer => "not a QConvoy receiver, or the handshake failed".into(),
-        SessionEnd::AuthFailed => "the receiver holds a different key".into(),
-        SessionEnd::Lost => "connection lost".into(),
-        SessionEnd::TimedOut(kind) => format!("timed out ({kind:?})"),
-    }
-}
-
-/// A reason code's name, or its number when version 1 does not define it.
-pub fn describe_code(code: qconvoy_proto::reason::ReasonCode) -> String {
-    code.known().map_or_else(
-        || format!("unknown reason 0x{:02x}", code.0),
-        |r| r.name().to_string(),
-    )
 }

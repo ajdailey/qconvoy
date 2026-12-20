@@ -237,7 +237,7 @@ fn a_file_over_the_limit_fails_and_a_dash_name_after_double_dash_lands() {
     assert!(
         failed.contains("big.txt: 127.0.0.1:")
             && failed.matches("big.txt").count() == 1
-            && failed.contains("refused TOO_LARGE"),
+            && failed.contains("refused: the file is larger than the receiver accepts (TOO_LARGE)"),
         "{failed}"
     );
     let line = rx.wait_line("received -a.txt", Duration::from_secs(10));
@@ -309,7 +309,10 @@ fn a_watch_skips_a_refused_file_and_warns_while_its_directory_is_missing() {
     std::fs::write(watched.join("big.txt"), b"0123456789").expect("write");
     let (mut tx, _) = watcher(dir.path(), &addr, &watched);
     let failed = tx.wait_line("failed ", Duration::from_secs(20));
-    assert!(failed.contains("refused TOO_LARGE"), "{failed}");
+    assert!(
+        failed.contains("refused: the file is larger than the receiver accepts (TOO_LARGE)"),
+        "{failed}"
+    );
     request_stop(tx.child.id(), StopEvent::Terminate).expect("signal");
     assert_eq!(tx.wait_exit(Duration::from_secs(20)).code(), Some(0));
     assert!(watched.join("big.txt").exists(), "a refused file is kept");
