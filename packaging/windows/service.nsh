@@ -72,7 +72,7 @@ FunctionEnd
 
 ; Runs "qconvoy service install" with the page's or the switches' choices. A
 ; service registered before setup ran keeps its settings. --generate-key keeps
-; an existing key, so a new key chosen on the page deletes it first.
+; an existing key; --new-key replaces it.
 Section /o "Receive service" SecService
   ${If} $Mode != machine
     Return
@@ -83,19 +83,10 @@ Section /o "Receive service" SecService
     DetailPrint "The receive service is already installed; its settings are kept."
     Return
   ${EndIf}
-  ${If} $SvcNewKey == 1
-    SetShellVarContext all
-    ; Never through a junction or link a user put in its place; -1, an
-    ; error, also has the bit set.
-    System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\QConvoy") i .r0'
-    IntOp $0 $0 & 0x400
-    ${If} $0 == 0
-      Delete "$APPDATA\QConvoy\receive.key"
-    ${EndIf}
-    SetShellVarContext current
-  ${EndIf}
   StrCpy $1 '"$INSTDIR\qconvoy.exe" service install --port $SvcPort --landing "$SvcLanding"'
-  ${If} $SvcKeyFile == ""
+  ${If} $SvcNewKey == 1
+    StrCpy $1 "$1 --new-key"
+  ${ElseIf} $SvcKeyFile == ""
     StrCpy $1 "$1 --generate-key"
   ${Else}
     StrCpy $1 '$1 --key-file "$SvcKeyFile"'

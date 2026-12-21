@@ -81,14 +81,13 @@ components page, after the folder page and skipped for portable.
   (`C:\ProgramData\QConvoy\landing`), Use the existing key, Generate a new
   key or Import a key file, and Start the service now (checked). Use the
   existing key is selected when `C:\ProgramData\QConvoy\receive.key` exists
-  and disabled otherwise. Generate a new key over an existing one deletes
-  `receive.key` before the install, since `--generate-key` keeps a key it
-  finds; the delete is skipped when `C:\ProgramData\QConvoy` is a junction
-  or link. A trailing backslash is
+  and disabled otherwise. Generate a new key over an existing one passes
+  `--new-key`, which replaces the key; otherwise Generate passes
+  `--generate-key`. A trailing backslash is
   stripped from the landing folder, since it would escape the argument's
   closing quote.
 - After the files, the section runs `"<folder>\qconvoy.exe" service install
-  --port <n> --landing "<folder>" --generate-key|--key-file "<file>"
+  --port <n> --landing "<folder>" --generate-key|--new-key|--key-file "<file>"
   [--start]`. The finish page shows its output (the fingerprint, where
   `sender.key` is, any replaced key's fingerprint) in a read-only box with a
   scroll bar between a one-line finish text and the check boxes.

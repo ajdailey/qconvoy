@@ -107,7 +107,8 @@ and refusals.
   **Generate a new key** replaces it, and **Import a key file** installs the
   key in that file.
 - The last page shows the key's fingerprint, where `sender.key` is, and the
-  old fingerprint when an imported key replaced an existing service key.
+  old fingerprint when a generated or imported key replaced an existing
+  service key.
 - For the current user the component is unavailable and reads "Receive
   service (requires an install for all users)": a service running a
   `qconvoy.exe` the user can replace would run that user's code with the

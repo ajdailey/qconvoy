@@ -37,6 +37,12 @@ const READ_RIGHTS: u32 = FILE_READ_DATA | GENERIC_READ | GENERIC_ALL;
 /// Protected DACL, one ACE: full access for the file's owner (`OW`, the
 /// Owner Rights SID).
 const OWNER_ONLY: &str = "D:P(A;;FA;;;OW)";
+/// The service SID of `NT SERVICE\QConvoyReceive`: `S-1-5-80-` and the SHA-1
+/// of the upper-case service name in UTF-16LE, as five little-endian
+/// sub-authorities. Fixed, so the read check needs no account lookup and
+/// holds when the service is not installed.
+pub const RECEIVE_SERVICE_SID: &str =
+    "S-1-5-80-966669534-3002874599-2061339743-3010407530-2150011206";
 
 fn wide(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain(std::iter::once(0)).collect()
@@ -64,7 +70,8 @@ fn check(status: u32) -> io::Result<()> {
 }
 
 /// True when the DACL of the open `file` lets anyone but its owner, this
-/// process's account, SYSTEM and the Administrators group read it. Only
+/// process's account, SYSTEM, the Administrators group and the receive
+/// service's account ([`RECEIVE_SERVICE_SID`]) read it. Only
 /// access-allowed ACEs that apply to the file itself count; a missing DACL
 /// grants everyone access. The handle needs `READ_CONTROL`, which a handle
 /// opened for reading has.
@@ -94,6 +101,7 @@ pub fn readable_by_others(file: &File) -> io::Result<bool> {
     // The receive service's virtual account reads its key without owning it.
     let user = process_user().ok();
     let me: PSID = user.as_deref().map_or(ptr::null_mut(), sid_in);
+    let service = string_sid(RECEIVE_SERVICE_SID)?;
     // SAFETY: `dacl` is non-null and points into the live descriptor.
     let count = unsafe { (*dacl).AceCount };
     for i in 0..u32::from(count) {
@@ -116,10 +124,12 @@ pub fn readable_by_others(file: &File) -> io::Result<bool> {
         // SAFETY: as above.
         let sid: PSID = unsafe { ptr::addr_of_mut!((*allowed).SidStart) }.cast();
         // SAFETY: `sid` and `owner` are valid SIDs inside the live
-        // descriptor; `me` is null or a valid SID inside `user`.
+        // descriptor; `me` is null or a valid SID inside `user`; `service`
+        // holds a valid SID.
         let trusted = unsafe {
             (!owner.is_null() && EqualSid(sid, owner) != 0)
                 || (!me.is_null() && EqualSid(sid, me) != 0)
+                || EqualSid(sid, service.0) != 0
                 || IsWellKnownSid(sid, WinCreatorOwnerRightsSid) != 0
                 || IsWellKnownSid(sid, WinLocalSystemSid) != 0
                 || IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0
@@ -194,13 +204,7 @@ pub fn apply(path: &Path, sddl: &str) -> io::Result<()> {
 /// string-form SID `sid`, inherited by the files and folders inside; the
 /// other ACEs stay.
 pub fn grant(path: &Path, sid: &str, access: u32) -> io::Result<()> {
-    let sid_text = wide(OsStr::new(sid));
-    let mut psid: PSID = ptr::null_mut();
-    // SAFETY: `sid_text` is NUL-terminated; `psid` is freed by `Local`.
-    if unsafe { ConvertStringSidToSidW(sid_text.as_ptr(), &mut psid) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let _psid = Local(psid);
+    let psid = string_sid(sid)?;
     let name = wide(path.as_os_str());
     let mut old: *mut ACL = ptr::null_mut();
     let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
@@ -227,7 +231,7 @@ pub fn grant(path: &Path, sid: &str, access: u32) -> io::Result<()> {
             MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
             TrusteeForm: TRUSTEE_IS_SID,
             TrusteeType: TRUSTEE_IS_UNKNOWN,
-            ptstrName: psid.cast(),
+            ptstrName: psid.0.cast(),
         },
     };
     let mut new: *mut ACL = ptr::null_mut();
@@ -303,6 +307,17 @@ pub fn account_sid(name: &str) -> io::Result<String> {
         return Err(io::Error::last_os_error());
     }
     sid_text(sid.as_mut_ptr().cast())
+}
+
+/// The SID of the string form `sid`, freed when dropped.
+fn string_sid(sid: &str) -> io::Result<Local> {
+    let text = wide(OsStr::new(sid));
+    let mut psid: PSID = ptr::null_mut();
+    // SAFETY: `text` is NUL-terminated; `psid` is freed by `Local`.
+    if unsafe { ConvertStringSidToSidW(text.as_ptr(), &mut psid) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Local(psid))
 }
 
 fn sid_text(sid: PSID) -> io::Result<String> {

@@ -57,8 +57,9 @@ shutdown. From a console, and on Linux and macOS, `service run` exits 2.
 - Reads the key at `Host::local(key_file)` before `Host::install` rewrites
   it. `--generate-key` installs that key when it parses, and a new one when
   the file is missing or unusable, so a reinstall over kept settings keeps
-  the senders' key. When the installed key differs from the old one, a line
-  names the old fingerprint.
+  the senders' key. `--new-key` installs a new key whatever is there. When
+  the installed key differs from the old one, a line names the old
+  fingerprint.
 - Writes the installed key to `export_file` (`sender.key`) on every install,
   `--key-file` included, so it never holds a key other than `key_file`'s.
 - With `--start`, `service/watch.rs` samples `Host::state` 20 times, 250 ms

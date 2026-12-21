@@ -67,6 +67,7 @@ pub struct ServiceArgs {
     pub port: Option<u16>,
     pub landing: Option<PathBuf>,
     pub generate_key: bool,
+    pub new_key: bool,
     pub start: bool,
 }
 
@@ -167,6 +168,7 @@ where
             ("--port", Command::Service(s)) => s.port = Some(number(&flag, value()?)?),
             ("--landing", Command::Service(s)) => s.landing = Some(path(value()?)),
             ("--generate-key", Command::Service(s)) => s.generate_key = true,
+            ("--new-key", Command::Service(s)) => s.new_key = true,
             ("--start", Command::Service(s)) => s.start = true,
             _ => return Err(UsageError(format!("unknown option: {flag}"))),
         }
@@ -227,17 +229,23 @@ fn check_service(s: &ServiceArgs, common: &Common, extra: &[PathBuf]) -> Result<
             first.display()
         )));
     }
-    let install_only = s.port.is_some() || s.landing.is_some() || s.generate_key || s.start;
+    let install_only =
+        s.port.is_some() || s.landing.is_some() || s.generate_key || s.new_key || s.start;
+    let key_sources = [s.generate_key, s.new_key, common.key_file.is_some()];
     match s.action {
         None => Err(UsageError("service takes install or remove".into())),
         Some(ServiceAction::Install) if s.port == Some(0) => {
             Err(UsageError("--port must be 1 to 65535".into()))
         }
-        Some(ServiceAction::Install) if s.generate_key == common.key_file.is_some() => Err(
-            UsageError("service install takes --key-file <file> or --generate-key".into()),
-        ),
+        Some(ServiceAction::Install) if key_sources.iter().filter(|s| **s).count() != 1 => {
+            Err(UsageError(
+                "service install takes one of --key-file <file>, --generate-key or --new-key"
+                    .into(),
+            ))
+        }
         Some(ServiceAction::Remove | ServiceAction::Run) if install_only => Err(UsageError(
-            "--port, --landing, --generate-key and --start go with service install".into(),
+            "--port, --landing, --generate-key, --new-key and --start go with service install"
+                .into(),
         )),
         Some(_) => Ok(()),
     }
@@ -301,6 +309,9 @@ mod tests {
             &["service", "start"],
             &["service", "install"],
             &["service", "install", "--generate-key", "--key-file", "k"],
+            &["service", "install", "--new-key", "--key-file", "k"],
+            &["service", "install", "--new-key", "--generate-key"],
+            &["service", "remove", "--new-key"],
             &["service", "install", "--generate-key", "--port", "0"],
             &["service", "install", "--generate-key", "extra"],
             &["service", "remove", "--start"],
@@ -341,9 +352,14 @@ mod tests {
                 port: Some(7700),
                 landing: Some(PathBuf::from("/w/in")),
                 generate_key: true,
+                new_key: false,
                 start: true,
             })
         );
+        let Command::Service(s) = run(&["service", "install", "--new-key"]).unwrap().command else {
+            panic!("--new-key")
+        };
+        assert!(s.new_key && !s.generate_key);
         let cli = run(&["service", "install", "--key-file", "k"]).unwrap();
         assert_eq!(cli.common.key_file, Some(PathBuf::from("/w/k")));
         for (args, action) in [

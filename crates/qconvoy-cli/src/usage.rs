@@ -44,6 +44,7 @@ macro_rules! install_options {
   --key-file <file>       copy this key to the service
   --generate-key          keep the service's existing key, or generate one
                           when there is none
+  --new-key               generate a key, replacing the service's existing one
   --start                 start the service and enable it at boot
 "
     };
@@ -61,7 +62,7 @@ Usage:
   qconvoy receive [options] --landing <dir>
   qconvoy keygen <key-file>
   qconvoy fingerprint [--key-file <file>]
-  qconvoy service install [options] (--key-file <file> | --generate-key)
+  qconvoy service install [options] (--key-file <file> | --generate-key | --new-key)
   qconvoy service remove
   qconvoy --help | --version
 
@@ -132,7 +133,7 @@ Installs the receiver as a system service: a systemd unit on Linux, a Windows
 service on Windows. Run it as root, or from an administrator prompt.
 
 Usage:
-  qconvoy service install [options] (--key-file <file> | --generate-key)
+  qconvoy service install [options] (--key-file <file> | --generate-key | --new-key)
 
 Options:
 ",

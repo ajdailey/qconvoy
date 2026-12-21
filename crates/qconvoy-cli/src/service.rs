@@ -123,14 +123,14 @@ fn install(
         Err(e) => Err(e.clone()),
     });
     // `--generate-key` keeps a usable existing key, so a reinstall over kept
-    // settings does not cut off the senders that hold it.
+    // settings does not cut off the senders that hold it; `--new-key` does not.
     let (psk, warnings, kept) = match (key_file, old) {
         (Some(path), _) => {
             let (psk, warnings) =
                 keyfile::read_key_file(path).map_err(|e| Failure(Exit::Key, e.0, Vec::new()))?;
             (psk, warnings, false)
         }
-        (None, Some(Ok(psk))) => (psk, Vec::new(), true),
+        (None, Some(Ok(psk))) if !args.new_key => (psk, Vec::new(), true),
         (None, _) => (
             Psk::from_bytes(*random_key().map_err(|e| failed("random source", e))?),
             Vec::new(),

@@ -187,9 +187,14 @@ returns `Ok(None)` when the process has no terminal.
 `windows_acl::readable_by_others` reads the DACL of an open handle
 (`GetSecurityInfo`) and reports whether an access-allowed ACE that applies to
 the file grants read access to anyone but the owner, the Owner Rights SID,
-SYSTEM, Administrators or the process's own account. The own account counts
-as trusted because the receive service's virtual account reads a key it does
-not own. A missing DACL counts as readable.
+SYSTEM, Administrators, the process's own account or
+`RECEIVE_SERVICE_SID`, the service SID of `NT SERVICE\QConvoyReceive`. The
+service's virtual account reads a key it does not own, and the service key's
+DACL grants it read access, so an administrator reading that key sees no
+warning. `RECEIVE_SERVICE_SID` is a constant, `S-1-5-80-` and the SHA-1 of the
+upper-case service name, so the check does no account lookup. Any other
+trustee, such as Users, Authenticated Users or Everyone, counts as readable,
+and so does a missing DACL.
 
 `windows_acl::restrict_to_owner` sets the protected DACL `D:P(A;;FA;;;OW)`,
 full access for the owner only. `qconvoy-core` applies it to a new key file

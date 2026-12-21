@@ -21,7 +21,8 @@ pub(crate) trait Platform: Sync {
     fn sync_dir(&self, dir: &Path) -> io::Result<()>;
 
     /// True when the open key file is readable by anyone but its owner (on
-    /// Windows: its owner, SYSTEM and the Administrators group).
+    /// Windows: its owner, this process's account, SYSTEM, the Administrators
+    /// group and the receive service's account).
     fn readable_by_others(&self, file: &File) -> io::Result<bool>;
 
     /// Opens `path` for reading without following a symbolic link or another

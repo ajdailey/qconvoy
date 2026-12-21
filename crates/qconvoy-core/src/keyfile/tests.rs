@@ -31,6 +31,29 @@ fn a_key_file_others_can_read_is_warned_about() {
     assert_eq!(warnings.len(), 1);
 }
 
+#[cfg(windows)]
+#[test]
+fn only_the_receive_service_account_is_exempt_from_the_read_warning() {
+    use qconvoy_sys::windows_acl::{RECEIVE_SERVICE_SID, apply};
+    let dir = TempDir::new("key");
+    let path = dir.path().join("k.key");
+    write_key_file(&path, &key()).unwrap();
+    for (trustee, warned) in [
+        (RECEIVE_SERVICE_SID, false),
+        ("BU", true),
+        ("AU", true),
+        ("WD", true),
+    ] {
+        apply(&path, &format!("D:P(A;;FA;;;OW)(A;;FR;;;{trustee})")).unwrap();
+        let (_, warnings) = read_key_file(&path).unwrap();
+        assert_eq!(
+            warnings.len(),
+            usize::from(warned),
+            "{trustee}: {warnings:?}"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_fifo_key_path_fails_at_once_without_a_writer() {

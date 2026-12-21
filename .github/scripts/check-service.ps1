@@ -3,11 +3,12 @@
 # refuses service install outside Program Files. Silent /MACHINE /SERVICE with /PORT= and a
 # /LANDING= holding a space registers QConvoyReceive as NT SERVICE\QConvoyReceive and starts
 # it; ProgramData\QConvoy holds qconvoy.toml, receive.key readable by Administrators and the
-# service only, and sender.key; the firewall rule allows the port to the service. A file sent
+# service only, which qconvoy fingerprint reads with no warning, and sender.key; the firewall rule allows the port to the service. A file sent
 # over loopback with sender.key lands. Setup over the install restarts the stopped service.
 # Stop ends the process with exit code 0 and the log's last line. The uninstaller removes the
 # service and the rule and keeps the settings; a reinstall with /SERVICE keeps the key, and
-# sender.key matches it. /KEYFILE= over the kept key writes that key to receive.key and
+# sender.key matches it. service install --new-key replaces the key and names the old
+# fingerprint. /KEYFILE= over the kept key writes that key to receive.key and
 # sender.key, and a missing /KEYFILE= exits 2. A service install that fails exits 6 with the
 # message qconvoy wrote, and so does one whose service stops after the start, with its state
 # and the log's error line.
@@ -90,6 +91,8 @@ $rule = Get-Rule
 if (-not $rule -or $rule.Direction -ne 'Inbound' -or $rule.Action -ne 'Allow') { throw 'no inbound allow rule QConvoyReceive' }
 if (($rule | Get-NetFirewallServiceFilter).Service -ne 'QConvoyReceive') { throw 'the firewall rule is not scoped to the service' }
 if (($rule | Get-NetFirewallPortFilter).LocalPort -ne "$port") { throw "the firewall rule allows port $(($rule | Get-NetFirewallPortFilter).LocalPort)" }
+$text = & $qconvoy fingerprint --key-file (Join-Path $data 'receive.key') 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0 -or $text -like '*readable by other users*') { throw "qconvoy fingerprint on the service key exited $LASTEXITCODE`: $text" }
 Write-Output "PASS: setup /S /MACHINE /SERVICE registered and started the service as NT SERVICE\QConvoyReceive, wrote its key readable by it and Administrators only, and a firewall rule for port $port"
 
 $key = Join-Path $work 'sender.key'
@@ -145,9 +148,18 @@ foreach ($file in @('receive.key', 'sender.key')) {
   $fingerprint = (& $qconvoy fingerprint --key-file (Join-Path $data $file) | Out-String).Trim()
   if ($fingerprint -ne $keptKey) { throw "after the reinstall $file has fingerprint $fingerprint, the kept key $keptKey" }
 }
-Invoke-Uninstall
-Assert-NoService 'the uninstaller after the reinstall'
 Write-Output 'PASS: a reinstall with /SERVICE kept the existing key and sender.key still matches it'
+
+& $qconvoy service remove | Out-Null
+$text = & $qconvoy service install --new-key --port $port --landing $landing 2>&1 | Out-String
+$replaced = "replaced the key in $data\receive.key, fingerprint $keptKey; senders need the new key in $data\sender.key"
+if ($LASTEXITCODE -ne 0 -or $text -notlike "*$replaced*") { throw "service install --new-key over the kept key exited $LASTEXITCODE`: $text" }
+$newKey = (& $qconvoy fingerprint --key-file (Join-Path $data 'receive.key') | Out-String).Trim()
+$exported = (& $qconvoy fingerprint --key-file (Join-Path $data 'sender.key') | Out-String).Trim()
+if ($newKey -eq $keptKey -or $exported -ne $newKey) { throw "after --new-key receive.key has $newKey and sender.key $exported; the old key was $keptKey" }
+Invoke-Uninstall
+Assert-NoService 'the uninstaller after --new-key'
+Write-Output 'PASS: service install --new-key replaced the kept key, named its fingerprint, and sender.key matches the new key'
 
 $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/KEYFILE=$(Join-Path $work 'missing.key')")
 if ($result.Code -ne 2 -or "$($result.Err)" -notlike '*does not exist*') { throw "setup /SERVICE with a missing key file exited $($result.Code): $($result.Err)" }

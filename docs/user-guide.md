@@ -113,7 +113,8 @@ QConvoy Send and QConvoy Receive need Windows 10 version 1709 or later.
 
 6. On the last page, optionally select **Create desktop shortcuts** and
    **Run QConvoy Send**, then select **Finish**. With the receive service,
-   this page shows the key's fingerprint and where `sender.key` is.
+   this page shows the key's fingerprint, where `sender.key` is, and the old
+   fingerprint when a new key replaced an existing one.
 
    ![Windows setup: the last page with Run QConvoy Send and Create desktop shortcuts](images/guide/installer-finish.png)
 
@@ -508,9 +509,10 @@ qconvoy-receive` (Linux) shows the service running.
 
 `--port <n>` and `--landing <dir>` change the port and the landing folder.
 `--generate-key` keeps the key in the service's settings folder when one is
-there, and prints its fingerprint; otherwise it generates a key. To make a
-new key, delete `receive.key` first. `--key-file <file>` installs the key in
-that file instead. `qconvoy service remove` stops and removes the service and
+there, and prints its fingerprint; otherwise it generates a key.
+`--new-key` generates a key and replaces the existing one; the output names
+the old fingerprint. `--key-file <file>` installs the key in that file
+instead. `qconvoy service remove` stops and removes the service and
 keeps its settings, key and landing folder. The service's options, folders and
 refusals are in `docs/command-line.md` at `github.com/ajdailey/qconvoy`.
 
@@ -713,7 +715,7 @@ qconvoy send [options] --save
 qconvoy receive [options] --landing <dir>
 qconvoy keygen <key-file>
 qconvoy fingerprint [--key-file <file>]
-qconvoy service install [options] (--key-file <file> | --generate-key)
+qconvoy service install [options] (--key-file <file> | --generate-key | --new-key)
 qconvoy service remove
 qconvoy-send [--settings <dir>]
 qconvoy-receive [--settings <dir>]
@@ -747,7 +749,7 @@ qconvoy send --peer receiver.example.test --key-file send.key report.pdf photos/
 | `receive --sessions <n>` | Connections received at once; 16 by default |
 | `keygen <key-file>` | Write a new key file, readable by your account only |
 | `fingerprint` | Print the key's fingerprint |
-| `service install` | Install the receive service ([Run the receive service](#run-the-receive-service)): `--port <n>` (7655 by default), `--landing <dir>`, `--key-file <file>` or `--generate-key`, `--start`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 seconds later |
+| `service install` | Install the receive service ([Run the receive service](#run-the-receive-service)): `--port <n>` (7655 by default), `--landing <dir>`, `--key-file <file>`, `--generate-key` or `--new-key`, `--start`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 seconds later |
 | `service remove` | Stop and remove the receive service; its settings, key and landing folder stay |
 | `--settings <dir>` | Settings folder ([Find the settings folder](#find-the-settings-folder)); the only option of `qconvoy-send` and `qconvoy-receive` |
 | `--config <file>` | Configuration file; `qconvoy.toml` in the settings folder by default |

@@ -467,6 +467,37 @@ fn generate_key_keeps_an_existing_key() {
     );
 }
 
+#[test]
+fn new_key_replaces_an_existing_key_and_names_the_old_fingerprint() {
+    let dir = TempDir::new("svc-new");
+    let psk = Psk::from_bytes([5; 32]);
+    keyfile::write_key_file(&dir.path().join("receive.key"), &psk).unwrap();
+    let host = Fake {
+        elevated: true,
+        root: Some(dir.path().to_path_buf()),
+        ..Fake::default()
+    };
+    let new_key = ServiceArgs {
+        new_key: true,
+        ..args(false, false)
+    };
+    let lines = command(&new_key, None, exe(), &host, FAST).unwrap();
+    let got = Psk::parse(&host.got.lock().unwrap().clone().unwrap().key).unwrap();
+    assert_ne!(got, psk);
+    assert!(!lines.iter().any(|l| l.starts_with("kept")), "{lines:?}");
+    let key = Path::new("/svc").join("receive.key");
+    let export = Path::new("/svc").join("sender.key");
+    assert_eq!(
+        lines.last(),
+        Some(&format!(
+            "replaced the key in {}, fingerprint {}; senders need the new key in {}",
+            key.display(),
+            psk.fingerprint(),
+            export.display()
+        ))
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_reinstall_keeps_the_key_and_sender_key_still_matches() {
