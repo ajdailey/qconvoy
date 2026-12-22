@@ -155,6 +155,13 @@ The script walks the setup's pages by window message and saves each with
   processes Restart Manager reports holding each file left.
 - Side by side: both scopes installed give two entries, QConvoy and QConvoy
   (current user), and each uninstaller removes only its own folder and key.
+- Inherited handles: setup `/S /USER` and then
+  `uninstall.exe /S _?=<folder>` run under the debugger API
+  (`child-handles.cs`), holding an inheritable marker file handle. Each
+  program they start (PowerShell, `qconvoy.exe service remove`) must hold,
+  at its process-creation event, one disk-file handle, its output file
+  `run.out`, and no handle of a type other than File (a console reference is
+  a File handle without a path).
 - File left: deny ACEs for Everyone on deleting `LICENSE` and on deleting
   entries of the folder. The held-file check counts only a sharing violation
   and passes; every delete of `LICENSE` fails. The per-user uninstaller exits
@@ -164,6 +171,11 @@ The script walks the setup's pages by window message and saves each with
   removed, a second uninstall exits 0 and removes the entry. A mapped view
   does not serve as the holder: Windows deletes a mapped file (measured on
   `windows-2025`).
+- `uninstall.exe` left: the same deny ACEs on `uninstall.exe`, and the
+  uninstaller run not in place, as Installed apps runs it. Its temporary copy
+  leaves only `uninstall.exe` and the entry and queues no
+  `PendingFileRenameOperations` entry for `uninstall.exe`; with the ACEs
+  removed, the kept uninstaller removes the rest.
 - Standard user: installs for itself at medium integrity, unelevated;
   `/S /USER` with the caller's profile variables exits 3 and `/S /MACHINE`
   exits 5, each with its message.

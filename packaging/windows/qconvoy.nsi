@@ -1145,9 +1145,8 @@ Function un.DeleteInstalled
   Pop $0
 FunctionEnd
 
-; un.DeleteInstalled, then a file still held is queued for deletion at the next
-; restart, which needs an elevated caller. For the shortcuts and uninstall.exe,
-; which stays mapped until the process that started this temporary copy exits.
+; un.DeleteInstalled, then a shortcut still held is queued for deletion at the
+; next restart, which needs an elevated caller.
 Function un.DeleteWithRetry
   Exch $0
   Push $0
@@ -1238,8 +1237,11 @@ Section "Uninstall"
   StrCpy $LeftFile $R1
   ${If} $LeftFile == ""
   ${AndIf} $EXEPATH != "$INSTDIR\uninstall.exe"
+    ; The retry covers uninstall.exe staying mapped until the process that
+    ; started this temporary copy exits. No restart delete: a file left keeps
+    ; the entry, which needs a working uninstaller.
     Push "$INSTDIR\uninstall.exe"
-    Call un.DeleteWithRetry
+    Call un.DeleteInstalled
     ${If} ${FileExists} "$INSTDIR\uninstall.exe"
       StrCpy $LeftFile "uninstall.exe"
     ${Else}

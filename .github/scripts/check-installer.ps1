@@ -10,8 +10,10 @@
 # uninstall.exe; shortcuts and the entry are gone, the settings stay and a .cmd
 # still runs. With LICENSE undeletable through the delete retry, it exits $leftFilesExit
 # naming LICENSE, keeps the entry and queues no restart delete, and a second run after
-# LICENSE becomes deletable completes. A failed uninstall logs the Restart Manager holders
-# of each file left. Both scopes side by side give two entries, QConvoy and QConvoy (current
+# LICENSE becomes deletable completes. Every program setup and the uninstaller start inherits
+# only its output file. With uninstall.exe undeletable, the uninstaller run not in place keeps
+# it and the entry and queues no restart delete for it. A failed uninstall logs the Restart
+# Manager holders of each file left. Both scopes side by side give two entries, QConvoy and QConvoy (current
 # user), and each uninstaller removes only its own. A standard local user installs for itself at medium
 # integrity, is refused /MACHINE with exit 5 and, with its caller's profile variables, a per-user
 # install with exit 3. A portable install writes portable.txt, registers nothing, ignores
@@ -187,6 +189,7 @@ public static class InstallerHolders {
     }
 }
 '@
+Add-Type -TypeDefinition (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'child-handles.cs'))
 
 # Runs the uninstaller in $Dir in place, whose exit code reaches the caller and which leaves
 # uninstall.exe and the folder; throws unless it exits 0 and only uninstall.exe stays, then
@@ -482,6 +485,40 @@ Invoke-Uninstall $userDir 'per-user'
 if (Test-Path "HKCU:\$userUninstallKey") { throw 'per-user uninstall left its entry' }
 Write-Output 'PASS: side by side, the entries QConvoy and QConvoy (current user) each removed only their own install'
 
+# Inherited handles: each program setup and the uninstaller start holds, at its creation, one disk
+# file, its output file, and no handle of another type, so not the inheritable marker handle
+# this script passes them. A console reference is a File handle without a path and passes.
+# Setup starts PowerShell for the Path; the uninstaller starts qconvoy.exe service remove and
+# PowerShell. A conhost.exe the console subsystem starts is logged only.
+$marker = [IO.File]::Open((Join-Path $work 'inherit.marker'), 'Create', 'ReadWrite', 'None')
+try {
+  if (-not [ChildHandles]::SetHandleInformation($marker.SafeFileHandle.DangerousGetHandle(), 1, 1)) { throw 'could not make the marker handle inheritable' }
+  $started = @()
+  foreach ($run in @(@("`"$setup`" /S /USER", 'setup /S /USER'), @("`"$userDir\uninstall.exe`" /S _?=$userDir", 'uninstall /S _?='))) {
+    $exit = 0
+    $children = [ChildHandles]::Run($run[0], 300, [ref]$exit)
+    if ($exit -ne 0) { throw "$($run[1]) under the debugger exited $exit" }
+    if ($children.Count -eq 0) { throw "$($run[1]) started no program" }
+    foreach ($child in $children) {
+      $held = $child.Handles -join '; '
+      $name = Split-Path -Leaf $child.Image
+      Write-Output "$($run[1]) started $($child.Image) holding $held"
+      if ($name -eq 'conhost.exe') { continue }
+      $disk = @($child.Handles | Where-Object { $_ -match '^[0-9a-f]+ File \S' })
+      $other = @($child.Handles | Where-Object { $_ -notmatch '^[0-9a-f]+ File( |$)' })
+      if ($disk.Count -ne 1 -or $disk[0] -notmatch '\\run\.out$' -or $other.Count -gt 0) { throw "$($run[1]) started $($child.Image) holding [$held], expected its output file only" }
+      $started += $name
+    }
+  }
+  if ($started -notcontains 'qconvoy.exe') { throw "setup and the uninstaller started [$($started -join ', ')], no qconvoy.exe" }
+} finally {
+  $marker.Dispose()
+}
+$left = @(Get-ChildItem -LiteralPath $userDir -Recurse -Force -Name)
+if (($left -join ',') -ne 'uninstall.exe') { throw "uninstall under the debugger left [$($left -join ', ')] in $userDir" }
+Remove-Folder $userDir
+Write-Output "PASS: every program setup and the uninstaller started ($($started -join ', ')) inherited its output file only"
+
 # LICENSE undeletable for the whole delete retry: deny ACEs for Everyone on DELETE of the file
 # and on deleting entries of the folder. The held-file check counts only a sharing violation, so
 # it passes (the DELETE open fails with access denied), and every delete of LICENSE fails. A
@@ -528,6 +565,46 @@ try {
 Invoke-Uninstall $userDir 'per-user after LICENSE became deletable'
 if (Test-Path "HKCU:\$userUninstallKey") { throw 'the second uninstall left the per-user entry' }
 Write-Output "PASS: with LICENSE undeletable, uninstall /S _?= exited $leftFilesExit after $seconds s naming LICENSE, kept uninstall.exe and the entry, queued no restart delete, and a second uninstall after the ACEs were removed removed the rest"
+
+# uninstall.exe undeletable the same way, the uninstaller run as Installed apps runs it, not in
+# place: its temporary copy removes every other file and keeps uninstall.exe and the entry, and
+# queues no restart delete for uninstall.exe, which the entry still runs.
+$code = Invoke-Setup @('/S', '/USER')
+if ($code -ne 0) { throw "setup /S /USER before the undeletable uninstall.exe case exited $code" }
+$uninstaller = Join-Path $userDir 'uninstall.exe'
+$denied = @(
+  @($uninstaller, (New-Object Security.AccessControl.FileSystemAccessRule($everyone, 'Delete', 'Deny'))),
+  @($userDir, (New-Object Security.AccessControl.FileSystemAccessRule($everyone, 'DeleteSubdirectoriesAndFiles', 'Deny')))
+)
+try {
+  foreach ($entry in $denied) {
+    $acl = Get-Acl -LiteralPath $entry[0]
+    $acl.AddAccessRule($entry[1])
+    Set-Acl -LiteralPath $entry[0] -AclObject $acl
+  }
+  $outer = Start-Wait $uninstaller @('/S')
+  # The temporary copy outlives the process that started it.
+  foreach ($copy in @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($outer.Id)")) {
+    $process = Get-Process -Id $copy.ProcessId -ErrorAction SilentlyContinue
+    if ($process -and -not $process.WaitForExit(300000)) { throw "the temporary uninstaller $($copy.ExecutablePath) did not exit within 300 s" }
+  }
+  $left = @(Get-ChildItem -LiteralPath $userDir -Recurse -Force -Name)
+  if (($left -join ',') -ne 'uninstall.exe') { throw "uninstall with uninstall.exe undeletable left [$($left -join ', ')] in $userDir" }
+  if ((Get-ItemProperty "HKCU:\$userUninstallKey" -ErrorAction SilentlyContinue).InstallLocation -ne $userDir) { throw 'uninstall with uninstall.exe undeletable removed the Installed apps entry' }
+  $pending = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations
+  if (@($pending | Where-Object { $_ -and $_.EndsWith('\QConvoy\uninstall.exe', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { throw 'uninstall with uninstall.exe undeletable queued it for deletion at restart' }
+} finally {
+  foreach ($entry in $denied) {
+    if (Test-Path -LiteralPath $entry[0]) {
+      $acl = Get-Acl -LiteralPath $entry[0]
+      $null = $acl.RemoveAccessRule($entry[1])
+      Set-Acl -LiteralPath $entry[0] -AclObject $acl
+    }
+  }
+}
+Invoke-Uninstall $userDir 'per-user after uninstall.exe became deletable'
+if (Test-Path "HKCU:\$userUninstallKey") { throw 'the uninstall after uninstall.exe became deletable left the per-user entry' }
+Write-Output 'PASS: with uninstall.exe undeletable, the uninstaller run not in place removed every other file, kept uninstall.exe and the entry, queued no restart delete for uninstall.exe, and the kept uninstaller removed the rest'
 
 # Runs silent setup with $Arguments and throws unless it exits $outsideProgramFilesExit with
 # $Expected on standard error, $Absent does not exist, and no Installed apps key exists. Returns

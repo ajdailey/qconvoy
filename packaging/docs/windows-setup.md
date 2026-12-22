@@ -173,10 +173,17 @@ the one entry, and the uninstaller removes only entries naming the folder.
 `RunHidden` (`run.nsh`) runs every program setup and the uninstaller start
 (`qconvoy.exe`, `sc.exe`, PowerShell): `CreateProcessW` with no window,
 standard output and error to a file in `$PLUGINSDIR`, a 5-minute deadline,
-and the exit code and output returned. Do not use `nsExec` for a native
-program: on arm64 Windows, an arm64 program started through `nsExec` from the
-x64 setup exits `0xC0000017` before its first line runs; the same launch with
-a file in place of `nsExec`'s pipes runs it (measured on `windows-11-arm`).
+and the exit code and output returned.
+
+- The output file is open for reading and writing, shared for reading only,
+  until `RunHidden` has read it back, so no other process can change it.
+- `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` limits what the program inherits to
+  that file's handle; other inheritable handles of setup stay with setup.
+
+Do not use `nsExec` for a native program: on arm64 Windows, an arm64 program
+started through `nsExec` from the x64 setup exits `0xC0000017` before its
+first line runs; the same launch with a file in place of `nsExec`'s pipes
+runs it (measured on `windows-11-arm`).
 
 ## Folder refusals
 
@@ -222,8 +229,9 @@ a file in place of `nsExec`'s pipes runs it (measured on `windows-11-arm`).
   covers the installed files and queues no restart delete:
   a queued delete would remove the same file of a reinstall made before the
   restart, and a file left fails the uninstall instead (below).
-  `DeleteWithRetry` covers `uninstall.exe` and the shortcuts and then queues
-  a file still held for deletion at the next restart
+  It covers `uninstall.exe` too, so a held one stays a working uninstaller
+  for the entry. `DeleteWithRetry` covers the shortcuts and then queues one
+  still held for deletion at the next restart
   (`PendingFileRenameOperations`, which needs an elevated uninstaller).
   Deleting the install folder retries the same way and stops at once when
   the folder holds an entry the install did not write, which stays.
