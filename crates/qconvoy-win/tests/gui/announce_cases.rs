@@ -2,9 +2,9 @@
 //! client in this process receives from both windows over a real send,
 //! and the focus when the batch ends.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -34,8 +34,9 @@ impl Listener {
         let heard = Heard::default();
         let ready = Arc::new(AtomicBool::new(false));
         let done = Arc::new(AtomicBool::new(false));
+        let error = Arc::new(Mutex::new(None));
         let (stop, stopped) = mpsc::channel::<()>();
-        let (h, r, d) = (heard.clone(), ready.clone(), done.clone());
+        let (h, r, d, e) = (heard.clone(), ready.clone(), done.clone(), error.clone());
         #[allow(clippy::disallowed_methods, reason = "the client's own thread")]
         let thread = std::thread::spawn(move || {
             let result = listener::listen(
@@ -46,8 +47,9 @@ impl Listener {
                     let _ = stopped.recv();
                 },
             );
-            if let Err(e) = result {
-                eprintln!("listener: {e}");
+            if let Err(err) = result {
+                eprintln!("listener: {err}");
+                *e.lock().unwrap() = Some(err.to_string());
             }
             d.store(true, Ordering::Release);
         });
@@ -57,14 +59,17 @@ impl Listener {
             stop,
             thread: Some(thread),
         };
+        // Registration can wait for UI Automation's connection timeout once
+        // for the window and once for the handler.
+        let bound = Duration::from_millis(2 * u64::from(listener::CONNECTION_TIMEOUT_MS) + 5_000);
         assert!(
-            pump_until(Duration::from_secs(10), || ready.load(Ordering::Acquire)
-                || l.done()),
+            pump_until(bound, || ready.load(Ordering::Acquire) || l.done()),
             "listener not registered"
         );
         assert!(
             ready.load(Ordering::Acquire),
-            "listener ended before it registered"
+            "listener ended before it registered: {:?}",
+            error.lock().unwrap()
         );
         l
     }

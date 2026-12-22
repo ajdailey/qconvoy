@@ -21,6 +21,11 @@ use super::window::Hwnd;
 /// The notification texts heard, in order.
 pub type Heard = Arc<Mutex<Vec<String>>>;
 
+/// How long UI Automation waits for the window's thread to answer while the
+/// client registers. Past it, registration fails with `ERROR_TIMEOUT`; the
+/// 2 s default is short enough for a stall in a coverage-instrumented build.
+pub const CONNECTION_TIMEOUT_MS: u32 = 10_000;
+
 #[implement(IUIAutomationNotificationEventHandler)]
 struct Handler(Heard);
 
@@ -59,6 +64,7 @@ pub fn listen(
         let run = || -> windows::core::Result<()> {
             let uia: IUIAutomation5 =
                 CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+            uia.SetConnectionTimeout(CONNECTION_TIMEOUT_MS)?;
             let element = uia.ElementFromHandle(raw)?;
             let handler: IUIAutomationNotificationEventHandler = Handler(heard).into();
             uia.AddNotificationEventHandler(&element, TreeScope_Subtree, None, &handler)?;
