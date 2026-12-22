@@ -13,20 +13,20 @@ use qconvoy_core::sender::Item;
 use super::harness::*;
 use super::send_cases::{Fixture, fixture};
 
-/// Times `f` and prints it with the parts line of the task it ran.
-fn timed(what: &str, f: impl FnOnce()) {
+/// Times `f`, prints it with the parts line of the task it ran and returns
+/// the time.
+fn timed(what: &str, f: impl FnOnce()) -> Duration {
     let seen = qconvoy_app::parts::recent().pop();
     let t = Instant::now();
     f();
-    println!(
-        "  {what}: {} ms at {MAX_ROWS} rows",
-        t.elapsed().as_millis()
-    );
+    let took = t.elapsed();
+    println!("  {what}: {} ms at {MAX_ROWS} rows", took.as_millis());
     if let Some(line) = qconvoy_app::parts::recent().pop()
         && Some(&line) != seen.as_ref()
     {
         println!("  {what}: {line}");
     }
+    took
 }
 
 /// The longest of the add's tasks recorded after the first `skip` parts
@@ -124,7 +124,8 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     sel.select_all();
     pump(Duration::from_millis(50));
     let from = stalls().len();
-    timed("remove all", || command(&f, CommandId::RemoveSelected));
+    let took = timed("remove all", || command(&f, CommandId::RemoveSelected));
+    assert!(took < TASK_BOUND, "Remove of every row took {took:?}");
     assert_eq!(rows(&f), 0, "the table empties in the Remove task");
     assert!(pump_until(Duration::from_secs(10), || f.app.w.held() == 0));
     let release: Vec<f64> = qconvoy_app::parts::recent()

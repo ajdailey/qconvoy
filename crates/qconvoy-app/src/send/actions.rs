@@ -74,15 +74,7 @@ impl<V: SendView> SendController<V> {
                 .ask(&mut self.view, Ask::KeyText, Pending::EnterKey),
             CommandId::RemoveSelected => {
                 let before = self.table.rows().len();
-                let rows = self.table.rows();
-                let free: Vec<usize> = self
-                    .table
-                    .selected()
-                    .iter()
-                    .copied()
-                    .filter(|i| rows.get(*i).is_some_and(|r| !r.state.in_transfer()))
-                    .collect();
-                self.removed(&free);
+                self.removed();
                 self.removal_status(before);
                 crate::parts::mark("status");
             }
@@ -246,8 +238,7 @@ impl<V: SendView> SendController<V> {
         if !ranges.is_empty() {
             self.view.rows_removed(&ranges);
         }
-        let free = self.table.selected().to_vec();
-        self.removed(&free);
+        self.removed();
     }
 
     /// Starts a cancelable operation: its generation and token.

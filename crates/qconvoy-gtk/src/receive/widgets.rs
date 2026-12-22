@@ -187,6 +187,7 @@ impl Widgets {
         let store = gio::ListStore::new::<ReceivedObject>();
         let selection = gtk4::MultiSelection::new(Some(store.clone()));
         let table = gtk4::ColumnView::new(Some(selection.clone()));
+        let model: gtk4::SelectionModel = selection.clone().upcast();
         for (title, property, expand) in [
             (catalog::COLUMN_TIME, "time", false),
             (catalog::COLUMN_LANDED_AS, "name", true),
@@ -194,7 +195,7 @@ impl Widgets {
             (catalog::COLUMN_FROM, "from", false),
         ] {
             table.append_column(&text_column::<ReceivedObject>(
-                title, property, expand, &selection, None,
+                title, property, expand, &model, None,
             ));
         }
         crate::table::fit_columns_later(&table, &COLUMNS);

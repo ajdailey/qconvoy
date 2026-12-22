@@ -168,6 +168,9 @@ Send table view updates:
   changed since its last call.
 - The selection is kept as sorted indices, and each row-dependent enablement
   scan stops at its first match.
+- Remove of every row takes the whole table without an index list. A removal
+  of `ADD_CHUNK` rows or more is freed on the Text tab file worker: freeing
+  100,000 rows on the UI thread measured 9 to 39 ms (debug build, Linux).
 
 ## Receive
 

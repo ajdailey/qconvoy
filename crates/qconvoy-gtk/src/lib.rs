@@ -25,6 +25,7 @@ pub mod menus;
 pub mod open;
 pub mod palette;
 pub mod receive;
+pub mod selection;
 pub mod send;
 pub mod shell;
 pub mod table;

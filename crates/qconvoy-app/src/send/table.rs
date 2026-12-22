@@ -139,11 +139,7 @@ impl Table {
         let n = self.rows.len();
         // Every row, as Remove of a full selection passes it.
         if n > 0 && indices.len() == n && indices.iter().zip(0..).all(|(i, k)| *i == k) {
-            self.selected.clear();
-            return (
-                std::mem::take(&mut self.rows),
-                std::iter::once(0..n).collect(),
-            );
+            return self.take_all();
         }
         let mut out: Vec<usize> = indices.iter().copied().filter(|i| *i < n).collect();
         out.sort_unstable();
@@ -178,6 +174,32 @@ impl Table {
             true
         });
         (gone, ranges)
+    }
+
+    /// Removes the selected rows not in transfer, as [`Self::remove`] does.
+    /// A selection of every row with none in transfer takes the whole table
+    /// without building an index list.
+    pub fn remove_free_selected(&mut self) -> (Vec<Row>, Vec<Range<usize>>) {
+        let n = self.rows.len();
+        if n > 0 && self.selected.len() == n && !self.rows.iter().any(|r| r.state.in_transfer()) {
+            return self.take_all();
+        }
+        let free: Vec<usize> = self
+            .selected
+            .iter()
+            .copied()
+            .filter(|i| self.rows.get(*i).is_some_and(|r| !r.state.in_transfer()))
+            .collect();
+        self.remove(&free)
+    }
+
+    fn take_all(&mut self) -> (Vec<Row>, Vec<Range<usize>>) {
+        let n = self.rows.len();
+        self.selected.clear();
+        (
+            std::mem::take(&mut self.rows),
+            std::iter::once(0..n).collect(),
+        )
     }
 
     /// Selects the rows at `indices`; indices past the end are ignored.
@@ -411,5 +433,21 @@ mod tests {
             assert_eq!(gone.len(), 4);
             assert!(t.rows().is_empty() && t.selected().is_empty());
         }
+    }
+
+    #[test]
+    fn remove_free_selected_keeps_rows_in_transfer() {
+        let mut t = table(4);
+        t.select(&[0, 1, 2, 3]);
+        t.rows[2].state = RowState::AwaitingAck;
+        let (gone, ranges) = t.remove_free_selected();
+        assert_eq!(gone.len(), 3);
+        assert_eq!(ranges, [0..2, 3..4]);
+        assert_eq!((order(&t), t.selected()), (vec![3], &[0][..]));
+        t.rows[0].state = RowState::Queued;
+        let (gone, ranges) = t.remove_free_selected();
+        assert_eq!(gone.len(), 1);
+        assert_eq!(ranges, std::iter::once(0..1).collect::<Vec<_>>());
+        assert!(t.rows().is_empty() && t.selected().is_empty());
     }
 }

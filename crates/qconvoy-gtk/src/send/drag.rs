@@ -66,7 +66,7 @@ pub struct Drag {
 impl Drag {
     /// The cell hook of the table's columns: registers the cell and gives
     /// it a drag source over `selection`.
-    pub fn on_cell(&self, selection: &gtk4::MultiSelection) -> OnCell {
+    pub fn on_cell(&self, selection: &gtk4::SelectionModel) -> OnCell {
         let cells = Rc::clone(&self.cells);
         let selection = selection.downgrade();
         Rc::new(move |widget, item| {

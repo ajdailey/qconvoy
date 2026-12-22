@@ -16,6 +16,7 @@ use super::drag::{self, Drag};
 use super::row::RowObject;
 use crate::frame::Chrome;
 use crate::icons::{Icon, button};
+use crate::selection::RowSelection;
 use crate::table::text_column;
 use crate::widgets::{describe, field_label, path_field, row as row_box};
 
@@ -31,7 +32,7 @@ pub struct Widgets {
     pub tabs: gtk4::Notebook,
     store: RefCell<gio::ListStore>,
     held: RefCell<Vec<gio::ListStore>>,
-    pub selection: gtk4::MultiSelection,
+    pub selection: RowSelection,
     pub table: gtk4::ColumnView,
     pub table_scroll: gtk4::ScrolledWindow,
     pub drop_line: gtk4::Box,
@@ -232,16 +233,17 @@ impl Widgets {
             chrome.fingerprint.upcast_ref(),
         ]);
         let store = gio::ListStore::new::<RowObject>();
-        let selection = gtk4::MultiSelection::new(Some(store.clone()));
+        let selection = RowSelection::new(&store);
         let table = gtk4::ColumnView::new(Some(selection.clone()));
+        let model: gtk4::SelectionModel = selection.clone().upcast();
         for (title, property, expand) in [
             (catalog::COLUMN_NAME, "name", true),
             (catalog::COLUMN_SIZE, "size", false),
             (catalog::COLUMN_STATUS, "status", false),
         ] {
-            let on_cell = Some(drag.on_cell(&selection));
+            let on_cell = Some(drag.on_cell(&model));
             table.append_column(&text_column::<RowObject>(
-                title, property, expand, &selection, on_cell,
+                title, property, expand, &model, on_cell,
             ));
         }
         table.append_column(&progress_column());
@@ -433,7 +435,7 @@ impl Widgets {
     pub fn swap_store(&self) -> bool {
         let empty = gio::ListStore::new::<RowObject>();
         let old = self.store.replace(empty.clone());
-        self.selection.set_model(Some(&empty));
+        self.selection.set_model(&empty);
         let mut held = self.held.borrow_mut();
         held.push(old);
         held.len() == 1

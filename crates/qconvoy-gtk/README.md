@@ -219,9 +219,13 @@ as the window and dialog margins.
 
 ## Send table
 
-The Send table is a `ColumnView` over a `gio::ListStore` of `RowObject`s. A
-store splice costs per row removed and added, so a change splices only what it
-changed:
+The Send table is a `ColumnView` over a `selection::RowSelection` over a
+`gio::ListStore` of `RowObject`s. `RowSelection` keeps the selection as one
+bitset: `gtk4::MultiSelection` also keeps a hash entry per selected item, and
+clearing 100,000 of them took 20 to 50 ms of a Remove of every row (measured,
+debug build). A row removed and inserted again comes back unselected; the
+controller renders the selection after each change. A store splice costs per
+row removed and added, so a change splices only what it changed:
 
 | Change | Splice |
 |---|---|

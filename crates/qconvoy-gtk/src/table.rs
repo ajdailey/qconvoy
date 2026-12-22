@@ -52,7 +52,7 @@ pub fn text_column<R: IsA<glib::Object>>(
     title: &str,
     property: &'static str,
     expand: bool,
-    selection: &gtk4::MultiSelection,
+    selection: &gtk4::SelectionModel,
     on_cell: Option<OnCell>,
 ) -> gtk4::ColumnViewColumn {
     let factory = gtk4::SignalListItemFactory::new();
@@ -103,7 +103,7 @@ pub fn text_column<R: IsA<glib::Object>>(
 }
 
 /// Indices of the selected rows of `selection`.
-pub fn selected(selection: &gtk4::MultiSelection) -> Vec<u32> {
+pub fn selected(selection: &impl IsA<gtk4::SelectionModel>) -> Vec<u32> {
     let set = selection.selection();
     match gtk4::BitsetIter::init_first(&set) {
         Some((rest, first)) => std::iter::once(first).chain(rest).collect(),
