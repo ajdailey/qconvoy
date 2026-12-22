@@ -119,6 +119,7 @@ pub fn command(control: Control) -> Option<CommandId> {
             ReceiveControl::RemoveFromLog => C::RemoveFromLog,
             ReceiveControl::BindField
             | ReceiveControl::PortField
+            | ReceiveControl::AllowField
             | ReceiveControl::LandingField
             | ReceiveControl::BrowseLanding
             | ReceiveControl::StagingField

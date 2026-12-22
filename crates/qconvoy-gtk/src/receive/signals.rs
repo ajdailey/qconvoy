@@ -46,6 +46,15 @@ pub fn connect(app: &Rc<App>) {
         }
     });
     let weak = Rc::downgrade(app);
+    w.allow.connect_changed(move |e| {
+        if let Some(app) = weak.upgrade() {
+            let text = e.text();
+            app.frame
+                .shell
+                .with("allow-changed", |c| c.set_allow(&text));
+        }
+    });
+    let weak = Rc::downgrade(app);
     f.profiles.connect_selected_notify(move |d| {
         let i = d.selected();
         if let (Some(app), Ok(i)) = (weak.upgrade(), usize::try_from(i))
@@ -123,6 +132,7 @@ pub fn connect(app: &Rc<App>) {
     for field in [
         &w.bind,
         &w.port,
+        &w.allow,
         &w.landing,
         &w.staging,
         &w.key,

@@ -444,16 +444,26 @@ log lines naming the file. **Edit > Show in Folder** (`Ctrl+Shift+F` (macOS:
 
 1. In QConvoy Receive, enter **Listen address** (`0.0.0.0`, every interface,
    by default) and its port (7655 by default).
-2. Select **Landing folder**, where received files are saved.
-3. Optional: select **Staging folder**, which holds files while they arrive.
+2. Optional: in **Allow from**, enter the sender addresses and prefixes that
+   may connect, separated by commas, such as `192.0.2.10, 198.51.100.0/24,
+   2001:db8::/32`. Leave it empty to allow any address. An entry that is not
+   an address or prefix is named beside the field, and **File > Receive** is
+   unavailable until you correct it.
+3. Select **Landing folder**, where received files are saved.
+4. Optional: select **Staging folder**, which holds files while they arrive.
    It must be on the same disk as the landing folder. Without one, QConvoy
    Receive uses `<landing>.staging` beside the landing folder; the clear
    button, `Delete` or `Backspace` in the field restores that default.
-4. Select the **Key file**.
-5. Select **File > Receive** (`Ctrl+R` (macOS: `Cmd+R`)).
+5. Select the **Key file**.
+6. Select **File > Receive** (`Ctrl+R` (macOS: `Cmd+R`)).
 
 **Verification:** the indicator reads **Listening** and the message reads
 `Receiving on <address> - <n> connections`.
+
+The receiver closes a connection from an address outside **Allow from**
+without a reply, and the log reads `<address>: not admitted: the address is
+not in the allow list`. An IPv4 entry also matches the same sender connecting
+over IPv6 as `::ffff:<IPv4 address>`.
 
 The fields are disabled while the receiver runs. **File > Stop** (`Ctrl+.`
 (macOS: `Cmd+.`)) stops it after the file being saved.
@@ -508,6 +518,8 @@ The command prints the key's fingerprint and the file to copy to the senders:
 qconvoy-receive` (Linux) shows the service running.
 
 `--port <n>` and `--landing <dir>` change the port and the landing folder.
+`--allow <addr[/len]>`, repeated or with entries separated by commas, limits
+the senders to those addresses and prefixes, as **Allow from** does.
 `--generate-key` keeps the key in the service's settings folder when one is
 there, and prints its fingerprint; otherwise it generates a key.
 `--new-key` generates a key and replaces the existing one; the output names
@@ -690,7 +702,8 @@ copies of one program write the same files, and the last write wins.
 
 A settings or profiles file that cannot be read, is from another version or
 is larger than 1 MiB is renamed to `<name>.invalid`. The defaults load and a
-warning is logged.
+warning is logged. `qconvoy.toml` is the exception for `qconvoy receive`
+and the receive service: see [Configuration file](#configuration-file).
 
 On Linux in explicit and portable mode, QConvoy Send and QConvoy Receive put
 the shader cache in `cache/shaders` unless `MESA_SHADER_CACHE_DIR` or
@@ -747,9 +760,10 @@ qconvoy send --peer receiver.example.test --key-file send.key report.pdf photos/
 | `receive --staging <dir>` | Folder for files while they arrive, on the landing folder's disk; `<landing>.staging` by default |
 | `receive --max-file-size <bytes>` | Largest file accepted; 0, the default, for no limit |
 | `receive --sessions <n>` | Connections received at once; 16 by default |
+| `receive --allow <addr[/len]>` | Accept connections only from this IPv4 or IPv6 address or prefix; repeat it, or separate entries with commas. Any address by default |
 | `keygen <key-file>` | Write a new key file, readable by your account only |
 | `fingerprint` | Print the key's fingerprint |
-| `service install` | Install the receive service ([Run the receive service](#run-the-receive-service)): `--port <n>` (7655 by default), `--landing <dir>`, `--key-file <file>`, `--generate-key` or `--new-key`, `--start`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 seconds later |
+| `service install` | Install the receive service ([Run the receive service](#run-the-receive-service)): `--port <n>` (7655 by default), `--landing <dir>`, `--allow <addr[/len]>`, `--key-file <file>`, `--generate-key` or `--new-key`, `--start`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 seconds later |
 | `service remove` | Stop and remove the receive service; its settings, key and landing folder stay |
 | `--settings <dir>` | Settings folder ([Find the settings folder](#find-the-settings-folder)); the only option of `qconvoy-send` and `qconvoy-receive` |
 | `--config <file>` | Configuration file; `qconvoy.toml` in the settings folder by default |
@@ -786,7 +800,20 @@ program's folder. Only `--save` writes the file.
 address = "0.0.0.0:7655"
 landing_dir = "/srv/in"
 key_file = "receive.key"
+allow = ["192.0.2.10", "198.51.100.0/24"]
 ```
+
+`allow` is a list, and `--allow` on the command line replaces it.
+
+When `qconvoy.toml` cannot be read or holds an error, such as an `allow`
+entry that is not an address or prefix, `qconvoy receive` and the receive
+service do not start. They exit 2 with a message naming the file and the
+error, and the file stays in place. Correct the file and start again.
+
+`qconvoy send` and `qconvoy fingerprint` follow the rule for other settings
+files: the file is renamed to `qconvoy.toml.invalid`, the defaults load and a
+warning is logged. An `allow` entry that is not an address or prefix is the
+exception: they log the message, keep the file and use its other values.
 
 ## Logs and troubleshooting
 
@@ -824,6 +851,7 @@ the item again to turn it off. Each start deletes `qconvoy-*.log` files in
 | **Details** reads `refused: this computer's clock and the receiver's differ by more than 10 minutes (CLOCK_SKEW)` | The two clocks differ by more than 10 minutes. Set both from a time server and send again |
 | A row stays Connecting and the status message names a file | Another program holds the file open. Close that program; QConvoy Send retries |
 | A row reads Outcome unknown | Remove the row, add the same file again and select **File > Send**. The receiver lands the file once; if it had already landed, **Details** reads `Landed as <name> (earlier)` |
+| A sender cannot connect and the receiver's log reads `not admitted: the address is not in the allow list` | Add the address the log names to **Allow from**, or to `--allow` |
 | QConvoy Receive shows Failed at start | Read the status message. Check that the port is free, and that the staging folder is on the landing folder's disk |
 | The receiver or the receive service fails to start on Windows with `os error 10013` | Windows reserves the port. Run `netsh interface ipv4 show excludedportrange protocol=tcp` and choose a port outside every listed range |
 | **Help > User Guide** reports `The user guide is not installed` | The message names the missing `guide.html`; reinstall QConvoy |

@@ -241,4 +241,8 @@ pub trait ReceiveView: WindowView {
     /// Enabled state of the controls whose state changed; the first call
     /// carries every control.
     fn set_controls(&mut self, states: &[(ReceiveControl, Enabled)]);
+    /// The error shown beside the Allow from field, `None` to clear it.
+    /// Called when it changes; the first call follows the first
+    /// [`Self::set_fields`].
+    fn set_allow_error(&mut self, error: Option<&str>);
 }

@@ -188,6 +188,11 @@ pub fn receive_rows_share_heights_columns_and_wrap() {
                 edge(bounds(&w.key, top)),
                 &format!("the port field ends the field column {at}"),
             );
+            assert_near(
+                edge(bounds(&w.allow, top)),
+                edge(bounds(&w.key, top)),
+                &format!("the Allow from field ends the field column {at}"),
+            );
             assert_fingerprint_field(&frame.fingerprint, &w.key, top, &at);
             assert_separator(&w.bind, &w.port, top, &at);
             assert_near(

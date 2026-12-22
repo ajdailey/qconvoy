@@ -1,6 +1,7 @@
 //! Exit codes and messages of the `qconvoy` binary for key, usage, save,
 //! log and receiver failures; `send --save` alone; `--debug` logging; `--` and
-//! `--max-file-size` end to end; a missing path and `--watch` errors.
+//! `--max-file-size` end to end; a missing path and `--watch` errors; a
+//! malformed configuration file.
 
 mod common;
 
@@ -31,7 +32,8 @@ fn receive_save_writes_the_options_before_the_key_is_read() {
     std::fs::create_dir_all(&settings).expect("mkdir");
     let out = qconvoy(dir.path())
         .args(["receive", "--save", "--listen", "127.0.0.1:0"])
-        .args(["--max-file-size", "10", "--sessions", "3", "--landing"])
+        .args(["--max-file-size", "10", "--sessions", "3"])
+        .args(["--allow", "192.0.2.0/24", "--landing"])
         .arg(settings.join("in"))
         .arg("--key-file")
         .arg(settings.join("missing.key"))
@@ -46,6 +48,7 @@ fn receive_save_writes_the_options_before_the_key_is_read() {
         "max_file_size = 10",
         "sessions = 3",
         "key_file = \"missing.key\"",
+        "allow = [\"192.0.2.0/24\"]",
     ] {
         assert!(text.contains(line), "{line} in {text}");
     }
@@ -112,7 +115,7 @@ fn option_misuse_exits_with_2_and_names_the_option() {
     let _watchdog = watchdog("option_misuse_exits_with_2_and_names_the_option");
     let dir = TempDir::new("misuse");
     let key = key_file(dir.path());
-    let cases: [(&[&str], &str); 3] = [
+    let cases: [(&[&str], &str); 4] = [
         (
             &["send", "--peer", "h", "--sessions", "0", "x"],
             "--sessions must be 1 to 16",
@@ -125,6 +128,10 @@ fn option_misuse_exits_with_2_and_names_the_option() {
             &["receive", "--landing", "in", "--sessions", "0"],
             "--sessions must be at least 1",
         ),
+        (
+            &["receive", "--landing", "in", "--allow", "192.0.2.0/33"],
+            "--allow 192.0.2.0/33: the prefix length is over 32",
+        ),
     ];
     for (args, message) in cases {
         let out = qconvoy(dir.path())
@@ -136,6 +143,65 @@ fn option_misuse_exits_with_2_and_names_the_option() {
         assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
         assert!(stderr(&out).contains(message), "{args:?}: {}", stderr(&out));
     }
+}
+
+#[test]
+fn a_malformed_config_file_refuses_receive_and_is_set_aside_by_send() {
+    let _watchdog = watchdog("a_malformed_config_file_refuses_receive_and_is_set_aside_by_send");
+    let dir = TempDir::new("bad-config");
+    let key = key_file(dir.path());
+    let settings = dir.path().join("settings");
+    std::fs::create_dir_all(&settings).expect("mkdir");
+    let file = settings.join("qconvoy.toml");
+    let kept = settings.join("qconvoy.toml.invalid");
+    for (content, why) in [
+        ("[receive\n", "is malformed"),
+        ("[receive]\nsessions = \"four\"\n", "is malformed"),
+        (
+            "[receive]\nallow = [\"192.0.2.0/24\", \"192.0.2.300\"]\n",
+            "allow 192.0.2.300: not an IP address",
+        ),
+    ] {
+        std::fs::write(&file, content).expect("write");
+        let out = qconvoy(dir.path())
+            .args(["receive", "--listen", "127.0.0.1:0", "--landing"])
+            .arg(dir.path().join("in"))
+            .arg("--key-file")
+            .arg(&key)
+            .output()
+            .expect("run qconvoy");
+        assert_eq!(out.status.code(), Some(2), "{content}: {out:?}");
+        assert!(stderr(&out).contains(why), "{content}: {}", stderr(&out));
+        assert_eq!(std::fs::read_to_string(&file).expect("kept"), content);
+        assert!(!kept.exists(), "{content}");
+        assert!(
+            !dir.path().join("in").exists(),
+            "the receiver did not start"
+        );
+    }
+
+    // A command that starts no receiver warns on a bad allow entry and runs.
+    let out = qconvoy(dir.path())
+        .args(["fingerprint", "--key-file"])
+        .arg(&key)
+        .output()
+        .expect("run qconvoy");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(stderr(&out).contains("192.0.2.300"), "{}", stderr(&out));
+    assert!(file.exists() && !kept.exists());
+
+    // send keeps the settings rule for any other malformed file.
+    std::fs::write(&file, "[receive\n").expect("write");
+    let out = qconvoy(dir.path())
+        .args(["send", "--save", "--peer", "127.0.0.1:9"])
+        .output()
+        .expect("run qconvoy");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(stderr(&out).contains("is malformed"), "{}", stderr(&out));
+    assert_eq!(
+        std::fs::read_to_string(&kept).expect("set aside"),
+        "[receive\n"
+    );
 }
 
 #[test]

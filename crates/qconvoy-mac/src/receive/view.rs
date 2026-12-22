@@ -128,6 +128,7 @@ impl ReceiveView for MacReceiveView {
             &w.port,
             &fields.port.map(|p| p.to_string()).unwrap_or_default(),
         );
+        set_text(&w.allow, &fields.allow);
         set_text(&w.landing, &path_text(fields.landing_dir.as_deref()));
         set_text(&w.staging, &path_text(fields.staging_dir.as_deref()));
         let default = fields
@@ -203,6 +204,14 @@ impl ReceiveView for MacReceiveView {
             |v, control, enabled| widgets::render(v, Program::Receive, control, enabled),
         );
         reset_state(&app);
+    }
+
+    fn set_allow_error(&mut self, error: Option<&str>) {
+        let Some(app) = self.app() else { return };
+        let label = &app.w.allow_error;
+        set_text(label, error.unwrap_or_default());
+        widgets::tip(label, error.unwrap_or_default());
+        label.setHidden(error.is_none());
     }
 }
 

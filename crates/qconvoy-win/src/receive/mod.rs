@@ -265,6 +265,9 @@ impl App {
         } else if control == w.port && code == controls::EDIT_CHANGED {
             let text = w.port.text();
             shell.with("port-changed", |c| c.set_port(&text));
+        } else if control == w.allow && code == controls::EDIT_CHANGED {
+            let text = w.allow.text();
+            shell.with("allow-changed", |c| c.set_allow(&text));
         } else if code != controls::CLICKED {
             return None;
         } else if let Some(field) = [

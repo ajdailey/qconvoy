@@ -152,6 +152,7 @@ pub fn run(out: &Path, demo: &Path) {
         landing_dir: Some(landing),
         staging_dir: None,
         key_file: Some(key.clone()),
+        allow: "127.0.0.0/8".into(),
     };
     let id = ProfileId::fresh().unwrap();
     rs.profiles.add(id.clone(), "Lab link", fields).unwrap();

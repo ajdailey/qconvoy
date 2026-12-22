@@ -10,6 +10,7 @@
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 
+use qconvoy_core::allow::{AllowError, AllowList};
 use qconvoy_core::escape;
 use qconvoy_core::settings::Settings;
 use serde::de::DeserializeOwned;
@@ -142,6 +143,9 @@ pub struct ReceiveFields {
     pub staging_dir: Option<PathBuf>,
     /// Key file.
     pub key_file: Option<PathBuf>,
+    /// The allow list as typed: addresses and prefixes separated by commas
+    /// or spaces; empty for any address.
+    pub allow: String,
 }
 
 impl Default for ReceiveFields {
@@ -152,11 +156,17 @@ impl Default for ReceiveFields {
             landing_dir: None,
             staging_dir: None,
             key_file: None,
+            allow: String::new(),
         }
     }
 }
 
 impl ReceiveFields {
+    /// The parsed allow list, or the first entry that does not parse.
+    pub fn allow_list(&self) -> Result<AllowList, AllowError> {
+        AllowList::parse(&self.allow)
+    }
+
     /// The staging directory the receiver uses when none is chosen:
     /// `<landing>.staging` beside the landing directory.
     pub fn default_staging(&self) -> Option<PathBuf> {
@@ -185,6 +195,9 @@ pub struct ReceiveDisk {
     /// Key file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<String>,
+    /// The allow list as typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow: Option<String>,
 }
 
 impl Fields for ReceiveFields {
@@ -198,6 +211,7 @@ impl Fields for ReceiveFields {
             landing_dir: store(&self.landing_dir),
             staging_dir: store(&self.staging_dir),
             key_file: store(&self.key_file),
+            allow: Some(self.allow.clone()).filter(|a| !a.trim().is_empty()),
         }
     }
 
@@ -220,12 +234,20 @@ impl Fields for ReceiveFields {
                 }
             },
         };
+        // An allow list that does not parse is kept, not dropped: the
+        // empty default admits every address. The row shows the error and
+        // Receive stays disabled until it is corrected.
+        let allow = disk.allow.unwrap_or_default();
+        if let Err(e) = AllowList::parse(&allow) {
+            warnings.push(format!("allow {e}"));
+        }
         ReceiveFields {
             bind,
             port: disk.port.filter(|p| *p != 0).or(defaults.port),
             landing_dir: path(disk.landing_dir, settings, "landing_dir", warnings),
             staging_dir: path(disk.staging_dir, settings, "staging_dir", warnings),
             key_file: path(disk.key_file, settings, "key_file", warnings),
+            allow,
         }
     }
 
@@ -296,6 +318,7 @@ mod tests {
             key_file: Some("a\0b".into()),
             bind: Some("not an address".into()),
             port: Some(0),
+            allow: None,
         };
         let f = ReceiveFields::from_disk(disk, &s, &mut w);
         assert_eq!(f.landing_dir, Some(base.join("in/box")));
@@ -303,6 +326,26 @@ mod tests {
         assert_eq!(f.bind, ReceiveFields::default().bind);
         assert_eq!(f.port, Some(DEFAULT_PORT));
         assert_eq!(w.len(), 3, "{w:?}");
+    }
+
+    #[test]
+    fn a_stored_allow_list_that_does_not_parse_is_kept_with_a_warning() {
+        let s = portable(&std::env::temp_dir().join("qconvoy-fields-allow"));
+        let mut w = Vec::new();
+        let disk = ReceiveDisk {
+            allow: Some("192.0.2.0/24, 192.0.2.300".into()),
+            ..ReceiveDisk::default()
+        };
+        let f = ReceiveFields::from_disk(disk, &s, &mut w);
+        assert_eq!(f.allow, "192.0.2.0/24, 192.0.2.300");
+        assert_eq!(f.allow_list().unwrap_err().entry, "192.0.2.300");
+        assert_eq!(w, ["allow 192.0.2.300: not an IP address or prefix"]);
+        let blank = ReceiveFields {
+            allow: "  ".into(),
+            ..f.clone()
+        };
+        assert_eq!(blank.to_disk(&s).allow, None);
+        assert_eq!(f.to_disk(&s).allow.as_deref(), Some(f.allow.as_str()));
     }
 
     #[test]

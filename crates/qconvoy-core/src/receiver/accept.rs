@@ -1,6 +1,6 @@
-//! The accept thread: accepts, admits through the [`Gate`], applies the
-//! connection and handshake caps and starts one session thread per admitted
-//! connection.
+//! The accept thread: accepts, closes a connection from outside the allow
+//! list, admits through the [`Gate`], applies the connection and handshake
+//! caps and starts one session thread per admitted connection.
 
 use std::io;
 use std::net::TcpListener;
@@ -16,7 +16,7 @@ use super::handshakes::{
     Handshakes, Limit, MAX_HANDSHAKES, MAX_HANDSHAKES_PER_SOURCE, REFUSAL_WARNS, Ticket, WarnRate,
     shown,
 };
-use super::{Ctx, session};
+use super::{Ctx, describe, session};
 use crate::cancel::CancelToken;
 use crate::clock::now_ms;
 use crate::workers::{SpawnError, Workers};
@@ -56,7 +56,13 @@ pub(super) fn run(
         }
         let idle = match socket.accept() {
             Ok((stream, peer)) => {
-                gate.accept(stream, peer, Instant::now(), now_ms(), &mut events);
+                if ctx.allow.admits(peer.ip()) {
+                    gate.accept(stream, peer, Instant::now(), now_ms(), &mut events);
+                } else {
+                    // Closed before the pending list, the caps and any reply.
+                    drop(stream);
+                    ctx.not_admitted(peer, describe::NOT_ALLOWED);
+                }
                 false
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => true,

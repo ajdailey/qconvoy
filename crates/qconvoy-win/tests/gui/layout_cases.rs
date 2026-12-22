@@ -161,6 +161,11 @@ fn receive_rows_share_heights_gaps_and_columns() {
             "the port field ends the field column {at}"
         );
         assert_eq!(
+            rect(win, w.allow).x + rect(win, w.allow).w,
+            field_edge,
+            "the Allow from field ends the field column {at}"
+        );
+        assert_eq!(
             rect(win, w.at_startup).x,
             column,
             "Receive at Startup starts the Browse column {at}"
@@ -216,8 +221,9 @@ fn receive_rows_share_heights_gaps_and_columns() {
             );
         }
         let labels = &w.labels;
-        assert_baseline(win, labels[3].0, w.landing, &format!("landing {at}"));
-        assert_baseline(win, labels[5].0, w.key, &format!("key {at}"));
+        assert_baseline(win, labels[3].0, w.allow, &format!("allow {at}"));
+        assert_baseline(win, labels[4].0, w.landing, &format!("landing {at}"));
+        assert_baseline(win, labels[6].0, w.key, &format!("key {at}"));
     }
 }
 

@@ -13,7 +13,7 @@ qconvoy send [options] --save
 qconvoy receive [options] --landing <dir>
 qconvoy keygen <key-file>
 qconvoy fingerprint [--key-file <file>]
-qconvoy service install [--port <n>] [--landing <dir>] (--key-file <file> | --generate-key | --new-key) [--start]
+qconvoy service install [--port <n>] [--landing <dir>] [--allow <addr[/len]>]... (--key-file <file> | --generate-key | --new-key) [--start]
 qconvoy service remove
 qconvoy --help | --version
 qconvoy-send [--settings <dir>]
@@ -42,6 +42,12 @@ administrator command prompt; otherwise it exits 1 and says so.
   keeps the key the senders hold.
 - `--new-key` makes a new key and replaces any existing `receive.key`.
 - `--key-file` copies the key in that file instead.
+- `--allow` limits the senders to the listed IPv4 and IPv6 addresses and
+  prefixes; repeat it, or separate entries with commas. The list is written to
+  the service's configuration as `allow`. An entry that is not an address or
+  prefix exits 2 and installs nothing. If the configuration file later holds
+  an error, such as an `allow` entry that is not an address or prefix, the
+  service does not start until the file is corrected.
 - When the installed key replaces a different service key, the command prints
   the old fingerprint and the file senders now need.
 - `--start` starts the service, enables it at boot and watches it for about

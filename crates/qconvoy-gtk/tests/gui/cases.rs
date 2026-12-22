@@ -8,7 +8,8 @@ use qconvoy_app::keymap::Program;
 
 use super::harness::TempDir;
 use super::{
-    about_cases, cap_cases, focus_cases, indicator_cases, layout_cases, receive_cases, send_cases,
+    about_cases, allow_cases, cap_cases, focus_cases, indicator_cases, layout_cases, receive_cases,
+    send_cases,
 };
 
 pub fn main() -> ExitCode {
@@ -31,7 +32,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 33] = [
+    let cases: [(&str, fn()); 34] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -100,6 +101,10 @@ pub fn main() -> ExitCode {
         (
             "receive_fields_and_enablement_render_from_the_controller",
             receive_cases::receive_fields_and_enablement_render_from_the_controller,
+        ),
+        (
+            "the_allow_row_shows_an_entry_error_and_disables_receive",
+            allow_cases::the_allow_row_shows_an_entry_error_and_disables_receive,
         ),
         (
             "a_busy_worker_shows_busy_with_receive_disabled",

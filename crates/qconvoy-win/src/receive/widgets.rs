@@ -18,6 +18,9 @@ pub struct Widgets {
     pub bind: Hwnd,
     pub port: Hwnd,
     pub at_startup: Hwnd,
+    pub allow: Hwnd,
+    /// The error beside `allow`, hidden while there is none.
+    pub allow_error: Hwnd,
     pub landing: Hwnd,
     pub browse_landing: Hwnd,
     pub staging: Hwnd,
@@ -78,6 +81,10 @@ impl Widgets {
             next(),
             command_label(CommandId::ReceiveAtStartup),
         );
+        let l_allow = label(frame, name(ReceiveControl::AllowField), next());
+        let allow = frame.add(Kind::Edit, next(), "");
+        let allow_error = frame.add(Kind::Text, next(), "");
+        allow_error.show(false);
         let l_landing = label(frame, name(ReceiveControl::LandingField), next());
         let landing = frame.add(Kind::ReadOnly, next(), "");
         let browse_landing = frame.add(Kind::Button, next(), catalog::BROWSE);
@@ -118,6 +125,8 @@ impl Widgets {
             bind,
             port,
             at_startup,
+            allow,
+            allow_error,
             landing,
             browse_landing,
             staging,
@@ -145,6 +154,9 @@ impl Widgets {
             l_port,
             port,
             at_startup,
+            l_allow,
+            allow,
+            allow_error,
             l_landing,
             landing,
             browse_landing,
@@ -192,6 +204,7 @@ impl Widgets {
         // The colon before it is not a name.
         theme::set_accessible_name(port, name(ReceiveControl::PortField));
         controls::set_cue(port, name(ReceiveControl::PortField));
+        controls::set_cue(allow, catalog::ALLOW_ANY);
         theme::set_accessible_name(controls::header(table), &catalog::column_headers(log));
         w
     }
@@ -201,6 +214,7 @@ impl Widgets {
         vec![
             (ReceiveControl::BindField, self.bind),
             (ReceiveControl::PortField, self.port),
+            (ReceiveControl::AllowField, self.allow),
             (ReceiveControl::LandingField, self.landing),
             (ReceiveControl::BrowseLanding, self.browse_landing),
             (ReceiveControl::StagingField, self.staging),

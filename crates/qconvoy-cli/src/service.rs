@@ -151,6 +151,7 @@ fn install(
             landing_dir: Some(landing.clone()),
             staging_dir: Some(staging.clone()),
             key_file: Some(paths.key_file.clone()),
+            allow: args.allow.clone().unwrap_or_default(),
             ..ReceiveSection::default()
         },
         log: LogSection {

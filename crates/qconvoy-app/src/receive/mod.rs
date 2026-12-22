@@ -154,6 +154,8 @@ pub struct ReceiveController<V: ReceiveView> {
     log: ReceivedLog,
     shown_controls: Shown<(ReceiveControl, Enabled)>,
     shown_commands: Shown<(CommandId, Enabled, Option<bool>)>,
+    /// The Allow from error last rendered; `None` before the first render.
+    shown_allow: Option<Option<String>>,
     _ui: PhantomData<Rc<()>>,
 }
 
@@ -181,6 +183,7 @@ impl<V: ReceiveView> ReceiveController<V> {
             log: ReceivedLog::default(),
             shown_controls: Shown::default(),
             shown_commands: Shown::default(),
+            shown_allow: None,
             _ui: PhantomData,
         };
         c.base.render(&mut c.view);
@@ -310,6 +313,13 @@ impl<V: ReceiveView> ReceiveController<V> {
     /// The port field changed.
     pub fn set_port(&mut self, text: &str) {
         self.base.fields.port = text.trim().parse::<u16>().ok().filter(|p| *p != 0);
+        self.refresh();
+    }
+
+    /// The Allow from field changed; an entry that does not parse shows an
+    /// error beside it and disables Receive.
+    pub fn set_allow(&mut self, text: &str) {
+        self.base.fields.allow = text.to_string();
         self.refresh();
     }
 
@@ -483,9 +493,12 @@ impl<V: ReceiveView> ReceiveController<V> {
         if !commands.is_empty() {
             self.view.set_commands(&commands);
         }
+        self.render_allow_error();
     }
 }
 
+#[cfg(test)]
+mod allow_tests;
 #[cfg(test)]
 mod command_tests;
 #[cfg(test)]

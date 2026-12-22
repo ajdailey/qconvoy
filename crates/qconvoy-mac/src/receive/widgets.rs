@@ -1,5 +1,5 @@
 //! The Receive window's controls and their layout (`layout.md`): the
-//! listen address, folders and key, the Received log with its buttons, and
+//! listen address, the allow list, folders and key, the Received log with its buttons, and
 //! Receive and Stop, around the frame's switcher, fingerprint and status
 //! row.
 //!
@@ -43,6 +43,8 @@ pub mod tag {
     pub const PORT: isize = PROGRAM_TAGS + 5;
     /// The staging field.
     pub const STAGING: isize = PROGRAM_TAGS + 6;
+    /// The Allow from field.
+    pub const ALLOW: isize = PROGRAM_TAGS + 7;
 }
 
 /// The Received log's columns and their samples.
@@ -74,6 +76,9 @@ pub struct Widgets {
     pub port: Retained<NSTextField>,
     pub colon: Retained<NSTextField>,
     pub at_startup: Retained<NSButton>,
+    pub allow: Retained<NSTextField>,
+    /// The error beside `allow`, hidden while there is none.
+    pub allow_error: Retained<NSTextField>,
     pub landing: Retained<NSTextField>,
     pub browse_landing: Retained<NSButton>,
     pub staging: Retained<NSTextField>,
@@ -140,6 +145,12 @@ impl Widgets {
         if let Some(i) = menus::command_index(Program::Receive, CommandId::ReceiveAtStartup) {
             sys::bind(&at_startup, &frame.target, menus::tag(i));
         }
+        let allow = widgets::field();
+        allow.setPlaceholderString(Some(&NSString::from_str(catalog::ALLOW_ANY)));
+        allow.setTag(tag::ALLOW);
+        let allow_error = widgets::cut_label("");
+        allow_error.setTextColor(Some(&NSColor::systemRedColor()));
+        allow_error.setHidden(true);
         let landing = widgets::read_only();
         let browse_landing = plain_button(
             frame,
@@ -168,6 +179,7 @@ impl Widgets {
         let label_texts = [
             name(ReceiveControl::ProfileSwitcher),
             name(ReceiveControl::BindField),
+            name(ReceiveControl::AllowField),
             name(ReceiveControl::LandingField),
             name(ReceiveControl::StagingField),
             name(ReceiveControl::KeyField),
@@ -178,6 +190,7 @@ impl Widgets {
         for (l, field) in labels.iter().zip([
             frame.profiles.as_ref() as &NSView,
             bind.as_ref(),
+            allow.as_ref(),
             landing.as_ref(),
             staging.as_ref(),
             key.as_ref(),
@@ -210,6 +223,8 @@ impl Widgets {
             port,
             colon,
             at_startup,
+            allow,
+            allow_error,
             landing,
             browse_landing,
             staging,
@@ -254,6 +269,8 @@ impl Widgets {
             &self.colon,
             &self.port,
             &self.at_startup,
+            &self.allow,
+            &self.allow_error,
             &self.landing,
             &self.browse_landing,
             &self.staging,
@@ -285,6 +302,7 @@ impl Widgets {
         vec![
             (ReceiveControl::BindField, c(&self.bind)),
             (ReceiveControl::PortField, c(&self.port)),
+            (ReceiveControl::AllowField, c(&self.allow)),
             (ReceiveControl::LandingField, c(&self.landing)),
             (ReceiveControl::BrowseLanding, c(&self.browse_landing)),
             (ReceiveControl::StagingField, c(&self.staging)),
@@ -371,8 +389,15 @@ impl Widgets {
             ah,
         );
         y += h + u;
-        // Landing.
+        // Allow from; its error, while there is one, in the button column.
         row(y, &self.labels[2]);
+        place(&self.allow, field_x, y, field_end - field_x, h);
+        let eh = widgets::fit(&self.allow_error).height;
+        let ew = (right - button_x).max(0.0);
+        place(&self.allow_error, button_x, y + (h - eh) / 2.0, ew, eh);
+        y += h + u;
+        // Landing.
+        row(y, &self.labels[3]);
         place(&self.landing, field_x, y, field_end - field_x, h);
         place(
             &self.browse_landing,
@@ -383,7 +408,7 @@ impl Widgets {
         );
         y += h + u;
         // Staging: the square clear button ends the field column.
-        row(y, &self.labels[3]);
+        row(y, &self.labels[4]);
         place(&self.staging, field_x, y, field_end - h - u - field_x, h);
         place(&self.staging_reset, field_end - h, y, h, h);
         place(
@@ -395,12 +420,12 @@ impl Widgets {
         );
         y += h + u;
         // Key file.
-        row(y, &self.labels[4]);
+        row(y, &self.labels[5]);
         place(&self.key, field_x, y, field_end - field_x, h);
         place(&self.browse_key, button_x, y, fit_w(&self.browse_key), h);
         y += h + u;
         // Fingerprint, then Generate Key and Export Key.
-        row(y, &self.labels[5]);
+        row(y, &self.labels[6]);
         place(&frame.fingerprint, field_x, y, field_end - field_x, h);
         let gw = fit_w(&self.generate_key);
         place(&self.generate_key, button_x, y, gw, h);

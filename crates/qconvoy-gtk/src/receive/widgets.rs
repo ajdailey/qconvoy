@@ -1,5 +1,5 @@
 //! The Receive window's widgets and their layout (`layout.md`): the listen
-//! address, folders and key, the Received log with its buttons, and Receive
+//! address, the allow list, folders and key, the Received log with its buttons, and Receive
 //! and Stop, inside the shared [`Chrome`].
 
 use gtk4::gio;
@@ -21,6 +21,9 @@ pub struct Widgets {
     pub bind: gtk4::Entry,
     pub port: gtk4::Entry,
     pub at_startup: gtk4::CheckButton,
+    pub allow: gtk4::Entry,
+    /// The error beside `allow`, hidden while there is none.
+    pub allow_error: gtk4::Label,
     pub landing: gtk4::Entry,
     pub browse_landing: gtk4::Button,
     pub staging: gtk4::Entry,
@@ -86,6 +89,17 @@ impl Widgets {
             "win.{}",
             action_name(CommandId::ReceiveAtStartup)
         )));
+        let allow = gtk4::Entry::new();
+        allow.set_hexpand(true);
+        allow.set_width_chars(16);
+        allow.set_placeholder_text(Some(catalog::ALLOW_ANY));
+        let allow_error = gtk4::Label::new(None);
+        allow_error.add_css_class("error");
+        allow_error.set_xalign(0.0);
+        allow_error.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        // Ellipsized past the button column's usual width, not widening it.
+        allow_error.set_max_width_chars(24);
+        allow_error.set_visible(false);
         let landing = path_field();
         let browse_landing = button(icons, Some(Icon::Open), catalog::BROWSE);
         let staging = path_field();
@@ -120,7 +134,7 @@ impl Widgets {
         ]);
         // The check box beside it is taller than a field.
         bind_cell.set_valign(gtk4::Align::Center);
-        let fields: [(&str, &gtk4::Widget, Vec<&gtk4::Widget>); 6] = [
+        let fields: [(&str, &gtk4::Widget, Vec<&gtk4::Widget>); 7] = [
             (
                 name(ReceiveControl::ProfileSwitcher),
                 chrome.profiles.upcast_ref(),
@@ -130,6 +144,11 @@ impl Widgets {
                 name(ReceiveControl::BindField),
                 bind_cell.upcast_ref(),
                 vec![at_startup.upcast_ref()],
+            ),
+            (
+                name(ReceiveControl::AllowField),
+                allow.upcast_ref(),
+                vec![allow_error.upcast_ref()],
             ),
             (
                 name(ReceiveControl::LandingField),
@@ -173,6 +192,7 @@ impl Widgets {
             chrome.profiles.upcast_ref(),
             bind.upcast_ref(),
             port.upcast_ref(),
+            allow.upcast_ref(),
             landing.upcast_ref(),
             browse_landing.upcast_ref(),
             staging.upcast_ref(),
@@ -272,6 +292,8 @@ impl Widgets {
             bind,
             port,
             at_startup,
+            allow,
+            allow_error,
             landing,
             browse_landing,
             staging,
@@ -309,6 +331,7 @@ impl Widgets {
         vec![
             (ReceiveControl::BindField, self.bind.upcast_ref()),
             (ReceiveControl::PortField, self.port.upcast_ref()),
+            (ReceiveControl::AllowField, self.allow.upcast_ref()),
             (ReceiveControl::LandingField, self.landing.upcast_ref()),
             (
                 ReceiveControl::BrowseLanding,

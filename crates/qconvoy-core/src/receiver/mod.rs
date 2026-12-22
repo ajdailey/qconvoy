@@ -16,6 +16,7 @@ use qconvoy_proto::key::Psk;
 use qconvoy_proto::limits::{DEFAULT_RESUME_RETENTION_SECS, DEFAULT_SESSIONS, ID_WINDOW_PAST_MS};
 use qconvoy_proto::receiver::ReceiverConfig;
 
+use crate::allow::AllowList;
 use crate::clock::now_ms;
 use crate::landing::{LandJob, Lander, Placement, probe};
 use crate::records::{LandedEntry, Records};
@@ -56,6 +57,8 @@ pub struct ReceiverSettings {
     /// Landed records kept; past it an id not landed is refused
     /// `LANDED_RECORDS_FULL` until pruning removes records.
     pub max_landed_records: usize,
+    /// Addresses and prefixes a connection must come from; empty for any.
+    pub allow: AllowList,
 }
 
 impl ReceiverSettings {
@@ -70,6 +73,7 @@ impl ReceiverSettings {
             sessions: DEFAULT_SESSIONS,
             resume_retention_secs: DEFAULT_RESUME_RETENTION_SECS,
             max_landed_records: MAX_LANDED_RECORDS,
+            allow: AllowList::default(),
         }
     }
 }
@@ -99,6 +103,8 @@ pub(crate) struct Ctx {
     pub registry: Arc<Registry>,
     pub max_sessions: usize,
     pub max_landed: usize,
+    /// Checked at accept, before admission.
+    pub allow: AllowList,
     /// Set by the first refusal at the landed-record cap, cleared by the next
     /// offer under it, so one WARN covers a burst of refusals.
     pub landed_full_warned: AtomicBool,
@@ -258,6 +264,9 @@ impl Receiver {
             TcpListener::bind(settings.address),
         )?;
         setup("listening socket", socket.set_nonblocking(true))?;
+        if !settings.allow.is_empty() {
+            info!("connections allowed from {} only", settings.allow);
+        }
         let ctx = Arc::new(Ctx {
             psk,
             config: ReceiverConfig {
@@ -268,6 +277,7 @@ impl Receiver {
             registry,
             max_sessions: settings.sessions.max(1),
             max_landed: settings.max_landed_records,
+            allow: settings.allow.clone(),
             landed_full_warned: AtomicBool::new(false),
             failures: Mutex::new(WarnRate::new(FAILURE_WARNS)),
             sessions: AtomicUsize::new(0),

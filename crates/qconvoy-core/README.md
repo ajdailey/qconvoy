@@ -18,7 +18,7 @@ identity, write-through renames and the directory flush.
 | Module | Responsibility |
 |---|---|
 | `receiver` | `Receiver::bind` and `start`: directories, recovery and pruning at bind, then the landing and accept threads |
-| `receiver::accept` | The accept thread: admission through `Gate`, the connection and handshake caps, one `session-N` thread per admitted connection, hourly pruning |
+| `receiver::accept` | The accept thread: the allow list, admission through `Gate`, the connection and handshake caps, one `session-N` thread per admitted connection, hourly pruning |
 | `receiver::admission` | `Gate`, owned by the accept thread: the connections awaiting their first flight, the admission block check, the replay cache |
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::lookup` | The records an `OFFER` is resolved against, read in the reverse order of the landing thread's writes |
@@ -26,6 +26,7 @@ identity, write-through renames and the directory flush.
 | `receiver::describe` | The cause in a not-admitted or failed-handshake line: a phrase from the receiver's side, then the reason name in parentheses (`the sender holds a different key (AUTH_FAILED)`) |
 | `receiver::stoplog` | The INFO line for each session a stop ends |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
+| `allow` | `AllowList`: IPv4 and IPv6 addresses and prefixes, matched against a peer's canonical address (an IPv4-mapped peer matches its IPv4 entries); empty admits every address; at most 1024 entries; an entry that does not parse in the configuration file sets `Loaded::bad_allow` |
 | `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 2048 chunks and the resume record update on the file's sync thread |
 | `landing` | The landing thread: the landing record, placement, the landed record, crash recovery, the retry of a placed landing left unrecorded |
 | `placement` | `Placement::place`, create-only; `probe` chooses the mode and checks directory sync |
@@ -40,7 +41,7 @@ identity, write-through renames and the directory flush.
 | `wire` | `Conn`: tick-bounded reads, the 2-byte framing, the lingering close after a write |
 | `workers`, `cancel` | `Workers`, `CancelToken`, `BusyGuard` |
 | `clock` | Wall-clock milliseconds, fresh message ids and nonces, `random_key` |
-| `config` | The TOML file and its `.invalid` handling; `load_file` and `save_file` for any settings file |
+| `config` | The TOML file and its `.invalid` handling, or none for a receiver; `load_file` and `save_file` for any settings file |
 | `settings` | The settings directory (explicit, portable, per user) and stored-path resolution |
 | `keyfile` | Key file, environment variable, prompt; key file writing |
 | `escape` | Escaping of peer-supplied text for logs and screens |
@@ -155,9 +156,12 @@ lock, crash recovery and the intact prefix check are in
 
 The accept thread admits a connection before it counts the connection or
 starts a thread for it ([`PROTOCOL.md` Admission
-block](../../PROTOCOL.md#admission-block)). `receiver::admission::Gate` sets
-each accepted socket nonblocking, since Linux does not pass the listener's
-mode to an accepted socket, and reads the 40-byte first flight:
+block](../../PROTOCOL.md#admission-block)). A connection from outside a
+non-empty `ReceiverSettings::allow` is closed first, with no reply, before
+the pending list or any count, and logged as a failed admission.
+`receiver::admission::Gate` sets each accepted socket nonblocking, since Linux
+does not pass the listener's mode to an accepted socket, and reads the 40-byte
+first flight:
 
 - A connection whose 40 bytes have not arrived waits in the pending list, read
   every 10 ms, until they arrive or the 2 s first-flight deadline closes it
@@ -262,8 +266,12 @@ already synced.
   and `Psk` are zeroized on drop.
 - `config::load` and `config::load_file` rename a malformed or over-1 MiB
   file to `<name>.invalid` and return the defaults with one warning for the
-  caller to log. `config::save_file` refuses a text over 1 MiB and leaves the
-  file as it was.
+  caller to log. Exception: when `[receive]` `allow` does not parse,
+  `config::load` leaves the file in place and sets `Loaded::bad_allow`, naming
+  the entry. `config::load_for_receiver` renames nothing and returns every
+  malformed or unreadable file as an error naming it.
+  `config::save_file` refuses a text over 1 MiB and leaves the file as it
+  was.
 - `Receiver::bind` calls `on_received` on the landing thread with the landed
   record, its path and the sender's address; `peer` is `None` for a landing
   finished at start from its landing record.
@@ -356,7 +364,7 @@ log, per record or per read.
 
 | Line | Causes |
 |---|---|
-| `<peer>: not admitted: <cause>` | `the sender holds a different key (AUTH_FAILED)`, `a copy of an earlier connection's first message (AUTH_FAILED)`, `<phrase> (CLOCK_SKEW)`, `<phrase> (VERSION_UNSUPPORTED)`, `not a QConvoy sender`, `the connection did not send its first message within 2 seconds`, `closed for a newer connection; 256 connections were already waiting to start`, `this receiver admitted 65536 connections in the last 10 minutes, as many as it checks for copies`, `connection closed` |
+| `<peer>: not admitted: <cause>` | `the sender holds a different key (AUTH_FAILED)`, `a copy of an earlier connection's first message (AUTH_FAILED)`, `<phrase> (CLOCK_SKEW)`, `<phrase> (VERSION_UNSUPPORTED)`, `not a QConvoy sender`, `the address is not in the allow list`, `the connection did not send its first message within 2 seconds`, `closed for a newer connection; 256 connections were already waiting to start`, `this receiver admitted 65536 connections in the last 10 minutes, as many as it checks for copies`, `connection closed` |
 | `<peer>: handshake failed: <cause>` | the cleartext refusal sent as `<phrase> (<NAME>)` (`AUTH_FAILED`, `MALFORMED_FRAME`, `TIMEOUT`), else `refusal from the sender`, `handshake error` or `connection closed` |
 | `<peer>: closed at accept: <limit>` | a connection or handshake limit |
 
@@ -372,7 +380,7 @@ receiver kept the data.
 
 ## Testing
 
-`cargo test -p qconvoy-core` runs the unit tests and eleven integration suites
+`cargo test -p qconvoy-core` runs the unit tests and twelve integration suites
 on loopback, with ephemeral ports and temp directories removed by `Drop`. An
 integration test that holds a `tests/common` `watchdog` aborts the test
 process with its name after 300 s (1 h in `tests/slow.rs`), so CI reports the
@@ -385,6 +393,7 @@ hung test.
 | `tests/recovery.rs` | landing recovery from each state a crash and a consumer leave, and `IN_PROGRESS` until a placed landing is recorded |
 | `tests/source_safety.rs` | removal of a landed source only when unchanged, a "landed earlier" conflict, a failed removal finished by the next run |
 | `tests/refusals.rs` | refusals with and without retry, the `retry_for` bound, unreachable and wrong peers, damaged records, cancel during connect and retry wait, session-end text |
+| `tests/allow.rs` | a connection from outside the allow list closed with no reply and no session, its WARN lines within the failure rate; one from inside it admitted |
 | `tests/admission.rs` | `AUTH_FAILED`, replay and `CLOCK_SKEW` at admission, the 2 s first-flight close, keyed connects reaching `WELCOME` within 1 s during a flood (not on macOS) |
 | `tests/limits.rs` | connection and handshake caps, the handshake deadline, the WARN rate limits, a landed name with no free suffix |
 | `tests/sources.rs` | `collect` errors and cancel, `hash_file`, deleted, unreadable and locked (Windows) sources |

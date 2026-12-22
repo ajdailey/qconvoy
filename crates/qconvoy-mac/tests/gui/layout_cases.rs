@@ -28,9 +28,10 @@ fn check(f: &Fixture, what: &str) {
     let fr = &f.app.frame;
     let size = fr.content.frame().size;
     let u = widgets::unit();
-    let rows: [Vec<&NSView>; 6] = [
+    let rows: [Vec<&NSView>; 7] = [
         vec![&fr.profiles],
         vec![&w.bind, &w.port],
+        vec![&w.allow],
         vec![&w.landing, &w.browse_landing],
         vec![&w.staging, &w.staging_reset, &w.browse_staging],
         vec![&w.key, &w.browse_key],
@@ -51,6 +52,7 @@ fn check(f: &Fixture, what: &str) {
     let edge = right(&w.port);
     for v in [
         &fr.profiles as &NSView,
+        &w.allow,
         &w.landing,
         &w.staging_reset,
         &w.key,
@@ -63,6 +65,7 @@ fn check(f: &Fixture, what: &str) {
         &w.browse_staging as &NSView,
         &w.browse_key,
         &w.at_startup,
+        &w.allow_error,
         &w.generate_key,
     ] {
         assert!(close(frame(v).0, column), "{what}: one button column");

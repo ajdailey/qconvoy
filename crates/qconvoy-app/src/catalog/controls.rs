@@ -50,6 +50,10 @@ pub fn receive_control(c: ReceiveControl) -> (&'static str, &'static str) {
             "IP address to listen on; 0.0.0.0 for every interface",
         ),
         R::PortField => ("Port", "Port to listen on, 1 to 65535"),
+        R::AllowField => (
+            "Allow from",
+            "Sender addresses and prefixes allowed to connect, separated by commas, such as 192.0.2.0/24; empty for any address",
+        ),
         R::LandingField => ("Landing folder", "Folder received files land in"),
         R::BrowseLanding => ("Browse for landing folder", "Choose the landing folder"),
         R::StagingField => (

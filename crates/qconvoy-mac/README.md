@@ -145,8 +145,9 @@ The window follows the "Layout rules" of the layout sketches with `u` = 8 pt at
   after the layout is installed.
 - Receive: labels right-aligned in one column; fields from one edge to the
   button column, the port field after a `:` and the square staging clear
-  button inside the field column; Browse, Receive at Startup and Generate Key
-  starting the button column; the table taking the rest of the height; Receive
+  button inside the field column; Browse, Receive at Startup, Generate Key
+  and the Allow from error (system red, hidden while there is none) starting
+  the button column; the table taking the rest of the height; Receive
   and Stop one width at the right of the log buttons, on their own row once
   both groups do not fit; the status row last.
 - Send: the port field and Sessions end at the field column's edge, Show Key

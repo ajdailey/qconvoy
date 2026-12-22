@@ -150,7 +150,18 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit
         .config
         .clone()
         .unwrap_or_else(|| settings.config_file());
-    let loaded = config::load(&config_path);
+    let loaded = if receives(&cli.command) {
+        match config::load_for_receiver(&config_path) {
+            Ok(config) => config::Loaded {
+                config,
+                warning: None,
+                bad_allow: None,
+            },
+            Err(why) => return refuse_config(&cli.common, &settings, &why),
+        }
+    } else {
+        config::load(&config_path)
+    };
     if let Err(e) = start_logging(&cli.common, &loaded.config, &settings) {
         output::err_line(&format!("qconvoy: log: {e}"));
         return Exit::Usage;
@@ -161,6 +172,9 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit
     }
     if let Some(w) = &loaded.warning {
         warn!("{w}");
+    }
+    if let Some(why) = &loaded.bad_allow {
+        warn!("{why}");
     }
     let mut run = match Run::new() {
         Ok(r) => r,
@@ -193,6 +207,24 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit
     // Last: Windows ends the process when a held console handler returns.
     run.release();
     exit
+}
+
+/// True for the commands that start a receiver, which refuse a malformed
+/// configuration file instead of loading the defaults.
+fn receives(command: &Command) -> bool {
+    matches!(command, Command::Receive(_) | Command::Service(_))
+}
+
+/// Logs `why` through the `--log` and `--debug` logger, or to stderr when
+/// that does not start, and returns the usage exit.
+fn refuse_config(common: &Common, settings: &Settings, why: &str) -> Exit {
+    if start_logging(common, &Config::default(), settings).is_ok() {
+        error!("{why}");
+        log::logger().flush();
+    } else {
+        output::err_line(&format!("qconvoy: {why}"));
+    }
+    Exit::Usage
 }
 
 struct Ctx<'a> {
@@ -349,5 +381,21 @@ fn fingerprint_command(ctx: &Ctx<'_>, run: &mut Run) -> Exit {
             error!("{e}");
             Exit::Key
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receive_and_service_run_refuse_a_malformed_config_file() {
+        let run = ServiceArgs {
+            action: Some(ServiceAction::Run),
+            ..ServiceArgs::default()
+        };
+        assert!(receives(&Command::Receive(ReceiveArgs::default())));
+        assert!(receives(&Command::Service(run)));
+        assert!(!receives(&Command::Fingerprint));
     }
 }

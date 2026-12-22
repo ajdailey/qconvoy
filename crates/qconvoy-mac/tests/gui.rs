@@ -8,6 +8,9 @@
 #[path = "gui/about_cases.rs"]
 mod about_cases;
 #[cfg(target_os = "macos")]
+#[path = "gui/allow_cases.rs"]
+mod allow_cases;
+#[cfg(target_os = "macos")]
 #[path = "gui/cap_cases.rs"]
 mod cap_cases;
 #[cfg(target_os = "macos")]

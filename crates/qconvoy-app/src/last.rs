@@ -78,6 +78,7 @@ mod tests {
             landing_dir: Some(base.join("in")),
             staging_dir: Some(base.join("stage")),
             key_file: Some(base.join("peer.key")),
+            allow: "192.0.2.0/24, 2001:db8::1".into(),
         };
         let t = to_table(&receive, &s).unwrap();
         assert_eq!(from_table::<ReceiveFields>(&t, &s, &mut w), receive);

@@ -89,10 +89,21 @@ impl Widgets {
         // The port label sits in the row, centered like the others.
         let r = port_label.rect_in(win);
         layout::label(port_label, r.x, r.y, r.w, &m);
+        // The error, while there is one, starts the button column.
+        line(
+            &[
+                (self.allow, Width::Fixed(column)),
+                (self.allow_error, Width::Fill),
+            ],
+            Some(3),
+            &mut y,
+        );
+        let r = self.allow_error.rect_in(win);
+        layout::label(self.allow_error, r.x, r.y, r.w, &m);
         let browse_at = |hwnd: Hwnd| [(hwnd, Width::Fixed(browse))];
         line(
             &with(self.landing, &browse_at(self.browse_landing)),
-            Some(3),
+            Some(4),
             &mut y,
         );
         // The reset button ends the field's column, so Browse stays in line.
@@ -106,17 +117,17 @@ impl Widgets {
                 (self.browse_staging, Width::Fixed(browse)),
                 (Hwnd::NONE, Width::Fill),
             ],
-            Some(4),
-            &mut y,
-        );
-        line(
-            &with(self.key, &browse_at(self.browse_key)),
             Some(5),
             &mut y,
         );
         line(
-            &with(frame.fingerprint, &after_fingerprint),
+            &with(self.key, &browse_at(self.browse_key)),
             Some(6),
+            &mut y,
+        );
+        line(
+            &with(frame.fingerprint, &after_fingerprint),
+            Some(7),
             &mut y,
         );
         controls::set_combo_height(frame.profiles, m.line);
@@ -211,7 +222,7 @@ impl Widgets {
         let (line, gap) = (m.line, m.gap);
         let h = [
             m.pad,
-            line.saturating_add(gap).saturating_mul(6),
+            line.saturating_add(gap).saturating_mul(7),
             gap,
             m.text.saturating_add(gap),
             line.saturating_mul(layout::TABLE_ROWS),

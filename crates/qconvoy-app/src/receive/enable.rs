@@ -12,6 +12,7 @@ use crate::view::ReceiveView;
 pub enum ReceiveControl {
     BindField,
     PortField,
+    AllowField,
     LandingField,
     BrowseLanding,
     StagingField,
@@ -31,9 +32,10 @@ pub enum ReceiveControl {
 
 impl ReceiveControl {
     /// Every control.
-    pub const ALL: [ReceiveControl; 17] = [
+    pub const ALL: [ReceiveControl; 18] = [
         ReceiveControl::BindField,
         ReceiveControl::PortField,
+        ReceiveControl::AllowField,
         ReceiveControl::LandingField,
         ReceiveControl::BrowseLanding,
         ReceiveControl::StagingField,
@@ -67,6 +69,7 @@ impl<V: ReceiveView> ReceiveController<V> {
         match control {
             ReceiveControl::BindField
             | ReceiveControl::PortField
+            | ReceiveControl::AllowField
             | ReceiveControl::LandingField
             | ReceiveControl::BrowseLanding
             | ReceiveControl::StagingField
@@ -86,6 +89,7 @@ impl<V: ReceiveView> ReceiveController<V> {
                 stopped,
                 (f.bind.is_some(), Reason::NoAddress),
                 (f.port.is_some(), Reason::NoPort),
+                (f.allow_list().is_ok(), Reason::AllowInvalid),
                 (f.landing_dir.is_some(), Reason::NoLanding),
                 (self.base.key.is_some(), Reason::NoKey),
             ]),
@@ -121,6 +125,20 @@ impl<V: ReceiveView> ReceiveController<V> {
             _ => return self.base.shared_state(id),
         };
         self.control_state(control)
+    }
+
+    /// Renders the Allow from error when it changed.
+    pub(super) fn render_allow_error(&mut self) {
+        let error = self
+            .base
+            .fields
+            .allow_list()
+            .err()
+            .map(|e| crate::catalog::allow_error(&e));
+        if self.shown_allow.as_ref() != Some(&error) {
+            self.view.set_allow_error(error.as_deref());
+            self.shown_allow = Some(error);
+        }
     }
 
     pub(super) fn commands(&self) -> Vec<(CommandId, Enabled, Option<bool>)> {

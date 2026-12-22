@@ -118,12 +118,17 @@ impl<V: ReceiveView> ReceiveController<V> {
 
     pub(super) fn start(&mut self) {
         let f = &self.base.fields;
-        let (Some(bind), Some(port), Some(landing), Some(key)) =
-            (f.bind, f.port, f.landing_dir.clone(), &self.base.key)
-        else {
+        let (Some(bind), Some(port), Some(landing), Some(key), Ok(allow)) = (
+            f.bind,
+            f.port,
+            f.landing_dir.clone(),
+            &self.base.key,
+            f.allow_list(),
+        ) else {
             return;
         };
         let mut settings = ReceiverSettings::new(SocketAddr::new(bind, port), landing);
+        settings.allow = allow;
         if let Some(staging) = &f.staging_dir {
             settings.staging_dir = staging.clone();
         }

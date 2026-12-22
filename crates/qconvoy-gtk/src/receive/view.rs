@@ -116,6 +116,7 @@ impl ReceiveView for GtkReceiveView {
             &w.port,
             &fields.port.map(|p| p.to_string()).unwrap_or_default(),
         );
+        set_text(&w.allow, &fields.allow);
         set_text(&w.landing, &path_text(fields.landing_dir.as_deref()));
         set_text(&w.staging, &path_text(fields.staging_dir.as_deref()));
         let default = fields
@@ -168,6 +169,25 @@ impl ReceiveView for GtkReceiveView {
             |w, control, enabled| crate::widgets::render(w, Program::Receive, control, enabled),
         );
         reset_state(&app.frame.window, &app.w);
+    }
+
+    fn set_allow_error(&mut self, error: Option<&str>) {
+        let Some(app) = self.app() else { return };
+        let (field, label) = (&app.w.allow, &app.w.allow_error);
+        label.set_text(error.unwrap_or_default());
+        label.set_tooltip_text(error);
+        label.set_visible(error.is_some());
+        if error.is_some() {
+            field.add_css_class("error");
+        } else {
+            field.remove_css_class("error");
+        }
+        let invalid = if error.is_some() {
+            gtk4::AccessibleInvalidState::True
+        } else {
+            gtk4::AccessibleInvalidState::False
+        };
+        field.update_state(&[gtk4::accessible::State::Invalid(invalid)]);
     }
 }
 

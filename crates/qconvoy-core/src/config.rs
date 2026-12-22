@@ -2,6 +2,10 @@
 //!
 //! A file that is larger than [`MAX_CONFIG`], is not UTF-8 or does not parse
 //! is renamed to `<name>.invalid`, and the defaults load with one warning.
+//! A `[receive]` `allow` entry that does not parse is the exception: [`load`]
+//! leaves the file in place and reports it in [`Loaded::bad_allow`].
+//! [`load_for_receiver`] sets nothing aside and returns every such case as an
+//! error.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::allow::AllowList;
 use crate::durable::{read_capped, write_atomic};
 
 /// The largest configuration file read.
@@ -36,6 +41,9 @@ pub struct ReceiveSection {
     /// Key file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<PathBuf>,
+    /// Addresses and prefixes a connection must come from; empty for any.
+    #[serde(skip_serializing_if = "AllowList::is_empty")]
+    pub allow: AllowList,
 }
 
 /// `[send]`.
@@ -94,14 +102,73 @@ pub struct Config {
 pub struct Loaded {
     /// The values read, or the defaults.
     pub config: Config,
-    /// Set when the file was malformed and kept as `<name>.invalid`.
+    /// Set when the file was malformed and kept as `<name>.invalid`, or,
+    /// with `bad_allow`, when the rest of the file is malformed too.
     pub warning: Option<String>,
+    /// Set, naming the entry, when `[receive]` `allow` does not parse. The
+    /// file stays in place, and `config` holds the rest of it with an empty
+    /// allow list, or the defaults when the rest is malformed. A receiver must
+    /// not start.
+    pub bad_allow: Option<String>,
 }
 
 /// Reads `path`. A missing file loads the defaults with no warning.
 pub fn load(path: &Path) -> Loaded {
+    if let Some((config, warning, why)) = check_allow(path) {
+        return Loaded {
+            config,
+            warning,
+            bad_allow: Some(why),
+        };
+    }
     let (config, warning) = load_file(path);
-    Loaded { config, warning }
+    Loaded {
+        config,
+        warning,
+        bad_allow: None,
+    }
+}
+
+/// Reads `path` for a command that starts a receiver. A missing file loads
+/// the defaults. A file that cannot be read, is larger than [`MAX_CONFIG`],
+/// is not UTF-8 or does not parse, an `allow` entry included, is an error
+/// naming the file, and the file stays in place.
+pub fn load_for_receiver(path: &Path) -> Result<Config, String> {
+    let bytes = match read_capped(path, MAX_CONFIG) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Config::default()),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| format!("{} is malformed (not UTF-8)", path.display()))?;
+    toml::from_str(text).map_err(|e| format!("{} is malformed ({})", path.display(), e.message()))
+}
+
+/// When `path` is TOML whose `[receive]` `allow` does not parse: the rest of
+/// the file or the defaults, the warning when the rest is malformed, and the
+/// message naming the entry.
+fn check_allow(path: &Path) -> Option<(Config, Option<String>, String)> {
+    let bytes = read_capped(path, MAX_CONFIG).ok()?;
+    let mut table: toml::Table = std::str::from_utf8(&bytes).ok()?.parse().ok()?;
+    let allow = table.get_mut("receive")?.as_table_mut()?.remove("allow")?;
+    let why = match allow.try_into::<Vec<String>>() {
+        Ok(texts) => AllowList::from_entries(texts.iter().map(String::as_str))
+            .err()?
+            .to_string(),
+        Err(_) => "is not a list of addresses".to_string(),
+    };
+    let why = format!("{}: [receive] allow {why}", path.display());
+    match toml::Value::Table(table).try_into() {
+        Ok(rest) => Some((rest, None, why)),
+        Err(e) => {
+            let warning = format!(
+                "{} is malformed ({}); using defaults",
+                path.display(),
+                e.message()
+            );
+            Some((Config::default(), Some(warning), why))
+        }
+    }
 }
 
 /// Reads a TOML file of type `T` from `path`, at most [`MAX_CONFIG`] bytes.

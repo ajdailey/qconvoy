@@ -154,6 +154,7 @@ impl ReceiveView for WinReceiveView {
             w.port,
             &fields.port.map(|p| p.to_string()).unwrap_or_default(),
         );
+        set_text(w.allow, &fields.allow);
         set_text(w.landing, &path_text(fields.landing_dir.as_deref()));
         set_text(w.staging, &path_text(fields.staging_dir.as_deref()));
         let default = fields
@@ -237,5 +238,13 @@ impl ReceiveView for WinReceiveView {
             .map(|(_, h)| *h)
             .collect();
         app.frame.keep_focus(before, &takeovers);
+    }
+
+    fn set_allow_error(&mut self, error: Option<&str>) {
+        let Some(app) = self.app() else { return };
+        let label = app.w.allow_error;
+        set_text(label, error.unwrap_or_default());
+        app.frame.tips.set(label, error.unwrap_or_default());
+        label.show(error.is_some());
     }
 }

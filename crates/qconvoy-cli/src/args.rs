@@ -5,6 +5,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use qconvoy_core::allow::AllowList;
+
 /// The parsed command line.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Cli {
@@ -57,6 +59,8 @@ pub struct ReceiveArgs {
     pub staging: Option<PathBuf>,
     pub max_file_size: Option<u64>,
     pub sessions: Option<usize>,
+    /// Every `--allow`; `None` when none is given.
+    pub allow: Option<AllowList>,
 }
 
 /// `service` options.
@@ -66,6 +70,8 @@ pub struct ServiceArgs {
     pub action: Option<ServiceAction>,
     pub port: Option<u16>,
     pub landing: Option<PathBuf>,
+    /// Every `--allow`; `None` when none is given.
+    pub allow: Option<AllowList>,
     pub generate_key: bool,
     pub new_key: bool,
     pub start: bool,
@@ -165,6 +171,8 @@ where
                 r.max_file_size = Some(number(&flag, value()?)?);
             }
             ("--sessions", Command::Receive(r)) => r.sessions = Some(number(&flag, value()?)?),
+            ("--allow", Command::Receive(r)) => allow(&mut r.allow, &flag, value()?)?,
+            ("--allow", Command::Service(s)) => allow(&mut s.allow, &flag, value()?)?,
             ("--port", Command::Service(s)) => s.port = Some(number(&flag, value()?)?),
             ("--landing", Command::Service(s)) => s.landing = Some(path(value()?)),
             ("--generate-key", Command::Service(s)) => s.generate_key = true,
@@ -229,8 +237,12 @@ fn check_service(s: &ServiceArgs, common: &Common, extra: &[PathBuf]) -> Result<
             first.display()
         )));
     }
-    let install_only =
-        s.port.is_some() || s.landing.is_some() || s.generate_key || s.new_key || s.start;
+    let install_only = s.port.is_some()
+        || s.landing.is_some()
+        || s.allow.is_some()
+        || s.generate_key
+        || s.new_key
+        || s.start;
     let key_sources = [s.generate_key, s.new_key, common.key_file.is_some()];
     match s.action {
         None => Err(UsageError("service takes install or remove".into())),
@@ -244,11 +256,19 @@ fn check_service(s: &ServiceArgs, common: &Common, extra: &[PathBuf]) -> Result<
             ))
         }
         Some(ServiceAction::Remove | ServiceAction::Run) if install_only => Err(UsageError(
-            "--port, --landing, --generate-key, --new-key and --start go with service install"
+            "--port, --landing, --allow, --generate-key, --new-key and --start go with service install"
                 .into(),
         )),
         Some(_) => Ok(()),
     }
+}
+
+/// Adds the entries of one `--allow` value, commas or spaces between them.
+fn allow(list: &mut Option<AllowList>, flag: &str, value: OsString) -> Result<(), UsageError> {
+    let text = text_of(flag, value)?;
+    let bad = |e: qconvoy_core::allow::AllowError| UsageError(format!("{flag} {e}"));
+    let more = AllowList::parse(&text).map_err(bad)?;
+    list.get_or_insert_default().extend(&more).map_err(bad)
 }
 
 fn text_of(flag: &str, value: OsString) -> Result<String, UsageError> {
@@ -318,9 +338,52 @@ mod tests {
             &["receive", "--port", "1"],
             &["frobnicate"],
             &["send", "a", "--peer"],
+            &["receive", "--allow", "192.0.2.300"],
+            &["receive", "--allow", "192.0.2.0/33"],
+            &["send", "a", "--allow", "192.0.2.1"],
+            &["service", "remove", "--allow", "192.0.2.1"],
+            &[
+                "service",
+                "install",
+                "--generate-key",
+                "--allow",
+                "host.example.test",
+            ],
         ] {
             assert!(run(args).is_err(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn allow_repeats_and_takes_lists() {
+        let cli = run(&[
+            "receive",
+            "--allow",
+            "192.0.2.0/24,2001:db8::1",
+            "--allow=198.51.100.7",
+        ])
+        .unwrap();
+        let Command::Receive(r) = cli.command else {
+            panic!("{:?}", cli.command)
+        };
+        let allow = r.allow.unwrap();
+        assert_eq!(allow.to_string(), "192.0.2.0/24, 2001:db8::1, 198.51.100.7");
+        let cli = run(&[
+            "service",
+            "install",
+            "--generate-key",
+            "--allow",
+            "192.0.2.1",
+        ])
+        .unwrap();
+        let Command::Service(s) = cli.command else {
+            panic!("{:?}", cli.command)
+        };
+        assert_eq!(s.allow.unwrap().to_string(), "192.0.2.1");
+        let Err(UsageError(e)) = run(&["receive", "--allow", "10.0.0.0/8 192.0.2.300"]) else {
+            panic!("an invalid entry parses")
+        };
+        assert_eq!(e, "--allow 192.0.2.300: not an IP address or prefix");
     }
 
     #[test]
@@ -351,6 +414,7 @@ mod tests {
                 action: Some(ServiceAction::Install),
                 port: Some(7700),
                 landing: Some(PathBuf::from("/w/in")),
+                allow: None,
                 generate_key: true,
                 new_key: false,
                 start: true,

@@ -166,7 +166,9 @@ rows, `2u` between groups and as window and dialog margins.
   Form labels are right-aligned (`SS_RIGHT`) in one column.
 - Fields end at one column edge and the controls after them start there, so
   the Browse buttons line up. Generate Key and Export Key, and on Send Show Key
-  and Enter Key, follow the fingerprint.
+  and Enter Key, follow the fingerprint. Receive's Allow from error, a
+  `SS_ENDELLIPSIS` static hidden while there is no error, fills the rest of
+  its row from the button column.
 - The port field follows its address field after a `:`
   (`catalog::PORT_SEPARATOR`), named "Port" through `IAccPropServices` with a
   "Port" cue. It and Sessions with its label end at the field edge

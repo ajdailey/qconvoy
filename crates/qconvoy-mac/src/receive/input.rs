@@ -56,6 +56,12 @@ pub fn connect(app: &Rc<App>) {
                     let text = app.w.port.stringValue().to_string();
                     app.frame.shell.with("port-changed", |c| c.set_port(&text));
                 }
+                tag::ALLOW => {
+                    let text = app.w.allow.stringValue().to_string();
+                    app.frame
+                        .shell
+                        .with("allow-changed", |c| c.set_allow(&text));
+                }
                 _ => {}
             }
         },
@@ -70,7 +76,7 @@ pub fn connect(app: &Rc<App>) {
             false
         },
     );
-    for field in [&app.w.bind, &app.w.port, &app.w.staging] {
+    for field in [&app.w.bind, &app.w.port, &app.w.allow, &app.w.staging] {
         sys::set_field_delegate(field, &delegate);
     }
     sys::keep(Retained::into_super(Retained::into_super(delegate)));

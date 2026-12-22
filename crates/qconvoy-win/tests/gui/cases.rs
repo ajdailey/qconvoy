@@ -92,6 +92,7 @@ pub fn main() -> ExitCode {
     let all = super::about_cases::CASES
         .into_iter()
         .chain(CASES)
+        .chain(super::allow_cases::CASES)
         .chain(super::window_cases::CASES)
         .chain(super::theme_cases::CASES)
         .chain(super::title_cases::CASES)

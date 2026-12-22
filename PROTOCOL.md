@@ -643,6 +643,10 @@ in the handshake. A receiver MAY also cap the admitted connections still in the
 handshake, in total and per source address, and closes a connection past such
 a cap at admission with no reply.
 
+Receiver behavior outside the protocol: the QConvoy receiver closes a
+connection from an address outside its operator-configured allow list at
+accept, before the first flight, with no reply.
+
 ## Deadlines
 
 | Deadline | Kept by | Value | On expiry |

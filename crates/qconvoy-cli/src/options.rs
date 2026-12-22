@@ -154,6 +154,7 @@ pub fn receive_plan(
             sessions,
             resume_retention_secs: DEFAULT_RESUME_RETENTION_SECS,
             max_landed_records: MAX_LANDED_RECORDS,
+            allow: args.allow.clone().unwrap_or_else(|| r.allow.clone()),
         },
         key_file: key_file
             .map(Path::to_path_buf)
@@ -224,6 +225,9 @@ pub fn save_receive(
     r.staging_dir = args.staging.as_ref().map(store).or(r.staging_dir.take());
     r.max_file_size = args.max_file_size.or(r.max_file_size);
     r.sessions = args.sessions.or(r.sessions);
+    if let Some(allow) = &args.allow {
+        r.allow = allow.clone();
+    }
     r.key_file = key_file
         .map(|k| store(&k.to_path_buf()))
         .or(r.key_file.take());
@@ -233,6 +237,7 @@ pub fn save_receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use qconvoy_core::allow::AllowList;
     use qconvoy_core::settings::Mode;
 
     fn settings(mode: Mode) -> Settings {
@@ -296,5 +301,22 @@ mod tests {
         let plan = receive_plan(&args, None, &Config::default(), &s).unwrap();
         assert_eq!(plan.settings.address.port(), DEFAULT_PORT);
         assert_eq!(plan.settings.staging_dir, PathBuf::from("/in.staging"));
+        assert!(plan.settings.allow.is_empty());
+    }
+
+    #[test]
+    fn a_command_line_allow_list_replaces_the_file_list() {
+        let s = settings(Mode::PerUser);
+        let mut file = Config::default();
+        file.receive.allow = AllowList::parse("192.0.2.0/24").unwrap();
+        let mut args = ReceiveArgs {
+            landing: Some(PathBuf::from("/in")),
+            ..ReceiveArgs::default()
+        };
+        let plan = receive_plan(&args, None, &file, &s).unwrap();
+        assert_eq!(plan.settings.allow, file.receive.allow);
+        args.allow = Some(AllowList::parse("198.51.100.7").unwrap());
+        let plan = receive_plan(&args, None, &file, &s).unwrap();
+        assert_eq!(plan.settings.allow.to_string(), "198.51.100.7");
     }
 }

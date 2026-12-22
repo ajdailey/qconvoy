@@ -177,7 +177,13 @@ Send table view updates:
 The receiver runs on its own `Run`:
 
 - Receive binds and starts it on a worker; Stop closes the run on a worker
-  within 10 s. Address, port, folders and key are disabled while it runs.
+  within 10 s. Address, port, Allow from, folders and key are disabled while
+  it runs.
+- `ReceiveFields::allow` keeps the Allow from text as typed and stored, and
+  the receiver starts with `allow_list()`. While it does not parse, Receive
+  is disabled (`Reason::AllowInvalid`) and `ReceiveView::set_allow_error`
+  shows the entry. A stored value that does not parse is kept with a load
+  warning rather than dropped, since the empty default admits every address.
 - Switching profile stops the receiver, and asks first while
   `Receiver::transfers` is above zero.
 - With Receive at Startup on, the receiver starts once the key is read.

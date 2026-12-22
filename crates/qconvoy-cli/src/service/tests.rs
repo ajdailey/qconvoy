@@ -166,6 +166,8 @@ fn a_generated_key_is_written_and_the_config_names_it() {
     );
     assert_eq!(config.receive.staging_dir, Some(got.staging.clone()));
     assert_eq!(config.log.file, Some(PathBuf::from("/svc/qconvoy.log")));
+    assert!(config.receive.allow.is_empty());
+    assert!(!got.config.contains("allow"), "{}", got.config);
     assert!(
         !got.config.contains(got.key.trim()),
         "the key is not in the config"
@@ -187,6 +189,7 @@ fn an_imported_key_is_copied_and_named_for_senders_and_start_starts() {
     let mut a = args(false, true);
     a.port = Some(7700);
     a.landing = Some(PathBuf::from("/srv/in"));
+    a.allow = Some(qconvoy_core::allow::AllowList::parse("192.0.2.0/24 2001:db8::7").unwrap());
     let lines = command(&a, Some(&file), exe(), &host, FAST).unwrap();
     let got = host.got.lock().unwrap().clone().unwrap();
     assert_eq!(got.key, *psk.to_key_line());
@@ -198,6 +201,12 @@ fn an_imported_key_is_copied_and_named_for_senders_and_start_starts() {
     assert_eq!(got.port, 7700);
     assert_eq!(got.staging, PathBuf::from("/srv/in/.mock-staging"));
     assert!(got.config.contains("0.0.0.0:7700"));
+    assert!(
+        got.config
+            .contains("allow = [\"192.0.2.0/24\", \"2001:db8::7\"]"),
+        "{}",
+        got.config
+    );
     assert!(*host.started.lock().unwrap());
     assert_eq!(*host.sampled.lock().unwrap(), 4);
     assert_eq!(

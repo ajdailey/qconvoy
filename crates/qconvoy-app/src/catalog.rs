@@ -149,6 +149,7 @@ pub fn reason(r: Reason) -> &'static str {
         Reason::NoHost => "Enter the receiver host",
         Reason::NoPort => "Enter a port from 1 to 65535",
         Reason::NoAddress => "Enter an IP address to listen on",
+        Reason::AllowInvalid => "Correct the Allow from list",
         Reason::NoLanding => "Choose a landing folder",
         Reason::NoKey => "Add a key to send",
         Reason::NoKeyFile => "Choose a key file",

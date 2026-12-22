@@ -143,6 +143,19 @@ pub fn received_cap(rows: usize) -> String {
     format!("{out} max")
 }
 
+/// The Allow from field while it is empty.
+pub const ALLOW_ANY: &str = "Any address";
+
+/// The error beside the Allow from field for an entry that does not parse.
+pub fn allow_error(e: &qconvoy_core::allow::AllowError) -> String {
+    use qconvoy_core::allow::{MAX_ENTRIES, Problem};
+    match e.problem {
+        Problem::NotAnAddress => format!("Not an IP address or prefix: {}", e.entry),
+        Problem::PrefixTooLong(max) => format!("Prefix length over {max}: {}", e.entry),
+        Problem::TooMany => format!("More than {MAX_ENTRIES} entries"),
+    }
+}
+
 /// The staging field while it is the default beside the landing folder.
 pub fn staging_default(path: &str) -> String {
     format!("Default: {path}")

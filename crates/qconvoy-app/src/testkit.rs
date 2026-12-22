@@ -303,6 +303,8 @@ pub struct FakeReceive {
     pub fields: ReceiveFields,
     pub received: Vec<ReceivedRow>,
     pub controls: BTreeMap<ReceiveControl, Enabled>,
+    /// Every Allow from error rendered, in order.
+    pub allow_errors: Vec<Option<String>>,
 }
 
 impl FakeReceive {
@@ -312,6 +314,7 @@ impl FakeReceive {
             fields: ReceiveFields::default(),
             received: Vec::new(),
             controls: BTreeMap::new(),
+            allow_errors: Vec::new(),
         }
     }
 }
@@ -334,6 +337,10 @@ impl ReceiveView for FakeReceive {
     fn set_controls(&mut self, states: &[(ReceiveControl, Enabled)]) {
         self.rec.guard.check();
         self.controls.extend(states.iter().copied());
+    }
+    fn set_allow_error(&mut self, error: Option<&str>) {
+        self.rec.guard.check();
+        self.allow_errors.push(error.map(str::to_string));
     }
 }
 
@@ -468,6 +475,8 @@ pub struct FakeReceiver {
     pub fail: AtomicBool,
     pub transfers: Arc<AtomicUsize>,
     pub starts: AtomicUsize,
+    /// The allow list of the last start.
+    pub allow: Mutex<String>,
     on_transfers: Mutex<Option<OnTransfers>>,
 }
 
@@ -477,6 +486,7 @@ impl FakeReceiver {
             fail: AtomicBool::new(false),
             transfers: Arc::new(AtomicUsize::new(0)),
             starts: AtomicUsize::new(0),
+            allow: Mutex::new(String::new()),
             on_transfers: Mutex::new(None),
         })
     }
@@ -500,6 +510,7 @@ impl ReceiveEngine for FakeReceiver {
         on_transfers: OnTransfers,
     ) -> Result<Started, String> {
         self.starts.fetch_add(1, Ordering::SeqCst);
+        *self.allow.lock().unwrap() = settings.allow.to_string();
         *self.on_transfers.lock().unwrap() = Some(on_transfers);
         if self.fail.load(Ordering::SeqCst) {
             return Err("bind failed".into());

@@ -19,6 +19,9 @@ pub(crate) fn not_admitted(n: NotAdmitted) -> String {
     }
 }
 
+/// The cause of a connection from outside the allow list.
+pub(crate) const NOT_ALLOWED: &str = "the address is not in the allow list";
+
 /// The cause of a first preamble that is not a QConvoy sender's.
 pub(crate) const MALFORMED_PREAMBLE: &str = "not a QConvoy sender";
 

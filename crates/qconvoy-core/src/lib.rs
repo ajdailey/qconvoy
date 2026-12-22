@@ -20,6 +20,7 @@
     )
 )]
 
+pub mod allow;
 pub mod cancel;
 pub mod clock;
 pub mod config;

@@ -193,6 +193,9 @@ as the window and dialog margins.
 - Form rows are a `Grid`: labels right-aligned in column 0, fields in column 1
   ending at one edge, the Browse buttons, Receive at Startup and Send's Show
   Key and Enter Key starting column 2.
+- Receive's Allow from error is a `Label` in column 2, hidden while there is
+  no error, ellipsized at 24 characters so it never widens the column; the
+  field then carries the `error` style class and the invalid state.
 - The port field shares its address field's cell after a `:`
   (`widgets::port_separator`), with the name and placeholder "Port"; Sessions
   shares the fingerprint's cell with its label; both end at the cell's edge.

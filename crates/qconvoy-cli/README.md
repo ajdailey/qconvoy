@@ -35,6 +35,13 @@ configuration file, keeping its other values, and stores paths through
 files or `--watch` checks `--sessions`, writes the file and exits without
 reading the key.
 
+`receive` and `service run` read the file through
+`config::load_for_receiver`: a malformed or unreadable file ends them with
+exit 2 before the key is read, and the file stays in place. `send` and
+`fingerprint` use `config::load`, which sets a malformed file aside, and log
+a `[receive]` `allow` entry that does not parse (`Loaded::bad_allow`) as a
+warning.
+
 `send` keeps pending message ids in `<settings>/outbox/<hash of the peer>`
 unless `--outbox` or `outbox_dir` names a directory. One outbox per receiver
 keeps an id that is outcome-unknown at one receiver from being finished by a
@@ -136,7 +143,7 @@ older than 7 days at startup. Other crates log to the file at INFO at most.
 | Transfer start | INFO | `<peer>: sending <id> <name> (<size> bytes)`; `receiving` on the receiver |
 | Resume | INFO | `<peer>: resuming <id> at chunk <n> of <count>` |
 | Receiver stop, per authenticated session | INFO | `<peer>: stop ended session <n>: <k> files landed, mid-transfer <id>`, or `idle` |
-| Refused before admission, failed handshake | WARN | `<peer>: not admitted: the sender holds a different key (AUTH_FAILED)`, `<peer>: handshake failed: the sender did not answer in time (TIMEOUT)`; together up to 10 a minute |
+| Refused before admission, failed handshake | WARN | `<peer>: not admitted: the sender holds a different key (AUTH_FAILED)`, `<peer>: not admitted: the address is not in the allow list`, `<peer>: handshake failed: the sender did not answer in time (TIMEOUT)`; together up to 10 a minute |
 | Closed at a connection or handshake limit | WARN | at most once a minute |
 | End of run | INFO | `stopped, exit code <n>` |
 
@@ -162,7 +169,7 @@ with the test's name:
 | Suite | Covers |
 |---|---|
 | `tests/cli.rs` | Version, help, `keygen`, `fingerprint`, files and folders landing, `--save`, a watched directory; on Linux, a running receiver is not dumpable |
-| `tests/exits.rs` | Each exit code for a bad key, option, path or configuration; `--save`, `--debug` and `--max-file-size`; on Unix a watch and a receiver exiting 0 on SIGTERM |
+| `tests/exits.rs` | Each exit code for a bad key, option (an `--allow` entry included), path or configuration (an `allow` entry included); `--save`, `--debug` and `--max-file-size`; on Unix a watch and a receiver exiting 0 on SIGTERM |
 | `tests/stop.rs` | Unix: SIGINT, SIGTERM and SIGHUP stop a receiver with exit 0, and SIGINT a sender in its handshake with exit 4. Windows: CTRL_BREAK and a closed pseudoconsole stop a receiver with exit 0, each skipped when the runner cannot provide the console |
 
 Each stop test waits for the process to exit, checks the code and that stderr
