@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Upgrades the receive service from a released x86_64 package to this tree's,
 # with systemd running in an Ubuntu 24.04 and a Fedora 44 container. Installs
-# the release's .deb or .rpm (FROM, default v0.1.0-rc1, from GitHub), runs
+# the release's .deb or .rpm (FROM, default v0.1.0, from GitHub), runs
 # `qconvoy service install --generate-key --start`, lands a file, kills a send
 # part way so the staging folder holds a partial transfer, then installs
 # dist/qconvoy-<version>-linux-x86_64.deb or .rpm over it. Fails unless the
@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
 
-from=${1:-v0.1.0-rc1}
+from=${1:-v0.1.0}
 [[ "$from" =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || {
     echo "package-upgrade: FROM must be a release tag" >&2
     exit 2

@@ -267,3 +267,175 @@ fn a_second_receiver_on_one_staging_directory_fails_to_start() {
     let third = Receiver::bind(&settings(dir.path()), psk(), Arc::new(|_| {}));
     assert!(third.is_ok(), "the lock is released at stop");
 }
+
+/// A send of one file to a [`Silent`] receiver following `plan`, on its own
+/// thread.
+struct SilentSend {
+    dir: TempDir,
+    fake: Silent,
+    workers: Workers,
+    events: Events,
+    run: std::thread::JoinHandle<Vec<ItemOutcome>>,
+}
+
+impl SilentSend {
+    /// Larger than a chunk, a socket read and the 32 chunks between the
+    /// sender's cancel checks.
+    const SIZE: u64 = 2 * MIB + 12_345;
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the send runs on a test thread so the test can cancel it"
+    )]
+    fn start(tag: &str, plan: &[StopAt]) -> SilentSend {
+        let dir = TempDir::new(tag);
+        let fake = Silent::start(psk(), plan);
+        let src = dir.path().join("u.bin");
+        generate(&src, Self::SIZE, 9);
+        let mut cfg = sender_settings(fake.addr);
+        cfg.outbox_dir = Some(dir.path().join("outbox"));
+        let items = vec![item(&src, "u.bin")];
+        let (workers, events) = (Workers::new(), Events::default());
+        let (w, ev) = (workers.clone(), events.clone());
+        let run = std::thread::spawn(move || {
+            send(
+                cfg,
+                psk(),
+                items,
+                &w,
+                Arc::new(move |e| ev.0.lock().unwrap().push(e)),
+            )
+            .unwrap()
+        });
+        SilentSend {
+            dir,
+            fake,
+            workers,
+            events,
+            run,
+        }
+    }
+
+    /// Cancels the send and returns its one outcome. The send must end
+    /// within 5 s and leave no worker, and the outbox must keep the id.
+    fn cancel(self) -> (ItemOutcome, Vec<SendEvent>, Silent, TempDir) {
+        let start = std::time::Instant::now();
+        self.workers.token().cancel();
+        let outcomes = self.run.join().unwrap();
+        let took = start.elapsed();
+        assert!(
+            took < Duration::from_secs(5),
+            "the send took {took:?} to end"
+        );
+        self.workers.close(Duration::from_secs(10)).unwrap();
+        assert!(self.workers.running().is_empty());
+        assert!(self.workers.take_panicked().is_empty());
+        let kept = std::fs::read_dir(self.dir.path().join("outbox")).unwrap();
+        assert_eq!(kept.count(), 1, "the outbox keeps the id");
+        assert_eq!(self.fake.error(), None);
+        let events = self.events.0.lock().unwrap().clone();
+        let [outcome] = <[ItemOutcome; 1]>::try_from(outcomes).unwrap();
+        (outcome, events, self.fake, self.dir)
+    }
+}
+
+fn retries(events: &[SendEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            SendEvent::Retrying { reason, .. } => Some(reason.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_cancel_while_awaiting_the_outcome_ends_the_item_unknown() {
+    let _watchdog = watchdog("a_cancel_while_awaiting_the_outcome_ends_the_item_unknown");
+    let s = SilentSend::start("unknown", &[StopAt::HangAfterDigest]);
+    assert!(
+        wait_until(Duration::from_secs(60), || s.fake.digests() == 1),
+        "no DIGEST: {:?}",
+        s.fake.error()
+    );
+    let (outcome, events, fake, _dir) = s.cancel();
+    assert_eq!(
+        outcome,
+        ItemOutcome::Unknown(
+            "canceled after the whole file was sent, before the receiver confirmed it".into()
+        )
+    );
+    assert!(retries(&events).is_empty(), "{events:?}");
+    assert!(
+        events.contains(&SendEvent::Progress {
+            index: 0,
+            sent: SilentSend::SIZE,
+            resumed: 0
+        }),
+        "{events:?}"
+    );
+    assert!(
+        wait_until(Duration::from_secs(5), || fake.closed_by_sender() == 1),
+        "the sender kept the connection open"
+    );
+}
+
+#[test]
+fn a_cancel_in_the_retry_wait_after_an_unknown_outcome_ends_the_item_unknown() {
+    let _watchdog =
+        watchdog("a_cancel_in_the_retry_wait_after_an_unknown_outcome_ends_the_item_unknown");
+    let s = SilentSend::start("unknown-wait", &[StopAt::CloseAfterDigest]);
+    let retried = || {
+        let events = s.events.0.lock().unwrap();
+        events
+            .iter()
+            .any(|e| matches!(e, SendEvent::Retrying { .. }))
+    };
+    assert!(
+        wait_until(Duration::from_secs(60), retried),
+        "no retry: {:?}",
+        s.fake.error()
+    );
+    let (outcome, events, fake, _dir) = s.cancel();
+    assert_eq!(
+        outcome,
+        ItemOutcome::Unknown(
+            "canceled after an earlier attempt sent the whole file, before the receiver \
+             confirmed it"
+                .into()
+        )
+    );
+    let reasons = retries(&events);
+    assert_eq!(reasons.len(), 1, "{events:?}");
+    assert!(
+        reasons[0].contains("the receiver did not confirm that the file landed"),
+        "{reasons:?}"
+    );
+    assert_eq!(fake.offers(), 1, "the retry wait ended before a new offer");
+}
+
+#[test]
+fn a_cancel_of_the_retry_after_an_unknown_outcome_ends_the_item_unknown() {
+    let _watchdog =
+        watchdog("a_cancel_of_the_retry_after_an_unknown_outcome_ends_the_item_unknown");
+    let s = SilentSend::start(
+        "unknown-retry",
+        &[StopAt::CloseAfterDigest, StopAt::HangAtOffer],
+    );
+    assert!(
+        wait_until(Duration::from_secs(60), || s.fake.offers() == 2),
+        "no second offer: {:?}",
+        s.fake.error()
+    );
+    let (outcome, events, fake, _dir) = s.cancel();
+    assert_eq!(
+        outcome,
+        ItemOutcome::Unknown(
+            "canceled after an earlier attempt sent the whole file, before the receiver \
+             confirmed it"
+                .into()
+        )
+    );
+    assert_eq!(retries(&events).len(), 1, "{events:?}");
+    assert_eq!(fake.digests(), 1);
+}

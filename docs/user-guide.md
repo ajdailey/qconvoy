@@ -426,7 +426,7 @@ success the message reads `Connected to <receiver>; the key matches`.
 | Landed | Saved by the receiver, under the name in **Details** |
 | Failed | Refused by the receiver, or retried without progress for an hour; **Details** says why |
 | Canceled | Stopped by **Cancel**; **Send** sends it again |
-| Outcome unknown | The connection ended before the receiver confirmed the file; **Details** says why |
+| Outcome unknown | The connection ended, or **Cancel** stopped the send, before the receiver confirmed the file; **Details** says why |
 
 QConvoy Send retries a lost connection. Landed, Failed and Outcome unknown
 rows are not sent again.

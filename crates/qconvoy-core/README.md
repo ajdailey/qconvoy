@@ -381,7 +381,7 @@ hung test.
 | Suite | Guards |
 |---|---|
 | `tests/transfer.rs` | sizes around the chunk and sync boundaries, collisions, duplicates and `ID_CONFLICT`, the landed-record cap, a replaced source, wrong key, resume, `HASH_MISMATCH` then restart, displacement, staging failure with the prefix kept (Unix) |
-| `tests/lifecycle.rs` | receiver stop mid-transfer and resume, the stop's INFO line, landing recovery reported with no sender, sender cancel and outbox reuse, the staging directory lock |
+| `tests/lifecycle.rs` | receiver stop mid-transfer and resume, the stop's INFO line, landing recovery reported with no sender, sender cancel and outbox reuse, a cancel after `DIGEST` with no outcome (unknown, not canceled), the staging directory lock |
 | `tests/recovery.rs` | landing recovery from each state a crash and a consumer leave, and `IN_PROGRESS` until a placed landing is recorded |
 | `tests/source_safety.rs` | removal of a landed source only when unchanged, a "landed earlier" conflict, a failed removal finished by the next run |
 | `tests/refusals.rs` | refusals with and without retry, the `retry_for` bound, unreachable and wrong peers, damaged records, cancel during connect and retry wait, session-end text |
@@ -401,6 +401,8 @@ is Unix-only because a read-only Windows directory still allows file creation.
 
 - a proxy that cuts the first connection after a byte count, and names its
   first failure in the assertion message;
+- `Silent`, a fake receiver that runs the receiver session to `OFFER` or
+  `DIGEST`, then holds the connection open or closes it without an outcome;
 - `Raw`, a sender driven frame by frame;
 - `log_to_stderr`, every record at DEBUG with the elapsed time and thread
   name;

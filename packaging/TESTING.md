@@ -19,7 +19,7 @@ uninstall and per-file lists must name the same files, or the gate fails with
 
 ## Package upgrade
 
-`scripts/package-upgrade.sh [TAG]` (default `v0.1.0-rc1`) upgrades the
+`scripts/package-upgrade.sh [TAG]` (default `v0.1.0`) upgrades the
 receive service from that release's x86_64 `.deb` in Ubuntu 24.04 and `.rpm`
 in Fedora 44, each a privileged container running systemd, to the `dist/`
 packages `scripts/package.sh linux-x86_64` wrote. It needs Docker and `gh`;

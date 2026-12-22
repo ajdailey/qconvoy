@@ -339,13 +339,14 @@ impl ReceiveView for FakeReceive {
 
 /// A [`SendEngine`] that reports a delivery sending (or, without
 /// `connects`, retrying), holds it until released, then returns the
-/// outcome `outcome` picks; canceling the delivery's workers ends it as
-/// Canceled.
+/// outcome `outcome` picks; canceling the delivery's workers ends it with
+/// the outcome `canceled` picks.
 pub struct FakeEngine {
     pub held: (Mutex<bool>, Condvar),
     pub delivered: Mutex<Vec<String>>,
     pub active: AtomicUsize,
     pub outcome: fn(&Item) -> ItemOutcome,
+    pub canceled: fn(&Item) -> ItemOutcome,
     pub test_result: Result<String, String>,
     pub connects: bool,
     /// After connecting, the delivery reports bytes sent.
@@ -370,6 +371,7 @@ impl FakeEngine {
                 name: i.name.clone(),
                 earlier: false,
             },
+            canceled: |_| ItemOutcome::Canceled,
             test_result: Ok("127.0.0.1:7655".into()),
             connects: true,
             sends: true,
@@ -446,7 +448,7 @@ impl SendEngine for FakeEngine {
         if go {
             (self.outcome)(job.item)
         } else {
-            ItemOutcome::Canceled
+            (self.canceled)(job.item)
         }
     }
 

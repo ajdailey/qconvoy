@@ -1,6 +1,6 @@
 //! Controller tests of the Send connection indicator and announcements:
 //! Test Connection, a batch, a retry wait and Cancel, each transition with
-//! its announce flag; a landed row's announcement.
+//! its announce flag; the announcement of a landed row and of an unknown outcome.
 
 use std::sync::Arc;
 
@@ -109,6 +109,38 @@ fn a_canceled_batch_is_idle() {
     r.c.command(CommandId::Cancel);
     r.until(|c| c.batch.is_none());
     assert_eq!(shown(&r, from), [(Pending, true), (Up, true), (Idle, true)]);
+}
+
+#[test]
+fn a_cancel_that_leaves_the_outcome_unknown_shows_and_announces_it() {
+    let mut r = rig_with(|e| {
+        e.canceled = |_| ItemOutcome::Unknown("canceled after the whole file was sent".into());
+    });
+    r.add(&["a"]);
+    let from = r.c.view().rec.connection.len();
+    r.c.command(CommandId::Send);
+    r.until(|c| c.connection() == Up);
+    r.c.command(CommandId::Cancel);
+    r.until(|c| c.batch.is_none());
+    r.settle();
+    assert_eq!(r.c.view().statuses(), ["Outcome unknown"]);
+    assert_eq!(
+        r.c.view().rec.status,
+        "Done - 0 landed, 0 failed, 0 canceled, 1 outcome unknown"
+    );
+    assert!(r.c.view().rec.requests.iter().any(|q| matches!(
+        q,
+        Request::Announce(t) if t == "a: Outcome unknown"
+    )));
+    assert_eq!(shown(&r, from), [(Pending, true), (Up, true), (Idle, true)]);
+    r.c.select(&[0]);
+    assert!(
+        r.c.view()
+            .details
+            .contains("Outcome unknown: canceled after the whole file was sent"),
+        "{}",
+        r.c.view().details
+    );
 }
 
 #[test]

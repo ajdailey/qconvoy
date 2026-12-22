@@ -1,14 +1,21 @@
 //! Shared helpers for the end-to-end tests: temp directories, generated
-//! files, a receiver on an ephemeral port, a cutting proxy and a raw sender.
+//! files, a receiver on an ephemeral port, a cutting proxy, a fake receiver
+//! that stops answering, and a raw sender.
 
 // Test helpers outside #[test] functions, and test threads; a failure here
 // fails the test.
 #![allow(dead_code, clippy::unwrap_used, clippy::disallowed_methods)]
 
 mod proxy;
+mod silent;
 
 #[allow(unused_imports, reason = "not every test binary uses the proxy")]
 pub use proxy::Proxy;
+#[allow(
+    unused_imports,
+    reason = "not every test binary uses the fake receiver"
+)]
+pub use silent::{Silent, StopAt};
 
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
