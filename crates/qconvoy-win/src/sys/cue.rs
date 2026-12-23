@@ -4,11 +4,13 @@
 //! `WM_CTLCOLOREDIT` color, and is not drawn in a read-only edit (measured on
 //! the Windows runners and on Windows 11). The subclass paints an empty edit
 //! itself: the parent's `WM_CTLCOLOR*` brush, then the cue at the formatting
-//! rectangle in the edit's font.
+//! rectangle in the edit's font, cut at the end with an ellipsis where it
+//! does not fit, as a label's `SS_ENDELLIPSIS` cuts.
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, DT_NOPREFIX, DT_SINGLELINE, DT_TOP, DrawTextW, EndPaint, FillRect, HBRUSH, HDC,
+    BeginPaint, CreateCompatibleDC, DRAW_TEXT_FORMAT, DT_END_ELLIPSIS, DT_MODIFYSTRING,
+    DT_NOPREFIX, DT_SINGLELINE, DT_TOP, DeleteDC, DrawTextW, EndPaint, FillRect, HBRUSH, HDC,
     HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor,
     TRANSPARENT,
 };
@@ -27,6 +29,21 @@ const CUE_ID: usize = 0x5148;
 /// The longest cue read back, in UTF-16 units: the staging default holds a
 /// path.
 const MAX_CUE: usize = 1024;
+/// How the cue is drawn.
+const FORMAT: DRAW_TEXT_FORMAT =
+    DRAW_TEXT_FORMAT(DT_SINGLELINE.0 | DT_NOPREFIX.0 | DT_TOP.0 | DT_END_ELLIPSIS.0);
+/// The units `DT_MODIFYSTRING` may add past the text.
+const ELLIPSIS_ROOM: usize = 4;
+
+/// `DrawTextW` with a count apart from the buffer, which `DT_MODIFYSTRING`
+/// writes past the text.
+mod raw {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{DRAW_TEXT_FORMAT, HDC};
+    use windows_core::PWSTR;
+
+    windows_core::link!("user32.dll" "system" fn DrawTextW(dc: HDC, text: PWSTR, count: i32, rect: *mut RECT, format: DRAW_TEXT_FORMAT) -> i32);
+}
 
 /// Draws `edit`'s cue text in `rgb` (`0x00BBGGRR`); a second call
 /// replaces the color.
@@ -98,6 +115,55 @@ pub fn text(edit: Hwnd) -> String {
     String::from_utf16_lossy(&cue_text(edit.raw()))
 }
 
+/// `edit`'s cue as its paint draws it, ellipsis included; empty without one.
+pub fn shown(edit: Hwnd) -> String {
+    let hwnd = edit.raw();
+    let mut cue = cue_text(hwnd);
+    if cue.is_empty() {
+        return String::new();
+    }
+    let len = cue.len();
+    let Ok(count) = i32::try_from(len) else {
+        return String::new();
+    };
+    cue.resize(len + ELLIPSIS_ROOM + 1, 0);
+    // SAFETY: the memory DC is deleted after its font is restored, and the
+    // buffer holds the text plus the room DT_MODIFYSTRING writes into.
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let font = SendMessageW(hwnd, WM_GETFONT, None, None);
+        let old = SelectObject(dc, HGDIOBJ(HFONT(font.0 as *mut _).0));
+        let mut rect = format_rect(hwnd);
+        raw::DrawTextW(
+            dc,
+            windows_core::PWSTR(cue.as_mut_ptr()),
+            count,
+            &mut rect,
+            FORMAT | DT_MODIFYSTRING,
+        );
+        SelectObject(dc, old);
+        let _ = DeleteDC(dc);
+    }
+    let end = cue.iter().position(|&c| c == 0).unwrap_or(cue.len());
+    String::from_utf16_lossy(&cue[..end])
+}
+
+/// The edit's formatting rectangle; its client area if the edit gives none.
+fn format_rect(hwnd: HWND) -> RECT {
+    let mut rect = RECT::default();
+    // SAFETY: GetClientRect and EM_GETRECT each write one RECT.
+    unsafe {
+        let _ = GetClientRect(hwnd, &mut rect);
+        SendMessageW(
+            hwnd,
+            EM_GETRECT,
+            None,
+            Some(LPARAM(std::ptr::from_mut(&mut rect) as isize)),
+        );
+    }
+    rect
+}
+
 /// The edit's cue text, UTF-16 without the terminator; empty without one.
 fn cue_text(hwnd: HWND) -> Vec<u16> {
     let mut buf = [0u16; MAX_CUE];
@@ -141,24 +207,13 @@ fn draw(hwnd: HWND, dc: HDC, rgb: u32, cue: &[u16]) {
         if brush.0 != 0 {
             FillRect(dc, &client, HBRUSH(brush.0 as *mut _));
         }
-        let mut text = client;
-        SendMessageW(
-            hwnd,
-            EM_GETRECT,
-            None,
-            Some(LPARAM(std::ptr::from_mut(&mut text) as isize)),
-        );
+        let mut text = format_rect(hwnd);
         let font = SendMessageW(hwnd, WM_GETFONT, None, None);
         let old = SelectObject(dc, HGDIOBJ(HFONT(font.0 as *mut _).0));
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, COLORREF(rgb));
         let mut cue = cue.to_vec();
-        DrawTextW(
-            dc,
-            &mut cue,
-            &mut text,
-            DT_SINGLELINE | DT_NOPREFIX | DT_TOP,
-        );
+        DrawTextW(dc, &mut cue, &mut text, FORMAT);
         SelectObject(dc, old);
     }
 }

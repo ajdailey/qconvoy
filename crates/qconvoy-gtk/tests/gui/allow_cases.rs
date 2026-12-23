@@ -2,7 +2,7 @@
 //! an entry that does not parse shows its error beside the field and
 //! disables Receive, and the row is saved and restored with the fields.
 //! Every placeholder of both programs reads at 4.5:1 or more on its field in
-//! Light and Dark.
+//! Light and Dark, and one wider than its field ends in an ellipsis.
 
 use std::time::Duration;
 
@@ -193,5 +193,33 @@ pub fn every_placeholder_reads_at_4_5_to_1_in_both_themes() {
             Some(&"light".to_variant()),
         )
         .unwrap();
+    }
+}
+
+pub fn a_long_staging_placeholder_ends_in_an_ellipsis() {
+    for theme in ["light", "dark"] {
+        let f = fixture("recv-cueclip");
+        let window = &f.app.frame.window;
+        WidgetExt::activate_action(window, "win.theme", Some(&theme.to_variant())).unwrap();
+        let landing = f.dir.path().join("x".repeat(200));
+        f.app
+            .frame
+            .shell
+            .with("test-fields", |c| c.set_landing(Some(landing.clone())));
+        pump(Duration::from_millis(100));
+        let staging = &f.app.w.staging;
+        let shown = staging.placeholder_text().expect("a staging placeholder");
+        let mut all = Vec::new();
+        descendants(staging.upcast_ref(), &mut all);
+        let label = all
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk4::Label>().ok())
+            .find(|l| l.label() == shown)
+            .expect("the placeholder label");
+        assert!(
+            label.layout().is_ellipsized(),
+            "{theme}: {shown:?} is not ellipsized"
+        );
+        WidgetExt::activate_action(window, "win.theme", Some(&"light".to_variant())).unwrap();
     }
 }

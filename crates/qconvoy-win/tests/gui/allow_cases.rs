@@ -1,7 +1,8 @@
 //! The Receive window's Allow from row: typed text reaches the controller,
 //! an entry that does not parse shows its error at the start of the button
 //! column and disables Receive. Every cue text of both programs reads at
-//! 4.5:1 or more on its field in Light and Dark.
+//! 4.5:1 or more on its field in Light and Dark, and one wider than its field
+//! ends in an ellipsis.
 
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use qconvoy_win::sys::{Hwnd, cue, dark};
 use super::harness::*;
 use super::layout_cases::rect;
 
-pub const CASES: [(&str, fn()); 2] = [
+pub const CASES: [(&str, fn()); 3] = [
     (
         "the_allow_row_shows_an_entry_error_and_disables_receive",
         the_allow_row_shows_an_entry_error_and_disables_receive,
@@ -21,6 +22,10 @@ pub const CASES: [(&str, fn()); 2] = [
     (
         "every_cue_reads_at_4_5_to_1_in_both_themes",
         every_cue_reads_at_4_5_to_1_in_both_themes,
+    ),
+    (
+        "a_long_staging_cue_ends_in_an_ellipsis",
+        a_long_staging_cue_ends_in_an_ellipsis,
     ),
 ];
 
@@ -129,5 +134,25 @@ fn every_cue_reads_at_4_5_to_1_in_both_themes() {
         );
         let s = send_fixture_with("cue", theme);
         assert_cues(s.app.frame.window, &format!("Send {theme:?}"));
+    }
+}
+
+fn a_long_staging_cue_ends_in_an_ellipsis() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let f = fixture_with("cueclip", theme);
+        let landing = f.dir.path().join("x".repeat(200));
+        f.app
+            .frame
+            .shell
+            .with("test-fields", |c| c.set_landing(Some(landing.clone())));
+        pump(Duration::from_millis(50));
+        let staging = f.app.w.staging;
+        let cue = cue::text(staging);
+        assert!(cue.contains(&"x".repeat(200)), "{theme:?}: cue {cue:?}");
+        let shown = cue::shown(staging);
+        assert!(
+            shown.ends_with("...") && shown.len() < cue.len(),
+            "{theme:?}: drawn as {shown:?}"
+        );
     }
 }

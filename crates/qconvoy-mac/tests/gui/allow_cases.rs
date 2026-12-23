@@ -1,14 +1,16 @@
 //! The Receive window's Allow from row: typed text reaches the controller,
 //! an entry that does not parse shows its error in the button column and
 //! disables Receive. Every placeholder of both programs reads at 4.5:1 or
-//! more on its field in Dark; Light is printed.
+//! more on its field in Dark; Light is printed. A placeholder wider than its
+//! field is cut at the end.
 
 use std::cell::Cell;
 use std::time::Duration;
 
 use block2::RcBlock;
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSColor, NSColorSpace, NSTextField, NSWindow,
+    NSAppearance, NSAppearanceCustomization, NSAttributedStringNSStringDrawing, NSColor,
+    NSColorSpace, NSLineBreakMode, NSTextField, NSWindow,
 };
 use objc2_foundation::NSString;
 use qconvoy_app::catalog;
@@ -225,5 +227,33 @@ pub fn every_dark_placeholder_reads_at_4_5_to_1() {
             min,
         );
         (s.app.frame.run)(CommandId::ThemeLight);
+    }
+}
+
+pub fn a_long_staging_placeholder_is_cut_at_the_end() {
+    for id in [CommandId::ThemeLight, CommandId::ThemeDark] {
+        let f = fixture("recv-cueclip");
+        let w = &f.app.w;
+        (f.app.frame.run)(id);
+        let landing = f.dir.path().join("x".repeat(200));
+        f.app
+            .frame
+            .shell
+            .with("test-fields", |c| c.set_landing(Some(landing.clone())));
+        pump(Duration::from_millis(100));
+        let value = w
+            .staging
+            .placeholderAttributedString()
+            .expect("a staging placeholder");
+        assert!(
+            value.size().width > w.staging.frame().size.width,
+            "{id:?}: the placeholder fits its field"
+        );
+        assert_eq!(
+            sys::placeholder::line_break(&w.staging),
+            Some(NSLineBreakMode::ByTruncatingTail),
+            "{id:?}"
+        );
+        (f.app.frame.run)(CommandId::ThemeLight);
     }
 }

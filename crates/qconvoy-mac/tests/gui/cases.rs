@@ -23,7 +23,7 @@ pub fn main() -> ExitCode {
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 39] = [
+    let cases: [(&str, fn()); 40] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
@@ -76,6 +76,10 @@ pub fn main() -> ExitCode {
         (
             "every_dark_placeholder_reads_at_4_5_to_1",
             allow_cases::every_dark_placeholder_reads_at_4_5_to_1,
+        ),
+        (
+            "a_long_staging_placeholder_is_cut_at_the_end",
+            allow_cases::a_long_staging_placeholder_is_cut_at_the_end,
         ),
         (
             "receive_fields_and_enablement_render_from_the_controller",

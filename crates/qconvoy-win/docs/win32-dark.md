@@ -34,7 +34,8 @@ documented control themes where Windows has one, `sys::dark` and
 - `sys::cue` paints an empty edit's cue itself in both themes: the edit
   draws its own cue `#575757` under every theme (2:1 on `#2b2b2b`, measured
   on Windows 11), takes no `WM_CTLCOLOREDIT` color for it, and draws none in
-  a read-only edit such as Staging folder.
+  a read-only edit such as Staging folder. A cue wider than the field ends in
+  an ellipsis (`DT_END_ELLIPSIS`), as a label's `SS_ENDELLIPSIS` does.
 - A light list gets the system colors explicitly: with `CLR_DEFAULT` an empty
   list drew black.
 - Every menu item and button takes its icon in the new ink from the window's

@@ -218,7 +218,9 @@ one shows its full text on hover.
 - The connection dot is drawn again when the content view's effective
   appearance changes.
 - A field's placeholder is an attributed string in `secondaryLabelColor`
-  (`sys::placeholder`), set again in the new font at each zoom. On the field
+  (`sys::placeholder`), set again in the new font at each zoom. Its own
+  paragraph style cuts it at the end with an ellipsis: the field's line
+  break mode does not reach an attributed placeholder. On the field
   in Dark it reads 4.6:1, `placeholderTextColor` 2.1:1 (measured on the
   macOS 15 runners).
 
