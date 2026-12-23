@@ -211,7 +211,9 @@ fn add_item(menu: &Menu, commands: &Commands, c: &Command, icons: &Icons) {
     });
 }
 
-/// A context menu of `ids`, enabled and inked from `states`.
+/// A context menu of `ids`, enabled and inked from `states`. Its icons come
+/// from the pixels `icons` holds; an icon the cache lacks is left off, since
+/// the menu opens on the UI thread.
 pub fn context(
     commands: &Commands,
     ids: &[CommandId],
@@ -225,7 +227,7 @@ pub fn context(
         };
         let on = enabled_of(states, *id);
         let checked = checked_of(states, *id);
-        icons.with_menu(icons::for_command(*id, checked), !on, |b| {
+        icons.with_held_menu(icons::for_command(*id, checked), !on, |b| {
             popup.add(menu_id, &item_text(c), b, c.item == Item::Radio);
         });
         popup.set_state(menu_id, on, checked);

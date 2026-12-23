@@ -27,7 +27,8 @@ image (`windows-latest`, `windows-11-arm`).
 |---|---|
 | `cases.rs` | Keymap menu items, ids and accelerators; menu and program icons; the theme chosen at start; Receive enablement, tooltips and busy cursor; the Received log at its 10,000-row cap; every frame command's window; a dialog answer; key file drop; a zoom that keeps the window icons; Quit, `WM_ENDSESSION` and console close run the ordered quit and leave no thread; no UI task past 100 ms |
 | `send_cases.rs` | Send menus and row menu; the view following the controller; busy cursor; moves and a row drag; table and key field drops; the Text tab; a loopback send that lands in a Receive window; a quit that revokes the drop targets |
-| `theme_cases.rs` | Live switches restyle both programs and an open dialog, read from `WM_PRINTCLIENT` pixels; a dark start back to light; System following the app mode; menu bar and scroll bars after every switch; a switch back renders no icon, and the first renders none on the UI thread, also when it comes before the worker's render and waits for it |
+| `theme_cases.rs` | Live switches restyle both programs and an open dialog, read from `WM_PRINTCLIENT` pixels; a dark start back to light; System following the app mode; menu bar and scroll bars after every switch; a switch back renders no icon, and the first renders none on the UI thread |
+| `icon_cases.rs` | A switch before the worker's icon render waits for it and renders no icon on the UI thread; while it waits, a context menu renders none; a new icon size waits for its render; after a panicked render the next switch renders and applies its icons |
 | `title_cases.rs` | Dialog title bars across 20 app-mode changes; a switch closes an open pop-up menu (skipped on windows-11-arm, where the menu does not open); the arrow icons |
 | `window_cases.rs` | Windows and dialogs inside the work area; row menu states; the staging reset tip; Manage Profiles with no profile; UI Automation names of Browse buttons and tables; the fingerprint Tab stop; mnemonics clear of the menu bar |
 | `layout_cases.rs`, `shot_cases.rs` | The layout rules at 100 % and 150 % zoom in both programs and every dialog, in Light and Dark |
@@ -38,7 +39,7 @@ image (`windows-latest`, `windows-11-arm`).
 | `announce_cases.rs` | An in-process UI Automation client hears each change once over a loopback send; prints whether a notification on a static's host provider arrived |
 | `about_cases.rs` | About's part timings; Licenses within 100 ms; Licenses past 32,767 characters and its copy; the update dialog handle |
 | `startup_cases.rs` | A rejected command line reaches the `Notice` once with the escaped reason and usage; an accepted one reaches none |
-| `cap_cases.rs` | 100,000 Send rows keep every UI task under 100 ms; Add Folder of 100,000 files keeps the window answering `WM_NULL` under 100 ms (release only) |
+| `cap_cases.rs` | 100,000 Send rows keep every UI task under 100 ms, the menu icons timed from the worker-rendered cache; Add Folder of 100,000 files keeps the window answering `WM_NULL` under 100 ms (release only) |
 
 ## Not covered
 

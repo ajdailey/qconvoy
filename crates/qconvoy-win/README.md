@@ -61,7 +61,7 @@ controller. The crate starts no thread.
 | `WM_APP + 2` | The watchdog's probe | The probe |
 | `WM_APP + 3` | The log listener, when a line arrives | The log line |
 | `WM_APP + 4` | `Frame::defer` | Work a controller call starts on the window (a dialog, a selection report) and dialog answers, never inside the controller call |
-| `WM_APP + 5` | The icon worker (`Site::ViewRender`) | Puts the worker's pixels into the icon cache and applies the icons of a switch that waited for them |
+| `WM_APP + 5` | The icon worker (`Site::ViewRender`), on every exit, a panic included | Puts the worker's pixels into the icon cache and applies the icons of a switch or new icon size that waited for them |
 
 - The watchdog starts from a 1 ms timer set after the window is built:
   `WM_TIMER` comes after the first `WM_PAINT`.
@@ -139,6 +139,9 @@ the field is cleared. The ordered quit destroys every open dialog.
 - A context menu item and its icon take one state: a row menu reports a
   pending selection change to the controller before it reads the command
   states, and a field's menu focuses the field first.
+- A context menu takes its icons from the pixels the cache holds and renders
+  none (`Icons::with_held_menu`); while a switch waits for the worker, an item
+  whose icon the cache lacks shows none.
 - Manage Profiles keeps a button disabled while the controller cannot be read
   and reads it again on a later turn.
 - Each file chooser lists the file types of its kind
@@ -270,11 +273,12 @@ interfaces the menu bar and scroll bars use, are in
   at the window's DPI, scaled by the zoom; the layout is in multiples of the
   font height.
 - `WM_DPICHANGED` moves the window to the suggested rectangle, rebuilds fonts
-  and icons (window icons included) and reapplies the theme. A zoom at the
-  same DPI rebuilds the fonts, reapplies the menu and button icons, grows the
-  window to its minimum size and lays it out again; it keeps the window icons
-  and control themes, which depend on the DPI only. A dialog moved to another
-  monitor keeps its font.
+  and the window icons and reapplies the theme. A zoom at the same DPI
+  rebuilds the fonts, grows the window to its minimum size and lays it out
+  again; it keeps the window icons and control themes, which depend on the
+  DPI only. Both reapply the menu and button icons in a later task
+  (`rebuild-icons`, [Icons](#icons)). A dialog moved to another monitor keeps
+  its font.
 - Each main window and dialog is shrunk to its monitor's work area and moved
   inside it when it opens, and the main window again after `WM_DPICHANGED`: a
   900 by 640 logical client area at 150 % is taller than a 1080 px screen's
@@ -292,18 +296,21 @@ Each main window keeps one cache of UI icons at its icon size
 
 - Each icon's pixels per ink are rendered once; menu bitmaps and button icons
   are made from them on first use.
-- After the first paint and after a DPI change, a worker (`Site::ViewRender`)
-  renders every missing icon in both inks and posts the pixels back; a render
-  for a replaced cache is dropped. A switch then only makes handles from
-  cached pixels.
-- A switch while the cache lacks its icons keeps the old icons and waits for
-  the worker, starting one when none runs; the icons apply when its pixels
-  arrive. A menu item whose state changes meanwhile takes the new state and
-  keeps its icon until then. Rendering every icon on the UI thread took 214
-  ms on a loaded CI runner.
-- A DPI change that gives another icon size replaces the cache after every
-  item holds the new handles; a zoom keeps it. The handles are released when
-  the cache drops.
+- After the first paint, a worker (`Site::ViewRender`) renders every missing
+  icon in both inks and posts the pixels back; a render for a replaced cache
+  is dropped. A switch then only makes handles from cached pixels.
+- A DPI change that gives another icon size makes a new, empty cache; a zoom
+  keeps the cache.
+- A switch or a new icon size while the cache lacks its icons keeps the old
+  icons and waits for the worker, starting one when none runs; the icons
+  apply when its pixels arrive. A menu item whose state changes meanwhile
+  takes the new state and keeps its icon until then. Rendering every icon on
+  the UI thread took 214 ms on a loaded CI runner.
+- The old cache stays alive while a new size waits, since the menus and
+  buttons hold its handles; the handles are released when it drops.
+- The worker posts its wake from a `Drop` guard, so a panic also ends the
+  render. A canceled or panicked render brings no pixels and starts no other:
+  the next switch or new icon size starts one.
 - A full cache holds about 1,160 bytes per square pixel of icon side: 0.3 MB at
   16 px (100 %), 7.4 MB at 80 px (500 %).
 

@@ -30,6 +30,9 @@ mod focus_cases;
 #[path = "gui/harness.rs"]
 mod harness;
 #[cfg(windows)]
+#[path = "gui/icon_cases.rs"]
+mod icon_cases;
+#[cfg(windows)]
 #[path = "gui/indicator_cases.rs"]
 mod indicator_cases;
 #[cfg(windows)]

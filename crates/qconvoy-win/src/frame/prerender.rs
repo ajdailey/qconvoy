@@ -1,8 +1,9 @@
 //! Work handed to a worker after the window shows: the UI icons of both
 //! inks, so a switch to the theme not in use only makes handles from cached
 //! pixels, and a throwaway password edit, so the first Enter Key dialog does
-//! not pay the system's first-password-edit cost on the UI thread. A switch
-//! that arrives before the icons do keeps the old icons until they land.
+//! not pay the system's first-password-edit cost on the UI thread. A theme
+//! switch or a new icon size that arrives before the icons do keeps the old
+//! icons until they land.
 
 use std::sync::{Arc, PoisonError};
 
@@ -10,23 +11,44 @@ use qconvoy_app::tasks::CancelToken;
 
 use super::{Frame, FrameController};
 use crate::dispatch::Wake;
+use crate::icons::Rendered;
+use crate::sys::Hwnd;
+
+/// Posts [`Wake::Icons`] when the icon worker ends, by a panic too.
+struct WakeOnExit(Hwnd);
+
+impl Drop for WakeOnExit {
+    fn drop(&mut self) {
+        Wake::Icons.post(self.0);
+    }
+}
 
 impl<C: FrameController> Frame<C> {
-    /// Hands the icons the window's cache has not rendered to a worker,
-    /// which posts [`Wake::Icons`] when it ends, canceled too. Called after
-    /// the first paint, after a DPI change and by a switch that finds icons
-    /// missing; a render for a replaced cache is dropped on arrival.
+    /// Hands the icons the window's cache has not rendered to a worker.
+    /// Called after the first paint and by a switch or a new icon size that
+    /// finds icons missing; a render for a replaced cache is dropped on
+    /// arrival.
     pub(super) fn render_icons(&self) {
         let Some(render) = self.current.icons().render() else {
             return;
         };
+        self.start_icon_render(move |token| render.run(token));
+    }
+
+    /// Starts `run` on a worker as the window's icon render. The worker
+    /// posts [`Wake::Icons`] on every exit, a panic included, and
+    /// [`Self::icons_rendered`] puts its pixels into the cache.
+    pub fn start_icon_render(
+        &self,
+        run: impl FnOnce(&CancelToken) -> Option<Rendered> + Send + 'static,
+    ) {
         let slot = Arc::clone(&self.rendered);
         let window = self.window;
         let work = Box::new(move |token: &CancelToken| {
-            if let Some(done) = render.run(token) {
+            let _wake = WakeOnExit(window);
+            if let Some(done) = run(token) {
                 *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(done);
             }
-            Wake::Icons.post(window);
         });
         if self
             .shell
@@ -34,6 +56,12 @@ impl<C: FrameController> Frame<C> {
         {
             self.rendering.set(true);
         }
+    }
+
+    /// True from the start of an icon render until its [`Wake::Icons`] is
+    /// handled.
+    pub fn icons_rendering(&self) -> bool {
+        self.rendering.get()
     }
 
     /// Applies the icons of the theme in use when the cache holds their
@@ -44,6 +72,7 @@ impl<C: FrameController> Frame<C> {
         if self.current.icons().ready() {
             self.icons_waiting.set(false);
             self.reapply_icons();
+            self.kept_icons.borrow_mut().take();
             return;
         }
         self.icons_waiting.set(true);
@@ -61,7 +90,9 @@ impl<C: FrameController> Frame<C> {
     }
 
     /// [`Wake::Icons`]: puts the worker's pixels into the cache, then
-    /// applies the icons of a switch that waited for them.
+    /// applies the icons of a switch that waited for them. A render that
+    /// was canceled or panicked brings no pixels and starts no other; the
+    /// next switch or new icon size does.
     pub(super) fn icons_rendered(&self) {
         self.rendering.set(false);
         let done = self
@@ -69,9 +100,8 @@ impl<C: FrameController> Frame<C> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        if let Some(done) = done {
-            self.current.icons().fill(done);
-        }
+        let Some(done) = done else { return };
+        self.current.icons().fill(done);
         if self.icons_waiting.get() {
             self.icons_follow();
         }

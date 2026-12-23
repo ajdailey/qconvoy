@@ -118,10 +118,18 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     timed("  menus follow light", || {
         qconvoy_win::theme::menus_follow(false)
     });
+    // A switch applies menu icons from the window's cache once the worker
+    // has rendered both inks, so the parts below start from that cache.
+    let cache = || app.frame.current.icons();
+    assert!(
+        pump_until(Duration::from_secs(30), || cache().render().is_none()),
+        "the worker's icon render did not arrive"
+    );
+    let ui_renders = cache().ui_renders();
     let states = app.frame.states();
     for dark in [true, false] {
         timed(&format!("  menu icons dark {dark}"), || {
-            let icons = qconvoy_win::icons::Icons::new(dark, dark, win.dpi());
+            let icons = cache().follow(dark, dark, win.dpi());
             qconvoy_win::menus::render(win, &app.frame.commands, &states, Some(&icons));
             qconvoy_win::menus::render(
                 win,
@@ -131,6 +139,11 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
             );
         });
     }
+    assert_eq!(
+        cache().ui_renders(),
+        ui_renders,
+        "menu icons rendered on the UI thread"
+    );
     controls::focus_row(table, MAX_ROWS - 1);
     pump(Duration::from_millis(50));
     timed("move to top", || app.run_command(CommandId::MoveToTop));

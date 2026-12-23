@@ -208,18 +208,23 @@ struct Cache {
 }
 
 impl Cache {
-    /// `f` of the pixels of `icon` in the dark or the light ink; `None`
-    /// when the icon did not render, which is not retried.
-    fn with_pixels<T>(&self, icon: Icon, dark: bool, f: impl FnOnce(&Pixels) -> T) -> Option<T> {
-        self.pixels
-            .borrow_mut()
-            .entry((icon, dark))
-            .or_insert_with(|| {
-                self.ui_renders.set(self.ui_renders.get().saturating_add(1));
-                pixels(icon, dark, self.side)
-            })
-            .as_ref()
-            .map(f)
+    /// `f` of the pixels of `icon` in the dark or the light ink, rendered
+    /// here when `render` is set and the cache lacks them; `None` when the
+    /// icon did not render, which is not retried, or is not held.
+    fn with_pixels<T>(
+        &self,
+        icon: Icon,
+        dark: bool,
+        render: bool,
+        f: impl FnOnce(&Pixels) -> T,
+    ) -> Option<T> {
+        let key = (icon, dark);
+        let mut held = self.pixels.borrow_mut();
+        if render && !held.contains_key(&key) {
+            self.ui_renders.set(self.ui_renders.get().saturating_add(1));
+            held.insert(key, pixels(icon, dark, self.side));
+        }
+        held.get(&key)?.as_ref().map(f)
     }
 }
 
@@ -386,12 +391,33 @@ impl Icons {
         disabled: bool,
         f: impl FnOnce(Option<&Bitmap>) -> T,
     ) -> T {
+        self.menu_bitmap(icon, disabled, true, f)
+    }
+
+    /// [`Self::with_menu`] from the pixels the cache holds: `None` for an
+    /// icon it lacks, which is not rendered.
+    pub fn with_held_menu<T>(
+        &self,
+        icon: Icon,
+        disabled: bool,
+        f: impl FnOnce(Option<&Bitmap>) -> T,
+    ) -> T {
+        self.menu_bitmap(icon, disabled, false, f)
+    }
+
+    fn menu_bitmap<T>(
+        &self,
+        icon: Icon,
+        disabled: bool,
+        render: bool,
+        f: impl FnOnce(Option<&Bitmap>) -> T,
+    ) -> T {
         let key = (icon, self.menu_dark, disabled);
         let mut menu = self.cache.menu.borrow_mut();
         if !menu.contains_key(&key)
             && let Some(b) = self
                 .cache
-                .with_pixels(icon, self.menu_dark, |p| {
+                .with_pixels(icon, self.menu_dark, render, |p| {
                     if disabled {
                         Bitmap::new(&p.faded(40))
                     } else {
@@ -423,7 +449,7 @@ impl Icons {
         if !buttons.contains_key(&key)
             && let Some(i) = self
                 .cache
-                .with_pixels(icon, self.dark, |p| HIcon::padded(p, right))
+                .with_pixels(icon, self.dark, true, |p| HIcon::padded(p, right))
                 .flatten()
         {
             buttons.insert(key, i);

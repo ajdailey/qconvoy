@@ -95,6 +95,7 @@ pub fn main() -> ExitCode {
         .chain(super::allow_cases::CASES)
         .chain(super::window_cases::CASES)
         .chain(super::theme_cases::CASES)
+        .chain(super::icon_cases::CASES)
         .chain(super::title_cases::CASES)
         .chain(super::layout_cases::CASES)
         .chain(super::render_cases::CASES)

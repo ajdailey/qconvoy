@@ -244,8 +244,10 @@ impl<C: FrameController> Frame<C> {
 
     /// Rebuilds fonts for the window's DPI and zoom, then reapplies them
     /// and lays the window out again. A DPI change also renders the window
-    /// icons and the icon cache and reapplies the theme; a zoom at the same
-    /// DPI keeps all three, which depend on the DPI only.
+    /// icons and reapplies the theme; a zoom at the same DPI keeps both,
+    /// which depend on the DPI only. The UI icons follow in a later task
+    /// from the cache of their size: a new size keeps the old icons until
+    /// the worker's render of the new one lands, as a theme switch does.
     pub fn rebuild_ui(self: &Rc<Self>) {
         let dark = self.dark();
         let (zoom, dpi_changed) = {
@@ -267,14 +269,14 @@ impl<C: FrameController> Frame<C> {
         self.tips.set_font(&fresh.font);
         parts::mark("set-fonts");
         let old_ui = std::mem::replace(&mut *self.ui.borrow_mut(), fresh);
-        let old = self.current.replace(
+        let (old_palette, old_icons) = self.current.replace(
             Palette::new(dark),
             self.current
                 .icons()
                 .follow(dark, theme::menus_dark(), self.window.dpi()),
         );
+        self.icons_waiting.set(!self.current.icons().ready());
         parts::mark("icon-cache");
-        self.reapply_icons();
         if dpi_changed {
             theme::apply(self.window, dark);
             parts::mark("theme");
@@ -285,11 +287,24 @@ impl<C: FrameController> Frame<C> {
         parts::mark("grow");
         crate::sys::window::relayout(self.window);
         parts::mark("relayout");
-        drop(old);
+        drop(old_palette);
         drop(old_ui);
         parts::mark("release");
-        self.render_icons();
-        parts::mark("render-icons");
+        let weak = Rc::downgrade(self);
+        self.defer(
+            "rebuild-icons",
+            Box::new(move || {
+                let Some(f) = weak.upgrade() else { return };
+                f.icons_follow();
+                if f.icons_waiting.get() {
+                    let side = f.ui.borrow().m.text;
+                    f.indicator.redraw(f.current.dark(), side);
+                    // A second change while waiting keeps the first old
+                    // icons, which the menus and buttons still hold.
+                    f.kept_icons.borrow_mut().get_or_insert(old_icons);
+                }
+            }),
+        );
     }
 
     /// `WindowView::set_profiles`. With no profile the one placeholder row

@@ -237,6 +237,9 @@ pub struct Frame<C: FrameController> {
     rendered: Arc<Mutex<Option<Rendered>>>,
     rendering: Cell<bool>,
     icons_waiting: Cell<bool>,
+    /// The icons of the old size, which the menus and buttons hold while a
+    /// new size waits for its render.
+    kept_icons: RefCell<Option<Rc<Icons>>>,
     last_focus: Cell<Hwnd>,
     handoff: crate::focus::Handoff,
     announcing: crate::announce::Queue,
@@ -319,6 +322,7 @@ impl<C: FrameController> Frame<C> {
             rendered: Arc::default(),
             rendering: Cell::new(false),
             icons_waiting: Cell::new(false),
+            kept_icons: RefCell::new(None),
             // The first control in reading order has the focus at start.
             last_focus: Cell::new(profiles),
             handoff: crate::focus::Handoff::default(),
