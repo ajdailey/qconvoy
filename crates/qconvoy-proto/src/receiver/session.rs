@@ -148,6 +148,14 @@ impl ReceiverSession {
         self.sealed(t, machine, actions)
     }
 
+    /// See [`ReceiverMachine::offer_begins`]; false outside the sealed phase.
+    pub fn offer_begins(&self, records: &OfferRecords) -> bool {
+        match &self.phase {
+            Phase::Sealed(_, machine) => machine.offer_begins(records),
+            _ => false,
+        }
+    }
+
     /// See [`ReceiverMachine::resolve_offer`].
     pub fn resolve_offer(&mut self, records: &OfferRecords) -> Vec<ReceiverOutput> {
         self.with_machine(|m| m.resolve_offer(records))

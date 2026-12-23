@@ -9,10 +9,10 @@
 use crate::deadline::{Deadline, DeadlineKind};
 use crate::frame::{Disposition, Frame, FrameType, Landed, Offer};
 use crate::id::MessageId;
-use crate::limits::{CHUNK_SIZE, chunk_count, chunk_len};
-use crate::offer;
+use crate::limits::chunk_len;
 use crate::reason::Reason;
 
+mod resolve;
 mod session;
 mod staging;
 #[cfg(test)]
@@ -325,82 +325,6 @@ impl ReceiverMachine {
             self.deadline = Some(Deadline::new(kind, 0));
             self.st = St::Receiving(a);
         }
-    }
-
-    /// Answers the pending `OFFER` from the records of its id.
-    ///
-    /// Returns nothing unless the machine is waiting for records.
-    pub fn resolve_offer(&mut self, records: &OfferRecords) -> Vec<Action> {
-        if !matches!(self.st, St::Offered(_)) {
-            return Vec::new();
-        }
-        let St::Offered(offer) = std::mem::replace(&mut self.st, St::Idle) else {
-            return Vec::new();
-        };
-        self.deadline = Some(Deadline::new(DeadlineKind::Idle, 0));
-        let id = offer.id;
-        let nak = |reason: Reason| {
-            vec![Action::Send(Frame::Nak {
-                id,
-                reason: reason.into(),
-                text: Vec::new(),
-            })]
-        };
-        let landed_name = match offer::check(&offer, records.now_unix_ms, self.config.max_file_size)
-        {
-            Ok(name) => name,
-            Err(reason) => return nak(reason),
-        };
-        if let Some(landed) = &records.landed {
-            if landed.size != offer.size {
-                return nak(Reason::IdConflict);
-            }
-            return vec![Action::Send(Frame::Ack {
-                id,
-                landed: Landed::Earlier,
-                hash: landed.hash,
-                name: landed.landed_name.clone().into_bytes(),
-            })];
-        }
-        if records.elsewhere == Elsewhere::Landing {
-            return nak(Reason::InProgress);
-        }
-        let count = chunk_count(offer.size);
-        let resume = records
-            .staged
-            .filter(|s| s.size == offer.size && s.confirmed_chunks <= count);
-        let first_chunk = resume.map_or(0, |s| s.confirmed_chunks);
-        let remaining = offer
-            .size
-            .saturating_sub(first_chunk.saturating_mul(CHUNK_SIZE));
-        if records.landed_full {
-            return nak(Reason::LandedRecordsFull);
-        }
-        if remaining > records.free_bytes {
-            return nak(Reason::InsufficientSpace);
-        }
-        let mut actions = Vec::new();
-        if records.elsewhere == Elsewhere::Transferring {
-            actions.push(Action::Displace(id));
-        }
-        if records.staged.is_some() && resume.is_none() {
-            actions.push(Action::Discard(id));
-        }
-        let transfer = Transfer {
-            id,
-            size: offer.size,
-            offered_name: offer.name,
-            landed_name,
-            first_chunk,
-        };
-        actions.push(Action::Begin(transfer.clone()));
-        actions.push(Action::Send(Frame::Accept { id, first_chunk }));
-        self.enter_transfer(Active {
-            transfer,
-            next: first_chunk,
-            count,
-        });
-        actions
     }
 
     /// Reports the outcome of [`Action::Land`]: the final landed name, or the failure.

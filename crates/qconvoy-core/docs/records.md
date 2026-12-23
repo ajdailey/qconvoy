@@ -66,7 +66,10 @@ then removes its landing record. `receiver::lookup` reads in the reverse
 order: the registry and the landing record, then the landed record, then the
 resume record. A re-offer that finds no slot and no landing record then finds
 the landed record of a landing that ended between its reads, so it is
-answered "landed earlier" or `IN_PROGRESS` and never lands twice.
+answered "landed earlier" or `IN_PROGRESS`. An offer whose records begin a
+transfer claims the id and reads them again under the claim
+(`receiver::claim`), so a landing that ends between the lookup and `Begin`
+is answered the same way and the id never lands twice.
 
 ### Staging directory lock
 

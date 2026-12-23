@@ -22,6 +22,7 @@ identity, write-through renames and the directory flush.
 | `receiver::admission` | `Gate`, owned by the accept thread: the connections awaiting their first flight, the admission block check, the replay cache |
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::lookup` | The records an `OFFER` is resolved against, read in the reverse order of the landing thread's writes |
+| `receiver::claim` | The claim of an offered id before its offer is resolved, and the second read under it |
 | `receiver::handshakes` | The handshake caps, the cause of a failed handshake, the WARN rate limits |
 | `receiver::describe` | The cause in a not-admitted or failed-handshake line: a phrase from the receiver's side, then the reason name in parentheses (`the sender holds a different key (AUTH_FAILED)`) |
 | `receiver::stoplog` | The INFO line for each session a stop ends |
@@ -101,11 +102,14 @@ Hashing and syncing on the session thread:
 
 `Registry` holds one slot per id in flight: the owning session, a landing flag
 and the open `Staging`. A session writes its staging file only while it owns
-the slot, under the slot lock. `Action::Displace` makes the new session the
-owner and closes the old staging file under that lock, so the displaced
-session has stopped writing before the new session sends `ACCEPT`. The
-displaced session sees the change on its next tick or write and ends with
-`ERROR` `DISPLACED`. The slot lock is held across staging I/O, an exception
+the slot, under the slot lock. An offer that begins a transfer claims the
+slot before it is resolved (`receiver::claim`): the claim makes the new
+session the owner and closes the old staging file under that lock, so the
+displaced session has stopped writing before the new session sends `ACCEPT`.
+The displaced session sees the change on its next tick or write and ends with
+`ERROR` `DISPLACED`. A slot that is landing is never claimed, displaced or
+discarded: the offer is answered `IN_PROGRESS` and the landing keeps its
+staging file. The slot lock is held across staging I/O, an exception
 to "no lock across I/O"; the `receiver::registry` module doc lists the
 operations it covers and the lock order.
 
@@ -433,6 +437,9 @@ Unit tests:
   owner-only key file.
 - `receiver::lookup`: a test hook pauses a lookup between its reads while a
   landing ends; the offer must read as landed or in progress.
+- `receiver::claim`: a test hook pauses between the lookup and the claim
+  while another session's landing ends, answered "landed earlier" with one
+  file landed, or starts, answered `IN_PROGRESS` with that landing intact.
 
 An ignored test measures the index rebuild from 1,000,000 entries:
 

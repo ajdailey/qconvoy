@@ -253,8 +253,7 @@ impl Driver<'_> {
                 // The staging file closes before its removal; Windows does not
                 // delete an open file.
                 self.drop_active(id);
-                self.ctx.registry.release(id, self.no);
-                self.ctx.records.discard(id);
+                self.discard(id);
                 Vec::new()
             }
             Action::Displace(id) => {
@@ -277,9 +276,24 @@ impl Driver<'_> {
 
     fn look_up(&self, id: MessageId, size: u64) -> OfferRecords {
         let ctx = self.ctx;
-        super::lookup::offer_records(&ctx.records, &ctx.registry, self.no, id, size, &|| {
-            self.landed_full()
-        })
+        super::claim::offer_records(
+            &ctx.records,
+            &ctx.registry,
+            self.no,
+            id,
+            size,
+            &|r| self.session.offer_begins(r),
+            &|| self.landed_full(),
+        )
+    }
+
+    /// Discards the staged data of `id` unless another session or a landing
+    /// holds it, and removes the slot.
+    fn discard(&self, id: MessageId) -> bool {
+        let records = &self.ctx.records;
+        self.ctx
+            .registry
+            .discard(id, self.no, || records.discard(id))
     }
 
     /// True at the landed-record cap; logs one WARN per run of refusals.
@@ -300,13 +314,19 @@ impl Driver<'_> {
 
     fn begin(&mut self, t: &Transfer) -> Vec<ReceiverOutput> {
         self.staging_failed = false;
-        let slot = self.ctx.registry.claim(t.id, self.no);
+        // The lookup claimed the id; a resume record discarded since then
+        // took the slot with it, and this claim replaces it.
+        let Some(slot) = self.ctx.registry.claim(t.id, self.no) else {
+            return self.fail_staging(t.id, &std::io::Error::other("id is landing"));
+        };
         let begun = {
             let mut state = lock(&slot);
-            if state.landing {
-                Err(std::io::Error::other("id is landing"))
-            } else {
+            // A session that displaced this one since the claim owns the
+            // slot; `check_displaced` ends this one.
+            if state.owner == self.no && !state.landing {
                 Staging::begin(&self.ctx.records, t, self.workers).map(|s| state.staging = Some(s))
+            } else {
+                Ok(())
             }
         };
         self.active = Some(Active {
@@ -422,7 +442,7 @@ impl Driver<'_> {
     ) -> Vec<ReceiverOutput> {
         lock(slot).landing = false;
         if failure == LandingFailure::StagingFailed && !prefix_intact(&self.ctx.records, id) {
-            self.ctx.records.discard(id);
+            self.discard(id);
         }
         self.ctx.registry.release(id, self.no);
         self.session.landing_finished(Err(failure))
@@ -493,9 +513,8 @@ impl Driver<'_> {
         if !owned {
             return;
         }
-        if self.staging_failed && !prefix_intact(&self.ctx.records, id) {
+        if self.staging_failed && !prefix_intact(&self.ctx.records, id) && self.discard(id) {
             warn!("{}: staged prefix of {id} not intact; discarded", self.peer);
-            self.ctx.records.discard(id);
         }
         self.ctx.registry.release(id, self.no);
     }

@@ -235,6 +235,54 @@ fn refused_offers_are_naked_and_stay_idle() {
     }
 }
 
+// The caller claims the id only when the offer begins a transfer, so
+// `offer_begins` must agree with `resolve_offer` on every kind of answer.
+#[test]
+fn offer_begins_agrees_with_resolve_offer_and_changes_nothing() {
+    let landed = LandedRecord {
+        size: 100,
+        landed_name: "a.txt".to_string(),
+        hash: [3; 32],
+    };
+    let cases = [
+        records(),
+        OfferRecords {
+            elsewhere: Elsewhere::Transferring,
+            ..records()
+        },
+        OfferRecords {
+            landed: Some(landed.clone()),
+            ..records()
+        },
+        OfferRecords {
+            landed: Some(LandedRecord { size: 99, ..landed }),
+            ..records()
+        },
+        OfferRecords {
+            elsewhere: Elsewhere::Landing,
+            ..records()
+        },
+        OfferRecords {
+            landed_full: true,
+            ..records()
+        },
+        OfferRecords {
+            free_bytes: 99,
+            ..records()
+        },
+    ];
+    for r in cases {
+        let mut m = started();
+        m.on_plaintext(&offer(100));
+        let begins = m.offer_begins(&r);
+        assert_eq!(m.state(), ReceiverState::Idle);
+        let actions = m.resolve_offer(&r);
+        let began = actions.iter().any(|a| matches!(a, Action::Begin(_)));
+        assert_eq!(begins, began, "{r:?}");
+        assert!(!m.offer_begins(&records()), "no offer pending");
+    }
+}
+
 #[test]
 fn a_staged_id_resumes_from_the_confirmed_count() {
     let size = 3 * 32_768;

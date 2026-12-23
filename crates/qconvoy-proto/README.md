@@ -49,6 +49,11 @@ the Answer column:
 
 Caller requirements:
 
+- The records of one id can change between `Action::LookUp` and
+  `Action::Begin` when sessions share ids: another session's landing can
+  start or end. When `offer_begins(&records)` is true, claim the id, read the
+  records again under the claim and resolve with those; otherwise an offer
+  resolved from the first read displaces a landing or lands the id twice.
 - `Action::Displace` precedes the `ACCEPT` it allows. The caller must call
   `displaced()` on the other session and stop its staging writes before it
   writes that `ACCEPT`; otherwise both sessions write the same staging file.

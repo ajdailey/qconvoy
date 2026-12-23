@@ -5,7 +5,8 @@
 //! opposite order: the registry and the landing record first, then the
 //! landed record, then the resume record. A lookup that finds no slot and no
 //! landing record then finds the landed record of a landing that ended in
-//! between, so a re-offer straddling the end of a landing never lands twice.
+//! between. [`super::claim`] reads again under a claim of the id, so the
+//! answer still holds at `Begin`.
 
 use log::error;
 use qconvoy_proto::id::MessageId;

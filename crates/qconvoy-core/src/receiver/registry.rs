@@ -1,18 +1,21 @@
 //! Which session holds each id, and the staging file it writes.
 //!
 //! A session writes its staging file only while it is the slot's owner, under
-//! the slot lock. [`Registry::displace`] makes the new session the owner under
-//! that lock, so the displaced session has stopped writing before the new one
-//! sends `ACCEPT`.
+//! the slot lock. [`Registry::claim`] and [`Registry::displace`] make the new
+//! session the owner under that lock, so the displaced session has stopped
+//! writing before the new one sends `ACCEPT`. Neither takes a slot that is
+//! landing, and [`Registry::discard`] removes staged data only for its owner,
+//! so no session changes or removes a staging file a landing holds.
 //!
 //! The slot lock is held across staging I/O: `Staging::begin`, each chunk
 //! write, the wait for the previous sync when the next is due every 2048
 //! chunks, the close of a staging file, which waits for its sync in flight,
-//! and one catch-up hashing slice (8 MiB). This is a recorded exception to
-//! "no lock across I/O": the lock
-//! orders the writing session against a session displacing it on the same
-//! id, which displacement requires. Only sessions of one id contend for a
-//! slot, and a displacing session waits for at most one such operation.
+//! one catch-up hashing slice (8 MiB), and the removal of a staging file and
+//! its resume record in [`Registry::discard`]. This is a recorded exception
+//! to "no lock across I/O": the lock orders the writing session against a
+//! session displacing it on the same id, which displacement requires. Only
+//! sessions of one id contend for a slot, and a displacing session waits for
+//! at most one such operation.
 //!
 //! Lock order: the registry map, then a slot. The map lock is never held
 //! across I/O, and no code takes it while holding a slot lock.
@@ -77,19 +80,61 @@ impl Registry {
         self.map().get(&id).cloned()
     }
 
-    /// Makes `me` the owner of `id`, closing the previous owner's staging file.
+    /// Makes `me` the owner of `id`, closing the previous owner's staging
+    /// file. Does nothing while `id` is landing.
     pub fn displace(&self, id: MessageId, me: SessionNo) {
         if let Some(slot) = self.get(id) {
             let mut state = lock(&slot);
-            state.owner = me;
-            state.staging = None;
+            if !state.landing {
+                state.owner = me;
+                state.staging = None;
+            }
         }
     }
 
-    /// The slot of `id` owned by `me`, created if absent.
-    pub fn claim(&self, id: MessageId, me: SessionNo) -> Slot {
-        let slot = self
-            .map()
+    /// The slot of `id`, created if absent, with `me` as its owner; taking it
+    /// from another owner closes that owner's staging file. `None`, changing
+    /// nothing, while `id` is landing.
+    pub fn claim(&self, id: MessageId, me: SessionNo) -> Option<Slot> {
+        loop {
+            let slot = self.entry(id, me);
+            {
+                let mut state = lock(&slot);
+                if state.landing {
+                    return None;
+                }
+                if state.owner != me {
+                    state.owner = me;
+                    state.staging = None;
+                }
+            }
+            // Its previous owner can remove the slot between the map read and
+            // the claim; claim the slot that replaced it.
+            if self.map().get(&id).is_some_and(|s| Arc::ptr_eq(s, &slot)) {
+                return Some(slot);
+            }
+        }
+    }
+
+    /// Runs `discard` holding the slot of `id` as `me`, then removes the
+    /// slot. Returns false, running nothing, when another session owns `id`
+    /// or it is landing.
+    pub fn discard(&self, id: MessageId, me: SessionNo, discard: impl FnOnce()) -> bool {
+        let slot = self.entry(id, me);
+        {
+            let state = lock(&slot);
+            if state.landing || state.owner != me {
+                return false;
+            }
+            discard();
+        }
+        self.release(id, me);
+        true
+    }
+
+    /// The slot of `id`, created with owner `me` if absent.
+    fn entry(&self, id: MessageId, me: SessionNo) -> Slot {
+        self.map()
             .entry(id)
             .or_insert_with(|| {
                 Arc::new(Mutex::new(SlotState {
@@ -98,9 +143,7 @@ impl Registry {
                     staging: None,
                 }))
             })
-            .clone();
-        lock(&slot).owner = me;
-        slot
+            .clone()
     }
 
     /// Removes the slot of `id` when `me` owns it and it is not landing.

@@ -36,7 +36,7 @@ fn a_re_offer_straddling_the_end_of_a_landing_is_never_new() {
     std::fs::write(records.staging_file(id), data).unwrap();
     let staged = StagedFile::at(&records.staging_file(id)).unwrap();
     // Session 1 holds the id from DIGEST until the landing thread finishes.
-    lock(&registry.claim(id, 1)).landing = true;
+    lock(&registry.claim(id, 1).unwrap()).landing = true;
     let (jobs, rx) = mpsc::channel();
     let thread = std::thread::spawn(move || lander.run(rx));
     let land = || {
