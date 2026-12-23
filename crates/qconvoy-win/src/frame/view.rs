@@ -177,11 +177,14 @@ impl<C: FrameController> Frame<C> {
                 .icons()
                 .follow(dark, theme::menus_dark(), self.window.dpi()),
         );
+        // Set before the controller renders the new menu states.
+        self.icons_waiting.set(!self.current.icons().ready());
         parts::mark("palette");
         theme::apply(self.window, dark);
         // Every title bar changes in this task; the icons and the rest of
         // each dialog follow in later tasks, each timed on its own. The
-        // icons come from the window's cache of both inks.
+        // icons come from the window's cache of both inks, and wait for the
+        // worker's render while the cache lacks them.
         for d in self.dialogs.borrow().iter().filter(|d| d.exists()) {
             systheme::set_dark_title(*d, dark);
         }
@@ -191,7 +194,7 @@ impl<C: FrameController> Frame<C> {
             "theme-icons",
             Box::new(move || {
                 if let Some(f) = weak.upgrade() {
-                    f.reapply_icons();
+                    f.icons_follow();
                 }
                 drop(old);
                 parts::mark("release");
@@ -212,12 +215,17 @@ impl<C: FrameController> Frame<C> {
 
     /// Renders every menu item and the program's button icons from the
     /// icons in use.
-    fn reapply_icons(&self) {
+    pub(super) fn reapply_icons(&self) {
         let side = self.ui.borrow().m.text;
         self.indicator.redraw(self.current.dark(), side);
         parts::mark("indicator");
         let states = self.states.borrow().clone();
-        menus::render(self.window, &self.commands, &states, &self.current.icons());
+        menus::render(
+            self.window,
+            &self.commands,
+            &states,
+            Some(&self.current.icons()),
+        );
         parts::mark("menus");
         let hook = self.on_rebuild.borrow().clone();
         if let Some(hook) = hook {
@@ -323,7 +331,11 @@ impl<C: FrameController> Frame<C> {
             }
         }
         if !changed.is_empty() {
-            menus::render(self.window, &self.commands, &changed, &self.current.icons());
+            // A switch waiting for the worker's render redraws every item
+            // when it arrives; until then the items keep their icons.
+            let icons = self.current.icons();
+            let icons = (!self.icons_waiting.get()).then_some(&*icons);
+            menus::render(self.window, &self.commands, &changed, icons);
         }
         crate::manage::schedule_refresh(self);
     }

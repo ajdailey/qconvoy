@@ -235,6 +235,8 @@ pub struct Frame<C: FrameController> {
     probe: RefCell<Option<Arc<Probe>>>,
     log_pending: Arc<AtomicBool>,
     rendered: Arc<Mutex<Option<Rendered>>>,
+    rendering: Cell<bool>,
+    icons_waiting: Cell<bool>,
     last_focus: Cell<Hwnd>,
     handoff: crate::focus::Handoff,
     announcing: crate::announce::Queue,
@@ -315,6 +317,8 @@ impl<C: FrameController> Frame<C> {
             probe: RefCell::new(None),
             log_pending: Arc::new(AtomicBool::new(false)),
             rendered: Arc::default(),
+            rendering: Cell::new(false),
+            icons_waiting: Cell::new(false),
             // The first control in reading order has the focus at start.
             last_focus: Cell::new(profiles),
             handoff: crate::focus::Handoff::default(),

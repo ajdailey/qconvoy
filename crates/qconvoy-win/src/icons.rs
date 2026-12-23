@@ -322,6 +322,15 @@ impl Icons {
         })
     }
 
+    /// True when the cache holds the pixels of every icon in the theme's
+    /// ink and the menus' ink, so applying the icons renders none.
+    pub fn ready(&self) -> bool {
+        let pixels = self.cache.pixels.borrow();
+        Icon::ALL.iter().all(|i| {
+            pixels.contains_key(&(*i, self.dark)) && pixels.contains_key(&(*i, self.menu_dark))
+        })
+    }
+
     /// Puts a worker's pixels into the cache where it has none; a render
     /// made for a replaced cache is dropped.
     pub fn fill(&self, rendered: Rendered) {

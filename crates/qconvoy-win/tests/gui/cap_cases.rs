@@ -122,12 +122,12 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     for dark in [true, false] {
         timed(&format!("  menu icons dark {dark}"), || {
             let icons = qconvoy_win::icons::Icons::new(dark, dark, win.dpi());
-            qconvoy_win::menus::render(win, &app.frame.commands, &states, &icons);
+            qconvoy_win::menus::render(win, &app.frame.commands, &states, Some(&icons));
             qconvoy_win::menus::render(
                 win,
                 &app.frame.commands,
                 &states,
-                &app.frame.current.icons(),
+                Some(&app.frame.current.icons()),
             );
         });
     }

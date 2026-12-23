@@ -61,7 +61,7 @@ controller. The crate starts no thread.
 | `WM_APP + 2` | The watchdog's probe | The probe |
 | `WM_APP + 3` | The log listener, when a line arrives | The log line |
 | `WM_APP + 4` | `Frame::defer` | Work a controller call starts on the window (a dialog, a selection report) and dialog answers, never inside the controller call |
-| `WM_APP + 5` | The icon worker (`Site::ViewRender`) | Puts the worker's pixels into the icon cache |
+| `WM_APP + 5` | The icon worker (`Site::ViewRender`) | Puts the worker's pixels into the icon cache and applies the icons of a switch that waited for them |
 
 - The watchdog starts from a 1 ms timer set after the window is built:
   `WM_TIMER` comes after the first `WM_PAINT`.
@@ -251,7 +251,8 @@ so each keeps its position, size, selection, scroll and typed text.
 - The main window and every open dialog's title bar change in the switch's
   task; the menu and button icons and the rest of each open dialog follow in
   two later tasks (`theme-icons`, `theme-dialogs`), each timed as its own UI
-  task.
+  task. Icons the cache lacks follow when the worker renders them
+  ([Icons](#icons)).
 - A switch closes an open pop-up menu (`EndMenu`): `FlushMenuThemes` recolors
   an open pop-up's rows but not its separators, and Windows has no documented
   call that redraws an open pop-up with a new theme.
@@ -295,6 +296,11 @@ Each main window keeps one cache of UI icons at its icon size
   renders every missing icon in both inks and posts the pixels back; a render
   for a replaced cache is dropped. A switch then only makes handles from
   cached pixels.
+- A switch while the cache lacks its icons keeps the old icons and waits for
+  the worker, starting one when none runs; the icons apply when its pixels
+  arrive. A menu item whose state changes meanwhile takes the new state and
+  keeps its icon until then. Rendering every icon on the UI thread took 214
+  ms on a loaded CI runner.
 - A DPI change that gives another icon size replaces the cache after every
   item holds the new handles; a zoom keeps it. The handles are released when
   the cache drops.

@@ -233,13 +233,14 @@ pub fn context(
     popup
 }
 
-/// Renders `states` on `window`'s menu bar: enabled, checked, and each
-/// item's icon for its state.
+/// Renders `states` on `window`'s menu bar: enabled, checked, and with
+/// `icons` each item's icon for its state; with `None` each item keeps its
+/// icon.
 pub fn render(
     window: Hwnd,
     commands: &Commands,
     states: &[(CommandId, Enabled, Option<bool>)],
-    icons: &Icons,
+    icons: Option<&Icons>,
 ) {
     let Some(bar) = Menu::of(window) else { return };
     let mut menus = Vec::new();
@@ -263,7 +264,9 @@ pub fn render(
         let icon = icons::for_command(*id, *checked);
         for m in &menus {
             m.set_state(menu_id, enabled.is_ok(), *checked);
-            icons.with_menu(icon, enabled.is_err(), |b| m.set_bitmap(menu_id, b));
+            if let Some(icons) = icons {
+                icons.with_menu(icon, enabled.is_err(), |b| m.set_bitmap(menu_id, b));
+            }
         }
     }
     Menu::redraw_bar(window);

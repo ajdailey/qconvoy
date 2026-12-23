@@ -9,12 +9,14 @@ use std::time::Duration;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::send::Add;
+use qconvoy_win::icons::{Icon, Icons};
 use qconvoy_win::sys::menubar::Read;
 use qconvoy_win::sys::{Hwnd, dark, menubar, theme};
+use qconvoy_win::theme::Palette;
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 7] = [
+pub const CASES: [(&str, fn()); 8] = [
     (
         "a_live_switch_restyles_both_programs_and_a_dialog",
         a_live_switch_restyles_both_programs_and_a_dialog,
@@ -42,6 +44,10 @@ pub const CASES: [(&str, fn()); 7] = [
     (
         "the_first_switch_renders_no_icon_on_the_ui_thread",
         the_first_switch_renders_no_icon_on_the_ui_thread,
+    ),
+    (
+        "a_switch_before_the_icons_render_waits_for_them",
+        a_switch_before_the_icons_render_waits_for_them,
     ),
 ];
 
@@ -445,4 +451,48 @@ fn the_first_switch_renders_no_icon_on_the_ui_thread() {
         before,
         "icons rendered on the UI thread"
     );
+}
+
+/// A switch while the cache lacks its icons renders none on the UI thread;
+/// they apply when the worker's render lands. An empty cache stands in for a
+/// render still running on a loaded runner, where re-rendering every icon on
+/// the UI thread took 214 ms.
+fn a_switch_before_the_icons_render_waits_for_them() {
+    let f = fixture("icons-wait");
+    let frame = &f.app.frame;
+    let icons = || frame.current.icons();
+    assert!(
+        pump_until(Duration::from_secs(10), || icons().render().is_none()),
+        "the worker's render did not arrive"
+    );
+    let menus_dark = qconvoy_win::theme::menus_dark();
+    let old = frame.current.replace(
+        Palette::new(false),
+        Icons::new(false, menus_dark, frame.window.dpi()),
+    );
+    let before = icons().ui_renders();
+    f.app.run_command(CommandId::ThemeDark);
+    pump(Duration::from_millis(20));
+    assert!(icons().dark());
+    assert_eq!(
+        icons().ui_renders(),
+        before,
+        "icons rendered on the UI thread"
+    );
+    // Every pixel square of both inks, then the menu bitmaps and button
+    // icons made from them once the switch applies.
+    let side = usize::try_from(icons().side()).unwrap();
+    let pixels = side * side * 4 * Icon::ALL.len() * 2;
+    assert!(
+        pump_until(Duration::from_secs(30), || icons().ready()
+            && icons().bytes() > pixels),
+        "the icons were not applied when the render landed"
+    );
+    assert_eq!(
+        icons().ui_renders(),
+        before,
+        "icons rendered on the UI thread"
+    );
+    drop(f);
+    drop(old);
 }
