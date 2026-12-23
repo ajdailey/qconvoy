@@ -3,18 +3,20 @@
 use std::io::Write;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use log::warn;
 use qconvoy_core::escape;
 use qconvoy_core::sender::{self, Item};
 use qconvoy_proto::key::Psk;
 
-use super::{ADD_CHUNK, ADD_FIRST, Add, MAX_ROWS, MAX_TEXT, Pending, SendController, SendMsg};
+use super::{Add, MAX_ROWS, MAX_TEXT, Pending, SendController, SendMsg};
 use crate::base::{KeyInfo, read_key};
 use crate::catalog::{self, Text};
 use crate::connection::Connection;
 use crate::keymap::CommandId;
 use crate::send::batch::Batch;
+use crate::send::pace::Pace;
 use crate::send::table::{RowState, Source};
 use crate::tasks::Site;
 use crate::view::{Answer, Ask, FileKind, Request, Secret, SendView};
@@ -257,10 +259,12 @@ impl<V: SendView> SendController<V> {
         }
     }
 
-    /// Inserts a chunk of an add's rows per UI task ([`chunk_len`]): the
-    /// rest is posted again, so the loop paints and takes input between
-    /// chunks. Cancel drops the chunks not yet inserted.
+    /// Inserts a chunk of an add's rows per UI task, sized by
+    /// [`super::pace::Pace`]: the rest is posted again, so the loop paints
+    /// and takes input between chunks. Cancel drops the chunks not yet
+    /// inserted.
     pub(super) fn added(&mut self, add: Add) {
+        let started = Instant::now();
         let Add {
             seq,
             at,
@@ -280,9 +284,14 @@ impl<V: SendView> SendController<V> {
             self.remove_texts(texts);
             return;
         }
-        // Draining the front shifts the rest within its allocation; a
-        // `split_off` copies it into a new one on every chunk.
-        let chunk: Vec<_> = rows.drain(..rows.len().min(chunk_len(done))).collect();
+        // Reversed once, so each chunk drains from the end and no task
+        // shifts the rows it leaves.
+        if done == 0 {
+            rows.reverse();
+            self.add_pace = Pace::default();
+        }
+        let keep = rows.len().saturating_sub(self.add_pace.next());
+        let chunk: Vec<_> = rows.drain(keep..).rev().collect();
         let rest = rows;
         crate::parts::mark("split");
         let count = chunk.len();
@@ -291,6 +300,7 @@ impl<V: SendView> SendController<V> {
         self.sync_queue();
         crate::parts::mark("queue");
         self.render_inserted(first, count);
+        self.add_pace.after(count, started.elapsed());
         let done = done.saturating_add(count);
         if !rest.is_empty() {
             self.base.tasks.poster().post(SendMsg::Added(Add {
@@ -519,10 +529,4 @@ impl<V: SendView> SendController<V> {
             )
         })
     }
-}
-
-/// The rows the next chunk of an add inserts after `done` rows:
-/// [`ADD_FIRST`], then as many as are in, up to [`ADD_CHUNK`].
-pub(super) fn chunk_len(done: usize) -> usize {
-    done.clamp(ADD_FIRST, ADD_CHUNK)
 }

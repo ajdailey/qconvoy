@@ -259,7 +259,7 @@ fn splice(store: &gio::ListStore, span: Range<usize>, with: &[glib::Object]) {
 }
 
 /// Rows a release task finalizes.
-const RELEASE_CHUNK: u32 = 10_000;
+const RELEASE_CHUNK: u32 = 2_000;
 
 /// Releases the held rows, [`RELEASE_CHUNK`] per idle UI task: GTK
 /// finalizes a row object in the task that drops its last reference, and

@@ -2,6 +2,7 @@
 //! when the controller changes that row and the selection is kept.
 
 use gtk4::glib;
+use gtk4::subclass::prelude::*;
 use qconvoy_app::catalog;
 use qconvoy_app::send::RowView;
 
@@ -16,15 +17,15 @@ mod imp {
     #[properties(wrapper_type = super::RowObject)]
     pub struct RowObject {
         #[property(get, set)]
-        name: RefCell<String>,
+        pub(super) name: RefCell<String>,
         #[property(get, set)]
-        size: RefCell<String>,
+        pub(super) size: RefCell<String>,
         #[property(get, set)]
-        status: RefCell<String>,
+        pub(super) status: RefCell<String>,
         #[property(get, set)]
-        fraction: Cell<f64>,
+        pub(super) fraction: Cell<f64>,
         #[property(get, set)]
-        sending: Cell<bool>,
+        pub(super) sending: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -43,16 +44,18 @@ glib::wrapper! {
 }
 
 impl RowObject {
-    /// A row showing `row`, its properties set at construction.
+    /// A row showing `row`, its fields set directly: nothing observes a new
+    /// object, and the property setters took ten times as long.
     pub fn new(row: &RowView) -> RowObject {
+        let o: RowObject = glib::Object::new();
+        let imp = o.imp();
         let (fraction, sending) = progress(row);
-        glib::Object::builder()
-            .property("name", &row.name)
-            .property("size", catalog::size_text(row.size))
-            .property("status", &row.status)
-            .property("fraction", fraction)
-            .property("sending", sending)
-            .build()
+        imp.name.replace(row.name.clone());
+        imp.size.replace(catalog::size_text(row.size));
+        imp.status.replace(row.status.clone());
+        imp.fraction.set(fraction);
+        imp.sending.set(sending);
+        o
     }
 
     /// Shows `row`; a property set to its current value notifies nothing.

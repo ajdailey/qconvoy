@@ -36,6 +36,7 @@ mod enable;
 pub mod engine;
 pub mod export;
 mod moves;
+mod pace;
 mod rows;
 pub mod table;
 
@@ -51,9 +52,11 @@ pub const MAX_ROWS: usize = 100_000;
 /// The most rows one UI task inserts; an add of more continues in later
 /// tasks.
 pub const ADD_CHUNK: usize = 2_000;
-/// The rows an add's first UI task inserts; each later task inserts as
-/// many as the add has inserted so far, up to [`ADD_CHUNK`].
-pub const ADD_FIRST: usize = 100;
+/// The rows an add's first UI task inserts; later tasks are sized to
+/// [`ADD_TASK`].
+pub const ADD_FIRST: usize = 5;
+/// The time an add's UI task aims for, without waits for a CPU.
+pub const ADD_TASK: Duration = Duration::from_millis(5);
 
 /// A row as the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +78,8 @@ pub struct Add {
     pub seq: Option<u64>,
     /// Drop position.
     pub at: Option<usize>,
-    /// File, size and source of each row.
+    /// File, size and source of each row; last first while `done` is above
+    /// 0.
     pub rows: Vec<(Item, u64, Source)>,
     /// One line per path that could not be added.
     pub errors: Vec<String>,
@@ -177,6 +181,8 @@ pub struct SendController<V: SendView> {
     /// generation; Cancel bumps the generation so its result is dropped.
     op: Option<Run>,
     op_gen: u64,
+    /// The chunk size of the add in progress.
+    add_pace: pace::Pace,
     /// Rows deleted while in transfer, with their text file, until their
     /// delivery ends.
     orphans: Vec<(RowId, Option<PathBuf>)>,
@@ -206,6 +212,7 @@ impl<V: SendView> SendController<V> {
             last_link: Connection::Idle,
             op: None,
             op_gen: 0,
+            add_pace: pace::Pace::default(),
             orphans: Vec::new(),
             text_len: 0,
             shown_controls: Shown::default(),

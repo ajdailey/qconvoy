@@ -223,7 +223,9 @@ as the window and dialog margins.
 ## Send table
 
 The Send table is a `ColumnView` over a `selection::RowSelection` over a
-`gio::ListStore` of `RowObject`s. `RowSelection` keeps the selection as one
+`gio::ListStore` of `RowObject`s. `RowObject::new` sets its fields directly:
+through the property setters a new row took about 10 us, directly about 1 us
+(measured, debug build). `RowSelection` keeps the selection as one
 bitset: `gtk4::MultiSelection` also keeps a hash entry per selected item, and
 clearing 100,000 of them took 20 to 50 ms of a Remove of every row (measured,
 debug build). A row removed and inserted again comes back unselected; the
@@ -235,7 +237,7 @@ row removed and added, so a change splices only what it changed:
 | Insert | The new objects |
 | Removal | The span from its first to its last range, once |
 | Move | Only the blocks `change::blocks` returns, or the whole span past `change::MAX_RANGES` ranges |
-| Removal of every row | A new empty store for the selection; idle UI tasks release the old rows 10,000 at a time |
+| Removal of every row | A new empty store for the selection; idle UI tasks release the old rows 2,000 at a time |
 
 GTK finalizes a row object in the task that drops its last reference, and
 100,000 of them take longer than the 100 ms task bound, hence the release in

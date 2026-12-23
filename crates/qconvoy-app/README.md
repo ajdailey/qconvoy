@@ -149,11 +149,20 @@ Add Files and Add Folder walk on a worker through `sender::collect` and stop
 at 100,000 rows (`MAX_ROWS`). An add is ignored while another add or a Test
 Connection runs. The controller inserts an add in chunks, one per UI task, so
 the loop paints and takes input between chunks; Cancel drops the chunks not
-yet inserted and keeps the rows already in the table. The first chunk is
-`ADD_FIRST` (100) rows and each later one as many as are already in, up to
-`ADD_CHUNK` (2,000): GTK builds widgets for about 200 rows in the task that
-fills an empty table, which took 107 ms of a 118 ms task with whole chunks
-(measured, debug build, ubuntu-24.04-arm).
+yet inserted and keeps the rows already in the table. Chunk sizes
+(`send::pace`):
+
+- The first chunk is `ADD_FIRST` (5) rows.
+- Each later chunk is the rows that fit in `ADD_TASK` (5 ms) at a time per
+  row that drops to a faster task's at once and rises by half per slower
+  task, at most twice the previous chunk and `ADD_CHUNK` (2,000).
+- A task's time includes waits for a CPU: at a load average of 20 to 50 on 8
+  cores, tasks of 3 ms of work took 50 ms (measured, debug build, Linux).
+  Sized from the last task alone, chunks fell to one row and an add of
+  100,000 rows took 219 s.
+- GTK builds widgets for about 200 rows when an add fills an empty table,
+  0.6 to 1.3 ms of work per row (same measurement), so those chunks stay a
+  few rows each.
 
 Send table view updates:
 
