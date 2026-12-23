@@ -5,6 +5,7 @@
 pub mod announcer;
 pub mod buttons;
 pub mod controls;
+pub mod cue;
 pub mod dark;
 pub mod droptarget;
 pub mod edits;

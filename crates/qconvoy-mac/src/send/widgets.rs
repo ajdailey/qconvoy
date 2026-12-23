@@ -153,7 +153,7 @@ impl Widgets {
         let colon = widgets::label(catalog::PORT_SEPARATOR);
         let port = widgets::field();
         port.setTag(tag::PORT);
-        port.setPlaceholderString(Some(&NSString::from_str(name(SendControl::PortField))));
+        crate::sys::placeholder::set(&port, Some(name(SendControl::PortField)));
         let key = DropField::new();
         widgets::read_only_field(&key);
         let browse = widgets::button(catalog::BROWSE, Some(Icon::Open));

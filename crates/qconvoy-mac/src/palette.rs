@@ -38,7 +38,7 @@ pub fn command_palette(
         .collect();
     let s = Sheet::new(owner, catalog::PALETTE_TITLE, 520.0, true);
     let filter = widgets::field();
-    filter.setPlaceholderString(Some(&NSString::from_str(catalog::PALETTE_PROMPT)));
+    crate::sys::placeholder::set(&filter, Some(catalog::PALETTE_PROMPT));
     filter.setAccessibilityLabel(Some(&NSString::from_str(catalog::PALETTE_PROMPT)));
     s.add(Row::View {
         view: view(&filter),

@@ -102,7 +102,7 @@ pub fn shortcuts<C: FrameController>(frame: &Rc<Frame<C>>) {
     let keys = widest_keys(&rows);
     let s = Sheet::new(&frame.owner(), catalog::SHORTCUTS_TITLE, 560.0, true);
     let filter = widgets::field();
-    filter.setPlaceholderString(Some(&NSString::from_str(catalog::FILTER)));
+    crate::sys::placeholder::set(&filter, Some(catalog::FILTER));
     filter.setAccessibilityLabel(Some(&NSString::from_str(catalog::FILTER)));
     s.add(Row::View {
         view: view(&filter),

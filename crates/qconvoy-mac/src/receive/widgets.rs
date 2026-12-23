@@ -13,7 +13,7 @@ use std::rc::Rc;
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSButton, NSColor, NSControl, NSMenuItem, NSScrollView, NSTextField, NSView};
-use objc2_foundation::{NSSize, NSString};
+use objc2_foundation::NSSize;
 use qconvoy_app::catalog;
 use qconvoy_app::keymap::{CommandId, Program, display};
 use qconvoy_app::labels::{self, Control, Part};
@@ -139,14 +139,14 @@ impl Widgets {
     pub fn build(frame: &Rc<Frame<Controller>>) -> Widgets {
         let bind = widgets::field();
         let port = widgets::field();
-        port.setPlaceholderString(Some(&NSString::from_str(name(ReceiveControl::PortField))));
+        crate::sys::placeholder::set(&port, Some(name(ReceiveControl::PortField)));
         let colon = widgets::label(catalog::PORT_SEPARATOR);
         let at_startup = widgets::check(catalog::command(CommandId::ReceiveAtStartup));
         if let Some(i) = menus::command_index(Program::Receive, CommandId::ReceiveAtStartup) {
             sys::bind(&at_startup, &frame.target, menus::tag(i));
         }
         let allow = widgets::field();
-        allow.setPlaceholderString(Some(&NSString::from_str(catalog::ALLOW_ANY)));
+        crate::sys::placeholder::set(&allow, Some(catalog::ALLOW_ANY));
         allow.setTag(tag::ALLOW);
         let allow_error = widgets::cut_label("");
         allow_error.setTextColor(Some(&NSColor::systemRedColor()));

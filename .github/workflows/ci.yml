@@ -399,10 +399,10 @@ jobs:
   # (check-linux-packages.sh). macOS: the disk image's volume, bundles and
   # programs and the CLI in QConvoy Send.app (check-dmg.sh), and on main and
   # v* the Developer ID signatures and stapled tickets (check-notarized.sh).
-  # Windows: the Authenticode signatures (signed on main and v* only), every
-  # setup page as a PNG, then silent installs, upgrades and uninstalls in both
-  # scopes, a portable install, the portable zip, and the receive service
-  # (check-service.ps1).
+  # Windows: the Authenticode signatures (signed on main and v* only), each
+  # program's version information, every setup page as a PNG, then silent
+  # installs, upgrades and uninstalls in both scopes, a portable install, the
+  # portable zip, and the receive service (check-service.ps1).
   bundle:
     name: Bundle (${{ matrix.target }})
     needs: package
@@ -443,6 +443,11 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: .github/scripts/check-signatures.ps1
+      - name: Version information
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 5
+        run: .github/scripts/check-version-info.ps1
       - name: Installer screenshots
         if: runner.os == 'Windows'
         shell: powershell

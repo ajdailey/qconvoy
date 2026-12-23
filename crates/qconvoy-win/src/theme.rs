@@ -25,12 +25,16 @@ use crate::sys::gdi::{self, Brush, SysColor};
 use crate::sys::menubar::{self, BarColors};
 use crate::sys::theme::{self, ControlTheme};
 use crate::sys::window::{ColorKind, Dc};
-use crate::sys::{Hwnd, buttons, controls, edits, query};
+use crate::sys::{Hwnd, buttons, controls, cue, edits, query};
 
 const DARK_BG: u32 = 0x0020_2020;
 const DARK_FIELD: u32 = 0x002b_2b2b;
 const DARK_TEXT: u32 = 0x00e6_e6e6;
+/// Dim text, and the cue text of an empty field: 5.4:1 on `DARK_FIELD`.
 const DARK_DIM: u32 = 0x00a0_a0a0;
+/// The cue text of an empty field under Light, the gray the edit draws its
+/// own cue in: 7.2:1 on white, 6.3:1 on `COLOR_BTNFACE`.
+const LIGHT_CUE: u32 = 0x0057_5757;
 const DARK_LINE: u32 = 0x0055_5555;
 /// A disabled push button's text under Dark.
 const DARK_DISABLED: u32 = 0x0080_8080;
@@ -242,6 +246,7 @@ fn apply_control(control: Hwnd, dark: bool) {
         "listbox" => theme::set_control_theme(control, pick(dark, ControlTheme::DarkExplorer)),
         "edit" => {
             theme::set_control_theme(control, pick(dark, ControlTheme::DarkFields));
+            cue::set_cue_color(control, if dark { DARK_DIM } else { LIGHT_CUE });
             edits::zero_margins(control);
         }
         "combobox" => {

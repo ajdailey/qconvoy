@@ -1,24 +1,25 @@
 //! Embeds in the Windows binaries the application manifest, Common Controls
-//! 6, which draws the controls with the system theme, and each program's
-//! icon, which Explorer shows for the file: `qconvoy.ico` in
-//! `qconvoy-send.exe`, `qconvoy-receive.ico` in `qconvoy-receive.exe`. Other
-//! targets need nothing.
+//! 6, which draws the controls with the system theme, each program's icon,
+//! which Explorer shows for the file (`qconvoy.ico` in `qconvoy-send.exe`,
+//! `qconvoy-receive.ico` in `qconvoy-receive.exe`), and each program's
+//! version information. Other targets need nothing.
 
-#[path = "../qconvoy-cli/icon_res.rs"]
-mod icon_res;
+#[path = "../qconvoy-cli/win_res.rs"]
+mod win_res;
 
 use std::path::PathBuf;
 
-/// Each program and the icon it carries, from `packaging/icons`.
-const ICONS: [(&str, &str); 2] = [
-    ("qconvoy-send", "qconvoy"),
-    ("qconvoy-receive", "qconvoy-receive"),
+/// Each program, the icon it carries from `packaging/icons`, and its
+/// `FileDescription`.
+const PROGRAMS: [(&str, &str, &str); 2] = [
+    ("qconvoy-send", "qconvoy", "QConvoy Send"),
+    ("qconvoy-receive", "qconvoy-receive", "QConvoy Receive"),
 ];
 
 fn main() -> Result<(), String> {
     println!("cargo::rerun-if-changed=build.rs");
-    println!("cargo::rerun-if-changed=../qconvoy-cli/icon_res.rs");
-    for (_, icon) in ICONS {
+    println!("cargo::rerun-if-changed=../qconvoy-cli/win_res.rs");
+    for (_, icon, _) in PROGRAMS {
         println!("cargo::rerun-if-changed=../../packaging/icons/{icon}.ico");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -33,9 +34,16 @@ fn main() -> Result<(), String> {
          processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
     );
     let out = PathBuf::from(std::env::var("OUT_DIR").map_err(|e| format!("OUT_DIR: {e}"))?);
-    for (bin, icon) in ICONS {
+    for (bin, icon, description) in PROGRAMS {
         let res = out.join(format!("{bin}.res"));
-        icon_res::write(format!("../../packaging/icons/{icon}.ico").as_ref(), &res)?;
+        let file = format!("{bin}.exe");
+        let version = win_res::Version {
+            version: env!("CARGO_PKG_VERSION"),
+            description,
+            file: &file,
+        };
+        let ico = format!("../../packaging/icons/{icon}.ico");
+        win_res::write(ico.as_ref(), &version, &res)?;
         println!("cargo::rustc-link-arg-bin={bin}={}", res.display());
     }
     Ok(())

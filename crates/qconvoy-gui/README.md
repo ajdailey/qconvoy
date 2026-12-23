@@ -19,10 +19,12 @@ On Windows the binaries use the `windows` subsystem (no console window), and
 `build.rs` embeds an application manifest that loads Common Controls 6, which
 draws the controls with the system theme. It also embeds each program's icon,
 `packaging/icons/qconvoy.ico` in `qconvoy-send.exe` and
-`qconvoy-receive.ico` in `qconvoy-receive.exe`, as a `.res` that
-`crates/qconvoy-cli/icon_res.rs` writes. `link.exe` and `rust-lld` both
-write the manifest resource, so the Linux cross-build and the Windows runners
-embed the same one.
+`qconvoy-receive.ico` in `qconvoy-receive.exe`, and its version information
+(company and product `QConvoy`, the description `QConvoy Send` or `QConvoy
+Receive`, the crate version), as a `.res` that `crates/qconvoy-cli/win_res.rs`
+writes; File Properties > Details shows the version information. `link.exe`
+and `rust-lld` both write the manifest resource, so the Linux cross-build and
+the Windows runners embed the same one.
 
 On macOS `tests/launch.rs` starts each binary as a terminal does and
 checks, through `lsappinfo`, that it becomes the frontmost application

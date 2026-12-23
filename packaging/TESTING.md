@@ -47,6 +47,7 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `check-dmg.sh` | macOS | The disk image's volume, its bundles, and both programs run from it ([below](#check-dmgsh)) |
 | `check-notarized.sh` | macOS | On a push to `main` or a `v*` tag, the Developer ID signature, notarization and staple ([below](#check-notarizedsh)); other runs print the skip reason |
 | `check-signatures.ps1` | Windows | The setup, each `.exe` in the portable zip and of a silent per-user install, `uninstall.exe` included: Valid, signed by the certificate profile's subject ([Signing setup](../docs/ci.md#signing-setup)) with an RFC 3161 timestamp when `EXPECT_SIGNED`, else `NotSigned` |
+| `check-version-info.ps1` | Windows | Each program in the portable zip: company and product `QConvoy`, its description and original file name, the copyright, and the workspace version as file and product version |
 | `installer-screenshots.ps1` | Windows | Walks and screenshots the setup's pages ([below](#installer-screenshotsps1)), uploaded as `installer-screenshots-<target>` |
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
 | `check-service.ps1` | Windows | The Receive service component of the setup ([below](#check-serviceps1)) |

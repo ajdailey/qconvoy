@@ -97,6 +97,9 @@ pub fn set_zoom(percent: u16) {
         list.retain(|(c, _)| crate::sys::attached(c));
         for (c, w) in list.iter() {
             c.setFont(Some(&font(*w)));
+            if let Ok(field) = c.clone().downcast::<NSTextField>() {
+                crate::sys::placeholder::refresh(&field);
+            }
         }
     });
     ICONS.with(|i| {

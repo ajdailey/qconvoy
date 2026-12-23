@@ -358,6 +358,27 @@ pub fn send_color_set_change(hwnd: Hwnd) {
 /// the bitmap fails. The bitmap starts mid-gray, so a control that draws
 /// nothing reads 0.5.
 pub fn luminance(control: Hwnd) -> Option<f64> {
+    let (width, pixels) = client_pixels(control)?;
+    let h = pixels.len() / width;
+    let inside = |v: usize, max: usize| v >= 3 && v + 3 < max;
+    let mut sum = 0f64;
+    let mut count = 0f64;
+    for (i, p) in pixels.iter().enumerate() {
+        if inside(i % width, width) && inside(i / width, h) {
+            let r = f64::from((p >> 16) & 0xff);
+            let g = f64::from((p >> 8) & 0xff);
+            let b = f64::from(p & 0xff);
+            sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+            count += 1.0;
+        }
+    }
+    (count > 0.0).then(|| sum / count)
+}
+
+/// `control`'s client area as `WM_PRINTCLIENT` draws it: the width and the
+/// `0x00RRGGBB` pixels, row by row from the top; `None` when the area is
+/// under 7 px either way or the bitmap fails. The bitmap starts mid-gray.
+pub fn client_pixels(control: Hwnd) -> Option<(usize, Vec<u32>)> {
     let (w, h) = control.client_size();
     let (w, h) = (w.max(0), h.max(0));
     if w <= 6 || h <= 6 {
@@ -376,11 +397,10 @@ pub fn luminance(control: Hwnd) -> Option<f64> {
         ..Default::default()
     };
     let mut bits: *mut c_void = std::ptr::null_mut();
-    let n = usize::try_from(w)
-        .ok()?
-        .checked_mul(usize::try_from(h).ok()?)?;
+    let width = usize::try_from(w).ok()?;
+    let n = width.checked_mul(usize::try_from(h).ok()?)?;
     // SAFETY: the DIB section is w by h 32-bit pixels, written by the
-    // control during the send and read before it is deleted.
+    // control during the send and copied before it is deleted.
     unsafe {
         let dc = CreateCompatibleDC(None);
         let made = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0);
@@ -402,25 +422,10 @@ pub fn luminance(control: Hwnd) -> Option<f64> {
             dc.0 as usize,
             (PRF_CLIENT | PRF_ERASEBKGND) as isize,
         );
-        let mut sum = 0f64;
-        let mut count = 0f64;
-        let width = usize::try_from(w).unwrap_or(0);
-        for (i, p) in pixels.iter().enumerate() {
-            let (x, y) = (i % width, i / width);
-            let inside = |v: usize, max: i32| {
-                v >= 3 && v < usize::try_from(max.saturating_sub(3)).unwrap_or(0)
-            };
-            if inside(x, w) && inside(y, h) {
-                let r = f64::from((p >> 16) & 0xff);
-                let g = f64::from((p >> 8) & 0xff);
-                let b = f64::from(p & 0xff);
-                sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
-                count += 1.0;
-            }
-        }
+        let out = pixels.iter().map(|p| p & 0x00ff_ffff).collect();
         SelectObject(dc, old);
         let _ = DeleteObject(bitmap.into());
         let _ = DeleteDC(dc);
-        (count > 0.0).then(|| sum / count)
+        Some((width, out))
     }
 }

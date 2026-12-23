@@ -4,7 +4,7 @@
 `fingerprint` and `service` over `qconvoy-core`. Commands, options and exit
 codes are in [docs/command-line.md](../../docs/command-line.md); `qconvoy
 --help` prints them. On Windows `build.rs` embeds `packaging/icons/qconvoy.ico`
-in `qconvoy.exe`.
+and the version information (`win_res.rs`) in `qconvoy.exe`.
 
 ---
 

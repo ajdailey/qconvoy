@@ -5,7 +5,7 @@
 use std::rc::{Rc, Weak};
 
 use objc2_app_kit::{NSControlStateValueOff, NSControlStateValueOn, NSTableViewAnimationOptions};
-use objc2_foundation::{NSIndexSet, NSString};
+use objc2_foundation::NSIndexSet;
 use qconvoy_app::catalog;
 use qconvoy_app::connection::Connection;
 use qconvoy_app::enablement::Enabled;
@@ -134,8 +134,7 @@ impl ReceiveView for MacReceiveView {
         let default = fields
             .default_staging()
             .map(|p| catalog::staging_default(&p.to_string_lossy()));
-        w.staging
-            .setPlaceholderString(default.as_deref().map(NSString::from_str).as_deref());
+        crate::sys::placeholder::set(&w.staging, default.as_deref());
         reset_state(&app);
         set_text(&w.key, &path_text(fields.key_file.as_deref()));
     }

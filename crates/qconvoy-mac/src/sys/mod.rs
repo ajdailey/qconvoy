@@ -8,6 +8,7 @@
 mod ax;
 mod delegates;
 mod drop;
+pub mod placeholder;
 #[cfg(feature = "test-input")]
 mod pointer;
 mod table;

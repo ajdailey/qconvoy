@@ -1,19 +1,28 @@
 //! The Receive window's Allow from row: typed text reaches the controller,
 //! an entry that does not parse shows its error at the start of the button
-//! column and disables Receive.
+//! column and disables Receive. Every cue text of both programs reads at
+//! 4.5:1 or more on its field in Light and Dark.
 
 use std::time::Duration;
 
 use qconvoy_app::catalog;
 use qconvoy_app::enablement::Reason;
+use qconvoy_app::prefs::Theme;
+use qconvoy_win::sys::{Hwnd, cue, dark};
 
 use super::harness::*;
 use super::layout_cases::rect;
 
-pub const CASES: [(&str, fn()); 1] = [(
-    "the_allow_row_shows_an_entry_error_and_disables_receive",
-    the_allow_row_shows_an_entry_error_and_disables_receive,
-)];
+pub const CASES: [(&str, fn()); 2] = [
+    (
+        "the_allow_row_shows_an_entry_error_and_disables_receive",
+        the_allow_row_shows_an_entry_error_and_disables_receive,
+    ),
+    (
+        "every_cue_reads_at_4_5_to_1_in_both_themes",
+        every_cue_reads_at_4_5_to_1_in_both_themes,
+    ),
+];
 
 fn the_allow_row_shows_an_entry_error_and_disables_receive() {
     let f = fixture("allow");
@@ -51,4 +60,74 @@ fn the_allow_row_shows_an_entry_error_and_disables_receive() {
     w.allow.set_text("192.0.2.0/24, 2001:db8::/32");
     assert!(pump_until(Duration::from_secs(2), || w.receive.enabled()));
     assert_eq!(w.allow_error.text(), "");
+}
+
+/// WCAG relative luminance of `0x00RRGGBB`.
+fn relative_luminance(rgb: u32) -> f64 {
+    let channel = |shift: u32| {
+        let c = f64::from((rgb >> shift) & 0xff) / 255.0;
+        if c <= 0.039_28 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+}
+
+/// The contrast of `edit`'s cue: its most common pixel is the field, and
+/// the pixel farthest from it in luminance is the cue's color.
+fn cue_contrast(edit: Hwnd) -> f64 {
+    let (_, pixels) = dark::client_pixels(edit).expect("the field draws");
+    let mut counts = std::collections::HashMap::new();
+    for p in &pixels {
+        *counts.entry(*p).or_insert(0usize) += 1;
+    }
+    let field = counts.into_iter().max_by_key(|(_, n)| *n).unwrap().0;
+    let lf = relative_luminance(field);
+    pixels
+        .iter()
+        .map(|p| {
+            let lp = relative_luminance(*p);
+            (lp.max(lf) + 0.05) / (lp.min(lf) + 0.05)
+        })
+        .fold(1.0, f64::max)
+}
+
+/// Asserts each empty edit of `window` with a cue reads at 4.5:1 and
+/// returns the cues read.
+fn assert_cues(window: Hwnd, what: &str) -> Vec<String> {
+    let mut read = Vec::new();
+    for edit in window.children() {
+        let shown = cue::text(edit);
+        if !edit.class().eq_ignore_ascii_case("edit") || shown.is_empty() || !edit.text().is_empty()
+        {
+            continue;
+        }
+        let ratio = cue_contrast(edit);
+        println!("  {what} cue {shown:?}: {ratio:.2}:1");
+        assert!(ratio >= 4.5, "{what} cue {shown:?} reads {ratio:.2}:1");
+        read.push(shown);
+    }
+    read
+}
+
+fn every_cue_reads_at_4_5_to_1_in_both_themes() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let f = fixture_with("cue", theme);
+        let landing = f.dir.path().join("in");
+        std::fs::create_dir_all(&landing).unwrap();
+        f.app
+            .frame
+            .shell
+            .with("test-fields", |c| c.set_landing(Some(landing.clone())));
+        pump(Duration::from_millis(50));
+        let read = assert_cues(f.app.frame.window, &format!("Receive {theme:?}"));
+        assert!(
+            read.iter().any(|c| c == catalog::ALLOW_ANY),
+            "{theme:?}: Allow from read"
+        );
+        let s = send_fixture_with("cue", theme);
+        assert_cues(s.app.frame.window, &format!("Send {theme:?}"));
+    }
 }

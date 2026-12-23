@@ -32,7 +32,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 34] = [
+    let cases: [(&str, fn()); 35] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -105,6 +105,10 @@ pub fn main() -> ExitCode {
         (
             "the_allow_row_shows_an_entry_error_and_disables_receive",
             allow_cases::the_allow_row_shows_an_entry_error_and_disables_receive,
+        ),
+        (
+            "every_placeholder_reads_at_4_5_to_1_in_both_themes",
+            allow_cases::every_placeholder_reads_at_4_5_to_1_in_both_themes,
         ),
         (
             "a_busy_worker_shows_busy_with_receive_disabled",

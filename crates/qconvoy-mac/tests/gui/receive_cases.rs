@@ -72,10 +72,7 @@ pub fn receive_fields_and_enablement_render_from_the_controller() {
         .shell
         .with("test-landing", |c| c.set_landing(Some(landing.clone())));
     let want = catalog::staging_default(&landing.with_extension("staging").to_string_lossy());
-    assert_eq!(
-        w.staging.placeholderString().map(|s| s.to_string()),
-        Some(want)
-    );
+    assert_eq!(qconvoy_mac::sys::placeholder::text(&w.staging), Some(want));
     assert_eq!(
         tooltip(&w.receive),
         reason_tip(ReceiveControl::Receive, Reason::NoKey)

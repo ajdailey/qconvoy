@@ -12,6 +12,7 @@ documented control themes where Windows has one, `sys::dark` and
 | Title bar | `DWMWA_USE_IMMERSIVE_DARK_MODE` set, then a `SWP_FRAMECHANGED` redraw with `SWP_NOACTIVATE` | Attribute cleared, same redraw |
 | Buttons, list views, list boxes, multi-line edits, tooltips, combo lists | `DarkMode_Explorer` | Default theme |
 | Single-line edits, combo boxes | `DarkMode_CFD` | Default theme |
+| Cue text of an empty single-line edit, painted by `sys::cue` | `#a0a0a0`, 5.4:1 on the field | `#575757`, the edit's own cue gray |
 | Disabled push button text | Repainted `#808080` after the theme draws it `#cccccc` (`sys::buttons` custom draw); an icon keeps the theme's drawing | The theme's |
 | Multi-line edit border | `#555555` over the theme's near-white border after `WM_NCPAINT` (`dark::set_edit_border`) | The theme's |
 | Scroll bars of every themed control | `AllowDarkModeForWindow` on, then a `SWP_FRAMECHANGED` redraw | Off, same redraw |
@@ -30,6 +31,10 @@ documented control themes where Windows has one, `sys::dark` and
 - The default theme is `SetWindowTheme` with no name, which also clears the
   dark theme of a control created dark, so a field built at a dark start draws
   light after Dark to Light.
+- `sys::cue` paints an empty edit's cue itself in both themes: the edit
+  draws its own cue `#575757` under every theme (2:1 on `#2b2b2b`, measured
+  on Windows 11), takes no `WM_CTLCOLOREDIT` color for it, and draws none in
+  a read-only edit such as Staging folder.
 - A light list gets the system colors explicitly: with `CLR_DEFAULT` an empty
   list drew black.
 - Every menu item and button takes its icon in the new ink from the window's
