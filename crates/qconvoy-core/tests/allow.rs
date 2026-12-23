@@ -55,7 +55,15 @@ fn a_connection_from_outside_the_list_is_closed_with_no_reply_and_no_session() {
         }
         let mut buf = [0u8; 8];
         let read = match s.read(&mut buf) {
-            Err(e) if e.kind() == ErrorKind::ConnectionReset => 0,
+            // Windows reports the abortive close as either kind (10054, 10053).
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                ) =>
+            {
+                0
+            }
             other => other.unwrap(),
         };
         assert_eq!(read, 0, "closed without a reply");

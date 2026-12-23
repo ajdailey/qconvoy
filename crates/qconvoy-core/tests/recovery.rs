@@ -173,6 +173,8 @@ fn break_landed(staging: &std::path::Path, id: MessageId, broken: bool) {
 fn a_placed_landing_whose_record_failed_is_recorded_later_and_lands_once() {
     let _watchdog =
         watchdog("a_placed_landing_whose_record_failed_is_recorded_later_and_lands_once");
+    // On a failure the debug log names the side that ended the session.
+    log_to_stderr();
     let dir = TempDir::new("recover-live");
     let s = settings(&dir);
     let staging = s.staging_dir.clone();
@@ -206,7 +208,12 @@ fn a_placed_landing_whose_record_failed_is_recorded_later_and_lands_once() {
         "the landing thread records the placed file"
     );
     let earlier = link.deliver(id, &item(&src, "a.txt"), &workers, &token, &progress);
-    assert_eq!(earlier, landed("a.txt", true, b"payload"));
+    assert_eq!(
+        earlier,
+        landed("a.txt", true, b"payload"),
+        "session end: {:?}",
+        link.end()
+    );
     link.close();
     workers.close(Duration::from_secs(5)).unwrap();
     assert_eq!(landed_names(&rx.landing), ["a.txt"]);
