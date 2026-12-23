@@ -217,6 +217,7 @@ fn a_cut_connection_resumes_from_the_confirmed_chunk() {
     assert_same_file(&src, &rx.landing.join("big.bin"));
     assert!(!resumed.is_empty(), "no resume");
     assert_eq!(resumed[0] % SYNC_BYTES, 0);
+    events.assert_resumed_cleanly();
     rx.stop();
 }
 
@@ -241,6 +242,7 @@ fn a_cut_after_the_retry_window_still_resumes() {
     assert_eq!(hash_of(&src), hash_of(&rx.landing.join("big.bin")));
     let resumed = events.resumed();
     assert!(resumed.first().is_some_and(|r| *r > 0), "{resumed:?}");
+    events.assert_resumed_cleanly();
     rx.stop();
 }
 

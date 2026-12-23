@@ -109,7 +109,11 @@ displaced session has stopped writing before the new session sends `ACCEPT`.
 The displaced session sees the change on its next tick or write and ends with
 `ERROR` `DISPLACED`. A slot that is landing is never claimed, displaced or
 discarded: the offer is answered `IN_PROGRESS` and the landing keeps its
-staging file. The slot lock is held across staging I/O, an exception
+staging file. `Registry::discard` removes staged data only for the slot's
+owner and does nothing for an id with no slot, so a late discard from a
+displaced session leaves the id's staging file and resume record in place; a
+session discards data that failed its hash before it releases the slot. The
+slot lock is held across staging I/O, an exception
 to "no lock across I/O"; the `receiver::registry` module doc lists the
 operations it covers and the lock order.
 
@@ -392,7 +396,7 @@ hung test.
 
 | Suite | Guards |
 |---|---|
-| `tests/transfer.rs` | sizes around the chunk and sync boundaries, collisions, duplicates and `ID_CONFLICT`, the landed-record cap, a replaced source, wrong key, resume, `HASH_MISMATCH` then restart, displacement, staging failure with the prefix kept (Unix) |
+| `tests/transfer.rs` | sizes around the chunk and sync boundaries, collisions, duplicates and `ID_CONFLICT`, the landed-record cap, a replaced source, wrong key, resume with no refused landing and no restart from chunk 0, `HASH_MISMATCH` then restart, displacement, staging failure with the prefix kept (Unix) |
 | `tests/lifecycle.rs` | receiver stop mid-transfer and resume, the stop's INFO line, landing recovery reported with no sender, sender cancel and outbox reuse, a cancel after `DIGEST` with no outcome (unknown, not canceled), the staging directory lock |
 | `tests/recovery.rs` | landing recovery from each state a crash and a consumer leave, and `IN_PROGRESS` until a placed landing is recorded |
 | `tests/source_safety.rs` | removal of a landed source only when unchanged, a "landed earlier" conflict, a failed removal finished by the next run |
@@ -420,6 +424,10 @@ is Unix-only because a read-only Windows directory still allows file creation.
 - `log_to_stderr`, every record at DEBUG with the elapsed time and thread
   name;
 - `Rx::probe`, the receiver's tasks and staged files logged every interval.
+- `Events` (`tests/common/events.rs`), the sender's events, and
+  `assert_resumed_cleanly`, which fails a resume test whose sender retried
+  after a refused landing or resent from chunk 0, either of which still lands
+  the file.
 
 `tests/stress.rs` prints its seed first. `QCONVOY_STRESS_SEED` replays a seed
 and `QCONVOY_STRESS_ITERATIONS` sets the rounds: 3 in the gate, 40 in
@@ -440,6 +448,8 @@ Unit tests:
 - `receiver::claim`: a test hook pauses between the lookup and the claim
   while another session's landing ends, answered "landed earlier" with one
   file landed, or starts, answered `IN_PROGRESS` with that landing intact.
+  A discard for an id with no slot removes neither its staging file nor its
+  resume record.
 
 An ignored test measures the index rebuild from 1,000,000 entries:
 

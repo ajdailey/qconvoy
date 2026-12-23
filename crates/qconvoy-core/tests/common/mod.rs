@@ -6,9 +6,12 @@
 // fails the test.
 #![allow(dead_code, clippy::unwrap_used, clippy::disallowed_methods)]
 
+mod events;
 mod proxy;
 mod silent;
 
+#[allow(unused_imports, reason = "not every test binary collects send events")]
+pub use events::Events;
 #[allow(unused_imports, reason = "not every test binary uses the proxy")]
 pub use proxy::Proxy;
 #[allow(
@@ -27,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use qconvoy_core::receiver::{Received, Receiver, ReceiverSettings, Transfers};
 use qconvoy_core::records::{IntentEntry, Records};
-use qconvoy_core::sender::{Attempt, Item, ItemOutcome, SendEvent, SenderSettings};
+use qconvoy_core::sender::{Attempt, Item, ItemOutcome, SenderSettings};
 use qconvoy_core::staging::StagedFile;
 use qconvoy_core::wire::{Conn, Input};
 use qconvoy_core::workers::Workers;
@@ -423,24 +426,6 @@ pub fn sender_settings(peer: SocketAddr) -> SenderSettings {
         retry_for: Duration::from_secs(60),
         outbox_dir: None,
         remove_landed: false,
-    }
-}
-
-/// Collects send events.
-#[derive(Default, Clone)]
-pub struct Events(pub Arc<Mutex<Vec<SendEvent>>>);
-
-impl Events {
-    pub fn resumed(&self) -> Vec<u64> {
-        self.0
-            .lock()
-            .unwrap()
-            .iter()
-            .filter_map(|e| match e {
-                SendEvent::Progress { resumed, .. } if *resumed > 0 => Some(*resumed),
-                _ => None,
-            })
-            .collect()
     }
 }
 

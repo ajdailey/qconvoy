@@ -61,6 +61,7 @@ fn a_multi_gb_file_survives_a_cut_and_lands_intact() {
         "no resume at a sync boundary after the cut: {resumed:?}; proxy error: {:?}",
         proxy.error()
     );
+    events.assert_resumed_cleanly();
     assert_eq!(hash_of(&src), hash_of(&rx.landing.join("big.bin")));
     println!(
         "multi-GB: {} bytes in {:.1} s, resumed at {:?}",

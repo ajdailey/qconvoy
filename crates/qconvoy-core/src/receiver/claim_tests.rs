@@ -271,6 +271,24 @@ fn a_landing_slot_is_never_claimed_displaced_or_discarded() {
     assert_eq!(rig.landed(), ["a.txt"]);
 }
 
+// A late discard from a displaced session, after the id's slot is gone,
+// leaves the id's staging file and resume record in place.
+#[test]
+fn a_discard_with_no_slot_for_the_id_removes_nothing() {
+    let rig = Rig::transferring(2);
+    lock(&rig.slot).staging = None;
+    assert!(rig.registry.release(rig.id, A));
+    assert!(rig.records.resume(rig.id).is_some());
+    assert!(
+        !rig.registry
+            .discard(rig.id, B, || rig.records.discard(rig.id))
+    );
+    assert!(!rig.registry.holds(rig.id));
+    assert!(rig.records.staging_file(rig.id).exists());
+    assert!(rig.records.resume(rig.id).is_some());
+    assert!(rig.landed().is_empty());
+}
+
 // A claim with no landing in the way takes the id from a transferring
 // session and keeps the slot for `Begin`.
 #[test]

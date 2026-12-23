@@ -245,6 +245,7 @@ fn a_canceled_send_keeps_its_id_and_the_next_run_resumes() {
     workers.close(Duration::from_secs(10)).unwrap();
     assert_eq!(landed_name(&outcomes[0]), "c.bin");
     assert!(!events.resumed().is_empty(), "second run did not resume");
+    events.assert_resumed_cleanly();
     assert_eq!(
         std::fs::read_dir(dir.path().join("outbox"))
             .unwrap()

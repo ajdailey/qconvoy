@@ -117,10 +117,12 @@ impl Registry {
     }
 
     /// Runs `discard` holding the slot of `id` as `me`, then removes the
-    /// slot. Returns false, running nothing, when another session owns `id`
-    /// or it is landing.
+    /// slot. Returns false, running nothing, when `id` has no slot, another
+    /// session owns it or it is landing.
     pub fn discard(&self, id: MessageId, me: SessionNo, discard: impl FnOnce()) -> bool {
-        let slot = self.entry(id, me);
+        let Some(slot) = self.get(id) else {
+            return false;
+        };
         {
             let state = lock(&slot);
             if state.landing || state.owner != me {

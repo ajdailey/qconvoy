@@ -433,7 +433,10 @@ impl Driver<'_> {
         }
     }
 
-    /// A landing that failed before the landing thread took it.
+    /// A landing that failed before the landing thread took it. Staged data
+    /// that failed its hash, or whose prefix is not intact, is discarded
+    /// while this session still holds the slot; the `Discard` that follows
+    /// a `HASH_MISMATCH` then finds no slot.
     fn end_landing(
         &mut self,
         slot: &Slot,
@@ -441,7 +444,12 @@ impl Driver<'_> {
         failure: LandingFailure,
     ) -> Vec<ReceiverOutput> {
         lock(slot).landing = false;
-        if failure == LandingFailure::StagingFailed && !prefix_intact(&self.ctx.records, id) {
+        let discard = match failure {
+            LandingFailure::HashMismatch => true,
+            LandingFailure::StagingFailed => !prefix_intact(&self.ctx.records, id),
+            LandingFailure::LandingFailed => false,
+        };
+        if discard {
             self.discard(id);
         }
         self.ctx.registry.release(id, self.no);
