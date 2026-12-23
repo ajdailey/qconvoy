@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
 
 use super::*;
 
@@ -117,6 +118,37 @@ fn a_modal_loop_holds_off_the_probe_warning() {
     assert!(
         probe.check(at(800), &crumbs).is_some(),
         "warns again outside"
+    );
+}
+
+#[test]
+fn a_waiting_loop_counts_only_its_awake_time() {
+    let crumbs = Breadcrumb::default();
+    let waiting = Arc::new(AtomicBool::new(true));
+    let w = Arc::clone(&waiting);
+    let probe = Probe::with_waiting(move || w.load(Ordering::Acquire));
+    let t0 = Instant::now();
+    let at = |ms| t0 + Duration::from_millis(ms);
+    let wake = |probe: &Probe, ms| {
+        waiting.store(false, Ordering::Release);
+        probe.woke(at(ms));
+    };
+    assert!(probe.post(at(0)));
+    assert_eq!(probe.check(at(300), &crumbs), None, "asleep: not a stall");
+    wake(&probe, 310);
+    assert_eq!(probe.check(at(400), &crumbs), None, "90 ms awake");
+    assert!(probe.check(at(420), &crumbs).is_some(), "110 ms awake");
+    probe.ran(at(430));
+    // A wait the frontend sees but whose wake it does not report (a loop
+    // mode its wake callback is not in) counts from the check that saw it.
+    waiting.store(true, Ordering::Release);
+    assert!(probe.post(at(500)));
+    assert_eq!(probe.check(at(650), &crumbs), None);
+    waiting.store(false, Ordering::Release);
+    assert_eq!(probe.check(at(740), &crumbs), None, "90 ms since the wait");
+    assert!(
+        probe.check(at(760), &crumbs).is_some(),
+        "110 ms since the wait"
     );
 }
 

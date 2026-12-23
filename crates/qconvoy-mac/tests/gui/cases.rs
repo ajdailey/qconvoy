@@ -10,7 +10,7 @@ use qconvoy_mac::sys;
 use super::harness::TempDir;
 use super::{
     about_cases, allow_cases, cap_cases, layout_cases, plumbing_cases, receive_cases, send_cases,
-    shot_cases, zoom_cases,
+    shot_cases, watch_cases, zoom_cases,
 };
 
 pub fn main() -> ExitCode {
@@ -23,7 +23,7 @@ pub fn main() -> ExitCode {
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 40] = [
+    let cases: [(&str, fn()); 41] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
@@ -184,6 +184,10 @@ pub fn main() -> ExitCode {
         (
             "an_idle_window_runs_every_probe",
             plumbing_cases::an_idle_window_runs_every_probe,
+        ),
+        (
+            "a_loop_waiting_in_its_own_mode_logs_no_stall",
+            watch_cases::a_loop_waiting_in_its_own_mode_logs_no_stall,
         ),
     ];
     // A name filter, as libtest takes one: the first argument that is not

@@ -36,6 +36,9 @@ mod send_cases;
 mod shot_cases;
 
 #[cfg(target_os = "macos")]
+#[path = "gui/watch_cases.rs"]
+mod watch_cases;
+#[cfg(target_os = "macos")]
 #[path = "gui/zoom_cases.rs"]
 mod zoom_cases;
 

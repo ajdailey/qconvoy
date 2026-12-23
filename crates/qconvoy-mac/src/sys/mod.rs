@@ -11,6 +11,7 @@ mod drop;
 pub mod placeholder;
 #[cfg(feature = "test-input")]
 mod pointer;
+mod runloop;
 mod table;
 mod views;
 
@@ -33,6 +34,9 @@ pub use delegates::{AppDelegate, FieldDelegate, Target, TextDelegate, WindowDele
 pub use drop::{DropField, files};
 #[cfg(feature = "test-input")]
 pub use pointer::{hover, park};
+#[cfg(feature = "test-input")]
+pub use runloop::wait_in_own_mode;
+pub use runloop::{WakeObserver, main_loop_waiting};
 pub use table::{Dropped, KeyPress, Table, TableHooks, indexes};
 pub use views::{Flipped, Panel};
 

@@ -103,6 +103,14 @@ breadcrumb (time in the toolkit or the OS), and logs its total delay at INFO
 once it runs. The breadcrumb's slots are atomics, so the watchdog thread reads
 them while the UI thread runs.
 
+A frontend that can see its loop wait builds the probe with
+`Probe::with_waiting` and reports each wake to `Probe::woke`. A probe
+outstanding while the loop waits is the OS's delay in waking the thread, or a
+loop mode that runs no posted task, not a stall: no WARN, and lateness counts
+from the later of the post, the last wake and the last check that found the
+loop waiting. macOS does this; Win32 and GTK use `Probe::default`, whose
+lateness counts from the post.
+
 `parts::begin` opens a part record for a UI task and `parts::mark` ends one
 part (dialog creation, layout, theme, show, the close's worker join). The
 record is logged at INFO beside the stall WARN when the task passed 100 ms,

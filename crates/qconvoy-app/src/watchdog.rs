@@ -13,7 +13,8 @@
 //!   a probe not run [`BUDGET`] after its post logs a WARN with the innermost
 //!   open label, or names an empty breadcrumb (time in the toolkit or the
 //!   OS), and the total delay at INFO once it runs. It never interrupts the
-//!   UI thread.
+//!   UI thread. A frontend that can see its loop wait counts only the time
+//!   the loop is awake: see [`Probe::with_waiting`].
 
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -274,6 +275,15 @@ pub struct Probe {
     warned: AtomicU64,
     /// Open [`Modal`] guards.
     modal: AtomicU32,
+    /// Microseconds since `epoch` of the UI loop's last reported wake; 0
+    /// for none.
+    woke: AtomicU64,
+    /// Microseconds since `epoch` of the last check that found the UI loop
+    /// waiting; 0 for none.
+    seen_waiting: AtomicU64,
+    /// True while the UI loop waits for an event, read on the watchdog
+    /// thread.
+    waiting: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 /// A platform modal loop (a native file chooser) owns the UI thread while
@@ -290,13 +300,10 @@ impl Drop for Modal<'_> {
 }
 
 impl Default for Probe {
+    /// A probe for a loop whose waits are not visible: lateness counts from
+    /// the post.
     fn default() -> Probe {
-        Probe {
-            epoch: Instant::now(),
-            posted: AtomicU64::new(0),
-            warned: AtomicU64::new(0),
-            modal: AtomicU32::new(0),
-        }
+        Probe::with_waiting(|| false)
     }
 }
 
@@ -305,6 +312,29 @@ impl Probe {
         u64::try_from(at.saturating_duration_since(self.epoch).as_micros())
             .unwrap_or(u64::MAX)
             .max(1)
+    }
+
+    /// A probe whose `waiting` reports, from any thread, whether the UI
+    /// loop waits for an event now, in any mode. A waiting loop is idle, so
+    /// an outstanding probe is the OS's delay in waking it or a loop mode
+    /// that does not run posted tasks, not a stall: lateness counts only
+    /// from the later of the post, the last wake reported to
+    /// [`Self::woke`], and the last check that found the loop waiting.
+    pub fn with_waiting(waiting: impl Fn() -> bool + Send + Sync + 'static) -> Probe {
+        Probe {
+            epoch: Instant::now(),
+            posted: AtomicU64::new(0),
+            warned: AtomicU64::new(0),
+            modal: AtomicU32::new(0),
+            woke: AtomicU64::new(0),
+            seen_waiting: AtomicU64::new(0),
+            waiting: Box::new(waiting),
+        }
+    }
+
+    /// The UI loop woke from a wait at `now`. Call on the UI thread.
+    pub fn woke(&self, now: Instant) {
+        self.woke.store(self.micros(now), Ordering::Release);
     }
 
     /// Holds off probe warnings while a platform modal loop runs.
@@ -324,12 +354,18 @@ impl Probe {
     /// at WARN once per probe.
     pub fn check(&self, now: Instant, crumbs: &Breadcrumb) -> Option<Trail> {
         let posted = self.posted.load(Ordering::Acquire);
-        let late = Duration::from_micros(self.micros(now).saturating_sub(posted));
-        if posted == 0
-            || late <= BUDGET
-            || self.modal.load(Ordering::Acquire) > 0
-            || self.warned.swap(posted, Ordering::AcqRel) == posted
-        {
+        if posted == 0 || self.modal.load(Ordering::Acquire) > 0 {
+            return None;
+        }
+        if (self.waiting)() {
+            self.seen_waiting.store(self.micros(now), Ordering::Release);
+            return None;
+        }
+        let since = posted
+            .max(self.woke.load(Ordering::Acquire))
+            .max(self.seen_waiting.load(Ordering::Acquire));
+        let late = Duration::from_micros(self.micros(now).saturating_sub(since));
+        if late <= BUDGET || self.warned.swap(posted, Ordering::AcqRel) == posted {
             return None;
         }
         let trail = crumbs.trail();

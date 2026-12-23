@@ -1,8 +1,8 @@
 # qconvoy-mac
 
 `qconvoy-mac` holds the AppKit views of the QConvoy desktop programs on
-macOS, through `objc2`, `objc2-app-kit` and `objc2-foundation`;
-`qconvoy-gui`'s `qconvoy-send` and `qconvoy-receive` call `send::run` and
+macOS, through `objc2`, `objc2-app-kit`, `objc2-foundation` and
+`objc2-core-foundation`; `qconvoy-gui`'s `qconvoy-send` and `qconvoy-receive` call `send::run` and
 `receive::run`. The views implement `qconvoy-app`'s view traits and forward
 every input to its controllers; they decide no enabled state and hold no
 domain state. On Linux and Windows the crate holds only `svg`.
@@ -14,6 +14,7 @@ domain state. On Linux and Windows the crate holds only `svg`.
 | `sys` | Every Objective-C class the crate defines and every `unsafe` call (submodules below), the pasteboard, announcements, the test pump |
 | `sys::delegates`, `sys::views` | The action target and delegates; the flipped content view and dialog window |
 | `sys::table`, `sys::ax`, `sys::drop` | The table with its row drag and file drops; a row read back through accessibility; the key field's drop |
+| `sys::runloop` | The main run loop's wait state and wake observer for the watchdog probe; `wait_in_own_mode`, built with `test-input`, for the display tests |
 | `sys::pointer` | `hover`, the pointer move the display tests post; built only with the `test-input` feature the crate's own tests enable |
 | `frame` | `Frame`: the window with its menu bar, profile switcher, fingerprint and status row, every `WindowView` call, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command; the palette's entries |
@@ -56,6 +57,10 @@ skipped, since the change came from the controller.
   thread-local table, so nothing that touches a view crosses a thread.
 - The watchdog thread starts two run-loop turns after the window shows, so its
   first display is not reported as a stall; its probe posts to the main queue.
+  The probe reads `CFRunLoopIsWaiting` on the main run loop, and a run-loop
+  observer in the common modes reports each wake (`sys::WakeObserver`), so a
+  probe outstanding while the loop waits (a late wake from the OS, or a mode
+  that does not drain the main queue) logs no stall.
 - A request that ends the controller call (`CloseWindow`), every dialog a
   controller request opens and every dialog answer run from a later run-loop
   turn (`wake::later`), never inside the controller call that caused them. No

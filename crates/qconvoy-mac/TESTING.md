@@ -27,6 +27,7 @@ dialogs.
 | File in `tests/gui/` | Guards |
 |---|---|
 | `plumbing_cases.rs` | The watchdog start and an idle window's probe lines; keymap items, key equivalents and the application menu; theme switch; busy display; About; a handler for every command; the palette; Preferences; Return in Show Log; window tabbing off; the ordered quit and SIGTERM |
+| `watch_cases.rs` | A run loop waiting in a mode that runs no posted task logs no late probe, while a blocking task still does |
 | `receive_cases.rs` | Receive fields, staging reset, disabled reasons and the key read; the Received log at its 10,000-row cap and Select All within 100 ms; a loopback receiver and the indicator; Manage Profiles; the Receive and Stop focus handoff |
 | `send_cases.rs` | Send fields and disabled reasons; key file drop; Send keymap and table keys; moves, row and file drops, the row menu and a sending row's accessibility; the Text tab; the indicator over Test Connection; the Send and Cancel focus handoff; a disabled button's reason on hover |
 | `layout_cases.rs` | The layout rules at 100 % and 150 % zoom, at 1100 by 760 and at the least size; the first display laid out without a resize; a zoom growing the window to its least size |

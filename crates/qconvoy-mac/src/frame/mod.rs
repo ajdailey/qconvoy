@@ -145,6 +145,8 @@ pub struct Frame<C: FrameController> {
     install_dir: PathBuf,
     dispatcher: RefCell<Option<Arc<MacDispatcher<C::Msg>>>>,
     log_waker: RefCell<Option<Waker>>,
+    /// Reports the main run loop's wakes to the watchdog probe.
+    wakes: RefCell<Option<sys::WakeObserver>>,
     quitting: Cell<bool>,
     _delegate: Retained<WindowDelegate>,
 }
@@ -253,6 +255,7 @@ impl<C: FrameController> Frame<C> {
                 install_dir,
                 dispatcher: RefCell::new(None),
                 log_waker: RefCell::new(None),
+                wakes: RefCell::new(None),
                 quitting: Cell::new(false),
                 _delegate: delegate,
             }
@@ -634,6 +637,7 @@ impl<C: FrameController> Frame<C> {
         if let Some(waker) = self.log_waker.borrow_mut().take() {
             waker.dispose();
         }
+        self.wakes.borrow_mut().take();
         let stop = match self.shell.take() {
             Some(c) => lifecycle::close(c.close(lifecycle::BOUND)),
             None => Stop::Clean,

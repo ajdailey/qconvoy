@@ -95,7 +95,13 @@ impl<C: FrameController> Frame<C> {
     }
 
     fn start_watchdog(&self) {
-        let probe = Arc::new(Probe::default());
+        if self.quitting() {
+            return;
+        }
+        let probe = Arc::new(Probe::with_waiting(sys::main_loop_waiting));
+        let woke = Arc::clone(&probe);
+        *self.wakes.borrow_mut() =
+            sys::WakeObserver::new(sys::mtm(), move || woke.woke(Instant::now()));
         let ran = Arc::clone(&probe);
         let post: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let ran = Arc::clone(&ran);
