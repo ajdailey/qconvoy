@@ -164,20 +164,19 @@ The script walks the setup's pages by window message and saves each with
   other than those listed before the run. The not-in-place exit 0 case
   and the interactive uninstall failed this at `043331c`: the `/FINISH` run
   kept its copy in `%TEMP%`, and NSIS queued it for deletion at restart.
-  An NSIS plugin folder (only `.dll` files) and its restart deletes are
-  logged, not failed: on `windows-11-arm`, NSIS's own `$PLUGINSDIR`
-  clean-up fails on the plugin DLLs at exit, for setup as well (measured at
-  `043331c`).
+  Every case failed it on `windows-11-arm` at `21a7194`: NSIS's exit
+  clean-up left `$PLUGINSDIR` with its plugin DLLs and queued it.
 - Side by side: both scopes installed give two entries, QConvoy and QConvoy
   (current user), and each uninstaller removes only its own folder and key.
 - Inherited handles: setup `/S /USER` and then
   `uninstall.exe /S _?=<folder>` run under the debugger API
   (`child-handles.cs`), holding an inheritable marker file handle. Each
   program they start (PowerShell, `qconvoy.exe service remove`) must hold,
-  at its process-creation event, one disk-file handle, its output file
-  `run.out`, and no handle of a type other than File (a console reference is
-  a File handle without a path). The temporary `uninstall-worker.exe` that
-  `uninstall.exe` starts must hold no disk-file handle.
+  at its process-creation event, at most one disk-file handle, its output
+  file `run.out`, and no handle of a type other than File (a console
+  reference is a File handle without a path). The temporary
+  `uninstall-worker.exe` that `uninstall.exe` starts, and on arm64 the
+  `EndPlugins` PowerShell, hold no disk-file handle.
 - File left: deny ACEs for Everyone on deleting `LICENSE` and on deleting
   entries of the folder. The held-file check counts only a sharing violation
   and passes; every delete of `LICENSE` fails. The per-user uninstaller exits

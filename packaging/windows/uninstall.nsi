@@ -54,6 +54,8 @@ VIAddVersionKey "OriginalFilename" "uninstall.exe"
 
 !include "stderr.nsh"
 !insertmacro WRITE_STDERR ""
+!include "plugins.nsh"
+!insertmacro END_PLUGINS ""
 
 ; Writes the message on the stack to standard error after a /S run, else shows
 ; it in a message box, then exits 2.
@@ -69,7 +71,7 @@ Function Fail
     Call WriteStderr
   ${EndIf}
   SetErrorLevel 2
-  Quit
+  ${QUIT}
 FunctionEnd
 
 ; Sets $3 and $4 to this program's standard output and error, 0 for none.
@@ -331,7 +333,7 @@ Function .onInit
     Call DeleteCopy
   ${EndIf}
   SetErrorLevel $R3
-  Quit
+  ${QUIT}
 FunctionEnd
 
 Section

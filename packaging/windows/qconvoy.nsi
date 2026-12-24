@@ -219,6 +219,44 @@ LangString UserEntryName ${LANG_ENGLISH} "QConvoy (current user)"
 !insertmacro WRITE_STDERR ""
 !insertmacro WRITE_STDERR "un."
 
+!include "plugins.nsh"
+!insertmacro END_PLUGINS ""
+!insertmacro END_PLUGINS "un."
+
+; With ${QUIT}, these end every run with EndPlugins: the end of the wizard, or
+; of a silent install or uninstall.
+Function .onGUIEnd
+  Call EndPlugins
+FunctionEnd
+
+Function .onInstSuccess
+  ${If} ${Silent}
+    Call EndPlugins
+  ${EndIf}
+FunctionEnd
+
+Function .onInstFailed
+  ${If} ${Silent}
+    Call EndPlugins
+  ${EndIf}
+FunctionEnd
+
+Function un.onGUIEnd
+  Call un.EndPlugins
+FunctionEnd
+
+Function un.onUninstSuccess
+  ${If} ${Silent}
+    Call un.EndPlugins
+  ${EndIf}
+FunctionEnd
+
+Function un.onUninstFailed
+  ${If} ${Silent}
+    Call un.EndPlugins
+  ${EndIf}
+FunctionEnd
+
 !include "run.nsh"
 
 ; Pushes 1 when a process has loaded qconvoy.exe, qconvoy-send.exe or
@@ -282,11 +320,11 @@ Function ${UN}CloseRunning
       Push "${WHO}: QConvoy is running from $0. Close QConvoy and run ${AGAIN} again."
       Call ${UN}WriteStderr
       SetErrorLevel 7
-      Quit
+      ${QUIT}
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "QConvoy is running from $0. Close every QConvoy window and command and click Retry, or click Cancel to leave QConvoy as it is." IDRETRY retry
     SetErrorLevel 1
-    Quit
+    ${QUIT}
     retry:
   ${Loop}
   Pop $1
@@ -356,11 +394,11 @@ Function ${UN}CloseHeld
       Push "${WHO}: another program has $R1 open in $R0. Close that program and run ${AGAIN} again."
       Call ${UN}WriteStderr
       SetErrorLevel 8
-      Quit
+      ${QUIT}
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Another program has $R1 open in $R0. Close that program and click Retry, or click Cancel to leave QConvoy as it is." IDRETRY retry
     SetErrorLevel 1
-    Quit
+    ${QUIT}
     retry:
   ${Loop}
   Pop $R1
@@ -737,7 +775,7 @@ Function .onInit
     Push "QConvoy setup: /MACHINE needs an elevated caller. Run setup from an elevated prompt, or use /USER."
     Call WriteStderr
     SetErrorLevel 5
-    Quit
+    ${QUIT}
   ${EndIf}
   ${If} $Mode == user
   ${AndIf} $LOCALAPPDATA == ""
@@ -745,7 +783,7 @@ Function .onInit
     Push "QConvoy setup: This account has no local application data folder (LOCALAPPDATA), so QConvoy cannot be installed for the current user. Run setup from the account's own sign-in, or use /MACHINE or /PORTABLE."
     Call WriteStderr
     SetErrorLevel 3
-    Quit
+    ${QUIT}
   ${EndIf}
 
   ${If} $SvcSwitch == 1
@@ -754,7 +792,7 @@ Function .onInit
     Push "QConvoy setup: /SERVICE needs an install for all users (/MACHINE)."
     Call WriteStderr
     SetErrorLevel 2
-    Quit
+    ${QUIT}
   ${EndIf}
 
   Call ApplyModeDir
@@ -768,7 +806,7 @@ Function .onInit
         Push "QConvoy setup: $R9"
         Call WriteStderr
         SetErrorLevel 2
-        Quit
+        ${QUIT}
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -791,7 +829,7 @@ Function QuitWhenRefused
     Call WriteStderr
     SetErrorLevel 2
   ${EndIf}
-  Quit
+  ${QUIT}
 FunctionEnd
 
 Function SkipWhenElevated
@@ -853,7 +891,7 @@ Function ScopePageLeave
     Call Elevate
     ${If} $0 == 1
       SetErrorLevel 0
-      Quit
+      ${QUIT}
     ${EndIf}
     MessageBox MB_OK|MB_ICONEXCLAMATION "Installing for all users requires administrator rights, which were not granted. Choose For me only or Portable, or choose For all users again."
     Abort
@@ -992,7 +1030,7 @@ Section "-QConvoy"
       ${EndIf}
       MessageBox MB_OK|MB_ICONSTOP "$R9"
       SetErrorLevel ${OUTSIDE_PROGRAM_FILES_EXIT}
-      Quit
+      ${QUIT}
     ${EndIf}
   ${EndIf}
   ${If} $Mode == machine
@@ -1114,7 +1152,7 @@ Function un.onInit
       ${EndIf}
     ${EndIf}
     SetErrorLevel 0
-    Quit
+    ${QUIT}
   ${EndIf}
   ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
   ${If} $0 == $INSTDIR
@@ -1126,7 +1164,7 @@ Function un.onInit
         Push "QConvoy uninstall: removing QConvoy for all users needs an elevated caller."
         Call un.WriteStderr
         SetErrorLevel 5
-        Quit
+        ${QUIT}
       ${EndIf}
       StrCpy $OUTDIR $INSTDIR
       ClearErrors
@@ -1137,7 +1175,7 @@ Function un.onInit
       ${Else}
         SetErrorLevel 0
       ${EndIf}
-      Quit
+      ${QUIT}
     ${EndIf}
     SetShellVarContext all
   ${Else}

@@ -497,12 +497,13 @@ Invoke-Uninstall $userDir 'per-user'
 if (Test-Path "HKCU:\$userUninstallKey") { throw 'per-user uninstall left its entry' }
 Write-Output 'PASS: side by side, the entries QConvoy and QConvoy (current user) each removed only their own install'
 
-# Inherited handles: each program setup and the uninstaller start holds, at its creation, one disk
-# file, its output file, and no handle of another type, so not the inheritable marker handle
-# this script passes them. A console reference is a File handle without a path and passes.
+# Inherited handles: each program setup and the uninstaller start holds, at its creation, at most
+# one disk file, its output file, and no handle of another type, so not the inheritable marker
+# handle this script passes them. A console reference is a File handle without a path and passes.
 # Setup starts PowerShell for the Path; uninstall.exe starts its temporary uninstall-worker.exe,
-# which holds no disk file, and that starts qconvoy.exe service remove and PowerShell. A
-# conhost.exe the console subsystem starts is logged only.
+# which holds no disk file, and that starts qconvoy.exe service remove and PowerShell. On arm64,
+# each also starts the EndPlugins PowerShell, which holds no disk file. A conhost.exe the console
+# subsystem starts is logged only.
 $marker = [IO.File]::Open((Join-Path $work 'inherit.marker'), 'Create', 'ReadWrite', 'None')
 try {
   if (-not [ChildHandles]::SetHandleInformation($marker.SafeFileHandle.DangerousGetHandle(), 1, 1)) { throw 'could not make the marker handle inheritable' }
@@ -523,8 +524,8 @@ try {
         if ($disk.Count -gt 0 -or $other.Count -gt 0) { throw "$($run[1]) started $($child.Image) holding [$held], expected no file" }
         continue
       }
-      if ($disk.Count -ne 1 -or $disk[0] -notmatch '\\run\.out$' -or $other.Count -gt 0) { throw "$($run[1]) started $($child.Image) holding [$held], expected its output file only" }
-      $started += $name
+      if ($disk.Count -gt 1 -or @($disk | Where-Object { $_ -notmatch '\\run\.out$' }).Count -gt 0 -or $other.Count -gt 0) { throw "$($run[1]) started $($child.Image) holding [$held], expected its output file at most" }
+      if ($disk.Count -eq 1) { $started += $name }
     }
   }
   if ($started -notcontains 'qconvoy.exe') { throw "setup and the uninstaller started [$($started -join ', ')], no qconvoy.exe" }

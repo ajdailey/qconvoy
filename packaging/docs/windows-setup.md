@@ -177,7 +177,8 @@ the one entry, and the uninstaller removes only entries naming the folder.
 ## Starting programs
 
 `RunHidden` (`run.nsh`) runs every program setup and the uninstaller start
-(`qconvoy.exe`, `sc.exe`, PowerShell): `CreateProcessW` with no window,
+(`qconvoy.exe`, `sc.exe`, PowerShell) other than the `EndPlugins` PowerShell
+([below](#plugin-folder)): `CreateProcessW` with no window,
 standard output and error to a file in `$PLUGINSDIR`, a 5-minute deadline,
 and the exit code and output returned.
 
@@ -190,6 +191,30 @@ Do not use `nsExec` for a native program: on arm64 Windows, an arm64 program
 started through `nsExec` from the x64 setup exits `0xC0000017` before its
 first line runs; the same launch with a file in place of `nsExec`'s pipes
 runs it (measured on `windows-11-arm`).
+
+## Plugin folder
+
+On arm64 Windows, `EndPlugins` (`plugins.nsh`) ends every run of setup, the
+uninstaller and `uninstall.exe` by handing `$PLUGINSDIR` to PowerShell, so no
+run leaves the folder in `%TEMP%` or queues it for deletion at restart.
+
+- Cause: the x64 programs run under emulation, and the XtaCache service holds
+  each plugin DLL open while it is loaded and for under 30 ms after NSIS
+  unloads it. NSIS unloads `System.dll` and `nsDialogs.dll` only in its exit
+  clean-up, directly before it deletes `$PLUGINSDIR`, so that delete fails on
+  them, and an elevated run queues the folder for deletion at restart
+  (measured on `windows-11-arm`; with XtaCache stopped, nothing is left).
+- `EndPlugins` starts `$SYSDIR\WindowsPowerShell\v1.0\powershell.exe` with no
+  window and no inherited handle. PowerShell waits up to 60 s for the process
+  to exit, then deletes the folder, retrying every 200 ms for up to 30 s; the
+  process ID and the folder reach it in environment variables
+  (`QCONVOY_PLUGINS_*`). `EndPlugins` then sets `$PLUGINSDIR` to "" with
+  `UnsafeStrCpy`, so the exit clean-up deletes and queues nothing.
+- `${QUIT}` calls `EndPlugins` before every `Quit`; `.onGUIEnd`, and
+  `.onInstSuccess` and `.onInstFailed` in a silent run, call it at the other
+  ends, as do their `un.` counterparts. No plugin call may follow it.
+- On x64 Windows, or when PowerShell does not start, `EndPlugins` does
+  nothing and NSIS deletes the folder at exit.
 
 ## Folder refusals
 
@@ -256,10 +281,6 @@ runs it (measured on `windows-11-arm`).
   - Nothing queues a restart delete for the copy. When PowerShell does not
     start, `uninstall.exe` runs the `/FINISH` copy itself, and the copy stays
     in `%TEMP%`.
-  - On Windows arm64, NSIS's own `$PLUGINSDIR` clean-up at exit fails on the
-    plugin DLLs, so setup and the uninstaller each leave an `ns*.tmp` folder
-    of DLLs and, elevated, queue it for deletion at restart (measured on
-    `windows-11-arm`).
   - Started unelevated for an all-users install, the copy starts
     `uninstall.exe` elevated and exits 0, so the unelevated `uninstall.exe`
     runs `/FINISH`, which deletes nothing while installed files remain, then
