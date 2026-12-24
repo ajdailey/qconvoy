@@ -23,6 +23,7 @@ desktop.ini
 !/README.md
 !/PROTOCOL.md
 !/PRIVACY.md
+!/SECURITY.md
 !/crates/*/README.md
 !/crates/*/TESTING.md
 !/crates/qconvoy-core/docs/records.md

@@ -835,6 +835,9 @@ the item again to turn it off. Each start deletes `qconvoy-*.log` files in
 
 ### Report an issue
 
+**Note:** Report a security problem privately, as `SECURITY.md` in the
+repository describes, not through **Report an Issue**.
+
 1. Select **Help > About** (`Shift+F1`), then **Copy Details**. The details
    hold the version, the system and the settings folder, and no key.
 2. Select **Help > Report an Issue** (`Ctrl+Shift+B` (macOS: `Cmd+Shift+B`)),
