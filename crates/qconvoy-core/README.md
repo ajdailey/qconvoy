@@ -64,8 +64,11 @@ identity, write-through renames and the directory flush.
   started during `close` is refused or waited on, never missed.
 - A task's exit guard removes it from the live set on every exit path; a
   panic is recorded by name (`take_panicked`).
-- `Workers::spawn` joins every finished thread: an unjoined thread keeps its
-  stack mapped, and a receiver or a `send --watch` starts threads per file.
+- Each new task's thread joins every finished thread before it runs the
+  task: an unjoined thread keeps its stack mapped, and a receiver or a
+  `send --watch` starts threads per file. `Workers::spawn` never joins: a
+  finished thread can still be exiting in the OS, and on a loaded Windows
+  runner that join measured 100 ms on the UI thread.
 
 | Thread | Count | Waits on |
 |---|---|---|
@@ -354,7 +357,7 @@ Windows give no hint.
 | Connections | `sessions` plus 8 admitted connections; one past that is closed at admission |
 | Admitted connections in the handshake | `MAX_HANDSHAKES` (16, the default session limit, so every default session can reconnect at once) and `MAX_HANDSHAKES_PER_SOURCE` (4) per IPv4 address or IPv6 /64; an admitted connection past either is closed with no thread started. A session leaves both counts at authentication |
 | WARN lines | admission and handshake failures together at most `FAILURE_WARNS` (10) a minute; `closed at accept` at most one a minute ([Failure WARN lines](#failure-warn-lines)) |
-| Thread handles | `Workers` holds one per task running, plus those ended since the last `Workers::spawn` |
+| Thread handles | `Workers` holds one per task running, plus those ended since the last task's thread started |
 | Sessions | `ReceiverSettings::sessions` (default 16) authenticated sessions, in any state; one past it gets `ERROR` `TOO_MANY_SESSIONS` |
 | Staged bytes | the free space at each `OFFER`, and `max_file_size` per file when set |
 | Catch-up hashing | 8 MiB per call into one 256 KiB buffer |

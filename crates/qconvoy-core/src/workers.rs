@@ -4,9 +4,10 @@
 //! [`CancelToken`]. [`Workers::close`] cancels the token and waits for every
 //! task inside one time bound, all tasks at once.
 //!
-//! [`Workers::spawn`] joins the threads that have finished, so the handles
-//! held are bounded by the tasks running and those ended since the last
-//! spawn, not by the tasks started.
+//! Each new task's thread joins the threads that have finished before it
+//! runs the task, so the handles held are bounded by the tasks running and
+//! those ended since the last task's thread started, not by the tasks
+//! started. [`Workers::spawn`] never waits for another thread to exit.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -59,6 +60,24 @@ struct Inner {
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, Live> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Joins the threads that have finished. A finished thread can still be
+    /// exiting in the OS, and on a loaded Windows host that join measured
+    /// 100 ms, so only a worker thread calls this.
+    fn reap(&self) {
+        let finished = {
+            let mut live = self.lock();
+            let (done, running) = std::mem::take(&mut live.handles)
+                .into_iter()
+                .partition::<Vec<_>, _>(JoinHandle::is_finished);
+            live.handles = running;
+            done
+        };
+        for done in finished {
+            // A panic is already recorded by the task's exit guard.
+            let _ = done.join();
+        }
     }
 }
 
@@ -142,24 +161,13 @@ impl Workers {
         let spawned = std::thread::Builder::new()
             .name(name.to_string())
             .spawn(move || {
-                let _exit = exit;
+                let exit = exit;
+                exit.inner.reap();
                 task(token);
             });
         match spawned {
             Ok(handle) => {
-                let finished = {
-                    let mut live = self.inner.lock();
-                    let (done, running) = std::mem::take(&mut live.handles)
-                        .into_iter()
-                        .partition::<Vec<_>, _>(JoinHandle::is_finished);
-                    live.handles = running;
-                    live.handles.push(handle);
-                    done
-                };
-                for done in finished {
-                    // A panic is already recorded by the task's exit guard.
-                    let _ = done.join();
-                }
+                self.inner.lock().handles.push(handle);
                 Ok(())
             }
             Err(e) => Err(SpawnError::Os(e)),
@@ -274,6 +282,63 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         workers.close(Duration::from_secs(5)).unwrap();
+        assert_eq!(workers.unjoined(), 0);
+    }
+
+    /// Blocks its thread's exit, after the task returned, until released.
+    struct HeldExit {
+        release: std::sync::mpsc::Receiver<()>,
+        done: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Drop for HeldExit {
+        fn drop(&mut self) {
+            let _ = self.release.recv_timeout(Duration::from_secs(30));
+            self.done.store(true, Ordering::SeqCst);
+        }
+    }
+
+    thread_local! {
+        static HELD: std::cell::RefCell<Option<HeldExit>> = const { std::cell::RefCell::new(None) };
+    }
+
+    #[test]
+    fn spawn_does_not_wait_for_an_exiting_thread() {
+        let workers = Workers::new();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let d = Arc::clone(&done);
+        workers
+            .spawn("exiting", move |_| {
+                HELD.with(|h| {
+                    *h.borrow_mut() = Some(HeldExit {
+                        release: rx,
+                        done: d,
+                    });
+                });
+            })
+            .unwrap();
+        // The thread counts as finished while its thread-local destructor,
+        // which runs after the task, still waits for the release.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !workers
+            .inner
+            .lock()
+            .handles
+            .iter()
+            .all(JoinHandle::is_finished)
+        {
+            assert!(Instant::now() < deadline, "the task never returned");
+            std::thread::yield_now();
+        }
+        workers.spawn("next", |_| {}).unwrap();
+        assert!(
+            !done.load(Ordering::SeqCst),
+            "spawn joined a thread still exiting"
+        );
+        tx.send(()).unwrap();
+        workers.close(Duration::from_secs(30)).unwrap();
+        assert!(done.load(Ordering::SeqCst));
         assert_eq!(workers.unjoined(), 0);
     }
 

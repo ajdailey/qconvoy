@@ -5,9 +5,6 @@
 /bin/
 /dist/
 
-# Local tool state
-/.claude/
-
 # Python bytecode (scripts/nsis-files-test.py imports nsis-files.py)
 __pycache__/
 
