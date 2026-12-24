@@ -83,8 +83,9 @@ pub enum Site {
     LogFolder,
     /// Remove debug logs older than the retention at startup.
     LogPrune,
-    /// Work a view hands over after its window shows: on Win32, rendering
-    /// the UI icons of the theme not in use.
+    /// Work a view hands over: on Win32, rendering the UI icons of the
+    /// theme not in use; on AppKit, freeing the Send table rows a bulk
+    /// removal took out of the view's copy.
     ViewRender,
 }
 

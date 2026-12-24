@@ -181,7 +181,7 @@ in send order.
 | Change | Table call |
 |---|---|
 | Insert, removal | `insertRowsAtIndexes:`, `removeRowsAtIndexes:`, which keep the selection |
-| Removal of more than 1,000 rows | Reload: `removeRowsAtIndexes:` also unwinds the selection of each removed row, and the controller renders the selection next |
+| Removal of more than 1,000 rows | `change::take` on the copy, then a reload: `removeRowsAtIndexes:` also unwinds the selection of each removed row, and the controller renders the selection next. The removed rows are freed on a `Site::ViewRender` worker, started on a later turn: freeing 100,000 on the UI thread measured 17 to 83 ms (release build, `macos-15-intel`) |
 | Move | `change::reorder` on the copy, then a reload of the moved span only; AppKit redraws only that span's rows on screen (0.1 ms at 100,000 rows, measured on `macos-15-intel`) |
 
 A sending row's Progress cell is an `NSLevelIndicatorCell` (the delegate's

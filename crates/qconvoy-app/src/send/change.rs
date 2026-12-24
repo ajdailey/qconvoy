@@ -21,14 +21,35 @@ pub fn runs(values: &[usize]) -> Vec<Range<usize>> {
 
 /// Removes the index `ranges` from `items` in one pass.
 pub fn remove<T>(items: &mut Vec<T>, ranges: &[Range<usize>]) {
+    let mut gone = in_ranges(ranges);
+    items.retain(|_| !gone());
+}
+
+/// Removes the index `ranges` from `items` in one pass and returns the
+/// removed items in order, so a caller can free them elsewhere. A removal
+/// of every item moves the allocation out without a pass.
+pub fn take<T>(items: &mut Vec<T>, ranges: &[Range<usize>]) -> Vec<T> {
+    if let [r] = ranges
+        && r.start == 0
+        && r.end >= items.len()
+    {
+        return std::mem::take(items);
+    }
+    let mut gone = in_ranges(ranges);
+    items.extract_if(.., |_| gone()).collect()
+}
+
+/// A test called once per index from 0 up: true while the index is in
+/// `ranges`.
+fn in_ranges(ranges: &[Range<usize>]) -> impl FnMut() -> bool {
     let mut next = ranges.iter().peekable();
     let mut i = 0usize;
-    items.retain(|_| {
+    move || {
         while next.next_if(|r| r.end <= i).is_some() {}
         let gone = next.peek().is_some_and(|r| r.contains(&i));
         i = i.saturating_add(1);
-        !gone
-    });
+        gone
+    }
 }
 
 /// The span of positions a move changes: positions outside it keep their
@@ -196,6 +217,17 @@ mod tests {
         assert_eq!(v.len(), 5);
         remove(&mut v, &[3..99]);
         assert_eq!(v, [2, 3, 5]);
+    }
+
+    #[test]
+    fn take_returns_what_remove_drops() {
+        let mut v: Vec<usize> = (0..10).collect();
+        assert_eq!(take(&mut v, &[0..2, 4..5, 8..10]), [0, 1, 4, 8, 9]);
+        assert_eq!(v, [2, 3, 5, 6, 7]);
+        assert!(take(&mut v, &[]).is_empty());
+        assert_eq!(take(&mut v, &[3..99]), [6, 7]);
+        assert_eq!(take(&mut v, &[0..3]), [2, 3, 5]);
+        assert!(v.is_empty());
     }
 
     #[test]

@@ -15,14 +15,17 @@ use qconvoy_app::labels::Control;
 use qconvoy_app::parts;
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::send::{RowView, SendControl, change};
+use qconvoy_app::tasks::CancelToken;
 use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
 
 use super::App;
 use crate::menus;
 use crate::widgets::{self, Weight, set_text};
 
-/// Removals of more rows than this reload the table: AppKit's
-/// `removeRowsAtIndexes:` also unwinds the selection of every removed row.
+/// Removals of more rows than this reload the table, since AppKit's
+/// `removeRowsAtIndexes:` also unwinds the selection of every removed row,
+/// and free the removed rows on a worker: freeing 100,000 on the UI thread
+/// measured 17 to 83 ms (release build, macos-15-intel).
 const BULK_REMOVE: usize = 1000;
 
 /// The view of the Send window.
@@ -50,6 +53,20 @@ fn index_set(
         set.addIndexesInRange(NSRange::new(r.start, r.len()));
     }
     set
+}
+
+/// Frees `rows` on a worker. The start runs on a later turn, because the
+/// controller is borrowed while it renders a removal; a refused start frees
+/// them on the UI thread.
+fn free_on_worker(app: &Weak<App>, rows: Vec<RowView>) {
+    let app = app.clone();
+    crate::wake::later(move || {
+        let Some(app) = app.upgrade() else { return };
+        let work = Box::new(move |_: &CancelToken| drop(rows));
+        app.frame
+            .shell
+            .with("free-rows", |c| c.start_view_render(work));
+    });
 }
 
 impl WindowView for MacSendView {
@@ -165,14 +182,17 @@ impl SendView for MacSendView {
 
     fn rows_removed(&mut self, ranges: &[Range<usize>]) {
         let Some(app) = self.app() else { return };
-        change::remove(&mut app.w.rows.borrow_mut(), ranges);
-        parts::mark("view-model");
         let t = &app.w.table;
         let count: usize = ranges.iter().map(ExactSizeIterator::len).sum();
         if count > BULK_REMOVE {
+            let gone = change::take(&mut app.w.rows.borrow_mut(), ranges);
+            free_on_worker(&self.app, gone);
+            parts::mark("view-model");
             // The controller renders the selection next.
             t.reloadData();
         } else {
+            change::remove(&mut app.w.rows.borrow_mut(), ranges);
+            parts::mark("view-model");
             t.beginUpdates();
             t.removeRowsAtIndexes_withAnimation(
                 &index_set(ranges.iter().cloned()),

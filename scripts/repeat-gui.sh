@@ -4,7 +4,7 @@
 # and prints, per failing case, the runs it failed, and per UI task label the
 # runs with a task past 100 ms, then each such task's parts, the median and
 # longest of a few tasks, of each part of theme-icons and ask, and of each
-# move at the 100,000-row cap, and the first chunk of the 100,000-row add.
+# change at the 100,000-row cap, and the first chunk of the 100,000-row add.
 # Every run goes on after a failure; a failed macOS run prints its crash
 # reports, and the script fails when any run failed. QCONVOY_GUI_COVERAGE=1
 # builds with -C instrument-coverage, as the coverage job's build is.
@@ -127,12 +127,13 @@ for label in theme-icons ask; do
             { v[++n] = $2 }
             END { if (n) printf "  %s: %d, %s, %s\n", p, n, v[int((n + 1) / 2)], v[n] }'
 done
-echo "Each move at the row cap (move: tasks, median ms, longest ms) and the longest's parts:"
-for move in "move to bottom" "move to top" "move down" "drag to the end"; do
-    { grep -h "^\(gui: \|  \)$move: parts of " "$out"/*.log || true; } \
-        | awk '{ print $(NF - 1) "\t" $0 }' | sort -n | awk -F '\t' -v m="$move" '
+echo "Each change at the row cap (change: tasks, shortest, median, longest ms) and the longest's parts:"
+for change in "move to bottom" "move to top" "move down" "drag to the end" "theme dark" \
+    "theme light" "remove" "remove all"; do
+    { grep -h "^\(gui: \|  \)$change: parts of " "$out"/*.log || true; } \
+        | awk '{ print $(NF - 1) "\t" $0 }' | sort -n | awk -F '\t' -v c="$change" '
             { t[NR] = $1; line = $2 }
-            END { if (NR) printf "  %s: %d, %s, %s\n    %s\n", m, NR, t[int((NR + 1) / 2)], t[NR], line }'
+            END { if (NR) printf "  %s: %d, %s, %s, %s\n    %s\n", c, NR, t[1], t[int((NR + 1) / 2)], t[NR], line }'
 done
 echo "The first chunk of the 100,000-row add (run: line):"
 for ((i = 1; i <= runs; i++)); do
