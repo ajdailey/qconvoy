@@ -2,7 +2,9 @@
 # setup, each .exe in the portable zip, and each .exe in a per-user install into a temporary
 # folder, uninstall.exe and uninstall-worker.exe included. With $env:EXPECT_SIGNED true each must be Valid, signed by
 # CN=Adam Dailey and carry an RFC 3161 timestamp; otherwise each must be NotSigned. Prints only
-# the signer's CN. Run with pwsh from the repository root with no per-user QConvoy installed.
+# the signer's CN. The setup's FileDescription must be "QConvoy <version> Setup", and that of
+# uninstall.exe and uninstall-worker.exe "QConvoy <version> Uninstall". Run with pwsh from the
+# repository root with no per-user QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
 $signed = $env:EXPECT_SIGNED -eq 'true'
@@ -67,7 +69,17 @@ function Assert-Folder([string] $Dir, [string] $What, [string[]] $Expected) {
 
 $programs = @('qconvoy.exe', 'qconvoy-send.exe', 'qconvoy-receive.exe')
 $setup = (Get-Item "dist\qconvoy-*-$env:TARGET-setup.exe").FullName
+$version = (Split-Path -Leaf $setup) -replace '^qconvoy-', '' -replace "-$env:TARGET-setup\.exe$", ''
 Assert-Signature $setup 'setup'
+
+# Throws unless the FileDescription of $Path is "QConvoy $version $Role".
+function Assert-Description([string] $Path, [string] $Role) {
+  $expected = "QConvoy $version $Role"
+  $actual = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path).FileDescription
+  if ($actual -ne $expected) { throw "$(Split-Path -Leaf $Path) FileDescription is '$actual', expected '$expected'" }
+  Write-Output "PASS: $(Split-Path -Leaf $Path) FileDescription $actual"
+}
+Assert-Description $setup 'Setup'
 
 $portable = Join-Path $work 'portable'
 Expand-Archive -LiteralPath (Get-Item "dist\qconvoy-*-$env:TARGET-portable.zip").FullName -DestinationPath $portable
@@ -80,6 +92,8 @@ if (-not $process.WaitForExit(300000)) { throw 'setup /S /USER did not exit with
 if ($process.ExitCode -ne 0) { throw "setup /S /USER exited $($process.ExitCode)" }
 try {
   Assert-Folder $installed 'installed' ($programs + 'uninstall.exe' + 'uninstall-worker.exe')
+  Assert-Description (Join-Path $installed 'uninstall.exe') 'Uninstall'
+  Assert-Description (Join-Path $installed 'uninstall-worker.exe') 'Uninstall'
 } finally {
   # Run in place, the uninstaller returns its exit code and leaves uninstall.exe to its caller.
   $err = Join-Path $work 'uninstall.err'

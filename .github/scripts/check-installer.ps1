@@ -15,7 +15,8 @@
 # undeletable, the uninstaller run not in place exits $leftFilesExit, keeps it and the entry
 # and queues no restart delete for it. Run not in place with qconvoy-send.exe running, it exits
 # 7 and changes nothing, then exits 0 with the entry gone, and uninstall.exe and the folder
-# follow. A failed uninstall logs the Restart
+# follow. After every uninstaller run, %TEMP% holds no NSIS temporary entry or
+# uninstall-worker.exe the run added and no restart delete of one. A failed uninstall logs the Restart
 # Manager holders of each file left. Both scopes side by side give two entries, QConvoy and QConvoy (current
 # user), and each uninstaller removes only its own. A standard local user installs for itself at medium
 # integrity, is refused /MACHINE with exit 5 and, with its caller's profile variables, a per-user
@@ -193,12 +194,14 @@ public static class InstallerHolders {
 }
 '@
 Add-Type -TypeDefinition (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'child-handles.cs'))
+. (Join-Path $PSScriptRoot 'temp-copies.ps1')
 
 # Runs the uninstaller in $Dir in place, whose exit code reaches the caller and which leaves
-# uninstall.exe and the folder; throws unless it exits 0 and only uninstall.exe stays, then
-# deletes both. Before throwing it logs the processes Restart Manager reports holding each file
-# left.
+# uninstall.exe and the folder; throws unless it exits 0, only uninstall.exe stays and %TEMP%
+# holds no temporary copy, then deletes both. Before throwing it logs the processes Restart
+# Manager reports holding each file left.
 function Invoke-Uninstall([string] $Dir, [string] $What) {
+  $temp = @(Get-TempCopies)
   $process = Start-Wait (Join-Path $Dir 'uninstall.exe') @('/S', "_?=$Dir")
   $left = @(Get-ChildItem -LiteralPath $Dir -Recurse -Force -Name)
   if ($process.ExitCode -ne 0 -or ($left -join ',') -ne 'uninstall.exe') {
@@ -207,6 +210,7 @@ function Invoke-Uninstall([string] $Dir, [string] $What) {
     }
     throw "$What uninstall exited $($process.ExitCode) and left [$($left -join ', ')] in $Dir"
   }
+  Assert-NoTempCopy $temp "$What uninstall /S _?="
   Remove-Folder $Dir
 }
 
@@ -265,11 +269,13 @@ function Assert-Refused([string] $Scope, [string] $Dir, [string] $Switch, [strin
   $before = Get-InstallState $Dir $Paths
   $err = Join-Path $work 'refused.err'
   foreach ($run in @(@($setup, @('/S', $Switch), 'QConvoy setup'), @((Join-Path $Dir 'uninstall.exe'), @('/S', "_?=$Dir"), 'QConvoy uninstall'))) {
+    $temp = @(Get-TempCopies)
     $process = Start-Wait $run[0] $run[1] $err
     $text = Get-Content -LiteralPath $err -Raw
     if ($process.ExitCode -ne $Code) { throw "$Scope $($run[2]) $($run[1]) $When exited $($process.ExitCode), expected $Code`: $text" }
     if (-not $text -or -not $text.Contains("$($run[2]): $Reason")) { throw "$Scope $($run[2]) $When wrote [$text] to standard error" }
     if ((Get-InstallState $Dir $Paths) -ne $before) { throw "$Scope $($run[2]) $When changed the install" }
+    Assert-NoTempCopy $temp "$Scope $($run[2]) $When"
   }
 }
 
@@ -552,6 +558,7 @@ try {
   }
   $err = Join-Path $work 'left.err'
   $started = Get-Date
+  $temp = @(Get-TempCopies)
   $process = Start-Wait (Join-Path $userDir 'uninstall.exe') @('/S', "_?=$userDir") $err
   $elapsed = ((Get-Date) - $started).TotalSeconds
   $seconds = [int]$elapsed
@@ -565,6 +572,7 @@ try {
   if ((Get-ItemProperty "HKCU:\$userUninstallKey" -ErrorAction SilentlyContinue).InstallLocation -ne $userDir) { throw 'uninstall with LICENSE undeletable removed the Installed apps entry' }
   $pending = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations
   if (@($pending | Where-Object { $_ -and $_.EndsWith($license, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { throw 'uninstall with LICENSE undeletable queued it for deletion at restart' }
+  Assert-NoTempCopy $temp 'uninstall with LICENSE undeletable'
 } finally {
   foreach ($entry in $denied) {
     if (Test-Path -LiteralPath $entry[0]) {
@@ -596,6 +604,7 @@ try {
     Set-Acl -LiteralPath $entry[0] -AclObject $acl
   }
   $err = Join-Path $work 'left-uninstaller.err'
+  $temp = @(Get-TempCopies)
   $process = Start-Wait $uninstaller @('/S') $err
   $text = Get-Content -LiteralPath $err -Raw
   if ($process.ExitCode -ne $leftFilesExit) { throw "uninstall with uninstall.exe undeletable exited $($process.ExitCode), expected $leftFilesExit`: $text" }
@@ -606,6 +615,7 @@ try {
   if ((Get-ItemProperty "HKCU:\$userUninstallKey" -ErrorAction SilentlyContinue).InstallLocation -ne $userDir) { throw 'uninstall with uninstall.exe undeletable removed the Installed apps entry' }
   $pending = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations
   if (@($pending | Where-Object { $_ -and $_.EndsWith('\QConvoy\uninstall.exe', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { throw 'uninstall with uninstall.exe undeletable queued it for deletion at restart' }
+  Assert-NoTempCopy $temp 'uninstall with uninstall.exe undeletable'
 } finally {
   foreach ($entry in $denied) {
     if (Test-Path -LiteralPath $entry[0]) {
@@ -631,14 +641,17 @@ Start-Process -FilePath (Join-Path $userDir 'qconvoy-send.exe') | Out-Null
 try {
   Wait-Until { Test-Loaded $userDir } "qconvoy-send.exe loaded nothing from $userDir"
   $before = Get-InstallState $userDir $paths
+  $temp = @(Get-TempCopies)
   $process = Start-Wait $uninstaller @('/S') $err
   $text = Get-Content -LiteralPath $err -Raw
   if ($process.ExitCode -ne 7) { throw "uninstall /S with qconvoy-send.exe running exited $($process.ExitCode), expected 7`: $text" }
   if (-not $text -or -not $text.Contains("QConvoy uninstall: QConvoy is running from $userDir.")) { throw "uninstall /S with qconvoy-send.exe running wrote [$text] to standard error" }
   if ((Get-InstallState $userDir $paths) -ne $before) { throw 'uninstall /S with qconvoy-send.exe running changed the install' }
+  Assert-NoTempCopy $temp 'uninstall /S with qconvoy-send.exe running'
 } finally {
   Stop-QConvoy $userDir
 }
+$temp = @(Get-TempCopies)
 $process = Start-Wait $uninstaller @('/S') $err
 $text = Get-Content -LiteralPath $err -Raw
 if ($process.ExitCode -ne 0) { throw "uninstall /S after qconvoy-send.exe exited $($process.ExitCode)`: $text" }
@@ -646,7 +659,8 @@ if (Test-Path "HKCU:\$userUninstallKey") { throw 'uninstall /S exited 0 and left
 Wait-Until { -not (Test-Path -LiteralPath $userDir) } "uninstall /S exited 0 and left $userDir"
 $pending = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations
 if (@($pending | Where-Object { $_ -and $_.EndsWith('\QConvoy\uninstall.exe', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { throw 'uninstall /S queued uninstall.exe for deletion at restart' }
-Write-Output 'PASS: run not in place, uninstall /S exited 7 with qconvoy-send.exe running and changed nothing, then exited 0 with the entry gone, removed uninstall.exe and the folder, and queued no restart delete'
+Assert-NoTempCopy $temp 'uninstall /S after qconvoy-send.exe'
+Write-Output 'PASS: run not in place, uninstall /S exited 7 with qconvoy-send.exe running and changed nothing, then exited 0 with the entry gone, removed uninstall.exe, the folder and its temporary copy, and queued no restart delete'
 
 # Runs silent setup with $Arguments and throws unless it exits $outsideProgramFilesExit with
 # $Expected on standard error, $Absent does not exist, and no Installed apps key exists. Returns

@@ -7,16 +7,23 @@ The NSIS setup and uninstaller of the Windows targets, built by
 `qconvoy.nsi` builds an `amd64-unicode` installer for both Windows targets; on
 arm64 it runs under x64 emulation and installs the arm64 programs.
 
-`scripts/windows-setup.sh STAGE OUT.exe` builds `uninstall.exe` from
-`packaging/windows/uninstall.nsi` ([Uninstall](#uninstall)), then one setup
-from the folder of files it installs: `qconvoy.exe`, `qconvoy-send.exe`, `qconvoy-receive.exe`,
-the notices and `guide.html`. It reads `QCONVOY_VERSION_FULL`,
-`QCONVOY_PKGTOOLS` (makensis 3.09 in `nsis/`), `QCONVOY_ART` (the bitmaps and
-`art.nsh` in `nsis/`), `SOURCE_DATE_EPOCH` and, when signing, `QCONVOY_SIGN`.
-`scripts/package.sh` calls it. With `QCONVOY_SIGN` set it passes
-`-DSIGN_UNINSTALLER` and `-DSIGN_INSTALLER`, which turn on `!uninstfinalize`
-and `!finalize`, and `-DSIGN_INSTALLER` to the `uninstall.exe` build; without
-it nothing is signed. Signing and reproducible
+`scripts/windows-setup.sh STAGE OUT.exe` builds one setup of the folder
+`STAGE` (`qconvoy.exe`, `qconvoy-send.exe`, `qconvoy-receive.exe`, the
+notices and `guide.html`) in three makensis runs:
+
+| Build | Script and defines | Output | Signed by, with `QCONVOY_SIGN` |
+|---|---|---|---|
+| 1 | `uninstall.nsi` | `uninstall.exe` ([Uninstall](#uninstall)) | `!finalize` (`-DSIGN_INSTALLER`) |
+| 2 | `qconvoy.nsi -DWORKER_OUT=<file>` | `uninstall-worker.exe`, the uninstaller, copied out by `!uninstfinalize`; the setup is discarded | `!uninstfinalize` (`-DSIGN_UNINSTALLER`), before the copy |
+| 3 | `qconvoy.nsi -DWORKER_FILE=<file>` | The setup, which installs builds 1 and 2 with `File` | `!finalize` (`-DSIGN_INSTALLER`) |
+
+NSIS gives an uninstaller the version information of the setup it builds
+with, so build 2 sets FileDescription "QConvoy <version> Uninstall" and build
+3 "QConvoy <version> Setup". Build 3 writes no uninstaller (warning 6020 off).
+The script reads `QCONVOY_VERSION_FULL`, `QCONVOY_PKGTOOLS` (makensis 3.09 in
+`nsis/`), `QCONVOY_ART` (the bitmaps and `art.nsh` in `nsis/`),
+`SOURCE_DATE_EPOCH` and, when signing, `QCONVOY_SIGN`; `scripts/package.sh`
+calls it. Without `QCONVOY_SIGN` nothing is signed. Signing and reproducible
 output are in the packaging README's [Signing](../README.md#signing) and
 [Reproducible output](../README.md#reproducible-output).
 
@@ -222,21 +229,42 @@ runs it (measured on `windows-11-arm`).
   the held-file and leftover checks, and an `RMDir` per folder
   ([testing](../TESTING.md)).
 - `uninstall.exe` (`uninstall.nsi`) copies `uninstall-worker.exe`, the NSIS
-  uninstaller `WriteUninstaller` writes, to `$PLUGINSDIR` and runs the copy
-  with its arguments, adding `_?=<its folder>` when they hold none. It waits
-  and exits with the copy's exit code. NSIS's own uninstaller started without
+  uninstaller, to a new `ns*.tmp` folder in `%TEMP%` and runs the copy with
+  its arguments, adding `_?=<its folder>` when they hold none. It waits and
+  exits with the copy's exit code. NSIS's own uninstaller started without
   `_?=` copies itself to `%TEMP%`, starts the copy and exits 0 at once, so a
   caller never sees the result.
   - The copy inherits the standard output and error of `uninstall.exe`, or
     its caller's console, and no other handle.
-  - After a run without `_?=` that exited 0, `uninstall.exe` starts the copy
-    again with `/FINISH` and exits. When every installed file and
-    `uninstall-worker.exe` are gone, that run deletes `uninstall.exe` and
-    then the folder, with the retries below. The entry is already gone, so a
-    `uninstall.exe` it cannot delete stays without one.
-  - The `$PLUGINSDIR` copy stays in `%TEMP%` while the `/FINISH` run uses it;
-    for an elevated uninstaller NSIS queues it for deletion at the next
-    restart.
+  - An elevated `uninstall.exe` creates the folder with owner and DACL
+    Administrators only, as NSIS creates `$PLUGINSDIR`, so an unelevated
+    program cannot replace the copy before it runs.
+  - The folder is not `$PLUGINSDIR`: NSIS deletes that at exit and queues
+    for deletion at restart what it cannot delete, which would be the copy
+    the `/FINISH` run uses.
+  - After a run without `_?=` that exited 0, `uninstall.exe` starts
+    PowerShell (`$SYSDIR\WindowsPowerShell\v1.0\powershell.exe`, no window,
+    no inherited handle) and exits. PowerShell runs the copy with `/FINISH`
+    and waits for it. When every installed file and `uninstall-worker.exe`
+    are gone, that run deletes `uninstall.exe` and then the folder, with the
+    retries below. The entry is already gone, so a `uninstall.exe` it cannot
+    delete stays without one. PowerShell then deletes the copy's folder,
+    retrying every 200 ms for up to 10 s. The paths reach it in environment
+    variables (`QCONVOY_FINISH_*`), never as script text.
+  - After any other run, `uninstall.exe` deletes the copy's folder with the
+    same retry before it exits.
+  - Nothing queues a restart delete for the copy. When PowerShell does not
+    start, `uninstall.exe` runs the `/FINISH` copy itself, and the copy stays
+    in `%TEMP%`.
+  - On Windows arm64, NSIS's own `$PLUGINSDIR` clean-up at exit fails on the
+    plugin DLLs, so setup and the uninstaller each leave an `ns*.tmp` folder
+    of DLLs and, elevated, queue it for deletion at restart (measured on
+    `windows-11-arm`).
+  - Started unelevated for an all-users install, the copy starts
+    `uninstall.exe` elevated and exits 0, so the unelevated `uninstall.exe`
+    runs `/FINISH`, which deletes nothing while installed files remain, then
+    removes its copy. The elevated `uninstall.exe` makes and removes its own
+    copy.
 - The uninstaller removes exactly the installed files,
   `uninstall-worker.exe`, the shortcuts, its `Path` entry and then the
   registry key; the settings under `%APPDATA%\QConvoy` stay.
@@ -270,7 +298,10 @@ runs it (measured on `windows-11-arm`).
 ## Resources and bitmaps
 
 - The file properties carry the version, `QConvoy` as company and the
-  copyright. The installer and uninstaller use `packaging/icons/qconvoy.ico`.
+  copyright. FileDescription is "QConvoy <version> Setup" for the setup and
+  "QConvoy <version> Uninstall" for `uninstall.exe` and
+  `uninstall-worker.exe`. The installer and uninstaller use
+  `packaging/icons/qconvoy.ico`.
 - Setup is DPI-aware (`ManifestDPIAware`), so the image controls grow with
   the display scale, and MUI stretches its 100% bitmap to fit, which blurs
   it. `SetWelcomeArt` and `SetHeaderArt` (`SCALED_ART`) replace it with the

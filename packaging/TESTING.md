@@ -46,7 +46,7 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `run-programs.sh` | Linux, macOS, from `check-linux-packages.sh` and `check-dmg.sh` | `qconvoy --version` prints a version; `qconvoy-send` and `qconvoy-receive` still run 5 s after start with a fresh settings directory (`xvfb-run` on Linux), so their libraries resolve |
 | `check-dmg.sh` | macOS | The disk image's volume, its bundles, and both programs run from it ([below](#check-dmgsh)) |
 | `check-notarized.sh` | macOS | On a push to `main` or a `v*` tag, the Developer ID signature, notarization and staple ([below](#check-notarizedsh)); other runs print the skip reason |
-| `check-signatures.ps1` | Windows | The setup, each `.exe` in the portable zip and of a silent per-user install, `uninstall.exe` and `uninstall-worker.exe` included: Valid, signed by the certificate profile's subject ([Signing setup](../docs/ci.md#signing-setup)) with an RFC 3161 timestamp when `EXPECT_SIGNED`, else `NotSigned` |
+| `check-signatures.ps1` | Windows | The setup, each `.exe` in the portable zip and of a silent per-user install, `uninstall.exe` and `uninstall-worker.exe` included: Valid, signed by the certificate profile's subject ([Signing setup](../docs/ci.md#signing-setup)) with an RFC 3161 timestamp when `EXPECT_SIGNED`, else `NotSigned`. FileDescription "QConvoy <version> Setup" for the setup, "QConvoy <version> Uninstall" for both uninstaller files |
 | `check-version-info.ps1` | Windows | Each program in the portable zip: company and product `QConvoy`, its description and original file name, the copyright, and the workspace version as file and product version |
 | `installer-screenshots.ps1` | Windows | Walks and screenshots the setup's pages ([below](#installer-screenshotsps1)), uploaded as `installer-screenshots-<target>` |
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
@@ -122,7 +122,9 @@ The script walks the setup's pages by window message and saves each with
 - After each install an `explorer.exe` must have started `qconvoy-send.exe`
   with the shell's token elevation; QConvoy Send is then stopped.
 - The all-users walk must write both common desktop shortcuts, and its
-  uninstaller remove them.
+  uninstaller remove them. After the uninstaller walk, a bounded poll must
+  see `%TEMP%` without a temporary copy the walk added (`temp-copies.ps1`,
+  below).
 - Every page must show a bitmap, and every visible bitmap control must have
   `SS_CENTERIMAGE`; the log gives each control's size and the window DPI.
 - A held-file or running-QConvoy box gets Retry, up to 10 times. A page that
@@ -155,6 +157,17 @@ The script walks the setup's pages by window message and saves each with
   `uninstall.exe`; the shortcuts and the entry are gone, the
   settings stay, and a `.cmd` still runs. A failed uninstall logs the
   processes Restart Manager reports holding each file left.
+- Temporary copy (`temp-copies.ps1`): after each uninstaller run of the
+  cases here, and each setup refusal, a bounded poll of up to 120 s must
+  see no `~nsu*` or `ns*.tmp` entry in `%TEMP%`, no `uninstall-worker.exe`
+  one folder down, and no `PendingFileRenameOperations` entry naming one,
+  other than those listed before the run. The not-in-place exit 0 case
+  and the interactive uninstall failed this at `043331c`: the `/FINISH` run
+  kept its copy in `%TEMP%`, and NSIS queued it for deletion at restart.
+  An NSIS plugin folder (only `.dll` files) and its restart deletes are
+  logged, not failed: on `windows-11-arm`, NSIS's own `$PLUGINSDIR`
+  clean-up fails on the plugin DLLs at exit, for setup as well (measured at
+  `043331c`).
 - Side by side: both scopes installed give two entries, QConvoy and QConvoy
   (current user), and each uninstaller removes only its own folder and key.
 - Inherited handles: setup `/S /USER` and then

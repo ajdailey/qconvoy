@@ -83,8 +83,9 @@ package job on main or v*
         sign.sh the three programs               the zip and setup take them
         makensis uninstall.nsi:
           !finalize       -> sign uninstall.exe    stored in the setup
-        makensis qconvoy.nsi:
-          !uninstfinalize -> sign the uninstaller  stored in the setup
+        makensis qconvoy.nsi -DWORKER_OUT:
+          !uninstfinalize -> sign the uninstaller  copied out as uninstall-worker.exe
+        makensis qconvoy.nsi -DWORKER_FILE:      stores uninstall-worker.exe
           !finalize       -> sign <target>-setup.exe
       each macOS target, the two side by side:
         ad-hoc sign -> macsign.sh both .apps     sign, notarize, staple

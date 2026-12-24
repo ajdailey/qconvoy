@@ -7,8 +7,13 @@
 ;   PATH_SCRIPT path.ps1, which edits the Path
 ;   LAUNCHER    uninstall.exe, built from uninstall.nsi
 ;   ICON, LICENSE, OUTFILE
-; Optional SIGN_INSTALLER and SIGN_UNINSTALLER name a command makensis runs
-; on the build host with the file as its argument.
+; and one of:
+;   WORKER_OUT  where to copy the uninstaller, which then carries the file
+;               description "Uninstall"; OUTFILE is discarded
+;   WORKER_FILE the uninstaller a WORKER_OUT build wrote, which setup installs
+; NSIS gives the uninstaller the setup's version information, hence the two
+; builds. Optional SIGN_INSTALLER and SIGN_UNINSTALLER name a command makensis
+; runs on the build host with the file as its argument.
 ;
 ; Silent use: /S plus /MACHINE, /USER or /PORTABLE, optionally /DESKTOP, and
 ; optionally /D=<folder> as the last argument. /S alone installs for the
@@ -55,8 +60,16 @@ ManifestDPIAware true
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
-!ifdef SIGN_UNINSTALLER
-  !uninstfinalize '${SIGN_UNINSTALLER} "%1"' = 0
+!ifdef WORKER_OUT
+  !ifdef SIGN_UNINSTALLER
+    !uninstfinalize '${SIGN_UNINSTALLER} "%1"' = 0
+  !endif
+  !uninstfinalize 'cp "%1" "${WORKER_OUT}"' = 0
+!else ifdef WORKER_FILE
+  ; The uninstall code builds nothing here: setup installs WORKER_FILE.
+  !pragma warning disable 6020
+!else
+  !error "define WORKER_OUT or WORKER_FILE"
 !endif
 !ifdef SIGN_INSTALLER
   !finalize '${SIGN_INSTALLER} "%1"' = 0
@@ -104,10 +117,15 @@ VIFileVersion "${VI_VERSION}"
 VIAddVersionKey "ProductName" "QConvoy"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "FileDescription" "QConvoy ${VERSION} Setup"
 VIAddVersionKey "CompanyName" "QConvoy"
 VIAddVersionKey "LegalCopyright" "Copyright 2026 Adam Dailey"
-VIAddVersionKey "OriginalFilename" "qconvoy-setup.exe"
+!ifdef WORKER_OUT
+  VIAddVersionKey "FileDescription" "QConvoy ${VERSION} Uninstall"
+  VIAddVersionKey "OriginalFilename" "${WORKER}"
+!else
+  VIAddVersionKey "FileDescription" "QConvoy ${VERSION} Setup"
+  VIAddVersionKey "OriginalFilename" "qconvoy-setup.exe"
+!endif
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -1031,7 +1049,11 @@ Section "-QConvoy"
     Return
   ${EndIf}
 
+!ifdef WORKER_FILE
+  File "/oname=${WORKER}" "${WORKER_FILE}"
+!else
   WriteUninstaller "$INSTDIR\${WORKER}"
+!endif
   File "/oname=uninstall.exe" "${LAUNCHER}"
   CreateShortcut "$SMPROGRAMS\${SEND_LINK}" "$INSTDIR\qconvoy-send.exe" "" "$INSTDIR\qconvoy-send.exe" 0
   CreateShortcut "$SMPROGRAMS\${RECEIVE_LINK}" "$INSTDIR\qconvoy-receive.exe" "" "$INSTDIR\qconvoy-receive.exe" 0

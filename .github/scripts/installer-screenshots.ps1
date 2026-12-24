@@ -16,7 +16,8 @@
 # launch path only. Pages are driven by window messages (the Next button's
 # WM_COMMAND, BM_CLICK on a radio button or check box, WM_SETTEXT on the
 # folder box) and captured with PrintWindow, so no window needs the focus. A
-# held-file or running-QConvoy box gets Retry, up to 10 times. A page that
+# held-file or running-QConvoy box gets Retry, up to 10 times. After the
+# uninstaller walk, %TEMP% holds no temporary copy it added. A page that
 # does not settle logs and saves the setup's windows (diag-*.png). Run with
 # Windows PowerShell from the repository root on a runner with a desktop,
 # with no QConvoy installed.
@@ -249,6 +250,7 @@ public static class SetupUi {
   }
 }
 '@
+. (Join-Path $PSScriptRoot 'temp-copies.ps1')
 
 $policy = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $elevated = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -493,12 +495,15 @@ foreach ($link in $links) {
   if (-not (Test-Path $path)) { throw "the desktop shortcuts box wrote no $path" }
 }
 
-# The uninstaller runs from a copy in %TEMP%; its window is found by title.
+# The uninstaller runs from a copy in %TEMP%; its window is found by title. The copy and its
+# folder must be gone after the walk.
+$temp = @(Get-TempCopies)
 Start-Process -FilePath (Join-Path $installed 'uninstall.exe') | Out-Null
 Invoke-Walk 'QConvoy Uninstall' 'uninstall' $null
 foreach ($link in $links) {
   if (Test-Path (Join-Path $commonDesktop $link)) { throw "the uninstaller left $(Join-Path $commonDesktop $link)" }
 }
+Assert-NoTempCopy $temp 'the interactive uninstall'
 
 # The portable walk picks Portable on the type page and a temporary folder on
 # the folder page (control 1019).

@@ -4,12 +4,17 @@
 ;
 ; An NSIS uninstaller started without _?= copies itself to %TEMP%, starts the
 ; copy and exits 0 at once, so its caller never sees the result. This program
-; copies WORKER to $PLUGINSDIR, runs the copy with the arguments given, adding
-; _?=<this folder> when they hold none, waits for it and exits with its exit
-; code. The copy inherits this program's standard output and error and no
-; other handle. After a run without _?= that exited 0 it starts the copy
-; again with /FINISH, which deletes uninstall.exe and the folder once this
-; program has exited.
+; copies WORKER to a new folder in %TEMP%, runs the copy with the arguments
+; given, adding _?=<this folder> when they hold none, waits for it and exits
+; with its exit code. The copy inherits this program's standard output and
+; error and no other handle.
+;
+; After a run without _?= that exited 0, PowerShell runs the copy again with
+; /FINISH, which deletes uninstall.exe and the folder once this program has
+; exited, then deletes the copy's folder. Otherwise this program deletes that
+; folder before it exits. Neither queues a restart delete. The folder is not
+; $PLUGINSDIR: NSIS deletes that at exit and queues what it cannot delete, the
+; running copy, for deletion at restart.
 ;
 ; Exits 2 with a message when WORKER is missing or the copy cannot be made or
 ; started.
@@ -28,6 +33,9 @@ SetCompressor /SOLID lzma
 !include FileFunc.nsh
 
 !define WORKER "uninstall-worker.exe"
+
+; The folder in $TEMP holding the copy of WORKER, else "".
+Var CopyDir
 
 Name "QConvoy"
 OutFile "${OUTFILE}"
@@ -51,6 +59,7 @@ VIAddVersionKey "OriginalFilename" "uninstall.exe"
 ; it in a message box, then exits 2.
 Function Fail
   Exch $0
+  Call DeleteCopy
   ClearErrors
   ${GetOptions} $R0 "/S" $1
   ${If} ${Errors}
@@ -75,11 +84,11 @@ Function StdHandles
   ${EndIf}
 FunctionEnd
 
-; Starts the command line in $0 in $PLUGINSDIR. With $1 1 the program
-; inherits this program's standard output and error and no other handle, and
-; RunWorker waits and sets $1 to its exit code; with $1 0 it inherits nothing
-; and RunWorker returns at once with $1 0. Sets $1 to "error" and $2 to the
-; Windows error when the program does not start.
+; Starts the command line in $0 in $TEMP. With $1 1 the program inherits this
+; program's standard output and error and no other handle, and RunWorker waits
+; and sets $1 to its exit code; with $1 0 it inherits nothing, gets no console
+; window and RunWorker returns at once with $1 0. Sets $1 to "error" and $2 to
+; the Windows error when the program does not start.
 Function RunWorker
   Push $3
   Push $4
@@ -93,7 +102,7 @@ Function RunWorker
   Push $R5
   Push $R6
   StrCpy $R3 $1
-  StrCpy $R6 $PLUGINSDIR
+  StrCpy $R6 $TEMP
   StrCpy $3 0
   StrCpy $4 0
   ${If} $R3 == 1
@@ -131,7 +140,8 @@ Function RunWorker
   StrCpy $2 ""
   ${If} $7 == 0
     System::Call '*$8(i 104)'
-    System::Call 'kernel32::CreateProcessW(p 0, w r0, p 0, p 0, i 0, i 0, p 0, w R6, p r8, p r9) i .r1 ?e'
+    ; CREATE_NO_WINDOW, which a GUI program ignores.
+    System::Call 'kernel32::CreateProcessW(p 0, w r0, p 0, p 0, i 0, i 0x08000000, p 0, w R6, p r8, p r9) i .r1 ?e'
     Pop $2
   ${Else}
     ; PROC_THREAD_ATTRIBUTE_HANDLE_LIST limits what the program inherits to
@@ -198,6 +208,83 @@ Function RunWorker
   Pop $3
 FunctionEnd
 
+; Creates a new folder in $TEMP and sets $CopyDir to it. An elevated run gives
+; it an owner and DACL of Administrators alone, as NSIS does for $PLUGINSDIR,
+; so an unelevated program of the same user cannot replace the copy in it.
+Function MakeCopyDir
+  ClearErrors
+  GetTempFileName $0
+  ${If} ${Errors}
+    Push "could not create a temporary file in $TEMP."
+    Call Fail
+  ${EndIf}
+  Delete $0
+  StrCpy $2 0
+  StrCpy $3 0
+  System::Call 'shell32::IsUserAnAdmin() i .r1'
+  ${If} $1 != 0
+    System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "O:BAD:P(A;OICI;FA;;;BA)", i 1, *p .r3, p 0) i .r1 ?e'
+    Pop $4
+    ${If} $1 == 0
+      Push "could not build the security descriptor for $0 (error $4)."
+      Call Fail
+    ${EndIf}
+    ; SECURITY_ATTRIBUTES: nLength, the descriptor at 8, bInheritHandle at 16.
+    System::Call '*(i 24, i 0, p r3, i 0, i 0) p .r2'
+  ${EndIf}
+  ; Fails when the name exists, so the folder is always a new one.
+  System::Call 'kernel32::CreateDirectoryW(w r0, p r2) i .r1 ?e'
+  Pop $4
+  ${If} $2 != 0
+    System::Free $2
+    System::Call 'kernel32::LocalFree(p r3)'
+  ${EndIf}
+  ${If} $1 == 0
+    Push "could not create $0 (error $4)."
+    Call Fail
+  ${EndIf}
+  StrCpy $CopyDir $0
+FunctionEnd
+
+; Deletes the copy and $CopyDir, retrying every 200 ms for up to 10 s while
+; the copy's image is still held after its process exits.
+Function DeleteCopy
+  Push $0
+  ${If} $CopyDir != ""
+    StrCpy $0 0
+    ${Do}
+      Delete "$CopyDir\${WORKER}"
+      RMDir $CopyDir
+      ${IfNot} ${FileExists} "$CopyDir\*.*"
+      ${OrIf} $0 >= 50
+        ${Break}
+      ${EndIf}
+      IntOp $0 $0 + 1
+      Sleep 200
+    ${Loop}
+    StrCpy $CopyDir ""
+  ${EndIf}
+  Pop $0
+FunctionEnd
+
+; Starts PowerShell, which runs the copy with /FINISH, waits for it, then
+; deletes $CopyDir, retrying every 200 ms for up to 10 s. The paths reach it
+; in environment variables, never as PowerShell text. When PowerShell does not
+; start, the copy runs directly and stays in $CopyDir.
+Function Finish
+  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_COPY", w "$CopyDir\${WORKER}")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_ARGS", w "/S /FINISH _?=$EXEDIR")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_DIR", w "$CopyDir")'
+  StrCpy $0 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Start-Process -FilePath $$env:QCONVOY_FINISH_COPY -ArgumentList $$env:QCONVOY_FINISH_ARGS -NoNewWindow -Wait; foreach ($$i in 1..50) { Remove-Item -LiteralPath $$env:QCONVOY_FINISH_DIR -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $$env:QCONVOY_FINISH_DIR)) { break }; Start-Sleep -Milliseconds 200 }"`
+  StrCpy $1 0
+  Call RunWorker
+  ${If} $1 == error
+    StrCpy $0 '"$CopyDir\${WORKER}" /S /FINISH _?=$EXEDIR'
+    StrCpy $1 0
+    Call RunWorker
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   ${GetParameters} $R0
   StrCpy $R1 "$EXEDIR\${WORKER}"
@@ -205,11 +292,11 @@ Function .onInit
     Push "$R1 is missing."
     Call Fail
   ${EndIf}
-  InitPluginsDir
+  Call MakeCopyDir
   ClearErrors
-  CopyFiles /SILENT $R1 "$PLUGINSDIR\${WORKER}"
+  CopyFiles /SILENT $R1 "$CopyDir\${WORKER}"
   ${If} ${Errors}
-    Push "could not copy $R1 to $PLUGINSDIR."
+    Push "could not copy $R1 to $CopyDir."
     Call Fail
   ${EndIf}
 
@@ -226,22 +313,22 @@ Function .onInit
       ${Break}
     ${EndIf}
   ${Next}
-  StrCpy $0 '"$PLUGINSDIR\${WORKER}" $R0'
+  StrCpy $0 '"$CopyDir\${WORKER}" $R0'
   ${If} $R2 == 1
     StrCpy $0 '$0 _?=$EXEDIR'
   ${EndIf}
   StrCpy $1 1
   Call RunWorker
   ${If} $1 == error
-    Push "could not start $PLUGINSDIR\${WORKER} (error $2)."
+    Push "could not start $CopyDir\${WORKER} (error $2)."
     Call Fail
   ${EndIf}
   StrCpy $R3 $1
   ${If} $R2 == 1
   ${AndIf} $R3 == 0
-    StrCpy $0 '"$PLUGINSDIR\${WORKER}" /S /FINISH _?=$EXEDIR'
-    StrCpy $1 0
-    Call RunWorker
+    Call Finish
+  ${Else}
+    Call DeleteCopy
   ${EndIf}
   SetErrorLevel $R3
   Quit
