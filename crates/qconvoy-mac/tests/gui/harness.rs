@@ -109,15 +109,6 @@ pub fn slowest_turn(d: Duration) -> Duration {
 /// The UI task bound, asserted in a release build only.
 pub const TASK_BOUND: Duration = Duration::from_millis(100);
 
-pub fn probe_warnings() -> usize {
-    qconvoy_app::logs::get()
-        .map(|l| l.lines())
-        .unwrap_or_default()
-        .iter()
-        .filter(|l| l.contains("WARN") && l.contains("UI loop has not run a probe"))
-        .count()
-}
-
 pub fn tooltip(v: &objc2_app_kit::NSView) -> String {
     v.toolTip().map(|t| t.to_string()).unwrap_or_default()
 }

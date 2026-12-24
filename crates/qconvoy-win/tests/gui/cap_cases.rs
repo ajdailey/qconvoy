@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::send::{ADD_FIRST, Add, MAX_ROWS, SendMsg};
 use qconvoy_app::watchdog::BUDGET;
+use qconvoy_app::watchdog::record::{self, Kind, Mark};
 use qconvoy_core::workers::Workers;
 use qconvoy_win::sys::{controls, rows, theme};
 
@@ -48,7 +49,7 @@ fn timed(what: &str, f: impl FnOnce()) {
 fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     let f = send_fixture("send-cap");
     let (app, table) = (&f.app, f.app.w.table);
-    let before = stalls().len();
+    let before = Mark::now();
     let one = send_rows(f.dir.path(), &["cap.txt"]).pop().unwrap();
     let rows_in: Vec<_> = (0..MAX_ROWS).map(|_| one.clone()).collect();
     timed("add, first chunk", || {
@@ -160,7 +161,7 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     pump(Duration::from_millis(50));
     timed("remove all", || app.run_command(CommandId::RemoveSelected));
     assert_eq!(rows::count(table), 0);
-    let s: Vec<String> = stalls().into_iter().skip(before).collect();
+    let s = record::since(&before, Kind::Task);
     println!("  UI tasks past the bound at the cap: {s:#?}");
     if !cfg!(debug_assertions) {
         assert!(s.is_empty(), "{s:#?}");
@@ -197,7 +198,7 @@ fn add_folder_at_the_row_cap_keeps_the_loop_answering() {
         t.elapsed().as_millis()
     );
     let (app, table) = (&f.app, f.app.w.table);
-    let before = stalls().len();
+    let before = Mark::now();
     let seen = Arc::new(Mutex::new(Seen::default()));
     let stop = Arc::new(AtomicBool::new(false));
     let start = Instant::now();
@@ -267,7 +268,7 @@ fn add_folder_at_the_row_cap_keeps_the_loop_answering() {
     for (label, open) in &seen.tasks {
         println!("  task {label}: longest seen {} ms", open.as_millis());
     }
-    let s: Vec<String> = stalls().into_iter().skip(before).collect();
+    let s = record::since(&before, Kind::Task);
     println!("  UI tasks past the bound: {s:#?}");
     assert!(s.is_empty(), "{s:#?}");
     let longest = seen.gaps.first().map_or(Duration::ZERO, |g| g.0);

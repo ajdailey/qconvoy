@@ -12,6 +12,7 @@ use qconvoy_app::labels::{self, Control};
 use qconvoy_app::send::{RowView, SendControl};
 use qconvoy_app::view::SendView;
 use qconvoy_app::watchdog;
+use qconvoy_app::watchdog::record::{self, Kind, Mark};
 use qconvoy_gtk::lifecycle::{self, Stop};
 use qconvoy_gtk::menus;
 use qconvoy_gtk::send::{self, App};
@@ -334,18 +335,21 @@ pub fn about_opens_with_the_program_icon() {
 }
 
 pub fn the_watchdog_starts_after_the_first_frame() {
-    let before = probe_warnings();
+    let before = Mark::now();
     let f = fixture("watchdog");
     assert!(pump_until(Duration::from_secs(2), || worker_thread_names()
         .contains(&"watchdog".to_string())));
     pump(Duration::from_millis(600));
-    assert_eq!(probe_warnings(), before, "a normal start logged a stall");
+    let late = record::since(&before, Kind::Probe);
+    assert!(late.is_empty(), "a normal start logged a stall: {late:#?}");
     // A block of the main loop after start still warns. A probe posts up to
     // PROBE_EVERY plus one 50 ms poll after the last one ran, so a shorter
     // block can end before any probe is BUDGET late.
     let block = watchdog::PROBE_EVERY + watchdog::BUDGET + Duration::from_millis(250);
     glib::idle_add_local_once(move || std::thread::sleep(block));
-    assert!(pump_until(Duration::from_secs(3), || probe_warnings() > before));
+    assert!(pump_until(Duration::from_secs(3), || {
+        !record::since(&before, Kind::Probe).is_empty()
+    }));
     drop(f);
 }
 

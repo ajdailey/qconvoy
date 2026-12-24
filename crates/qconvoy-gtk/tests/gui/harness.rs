@@ -258,15 +258,6 @@ pub fn menu_item_returns_the_focus(
 /// processes stretches any turn.
 pub const TASK_BOUND: Duration = Duration::from_millis(100);
 
-pub fn probe_warnings() -> usize {
-    qconvoy_app::logs::get()
-        .map(|l| l.lines())
-        .unwrap_or_default()
-        .iter()
-        .filter(|l| l.contains("WARN") && l.contains("UI loop has not run a probe"))
-        .count()
-}
-
 /// QConvoy's worker threads now running in this process.
 pub fn worker_thread_names() -> Vec<String> {
     let ours = [

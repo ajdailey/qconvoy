@@ -7,6 +7,7 @@ use qconvoy_app::enablement::Reason;
 use qconvoy_app::keymap::{self, CommandId, Program};
 use qconvoy_app::labels::{self, Control};
 use qconvoy_app::send::{Add, SendControl, SendMsg};
+use qconvoy_app::watchdog::record::{self, Kind, Mark};
 use qconvoy_win::menus::Commands;
 use qconvoy_win::send::{App, CONTEXT};
 use qconvoy_win::shell::Stop;
@@ -372,6 +373,6 @@ fn the_send_quit_leaves_no_thread() {
 }
 
 fn no_send_task_passed_its_bound() {
-    let s = stalls();
+    let s = record::since(&Mark::default(), Kind::Task);
     assert!(s.is_empty(), "{s:#?}");
 }

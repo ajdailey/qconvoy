@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use qconvoy_app::Startup;
 use qconvoy_app::fields::SendFields;
 use qconvoy_app::fields::{Fields, ReceiveFields};
 use qconvoy_app::keymap::Program;
@@ -16,7 +17,6 @@ use qconvoy_app::launch::{Mode, Settings};
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::receive::ReceiveMsg;
 use qconvoy_app::send::table::Source;
-use qconvoy_app::{Startup, logs};
 use qconvoy_core::receiver::Received;
 use qconvoy_core::records::LandedEntry;
 use qconvoy_core::sender::Item;
@@ -216,16 +216,6 @@ pub fn landed(dir: &Path, n: usize) -> ReceiveMsg {
         path: dir.join(format!("file-{n}.txt")),
         peer: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 40_000))),
     })
-}
-
-/// Lines of the log ring that report a UI task past its 100 ms bound.
-pub fn stalls() -> Vec<String> {
-    logs::get()
-        .map(logs::Logs::lines)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|l| l.contains("UI task") && l.contains(" took "))
-        .collect()
 }
 
 /// A Send window over a fresh settings tree.

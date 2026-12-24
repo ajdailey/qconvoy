@@ -11,6 +11,7 @@ use qconvoy_app::labels::{self, Control};
 use qconvoy_app::logs;
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::receive::{MAX_LOG, ReceiveControl};
+use qconvoy_app::watchdog::record::{self, Kind, Mark};
 use qconvoy_win::frame::{CommandHandler, handler};
 use qconvoy_win::menus::{self, Commands};
 use qconvoy_win::shell::Stop;
@@ -124,7 +125,7 @@ pub fn main() -> ExitCode {
     for line in qconvoy_app::parts::recent() {
         println!("{line}");
     }
-    for line in stalls() {
+    for line in record::since(&Mark::default(), Kind::Task) {
         println!("stall: {line}");
     }
     println!("{failed} failed");
@@ -538,7 +539,7 @@ fn a_zoom_keeps_the_window_icons_and_the_task_bound() {
     let window = f.app.frame.window;
     let icons = qconvoy_win::sys::gdi::window_icons(window);
     assert_ne!(icons, (0, 0), "the window has its icons");
-    let before = stalls().len();
+    let before = Mark::now();
     for id in [CommandId::ZoomIn, CommandId::ZoomIn, CommandId::ZoomReset] {
         let t = Instant::now();
         f.app.run_command(id);
@@ -552,7 +553,7 @@ fn a_zoom_keeps_the_window_icons_and_the_task_bound() {
     {
         println!("  {line}");
     }
-    let s: Vec<String> = stalls().into_iter().skip(before).collect();
+    let s = record::since(&before, Kind::Task);
     if !cfg!(debug_assertions) {
         assert!(s.is_empty(), "{s:#?}");
     }
@@ -624,6 +625,6 @@ fn a_console_close_waits_for_the_ordered_quit() {
 }
 
 fn no_ui_task_passed_its_bound() {
-    let s = stalls();
+    let s = record::since(&Mark::default(), Kind::Task);
     assert!(s.is_empty(), "{s:#?}");
 }

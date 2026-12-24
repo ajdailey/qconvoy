@@ -27,7 +27,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `connection` | `Connection`, the connection indicator's state, and its dot colors |
 | `tasks` | `Tasks`, the one start path for workers, the busy count and `Site`, the start-site table |
 | `dispatch` | `Dispatcher`, the path from a worker to the UI thread; `ManualDispatcher` for tests |
-| `watchdog` | `Runner` (task timing, caught panics), `Breadcrumb`, `Probe` and the watchdog thread |
+| `watchdog` | `Runner` (task timing, caught panics), `Breadcrumb`, `Probe`, the watchdog thread and the stall `record` |
 | `parts` | Part timing inside a UI task: `begin`, `mark`, `recent` |
 | `flush` | `Flush`, the coalesced writer of one settings file |
 | `enablement` | `Reason` a control is disabled; `takeovers`, the controls that take the focus when a render disables the focused one |
@@ -110,6 +110,12 @@ loop mode that runs no posted task, not a stall: no WARN, and lateness counts
 from the later of the post, the last wake and the last check that found the
 loop waiting. macOS does this; Win32 and GTK use `Probe::default`, whose
 lateness counts from the post.
+
+`watchdog::record` counts every task stall and late-probe WARN of the process
+and keeps the newest 256 lines of each `Kind`. Display tests take a
+`record::Mark` and read `record::since` it: the log ring holds 500 lines, so a
+stall read back from it is evicted by later lines, and a ring length taken
+before a case stops growing once the ring is full.
 
 `parts::begin` opens a part record for a UI task and `parts::mark` ends one
 part (dialog creation, layout, theme, show, the close's worker join). The

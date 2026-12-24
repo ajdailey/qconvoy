@@ -8,6 +8,7 @@ use qconvoy_app::catalog;
 use qconvoy_app::keymap::{self, Program};
 use qconvoy_app::prefs::Channel;
 use qconvoy_app::view::UpdateAsk;
+use qconvoy_app::watchdog::record::{self, Mark};
 use qconvoy_core::settings::{Mode, Settings};
 use qconvoy_win::dialogs::crlf;
 use qconvoy_win::form::Dialog;
@@ -67,7 +68,7 @@ fn about_opens_inside_the_task_bound() {
         });
         d.hwnd.close();
         pump(Duration::from_millis(20));
-        let before = stalls().len();
+        let before = Mark::now();
         timed(&format!("{run}: About"), || {
             let _parts = qconvoy_app::parts::begin("about-case");
             qconvoy_win::about::about(frame, &model);
@@ -84,7 +85,7 @@ fn about_opens_inside_the_task_bound() {
             d.close();
         }
         pump(Duration::from_millis(20));
-        let s: Vec<String> = stalls().into_iter().skip(before).collect();
+        let s = record::since(&before, record::Kind::Task);
         println!("  {run}: UI tasks past the bound: {s:#?}");
     }
 }

@@ -8,6 +8,7 @@ use gtk4::prelude::*;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::send::table::Source;
 use qconvoy_app::send::{ADD_FIRST, Add, MAX_ROWS, SendMsg};
+use qconvoy_app::watchdog::record::{self, Kind, Mark};
 use qconvoy_core::sender::Item;
 
 use super::harness::*;
@@ -49,18 +50,9 @@ fn command(f: &Fixture, id: CommandId) {
     f.app.frame.shell.with("test-command", |c| c.command(id));
 }
 
-fn stalls() -> Vec<String> {
-    qconvoy_app::logs::get()
-        .map(|l| l.lines())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|l| l.contains("UI task") && l.contains(" took "))
-        .collect()
-}
-
 pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     let f = fixture("send-cap");
-    let before = stalls().len();
+    let before = Mark::now();
     let path = f._dir.path().join("cap.txt");
     std::fs::write(&path, b"cap").unwrap();
     let one = (
@@ -90,7 +82,7 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
         "  add: {tasks} tasks, {} ms in all after the first, longest {longest} ms",
         t.elapsed().as_millis()
     );
-    let past: Vec<String> = stalls().into_iter().skip(before).collect();
+    let past = record::since(&before, Kind::Task);
     assert!(
         longest < TASK_BOUND.as_secs_f64() * 1000.0 && past.is_empty(),
         "an add task took {longest} ms: {past:#?}"
@@ -123,7 +115,7 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     assert_eq!(rows(&f), all - 1);
     sel.select_all();
     pump(Duration::from_millis(50));
-    let from = stalls().len();
+    let from = Mark::now();
     let took = timed("remove all", || command(&f, CommandId::RemoveSelected));
     assert!(took < TASK_BOUND, "Remove of every row took {took:?}");
     assert_eq!(rows(&f), 0, "the table empties in the Remove task");
@@ -138,11 +130,11 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
         release.len(),
         release.into_iter().fold(0.0, f64::max)
     );
-    let past: Vec<String> = stalls().into_iter().skip(from).collect();
+    let past = record::since(&from, Kind::Task);
     assert!(
         past.is_empty(),
         "a task of Remove of every row took past the bound: {past:#?}"
     );
-    let s: Vec<String> = stalls().into_iter().skip(before).collect();
+    let s = record::since(&before, Kind::Task);
     println!("  UI tasks past the bound at the cap: {s:#?}");
 }

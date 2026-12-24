@@ -15,6 +15,7 @@
 //!   OS), and the total delay at INFO once it runs. It never interrupts the
 //!   UI thread. A frontend that can see its loop wait counts only the time
 //!   the loop is awake: see [`Probe::with_waiting`].
+//! - [`record`] counts and keeps every stall WARN for display tests.
 
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -254,11 +255,13 @@ impl Runner {
         }
         let took = end.saturating_duration_since(start);
         if took > BUDGET {
-            warn!(
+            let line = format!(
                 "UI task {label} took {} ms; {}",
                 took.as_millis(),
                 self.crumbs.trail().line()
             );
+            warn!("{line}");
+            record::add(record::Kind::Task, &line);
             return Ran::Stalled(took);
         }
         Ran::Done
@@ -374,10 +377,12 @@ impl Probe {
         } else {
             trail.line()
         };
-        warn!(
+        let line = format!(
             "UI loop has not run a probe in {} ms; {what}",
             late.as_millis()
         );
+        warn!("{line}");
+        record::add(record::Kind::Probe, &line);
         Some(trail)
     }
 
@@ -406,6 +411,8 @@ pub fn watch(probe: &Probe, crumbs: &Breadcrumb, post: &dyn Fn(), token: &Cancel
         }
     }
 }
+
+pub mod record;
 
 #[cfg(test)]
 mod tests;

@@ -14,6 +14,7 @@ use qconvoy_app::enablement::Reason;
 use qconvoy_app::keymap::{self, CommandId, KeyForm, Program, Scope, display};
 use qconvoy_app::labels::{self, Control};
 use qconvoy_app::receive::ReceiveControl;
+use qconvoy_app::watchdog::record::{self, Kind, Mark};
 use qconvoy_mac::frame::{Handler, MainWindow, handler};
 use qconvoy_mac::lifecycle::Stop;
 use qconvoy_mac::receive::App;
@@ -60,12 +61,15 @@ pub fn button(window: &NSWindow, title: &str) -> objc2::rc::Retained<NSButton> {
 pub fn the_watchdog_starts_after_the_first_display() {
     let f = fixture("watchdog");
     pump(Duration::from_secs(1));
-    assert_eq!(probe_warnings(), 0, "a normal start logs no stall");
+    let late = record::since(&Mark::default(), Kind::Probe);
+    assert!(late.is_empty(), "a normal start logs no stall: {late:#?}");
     // Longer than the probe period plus the bound: a probe is posted and
     // goes late inside the block wherever the period stands.
     std::thread::sleep(Duration::from_millis(600));
     assert!(
-        pump_until(Duration::from_secs(2), || probe_warnings() > 0),
+        pump_until(Duration::from_secs(2), || {
+            !record::since(&Mark::default(), Kind::Probe).is_empty()
+        }),
         "a blocked run loop logs one"
     );
     drop(f);

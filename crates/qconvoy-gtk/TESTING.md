@@ -13,7 +13,8 @@ Unit and display tests of `qconvoy-gtk`. Crate overview:
   a display it prints the reason and passes.
 - The palette and switcher, Select All and Licenses bounds fail only in a
   release build; the row-cap add and Remove of every row fail past 100 ms in
-  every build.
+  every build. Stall and late-probe checks read
+  `qconvoy_app::watchdog::record`, never the 500-line log ring.
 
 ## Screenshots
 
