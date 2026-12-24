@@ -81,7 +81,9 @@ package job on main or v*
     QCONVOY_MACSIGN=macsign.sh, then sbom.sh
       each Windows target:
         sign.sh the three programs               the zip and setup take them
-        makensis:
+        makensis uninstall.nsi:
+          !finalize       -> sign uninstall.exe    stored in the setup
+        makensis qconvoy.nsi:
           !uninstfinalize -> sign the uninstaller  stored in the setup
           !finalize       -> sign <target>-setup.exe
       each macOS target, the two side by side:

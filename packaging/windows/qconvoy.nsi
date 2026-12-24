@@ -5,6 +5,7 @@
 ;   FILES       files.nsh, which scripts/nsis-files.py writes for the stage
 ;   ART         the folder holding the welcome and header bitmaps and art.nsh
 ;   PATH_SCRIPT path.ps1, which edits the Path
+;   LAUNCHER    uninstall.exe, built from uninstall.nsi
 ;   ICON, LICENSE, OUTFILE
 ; Optional SIGN_INSTALLER and SIGN_UNINSTALLER name a command makensis runs
 ; on the build host with the file as its argument.
@@ -82,6 +83,9 @@ SetCompressor /SOLID lzma
 !define SERVICE_EXIT 6
 ; The exit code of an uninstall that could not delete an installed file.
 !define LEFT_FILES_EXIT 4
+; The uninstaller this script writes. uninstall.exe (uninstall.nsi) runs it
+; from a copy and returns its exit code.
+!define WORKER "uninstall-worker.exe"
 !define SERVICE_NAME "QConvoyReceive"
 !define SERVICE_KEY "SYSTEM\CurrentControlSet\Services\QConvoyReceive"
 
@@ -193,30 +197,7 @@ Page custom ServicePage ServicePageLeave
 
 LangString UserEntryName ${LANG_ENGLISH} "QConvoy (current user)"
 
-; Writes the message on the stack and a line break to standard error: the
-; inherited handle, else the calling console. Writes nothing without either.
-!macro WRITE_STDERR UN
-Function ${UN}WriteStderr
-  Exch $0
-  Push $1
-  Push $2
-  StrCpy $0 "$0$\r$\n"
-  System::Call 'kernel32::GetStdHandle(i -12) p .r1'
-  ${If} $1 == 0
-  ${OrIf} $1 == -1
-    System::Call 'kernel32::AttachConsole(i -1)'
-    System::Call 'kernel32::GetStdHandle(i -12) p .r1'
-  ${EndIf}
-  ${If} $1 != 0
-  ${AndIf} $1 != -1
-    StrLen $2 $0
-    System::Call 'kernel32::WriteFile(p r1, m r0, i r2, *i .r2, p 0)'
-  ${EndIf}
-  Pop $2
-  Pop $1
-  Pop $0
-FunctionEnd
-!macroend
+!include "stderr.nsh"
 !insertmacro WRITE_STDERR ""
 !insertmacro WRITE_STDERR "un."
 
@@ -1050,7 +1031,8 @@ Section "-QConvoy"
     Return
   ${EndIf}
 
-  WriteUninstaller "$INSTDIR\uninstall.exe"
+  WriteUninstaller "$INSTDIR\${WORKER}"
+  File "/oname=uninstall.exe" "${LAUNCHER}"
   CreateShortcut "$SMPROGRAMS\${SEND_LINK}" "$INSTDIR\qconvoy-send.exe" "" "$INSTDIR\qconvoy-send.exe" 0
   CreateShortcut "$SMPROGRAMS\${RECEIVE_LINK}" "$INSTDIR\qconvoy-receive.exe" "" "$INSTDIR\qconvoy-receive.exe" 0
   ${If} $DesktopSwitch == 1
@@ -1089,9 +1071,29 @@ SectionEnd
 
 !include "service.nsh"
 
-; An all-users install's uninstaller starts itself elevated from the folder
-; when it runs unelevated; a silent one exits 5 instead.
+; /FINISH: deletes uninstall.exe and the folder once every installed file and
+; ${WORKER} are gone, and exits 0; uninstall.exe starts it before it exits.
+; Otherwise an all-users install's uninstaller starts itself elevated from the
+; folder when it runs unelevated; a silent one exits 5 instead.
 Function un.onInit
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/FINISH" $1
+  ${IfNot} ${Errors}
+    StrCpy $R1 ""
+    !insertmacro QCONVOY_EACH_FILE un.LeftFile
+    ${If} $R1 == ""
+    ${AndIfNot} ${FileExists} "$INSTDIR\${WORKER}"
+      Push "$INSTDIR\uninstall.exe"
+      Call un.DeleteInstalled
+      ${IfNot} ${FileExists} "$INSTDIR\uninstall.exe"
+        Push "$INSTDIR"
+        Call un.RMDirWithRetry
+      ${EndIf}
+    ${EndIf}
+    SetErrorLevel 0
+    Quit
+  ${EndIf}
   ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
   ${If} $0 == $INSTDIR
     StrCpy $UninstKey "${UNINSTKEY}"
@@ -1204,6 +1206,41 @@ Function un.RMDirWithRetry
   Pop $0
 FunctionEnd
 
+; Sets $LeftFile to uninstall.exe when opening it for DELETE fails with
+; ERROR_ACCESS_DENIED for 10 s. uninstall.exe runs until this copy exits, so
+; only the /FINISH run deletes it; the check keeps the entry for one that run
+; could not delete. Any other failure passes: the running image always fails
+; the open.
+Function un.CheckLauncher
+  Push $0
+  Push $1
+  Push $2
+  StrCpy $1 0
+  ${Do}
+    StrCpy $0 "$INSTDIR\uninstall.exe"
+    ; FILE_SHARE_READ|WRITE|DELETE, OPEN_EXISTING
+    System::Call 'kernel32::CreateFileW(w r0, i 0x00010000, i 7, p 0, i 3, i 0, p 0) p .r0 ?e'
+    Pop $2
+    ${If} $0 != -1
+      System::Call 'kernel32::CloseHandle(p r0)'
+      ${Break}
+    ${EndIf}
+    ; ERROR_ACCESS_DENIED
+    ${If} $2 != 5
+      ${Break}
+    ${EndIf}
+    ${If} $1 >= 50
+      StrCpy $LeftFile uninstall.exe
+      ${Break}
+    ${EndIf}
+    IntOp $1 $1 + 1
+    Sleep 200
+  ${Loop}
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
 ; Callback for QCONVOY_EACH_FILE: sets $R1 to the file on the stack, a path
 ; relative to $INSTDIR, when it still exists. Does nothing while $R1 names a
 ; file.
@@ -1216,14 +1253,15 @@ Function un.LeftFile
   Pop $0
 FunctionEnd
 
-; Removes what the install wrote, then the shortcuts, the Path entry and the
-; registry key. Settings live outside $INSTDIR and stay. Run in place (_?=),
-; the uninstaller leaves uninstall.exe and the folder to its caller.
+; Removes what the install wrote and ${WORKER}, then the shortcuts, the Path
+; entry and the registry key. Settings live outside $INSTDIR and stay.
+; uninstall.exe and the folder are left to the /FINISH run, or to the caller
+; of a run with _?=.
 ;
-; When an installed file is still there after its delete retry, the uninstall
-; keeps uninstall.exe and the Installed apps entry so it can run again,
-; reports the file, and exits ${LEFT_FILES_EXIT}. A file the user added does
-; not count.
+; When an installed file is still there after its delete retry, or
+; uninstall.exe cannot be deleted, the uninstall keeps uninstall.exe,
+; ${WORKER} and the Installed apps entry so it can run again, reports the
+; file, and exits ${LEFT_FILES_EXIT}. A file the user added does not count.
 
 Section "Uninstall"
   Call un.RemoveService
@@ -1236,17 +1274,15 @@ Section "Uninstall"
   !insertmacro QCONVOY_EACH_FILE un.LeftFile
   StrCpy $LeftFile $R1
   ${If} $LeftFile == ""
-  ${AndIf} $EXEPATH != "$INSTDIR\uninstall.exe"
-    ; The retry covers uninstall.exe staying mapped until the process that
-    ; started this temporary copy exits. No restart delete: a file left keeps
-    ; the entry, which needs a working uninstaller.
-    Push "$INSTDIR\uninstall.exe"
+    Call un.CheckLauncher
+  ${EndIf}
+  ; No restart delete: a file left keeps the entry, which needs a working
+  ; uninstaller.
+  ${If} $LeftFile == ""
+    Push "$INSTDIR\${WORKER}"
     Call un.DeleteInstalled
-    ${If} ${FileExists} "$INSTDIR\uninstall.exe"
-      StrCpy $LeftFile "uninstall.exe"
-    ${Else}
-      Push "$INSTDIR"
-      Call un.RMDirWithRetry
+    ${If} ${FileExists} "$INSTDIR\${WORKER}"
+      StrCpy $LeftFile "${WORKER}"
     ${EndIf}
   ${EndIf}
   Push "$SMPROGRAMS\${SEND_LINK}"

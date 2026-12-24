@@ -319,7 +319,7 @@ function Wait-Window([string] $Title) {
 
 # Logs each top-level window of the process that owns $Hwnd and of its
 # descendants, with its controls, and saves each visible one as diag-*.png. The
-# uninstaller's window belongs to its Au_.exe copy in %TEMP%.
+# uninstaller's window belongs to the copy of uninstall-worker.exe in %TEMP%.
 function Write-Windows([IntPtr] $Hwnd) {
   $pids = @([SetupUi]::ProcessOf($Hwnd))
   $processes = @(Get-CimInstance Win32_Process)

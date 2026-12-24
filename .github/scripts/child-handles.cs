@@ -91,15 +91,15 @@ public static class ChildHandles {
 
     // The handles in a new process: ProcessHandleInformation (51), a count and a reserved word,
     // then one entry per handle with its value first.
-    // Null when the process is not a child of parent.
-    static List<string> Snapshot(int pid, int parent) {
+    // Null when the process is not a child of one of parents.
+    static List<string> Snapshot(int pid, HashSet<long> parents) {
         List<string> handles = new List<string>();
         // 0x0440 PROCESS_QUERY_INFORMATION | PROCESS_DUP_HANDLE
         IntPtr process = OpenProcess(0x0440, false, pid);
         if (process == IntPtr.Zero) { handles.Add("OpenProcess error " + Marshal.GetLastWin32Error()); return handles; }
         int size = 4096;
         try {
-            if (Parent(process) != parent) return null;
+            if (!parents.Contains(Parent(process))) return null;
             while (true) {
                 IntPtr info = Marshal.AllocHGlobal(size);
                 try {
@@ -122,7 +122,8 @@ public static class ChildHandles {
     }
 
     // Runs cmd, waits up to seconds for it and every process it starts to exit, sets exit to
-    // its exit code, and returns the processes it started itself with their handles.
+    // its exit code, and returns the processes it started itself, and those a temporary
+    // uninstall-worker.exe it started starts, with their handles.
     public static List<ChildProcess> Run(string cmd, int seconds, out int exit) {
         List<ChildProcess> children = new List<ChildProcess>();
         STARTUPINFO si = new STARTUPINFO();
@@ -134,6 +135,8 @@ public static class ChildHandles {
         // DEBUG_EVENT: code, process id and thread id, then the union at 16 on 64-bit Windows.
         IntPtr ev = Marshal.AllocHGlobal(256);
         HashSet<int> live = new HashSet<int>();
+        HashSet<long> parents = new HashSet<long>();
+        parents.Add(pi.dwProcessId);
         bool started = false;
         exit = -1;
         DateTime deadline = DateTime.UtcNow.AddSeconds(seconds);
@@ -149,12 +152,13 @@ public static class ChildHandles {
                     IntPtr file = Marshal.ReadIntPtr(ev, 16);
                     live.Add(pid);
                     started = true;
-                    List<string> handles = pid == pi.dwProcessId ? null : Snapshot(pid, pi.dwProcessId);
+                    List<string> handles = pid == pi.dwProcessId ? null : Snapshot(pid, parents);
                     if (handles != null) {
                         ChildProcess child = new ChildProcess();
                         child.Image = file == IntPtr.Zero ? "?" : FilePath(file);
                         child.Handles = handles.ToArray();
                         children.Add(child);
+                        if (child.Image.EndsWith("\\uninstall-worker.exe", StringComparison.OrdinalIgnoreCase)) parents.Add(pid);
                     }
                     if (file != IntPtr.Zero) CloseHandle(file);
                 } else if (code == 5) {

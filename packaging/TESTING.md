@@ -46,7 +46,7 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `run-programs.sh` | Linux, macOS, from `check-linux-packages.sh` and `check-dmg.sh` | `qconvoy --version` prints a version; `qconvoy-send` and `qconvoy-receive` still run 5 s after start with a fresh settings directory (`xvfb-run` on Linux), so their libraries resolve |
 | `check-dmg.sh` | macOS | The disk image's volume, its bundles, and both programs run from it ([below](#check-dmgsh)) |
 | `check-notarized.sh` | macOS | On a push to `main` or a `v*` tag, the Developer ID signature, notarization and staple ([below](#check-notarizedsh)); other runs print the skip reason |
-| `check-signatures.ps1` | Windows | The setup, each `.exe` in the portable zip and of a silent per-user install, `uninstall.exe` included: Valid, signed by the certificate profile's subject ([Signing setup](../docs/ci.md#signing-setup)) with an RFC 3161 timestamp when `EXPECT_SIGNED`, else `NotSigned` |
+| `check-signatures.ps1` | Windows | The setup, each `.exe` in the portable zip and of a silent per-user install, `uninstall.exe` and `uninstall-worker.exe` included: Valid, signed by the certificate profile's subject ([Signing setup](../docs/ci.md#signing-setup)) with an RFC 3161 timestamp when `EXPECT_SIGNED`, else `NotSigned` |
 | `check-version-info.ps1` | Windows | Each program in the portable zip: company and product `QConvoy`, its description and original file name, the copyright, and the workspace version as file and product version |
 | `installer-screenshots.ps1` | Windows | Walks and screenshots the setup's pages ([below](#installer-screenshotsps1)), uploaded as `installer-screenshots-<target>` |
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
@@ -132,9 +132,10 @@ The script walks the setup's pages by window message and saves each with
 
 - Art and manifest: 7-Zip extracts one `welcome-<scale>.bmp` and one
   `header-<scale>.bmp` per scale from the setup, at the sizes `InstallerArt`
-  renders. The setup and each installed `uninstall.exe` request `asInvoker`.
-- Each scope, `/MACHINE` then `/USER`: the three programs and the notices, the
-  Installed apps entry with its scope's key and DisplayName, both Start menu
+  renders. The setup and each installed `uninstall.exe` and
+  `uninstall-worker.exe` request `asInvoker`.
+- Each scope, `/MACHINE` then `/USER`: the three programs, the notices and
+  both uninstaller files, the Installed apps entry with its scope's key and DisplayName, both Start menu
   shortcuts and their targets, no desktop shortcut, `package.txt` or
   `portable.txt`, no QConvoy process from the folder after setup exits, a
   `.cmd` that ShellExecute still runs, and `qconvoy.exe --version`. An install
@@ -162,21 +163,29 @@ The script walks the setup's pages by window message and saves each with
   program they start (PowerShell, `qconvoy.exe service remove`) must hold,
   at its process-creation event, one disk-file handle, its output file
   `run.out`, and no handle of a type other than File (a console reference is
-  a File handle without a path).
+  a File handle without a path). The temporary `uninstall-worker.exe` that
+  `uninstall.exe` starts must hold no disk-file handle.
 - File left: deny ACEs for Everyone on deleting `LICENSE` and on deleting
   entries of the folder. The held-file check counts only a sharing violation
   and passes; every delete of `LICENSE` fails. The per-user uninstaller exits
   `$leftFilesExit` (4) after the 10 s retry naming `LICENSE` on standard
-  error, leaves `LICENSE`, `uninstall.exe` and the entry, and queues no
+  error, leaves `LICENSE`, `uninstall.exe`, `uninstall-worker.exe` and the
+  entry, and queues no
   `PendingFileRenameOperations` entry for `LICENSE`. With the ACEs
   removed, a second uninstall exits 0 and removes the entry. A mapped view
   does not serve as the holder: Windows deletes a mapped file (measured on
   `windows-2025`).
 - `uninstall.exe` left: the same deny ACEs on `uninstall.exe`, and the
-  uninstaller run not in place, as Installed apps runs it. Its temporary copy
-  leaves only `uninstall.exe` and the entry and queues no
+  uninstaller run not in place, as Installed apps runs it. It exits 4 naming
+  `uninstall.exe` on standard error, leaves only `uninstall.exe`,
+  `uninstall-worker.exe` and the entry, and queues no
   `PendingFileRenameOperations` entry for `uninstall.exe`; with the ACEs
   removed, the kept uninstaller removes the rest.
+- Not in place: with `qconvoy-send.exe` running, `uninstall.exe /S` exits 7
+  with its message and changes neither the files nor the entry, where NSIS's
+  own uninstaller exits 0 and removes nothing. After the program stops,
+  it exits 0 with the entry gone, and a bounded poll sees the folder
+  removed with no `PendingFileRenameOperations` entry for `uninstall.exe`.
 - Standard user: installs for itself at medium integrity, unelevated;
   `/S /USER` with the caller's profile variables exits 3 and `/S /MACHINE`
   exits 5, each with its message.

@@ -65,7 +65,9 @@ when the caller is elevated and one exists. Silent setup never starts a
 program.
 
 To uninstall silently, run `"<folder>\uninstall.exe" /S`. The same rule for
-an all-users install applies.
+an all-users install applies. The uninstaller exits when the uninstall ends.
+After exit 0 the files and the Installed apps entry are removed, and
+`uninstall.exe` and the folder are deleted right after the uninstaller exits.
 
 Example, an all-users install with the receive service, from an
 administrator command prompt:
@@ -81,16 +83,13 @@ reason to standard error, without a UAC prompt:
 
 | Exit | Cause | Action |
 |---|---|---|
-| 2 | The folder is not usable: an all-users folder outside Program Files, or an existing all-users install outside it. Or a bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, or a `/KEYFILE=` file that does not exist | Correct the folder or the switches |
+| 2 | The folder is not usable: an all-users folder outside Program Files, or an existing all-users install outside it. Or a bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, or a `/KEYFILE=` file that does not exist. Uninstall only: `uninstall-worker.exe` is missing from the folder | Correct the folder or the switches. For the uninstaller, run setup again into the folder, then the uninstaller |
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` | Install for all users or portable |
 | 4 | Uninstall only: a file stayed held for the 10 s delete retry. The uninstaller and its Installed apps entry stay | Close the program holding the file and run the uninstaller again |
 | 5 | `/MACHINE` from a caller that is not elevated | Run from an administrator command prompt |
 | 6 | The service install failed, or the service did not keep running after its start. The files are installed | Read the reason on standard error and correct the service switches |
 | 7 | `qconvoy.exe`, `qconvoy-send.exe` or `qconvoy-receive.exe` runs from the folder. Nothing changed | Close every QConvoy window and command, and run setup again |
 | 8 | Another program holds open a file setup or the uninstaller would change. Nothing changed | Close that program and run setup again |
-
-`uninstall.exe` returns 4, 7 or 8 only when run as
-`"<folder>\uninstall.exe" /S _?=<folder>`.
 
 ## Receive service during setup
 

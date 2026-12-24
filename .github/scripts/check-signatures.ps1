@@ -1,6 +1,6 @@
 # Checks the Authenticode signature of every .exe the $env:TARGET packages in dist\ deliver: the
 # setup, each .exe in the portable zip, and each .exe in a per-user install into a temporary
-# folder, uninstall.exe included. With $env:EXPECT_SIGNED true each must be Valid, signed by
+# folder, uninstall.exe and uninstall-worker.exe included. With $env:EXPECT_SIGNED true each must be Valid, signed by
 # CN=Adam Dailey and carry an RFC 3161 timestamp; otherwise each must be NotSigned. Prints only
 # the signer's CN. Run with pwsh from the repository root with no per-user QConvoy installed.
 $ErrorActionPreference = 'Stop'
@@ -79,12 +79,14 @@ $process = Start-Process -FilePath $setup -ArgumentList '/S', '/USER', "/D=$inst
 if (-not $process.WaitForExit(300000)) { throw 'setup /S /USER did not exit within 300 s' }
 if ($process.ExitCode -ne 0) { throw "setup /S /USER exited $($process.ExitCode)" }
 try {
-  Assert-Folder $installed 'installed' ($programs + 'uninstall.exe')
+  Assert-Folder $installed 'installed' ($programs + 'uninstall.exe' + 'uninstall-worker.exe')
 } finally {
   # Run in place, the uninstaller returns its exit code and leaves uninstall.exe to its caller.
-  $process = Start-Process -FilePath (Join-Path $installed 'uninstall.exe') -ArgumentList '/S', "_?=$installed" -PassThru
+  $err = Join-Path $work 'uninstall.err'
+  $process = Start-Process -FilePath (Join-Path $installed 'uninstall.exe') -ArgumentList '/S', "_?=$installed" -RedirectStandardError $err -PassThru
+  $null = $process.Handle
   if (-not $process.WaitForExit(300000)) { throw 'uninstall /S did not exit within 300 s' }
-  if ($process.ExitCode -ne 0) { throw "uninstall /S exited $($process.ExitCode)" }
+  if ($process.ExitCode -ne 0) { throw "uninstall /S exited $($process.ExitCode): $(Get-Content -LiteralPath $err -Raw)" }
   # uninstall.exe stays locked for a moment after its process exits (measured on
   # windows-11-arm): retry the delete for up to 30 s.
   $deadline = (Get-Date).AddSeconds(30)

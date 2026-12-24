@@ -7,14 +7,16 @@ The NSIS setup and uninstaller of the Windows targets, built by
 `qconvoy.nsi` builds an `amd64-unicode` installer for both Windows targets; on
 arm64 it runs under x64 emulation and installs the arm64 programs.
 
-`scripts/windows-setup.sh STAGE OUT.exe` builds one setup from the folder of
-files it installs: `qconvoy.exe`, `qconvoy-send.exe`, `qconvoy-receive.exe`,
+`scripts/windows-setup.sh STAGE OUT.exe` builds `uninstall.exe` from
+`packaging/windows/uninstall.nsi` ([Uninstall](#uninstall)), then one setup
+from the folder of files it installs: `qconvoy.exe`, `qconvoy-send.exe`, `qconvoy-receive.exe`,
 the notices and `guide.html`. It reads `QCONVOY_VERSION_FULL`,
 `QCONVOY_PKGTOOLS` (makensis 3.09 in `nsis/`), `QCONVOY_ART` (the bitmaps and
 `art.nsh` in `nsis/`), `SOURCE_DATE_EPOCH` and, when signing, `QCONVOY_SIGN`.
 `scripts/package.sh` calls it. With `QCONVOY_SIGN` set it passes
 `-DSIGN_UNINSTALLER` and `-DSIGN_INSTALLER`, which turn on `!uninstfinalize`
-and `!finalize`; without it the setup is unsigned. Signing and reproducible
+and `!finalize`, and `-DSIGN_INSTALLER` to the `uninstall.exe` build; without
+it nothing is signed. Signing and reproducible
 output are in the packaging README's [Signing](../README.md#signing) and
 [Reproducible output](../README.md#reproducible-output).
 
@@ -41,7 +43,7 @@ manifest `asInvoker`); per-user and portable installs never raise UAC.
 
 | Choice | Folder | Writes |
 |---|---|---|
-| All users (`/MACHINE`) | `$PROGRAMFILES64\QConvoy`, or another folder under `$PROGRAMFILES64` | `uninstall.exe`; the folder in the system `Path`; `HKLM` entry `...\Uninstall\QConvoy`, DisplayName "QConvoy"; Start menu shortcuts "QConvoy Send" and "QConvoy Receive" for all users |
+| All users (`/MACHINE`) | `$PROGRAMFILES64\QConvoy`, or another folder under `$PROGRAMFILES64` | `uninstall.exe` and `uninstall-worker.exe`; the folder in the system `Path`; `HKLM` entry `...\Uninstall\QConvoy`, DisplayName "QConvoy"; Start menu shortcuts "QConvoy Send" and "QConvoy Receive" for all users |
 | Current user (`/USER`) | `$LOCALAPPDATA\Programs\QConvoy` | The same under `HKCU` and the user's Start menu; the entry is `...\Uninstall\QConvoy.User`, DisplayName "QConvoy (current user)" (`UserEntryName`) |
 | Portable (`/PORTABLE`) | `$DOCUMENTS\QConvoy` by default | `portable.txt`, the archives' marker, unless one exists; nothing else |
 
@@ -148,9 +150,6 @@ an install it replaces, and the uninstaller its own folder:
 - Without the held-file check a silent setup exits 0 and leaves the file: NSIS
   skips a `File` it cannot write (silent default Ignore). A file held after
   the check fails the uninstall with exit 4 ([Uninstall](#uninstall)).
-- An uninstaller started without `_?=<folder>` runs from a copy in `%TEMP%`
-  and returns at once, so only `uninstall.exe /S _?=<folder>` returns the
-  code.
 
 ## Path
 
@@ -222,30 +221,51 @@ runs it (measured on `windows-11-arm`).
   stage file, a `Push`/`Call` per file for the uninstaller's delete and for
   the held-file and leftover checks, and an `RMDir` per folder
   ([testing](../TESTING.md)).
-- The uninstaller removes exactly those, `uninstall.exe`, the
-  shortcuts, its `Path` entry and then the registry key; the settings under
-  `%APPDATA%\QConvoy` stay.
+- `uninstall.exe` (`uninstall.nsi`) copies `uninstall-worker.exe`, the NSIS
+  uninstaller `WriteUninstaller` writes, to `$PLUGINSDIR` and runs the copy
+  with its arguments, adding `_?=<its folder>` when they hold none. It waits
+  and exits with the copy's exit code. NSIS's own uninstaller started without
+  `_?=` copies itself to `%TEMP%`, starts the copy and exits 0 at once, so a
+  caller never sees the result.
+  - The copy inherits the standard output and error of `uninstall.exe`, or
+    its caller's console, and no other handle.
+  - After a run without `_?=` that exited 0, `uninstall.exe` starts the copy
+    again with `/FINISH` and exits. When every installed file and
+    `uninstall-worker.exe` are gone, that run deletes `uninstall.exe` and
+    then the folder, with the retries below. The entry is already gone, so a
+    `uninstall.exe` it cannot delete stays without one.
+  - The `$PLUGINSDIR` copy stays in `%TEMP%` while the `/FINISH` run uses it;
+    for an elevated uninstaller NSIS queues it for deletion at the next
+    restart.
+- The uninstaller removes exactly the installed files,
+  `uninstall-worker.exe`, the shortcuts, its `Path` entry and then the
+  registry key; the settings under `%APPDATA%\QConvoy` stay.
 - Every delete retries every 200 ms for up to 10 s. `DeleteInstalled`
   covers the installed files and queues no restart delete:
   a queued delete would remove the same file of a reinstall made before the
   restart, and a file left fails the uninstall instead (below).
-  It covers `uninstall.exe` too, so a held one stays a working uninstaller
-  for the entry. `DeleteWithRetry` covers the shortcuts and then queues one
-  still held for deletion at the next restart
+  It covers `uninstall-worker.exe` and the `/FINISH` delete of
+  `uninstall.exe` too. `DeleteWithRetry` covers the shortcuts and then
+  queues one still held for deletion at the next restart
   (`PendingFileRenameOperations`, which needs an elevated uninstaller).
   Deleting the install folder retries the same way and stops at once when
   the folder holds an entry the install did not write, which stays.
-- After the deletes, `LeftFile` checks each installed file.
-  When one is still there, the uninstaller keeps `uninstall.exe` and the
-  Installed apps entry so it can run again, still removes the shortcuts and
-  the `Path` entry, and exits 4 (`LEFT_FILES_EXIT`) with `QConvoy uninstall:
-  could not delete <file> in <folder>. Close the program using it and run the
-  uninstaller again.` on standard error; interactively it shows the same text
-  in a message box. `uninstall.exe` itself still there after its retry counts
-  the same way. A file the user added does not count.
+- After the deletes, `LeftFile` checks each installed file, `CheckLauncher`
+  opens `uninstall.exe` for `DELETE`, retrying for up to 10 s while it fails
+  with `ERROR_ACCESS_DENIED`, and `uninstall-worker.exe` is deleted last.
+  Any other failure passes: the running `uninstall.exe` always fails the open.
+  When a file is still there or the open is denied, the uninstaller keeps `uninstall.exe`, `uninstall-worker.exe`
+  and the Installed apps entry so it can run again, still removes the
+  shortcuts and the `Path` entry, and exits 4 (`LEFT_FILES_EXIT`) with
+  `QConvoy uninstall: could not delete <file> in <folder>. Close the program
+  using it and run the uninstaller again.` on standard error; interactively
+  it shows the same text in a message box. A file the user added does not
+  count.
 - Run in place (`_?=`), as setup runs the uninstaller of an install it
   replaces, the uninstaller leaves `uninstall.exe` and the folder to its
   caller.
+- `uninstall.exe` exits 2 with a message when `uninstall-worker.exe` is
+  missing or its copy cannot be made or started.
 
 ## Resources and bitmaps
 

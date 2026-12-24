@@ -207,8 +207,8 @@ the draft Release, `continuous` and the release steps are in
 
 - `package.sh` runs the command on `qconvoy.exe`, `qconvoy-send.exe` and
   `qconvoy-receive.exe` before the portable zip and the setup take them.
-- `windows-setup.sh` passes it to makensis, which runs it on the uninstaller
-  before storing it in the setup, then on the setup.
+- `windows-setup.sh` passes it to makensis, which runs it on `uninstall.exe`
+  and the uninstaller before storing them in the setup, then on the setup.
 - The command takes file arguments and signs each in place; it must hold no
   quote, `$`, backquote or backslash.
 
