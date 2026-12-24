@@ -201,19 +201,21 @@ fn the_startup_check_is_silent_unless_a_release_is_newer() {
     assert_eq!(r.c().command_state(CommandId::CheckForUpdates), Ok(()));
 }
 
-/// A releases API that records each URL and holds the Stable answer until
-/// released.
+/// A releases API that records each URL and holds the answer for `held`
+/// until released. Stable answers a newer release, Testing the current one.
 struct Gated {
+    held: &'static str,
     urls: Mutex<Vec<String>>,
     open: Mutex<bool>,
     opened: Condvar,
 }
 
 impl Gated {
-    fn new(open: bool) -> Arc<Gated> {
+    fn new(held: &'static str) -> Arc<Gated> {
         Arc::new(Gated {
+            held,
             urls: Mutex::new(Vec::new()),
-            open: Mutex::new(open),
+            open: Mutex::new(false),
             opened: Condvar::new(),
         })
     }
@@ -231,9 +233,11 @@ impl Gated {
 impl Fetch for Gated {
     fn get(&self, url: &str, _limit: u64) -> Result<Vec<u8>, String> {
         self.urls.lock().unwrap().push(url.to_string());
-        if url == update::STABLE_URL {
+        if url == self.held {
             let open = self.open.lock().unwrap();
             drop(self.opened.wait_while(open, |o| !*o).unwrap());
+        }
+        if url == update::STABLE_URL {
             return Ok(NEWER.as_bytes().to_vec());
         }
         Ok(br#"[{"tag_name": "v0.0.1"}]"#.to_vec())
@@ -255,7 +259,7 @@ fn update_asks(r: &mut Rig) -> Vec<UpdateAsk> {
 
 #[test]
 fn each_check_for_updates_and_channel_change_makes_a_fresh_request() {
-    let fetch = Gated::new(true);
+    let fetch = Gated::new(update::TESTING_URL);
     let f = Arc::clone(&fetch);
     let mut r = Rig::new(move |s| s.fetch = f);
     r.c().command(CommandId::CheckForUpdates);
@@ -274,7 +278,9 @@ fn each_check_for_updates_and_channel_change_makes_a_fresh_request() {
         r.c().view().rec.requests.last(),
         Some(Request::CloseUpdate)
     ));
+    // The held answer keeps the worker, and so the busy count, up.
     assert!(r.c().view().rec.busy);
+    fetch.release();
     r.settle();
     assert_eq!(fetch.urls().last().unwrap(), update::TESTING_URL);
     let asks = update_asks(&mut r);
@@ -285,7 +291,7 @@ fn each_check_for_updates_and_channel_change_makes_a_fresh_request() {
 
 #[test]
 fn a_superseded_check_result_is_dropped() {
-    let fetch = Gated::new(false);
+    let fetch = Gated::new(update::STABLE_URL);
     let f = Arc::clone(&fetch);
     let mut r = Rig::new(move |s| s.fetch = f);
     // A Stable check is held; a change to Testing supersedes it.
