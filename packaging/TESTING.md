@@ -176,7 +176,14 @@ The script walks the setup's pages by window message and saves each with
   file `run.out`, and no handle of a type other than File (a console
   reference is a File handle without a path). The temporary
   `uninstall-worker.exe` that `uninstall.exe` starts, and on arm64 the
-  `EndPlugins` PowerShell, hold no disk-file handle.
+  `EndPlugins` PowerShell, hold no disk-file handle. A process counts as
+  exited at its exit debug event or once its process handle is signaled:
+  at `4453b7a` on `windows-11-arm`, a process that exited as another
+  started (setup or `uninstall.exe` starting the `EndPlugins` PowerShell)
+  at times got no exit debug event, and the run hit its 300 s bound. The
+  handle count comes from the snapshot's length: for a process with no
+  handle, Windows writes no count, and a count read from the buffer listed
+  `duplicate error 6` entries.
 - File left: deny ACEs for Everyone on deleting `LICENSE` and on deleting
   entries of the folder. The held-file check counts only a sharing violation
   and passes; every delete of `LICENSE` fails. The per-user uninstaller exits

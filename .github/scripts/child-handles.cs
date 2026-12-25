@@ -35,6 +35,10 @@ public static class ChildHandles {
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll")]
+    static extern uint WaitForSingleObject(IntPtr h, uint ms);
+    [DllImport("kernel32.dll")]
+    static extern bool GetExitCodeProcess(IntPtr process, out int code);
+    [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")]
     static extern IntPtr GetCurrentProcess();
@@ -90,7 +94,9 @@ public static class ChildHandles {
     }
 
     // The handles in a new process: ProcessHandleInformation (51), a count and a reserved word,
-    // then one entry per handle with its value first.
+    // then one entry per handle with its value first. The entries are counted from the returned
+    // length: for a process with no handle, Windows returns success and a length of 16 and writes
+    // no count (measured on windows-11-arm).
     // Null when the process is not a child of one of parents.
     static List<string> Snapshot(int pid, HashSet<long> parents) {
         List<string> handles = new List<string>();
@@ -108,9 +114,13 @@ public static class ChildHandles {
                     // 0xC0000004 STATUS_INFO_LENGTH_MISMATCH
                     if (status == unchecked((int)0xC0000004)) { size = Math.Max(size * 2, needed); continue; }
                     if (status != 0) { handles.Add("NtQueryInformationProcess status " + status.ToString("x")); return handles; }
-                    long count = Marshal.ReadIntPtr(info).ToInt64();
                     int entry = 3 * IntPtr.Size + 16;
-                    for (long i = 0; i < count; i++) handles.Add(Describe(process, Marshal.ReadIntPtr(info, (int)(2 * IntPtr.Size + i * entry))));
+                    int count = (needed - 2 * IntPtr.Size) / entry;
+                    if (needed < 2 * IntPtr.Size || needed > size || needed != 2 * IntPtr.Size + count * entry || (count > 0 && Marshal.ReadIntPtr(info).ToInt64() != count)) {
+                        handles.Add("snapshot of " + needed + " bytes");
+                        return handles;
+                    }
+                    for (int i = 0; i < count; i++) handles.Add(Describe(process, Marshal.ReadIntPtr(info, 2 * IntPtr.Size + i * entry)));
                     return handles;
                 } finally {
                     Marshal.FreeHGlobal(info);
@@ -123,7 +133,9 @@ public static class ChildHandles {
 
     // Runs cmd, waits up to seconds for it and every process it starts to exit, sets exit to
     // its exit code, and returns the processes it started itself, and those a temporary
-    // uninstall-worker.exe it started starts, with their handles.
+    // uninstall-worker.exe it started starts, with their handles. A process has exited at its
+    // exit debug event or once its process handle is signaled: on windows-11-arm, a process at
+    // times exits with no exit debug event.
     public static List<ChildProcess> Run(string cmd, int seconds, out int exit) {
         List<ChildProcess> children = new List<ChildProcess>();
         STARTUPINFO si = new STARTUPINFO();
@@ -134,7 +146,9 @@ public static class ChildHandles {
         CloseHandle(pi.hThread);
         // DEBUG_EVENT: code, process id and thread id, then the union at 16 on 64-bit Windows.
         IntPtr ev = Marshal.AllocHGlobal(256);
-        HashSet<int> live = new HashSet<int>();
+        // Each running process and a handle to it, which Run closes.
+        Dictionary<int, IntPtr> live = new Dictionary<int, IntPtr>();
+        Dictionary<int, string> images = new Dictionary<int, string>();
         HashSet<long> parents = new HashSet<long>();
         parents.Add(pi.dwProcessId);
         bool started = false;
@@ -142,29 +156,46 @@ public static class ChildHandles {
         DateTime deadline = DateTime.UtcNow.AddSeconds(seconds);
         try {
             do {
-                if (DateTime.UtcNow > deadline) { TerminateProcess(pi.hProcess, 1); throw new TimeoutException(cmd + " did not exit within " + seconds + " s"); }
-                if (!WaitForDebugEvent(ev, 1000)) continue;
+                if (DateTime.UtcNow > deadline) {
+                    List<string> running = new List<string>();
+                    foreach (int p in live.Keys) running.Add(p + " " + images[p]);
+                    TerminateProcess(pi.hProcess, 1);
+                    throw new TimeoutException(cmd + " did not exit within " + seconds + " s; running: " + string.Join(", ", running.ToArray()));
+                }
+                if (!WaitForDebugEvent(ev, 1000)) {
+                    foreach (int p in new List<int>(live.Keys)) {
+                        if (WaitForSingleObject(live[p], 0) == 0) { CloseHandle(live[p]); live.Remove(p); }
+                    }
+                    continue;
+                }
                 int code = Marshal.ReadInt32(ev), pid = Marshal.ReadInt32(ev, 4), tid = Marshal.ReadInt32(ev, 8);
                 // 0x00010002 DBG_CONTINUE; 0x80010001 DBG_EXCEPTION_NOT_HANDLED
                 uint status = 0x00010002;
                 if (code == 3) {
-                    // CREATE_PROCESS_DEBUG_EVENT: hFile first; close it.
+                    // CREATE_PROCESS_DEBUG_EVENT: hFile first; closed on every path.
                     IntPtr file = Marshal.ReadIntPtr(ev, 16);
-                    live.Add(pid);
-                    started = true;
-                    List<string> handles = pid == pi.dwProcessId ? null : Snapshot(pid, parents);
-                    if (handles != null) {
-                        ChildProcess child = new ChildProcess();
-                        child.Image = file == IntPtr.Zero ? "?" : FilePath(file);
-                        child.Handles = handles.ToArray();
-                        children.Add(child);
-                        if (child.Image.EndsWith("\\uninstall-worker.exe", StringComparison.OrdinalIgnoreCase)) parents.Add(pid);
+                    try {
+                        IntPtr own;
+                        // hProcess at 24; 0x00101000 SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION.
+                        if (!DuplicateHandle(GetCurrentProcess(), Marshal.ReadIntPtr(ev, 24), GetCurrentProcess(), out own, 0x00101000, false, 0)) throw new Win32Exception();
+                        live[pid] = own;
+                        started = true;
+                        images[pid] = file == IntPtr.Zero ? "?" : FilePath(file);
+                        List<string> handles = pid == pi.dwProcessId ? null : Snapshot(pid, parents);
+                        if (handles != null) {
+                            ChildProcess child = new ChildProcess();
+                            child.Image = images[pid];
+                            child.Handles = handles.ToArray();
+                            children.Add(child);
+                            if (child.Image.EndsWith("\\uninstall-worker.exe", StringComparison.OrdinalIgnoreCase)) parents.Add(pid);
+                        }
+                    } finally {
+                        if (file != IntPtr.Zero) CloseHandle(file);
                     }
-                    if (file != IntPtr.Zero) CloseHandle(file);
                 } else if (code == 5) {
-                    // EXIT_PROCESS_DEBUG_EVENT: the exit code at 16.
-                    live.Remove(pid);
-                    if (pid == pi.dwProcessId) exit = Marshal.ReadInt32(ev, 16);
+                    // EXIT_PROCESS_DEBUG_EVENT.
+                    IntPtr own;
+                    if (live.TryGetValue(pid, out own)) { CloseHandle(own); live.Remove(pid); }
                 } else if (code == 6) {
                     // LOAD_DLL_DEBUG_EVENT: hFile first; close it.
                     IntPtr file = Marshal.ReadIntPtr(ev, 16);
@@ -177,7 +208,9 @@ public static class ChildHandles {
                 }
                 ContinueDebugEvent(pid, tid, status);
             } while (!started || live.Count > 0);
+            GetExitCodeProcess(pi.hProcess, out exit);
         } finally {
+            foreach (IntPtr own in live.Values) CloseHandle(own);
             Marshal.FreeHGlobal(ev);
             CloseHandle(pi.hProcess);
         }
