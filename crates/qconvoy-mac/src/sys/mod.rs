@@ -347,19 +347,27 @@ pub fn set_app_icon(image: &objc2_app_kit::NSImage) {
 }
 
 /// Runs the main run loop in its default mode for up to `wait`, handing
-/// each event to the application; the display tests' pump.
+/// each event to the application inside an autorelease pool, as
+/// `NSApplication::run` does; the display tests' pump. Without the pool,
+/// every object AppKit autoreleases stays alive, closed windows included.
 pub fn pump_once(wait: std::time::Duration) {
     let app = app();
     let until = objc2_foundation::NSDate::dateWithTimeIntervalSinceNow(wait.as_secs_f64());
     // SAFETY: AppKit's constant run-loop mode name.
     let mode = unsafe { objc2_foundation::NSDefaultRunLoopMode };
-    while let Some(e) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
-        objc2_app_kit::NSEventMask::Any,
-        Some(&until),
-        mode,
-        true,
-    ) {
-        app.sendEvent(&e);
+    loop {
+        let more = objc2::rc::autoreleasepool(|_| {
+            let e = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                objc2_app_kit::NSEventMask::Any,
+                Some(&until),
+                mode,
+                true,
+            );
+            e.inspect(|e| app.sendEvent(e)).is_some()
+        });
+        if !more {
+            break;
+        }
     }
 }
 

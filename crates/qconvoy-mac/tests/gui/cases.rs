@@ -3,14 +3,15 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::ExitCode;
 
+use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSApplicationActivationPolicy;
 use qconvoy_app::keymap::Program;
 use qconvoy_mac::sys;
 
 use super::harness::TempDir;
 use super::{
-    about_cases, allow_cases, cap_cases, layout_cases, plumbing_cases, receive_cases, send_cases,
-    shot_cases, watch_cases, zoom_cases,
+    about_cases, allow_cases, cap_cases, layout_cases, leak_cases, plumbing_cases, receive_cases,
+    send_cases, shot_cases, watch_cases, zoom_cases,
 };
 
 pub fn main() -> ExitCode {
@@ -23,7 +24,7 @@ pub fn main() -> ExitCode {
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 42] = [
+    let cases: [(&str, fn()); 43] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
@@ -56,6 +57,10 @@ pub fn main() -> ExitCode {
         (
             "licenses_open_inside_the_task_bound",
             about_cases::licenses_open_inside_the_task_bound,
+        ),
+        (
+            "closed_dialogs_are_freed",
+            leak_cases::closed_dialogs_are_freed,
         ),
         (
             "every_command_has_a_handler",
@@ -205,7 +210,9 @@ pub fn main() -> ExitCode {
         if !filters.is_empty() && !filters.iter().any(|f| name.contains(f.as_str())) {
             continue;
         }
-        match catch_unwind(AssertUnwindSafe(case)) {
+        // The pool frees what the case autoreleased, as the run loop of
+        // `NSApplication::run` does after each event.
+        match autoreleasepool(|_| catch_unwind(AssertUnwindSafe(case))) {
             Ok(()) => {
                 println!("test {name} ... ok");
                 passed += 1;

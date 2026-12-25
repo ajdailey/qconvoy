@@ -23,6 +23,9 @@ mod harness;
 #[path = "gui/layout_cases.rs"]
 mod layout_cases;
 #[cfg(target_os = "macos")]
+#[path = "gui/leak_cases.rs"]
+mod leak_cases;
+#[cfg(target_os = "macos")]
 #[path = "gui/plumbing_cases.rs"]
 mod plumbing_cases;
 #[cfg(target_os = "macos")]

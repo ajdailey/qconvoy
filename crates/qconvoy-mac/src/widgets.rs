@@ -114,9 +114,9 @@ pub fn set_zoom(percent: u16) {
     parts::mark("zoom-icons");
 }
 
-/// Drops `window`'s controls from the zoom lists. Call when the window
-/// closes for good: a closed window can outlive its owner with its controls
-/// still attached, and every later zoom would set their fonts.
+/// Drops `window`'s controls from the zoom lists, which retain each
+/// control. Call when the window closes for good, so its controls are freed
+/// with it rather than at the next zoom.
 pub fn forget(window: &NSWindow) {
     ZOOMED.with(|z| z.borrow_mut().retain(|(c, _)| !inside(c, window)));
     ICONS.with(|i| i.borrow_mut().retain(|(b, _)| !inside(b, window)));
