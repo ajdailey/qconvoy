@@ -60,7 +60,7 @@ controller. The crate starts no thread.
 | `WM_APP + 1` | `WinDispatcher::post`, unless a wake is pending | Drains worker messages for at most 30 ms (`DRAIN_BUDGET`), then posts another wake for the rest |
 | `WM_APP + 2` | The watchdog's probe | The probe |
 | `WM_APP + 3` | The log listener, when a line arrives | The log line |
-| `WM_APP + 4` | `Frame::defer` | Work a controller call starts on the window (a dialog, a selection report) and dialog answers, never inside the controller call |
+| `WM_APP + 4` | `Frame::defer` | Work a controller call starts on the window (a dialog, a selection report, a worker start) and dialog answers, never inside the controller call |
 | `WM_APP + 5` | The icon worker (`Site::ViewRender`), on every exit, a panic included | Puts the worker's pixels into the icon cache and applies the icons of a switch or new icon size that waited for them |
 
 - The watchdog starts from a 1 ms timer set after the window is built:
@@ -221,6 +221,10 @@ The Send table is a virtual list view over the view's copy of the controller's
 - `rows_inserted`, `rows_removed` and `rows_moved` apply each change to the
   copy (`qconvoy_app::send::change`) and set the row count or repaint;
   `set_row` repaints one row.
+- A removal of more than 1,000 rows takes them out with `change::take` and
+  frees them on a `Site::ViewRender` worker, started from `Frame::defer`
+  because the controller is borrowed while it renders the removal. A refused
+  start, or a quit that drops the deferred work, frees them on the UI thread.
 - A cell's text is formatted when the list asks for it, so only rows on screen
   cost a format.
 - `set_selection` returns early when the list already shows that selection,

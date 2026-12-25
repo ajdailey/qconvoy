@@ -13,11 +13,16 @@ use qconvoy_app::labels::Control;
 use qconvoy_app::parts;
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::send::{RowView, SendControl, change};
+use qconvoy_app::tasks::CancelToken;
 use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
 
 use super::App;
 use crate::receive::view::set_text;
 use crate::sys::{Hwnd, controls, rows};
+
+/// Removals of more rows than this free the removed rows on a worker, as
+/// the AppKit view does.
+const BULK_REMOVE: usize = 1000;
 
 /// The view of the Send window.
 pub struct WinSendView {
@@ -33,6 +38,21 @@ impl WinSendView {
     fn app(&self) -> Option<Rc<App>> {
         self.app.upgrade()
     }
+}
+
+/// Frees `rows` on a worker. The start runs on a later loop turn, because
+/// the controller is borrowed while it renders a removal; a refused start
+/// frees them on the UI thread.
+fn free_on_worker(app: &App, rows: Vec<RowView>) {
+    let frame = Rc::downgrade(&app.frame);
+    app.frame.defer(
+        "free-rows",
+        Box::new(move || {
+            let Some(frame) = frame.upgrade() else { return };
+            let work = Box::new(move |_: &CancelToken| drop(rows));
+            frame.shell.with("free-rows", |c| c.start_view_render(work));
+        }),
+    );
 }
 
 impl WindowView for WinSendView {
@@ -131,11 +151,18 @@ impl SendView for WinSendView {
 
     fn rows_removed(&mut self, ranges: &[Range<usize>]) {
         let Some(app) = self.app() else { return };
+        let count: usize = ranges.iter().map(ExactSizeIterator::len).sum();
         let n = {
             let mut rows = app.rows.borrow_mut();
-            change::remove(&mut rows, ranges);
+            if count > BULK_REMOVE {
+                let gone = change::take(&mut rows, ranges);
+                free_on_worker(&app, gone);
+            } else {
+                change::remove(&mut rows, ranges);
+            }
             rows.len()
         };
+        parts::mark("view-model");
         controls::set_count(app.w.table, n);
     }
 
