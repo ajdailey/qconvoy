@@ -209,6 +209,9 @@ pub fn main() -> ExitCode {
             }
         }
     }
+    for line in qconvoy_app::parts::report() {
+        println!("{line}");
+    }
     println!(
         "test result: {}. {passed} passed; {failed} failed",
         if failed == 0 { "ok" } else { "FAILED" },

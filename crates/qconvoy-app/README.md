@@ -118,12 +118,15 @@ stall read back from it is evicted by later lines, and a ring length taken
 before a case stops growing once the ring is full.
 
 `parts::begin` opens a part record for a UI task and `parts::mark` ends one
-part (dialog creation, layout, theme, show, the close's worker join). The
-record is logged at INFO beside the stall WARN when the task passed 100 ms,
-else at DEBUG, and kept in `parts::recent`, a ring of 256 lines. A record past
-100 ms is also kept in `parts::slow`, which later lines do not evict; the Win32
-display tests print it, so `scripts/repeat-gui.sh` reports the parts of every
-stall. Each frontend's `Shell::with` and `Shell::run` open one for every task.
+part (dialog creation, layout, theme, show, the close's worker join). Each
+frontend's `Shell::with` and `Shell::run` open one for every task. The record
+is logged at INFO beside the stall WARN when the task passed 100 ms, else at
+DEBUG, and kept in `parts::recent`, a ring of 256 lines. A record past 100 ms
+is also kept in `parts::slow`, which later lines do not evict.
+
+The Win32, GTK and AppKit display tests print `parts::report` at the end of a
+run, for `scripts/repeat-gui.sh`: the ring, each slow line the ring evicted,
+and each task stall the watchdog `record` kept, behind `stall: `.
 
 ## Send
 

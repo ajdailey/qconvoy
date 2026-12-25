@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use log::{debug, info};
 
 use crate::watchdog::BUDGET;
+use crate::watchdog::record::{self, Kind, Mark};
 
 /// Lines [`recent`] keeps.
 pub const RECENT_LINES: usize = 256;
@@ -83,6 +84,22 @@ pub fn recent() -> Vec<String> {
 /// The first [`SLOW_LINES`] lines of tasks past [`BUDGET`], oldest first.
 pub fn slow() -> Vec<String> {
     SLOW.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// The lines a display-test run prints at its end for
+/// `scripts/repeat-gui.sh`: [`recent`], each [`slow`] line `recent` no longer
+/// holds, then each task stall of the watchdog record behind `stall: `.
+pub fn report() -> Vec<String> {
+    let mut lines = recent();
+    for line in slow() {
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+    }
+    for line in record::since(&Mark::default(), Kind::Task) {
+        lines.push(format!("stall: {line}"));
+    }
+    lines
 }
 
 fn ms(d: Duration) -> String {
@@ -185,6 +202,26 @@ mod tests {
                 .any(|l| l.starts_with("parts of parts-slow: wait "))
         );
         assert!(!slow.iter().any(|l| l.contains("parts-quick")));
+    }
+
+    #[test]
+    fn the_report_keeps_a_slow_line_the_ring_evicted_once() {
+        {
+            let _t = begin("parts-evicted");
+            // The task's own length, not a wait for an event.
+            std::thread::sleep(BUDGET + Duration::from_millis(5));
+            mark("wait");
+        }
+        for _ in 0..RECENT_LINES {
+            let _t = begin("parts-filler");
+            mark("one");
+        }
+        assert!(!recent().iter().any(|l| l.contains("parts-evicted")));
+        let report = report();
+        let found = report
+            .iter()
+            .filter(|l| l.starts_with("parts of parts-evicted: wait "));
+        assert_eq!(found.count(), 1, "{report:#?}");
     }
 
     #[test]
