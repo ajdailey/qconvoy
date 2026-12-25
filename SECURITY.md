@@ -21,3 +21,7 @@ is published as an advisory after a fix is available.
 ## Supported versions
 
 Fixes go to the latest release. Upgrade to it before you report a problem.
+
+## Audits
+
+No person outside the project has audited the security of QConvoy.
