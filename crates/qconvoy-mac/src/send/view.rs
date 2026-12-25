@@ -99,6 +99,7 @@ impl WindowView for MacSendView {
             app.frame.set_zoom(percent);
             let w = &app.w;
             crate::table::zoom(&w.table);
+            parts::mark("table-zoom");
             w.tabs.setFont(&widgets::font(Weight::Body));
             for t in [&w.text, &w.details] {
                 t.setFont(Some(&widgets::font(Weight::Body)));

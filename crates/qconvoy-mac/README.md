@@ -164,7 +164,12 @@ The window follows the "Layout rules" of the layout sketches with `u` = 8 pt at
   and the fingerprint field wide enough for `catalog::SAMPLE_FINGERPRINT`.
 - Zoom sets the system font at 13 pt times the zoom on every control and
   scales `u`, the button icons (16 pt at 100 %), the table rows and the table
-  headers; the window then grows to its least size, keeping its top left.
+  headers; the window then lays out once and grows to its least size,
+  keeping its top left.
+- `widgets` keeps every zoomed control and button icon in a list a zoom
+  walks. A sheet's end and the ordered quit call `widgets::forget` on their
+  window: a closed window can outlive its owner with its controls attached,
+  and without it each zoom sets fonts in every window closed before.
 - Text buttons and drop-downs draw the flexible push bezel, which spans the
   row height; the push bezel keeps AppKit's fixed height inside a taller
   frame. A button's icon stays beside its text when the button is wider than

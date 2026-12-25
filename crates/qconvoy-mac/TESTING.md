@@ -12,7 +12,7 @@ Icon and display tests of `qconvoy-mac`. Crate overview:
   `coverage` jobs run it on the macOS runners, whose logged-in session draws
   windows.
 - The 100 ms bounds fail only in a release build; `scripts/slow-tests.sh`
-  runs the row-cap case in release.
+  runs the row-cap case and `a_zoom_keeps_the_task_bound` in release.
 - Late-probe checks read `qconvoy_app::watchdog::record`, never the 500-line
   log ring.
 
@@ -33,7 +33,7 @@ dialogs.
 | `receive_cases.rs` | Receive fields, staging reset, disabled reasons and the key read; the Received log at its 10,000-row cap and Select All within 100 ms; a loopback receiver and the indicator; Manage Profiles; the Receive and Stop focus handoff |
 | `send_cases.rs` | Send fields and disabled reasons; key file drop; Send keymap and table keys; moves, row and file drops, the row menu and a sending row's accessibility; the Text tab; the indicator over Test Connection; the Send and Cancel focus handoff; a disabled button's reason on hover |
 | `layout_cases.rs` | The layout rules at 100 % and 150 % zoom, at 1100 by 760 and at the least size; the first display laid out without a resize; a zoom growing the window to its least size |
-| `zoom_cases.rs` | Button bezels span their row, drop-down text centers in its bezel, table rows and headers scale with the zoom, read from pixels |
+| `zoom_cases.rs` | Button bezels span their row, drop-down text centers in its bezel, table rows and headers scale with the zoom, read from pixels; an ended sheet's and a quit window's controls leave the zoom lists; the zoom task bound |
 | `about_cases.rs` | About's icon and text column; Licenses within 100 ms |
 | `shot_cases.rs` | Both windows and ten dialogs draw in Light and Dark |
 | `cap_cases.rs` | 100,000 Send rows: add, select, moves, a drag, theme switches and removals each timed; of a selection change only the window's task is held to 100 ms, and AppKit's part is printed |

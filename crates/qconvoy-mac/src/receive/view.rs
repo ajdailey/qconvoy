@@ -12,6 +12,7 @@ use qconvoy_app::enablement::Enabled;
 use qconvoy_app::fields::ReceiveFields;
 use qconvoy_app::keymap::{CommandId, Program};
 use qconvoy_app::labels::Control;
+use qconvoy_app::parts;
 use qconvoy_app::prefs::Theme;
 use qconvoy_app::receive::{ReceiveControl, ReceivedRow};
 use qconvoy_app::view::{Ask, AskId, ReceiveView, Request, WindowView};
@@ -71,6 +72,7 @@ impl WindowView for MacReceiveView {
         if let Some(app) = self.app() {
             app.frame.set_zoom(percent);
             crate::table::zoom(&app.w.table);
+            parts::mark("table-zoom");
             app.frame.layout();
         }
     }

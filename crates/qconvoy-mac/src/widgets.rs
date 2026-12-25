@@ -9,13 +9,14 @@ use objc2::{MainThreadOnly, Message};
 use objc2_app_kit::{
     NSAccessibility, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSButtonType,
     NSCellImagePosition, NSControl, NSFont, NSLineBreakMode, NSPopUpButton, NSTextField,
-    NSUserInterfaceItemIdentification, NSView,
+    NSUserInterfaceItemIdentification, NSView, NSWindow,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use qconvoy_app::catalog;
 use qconvoy_app::enablement::Enabled;
 use qconvoy_app::keymap::{KeyForm, Program, display};
 use qconvoy_app::labels::{self, Control};
+use qconvoy_app::parts;
 
 use crate::icons::{self, Icon};
 use crate::sys::mtm;
@@ -89,7 +90,7 @@ fn zoomed_icon(button: &NSButton, icon: Icon) {
 }
 
 /// Sets the zoom and every zoomed control's font and button icon; controls
-/// no window shows any more are dropped from the lists.
+/// in no view hierarchy are dropped from the lists.
 pub fn set_zoom(percent: u16) {
     ZOOM.with(|z| z.set(percent));
     ZOOMED.with(|z| {
@@ -102,6 +103,7 @@ pub fn set_zoom(percent: u16) {
             }
         }
     });
+    parts::mark("zoom-fonts");
     ICONS.with(|i| {
         let mut list = i.borrow_mut();
         list.retain(|(b, _)| crate::sys::attached(b));
@@ -109,6 +111,24 @@ pub fn set_zoom(percent: u16) {
             b.setImage(icons::ui_at(*icon, scaled(ICON)).as_deref());
         }
     });
+    parts::mark("zoom-icons");
+}
+
+/// Drops `window`'s controls from the zoom lists. Call when the window
+/// closes for good: a closed window can outlive its owner with its controls
+/// still attached, and every later zoom would set their fonts.
+pub fn forget(window: &NSWindow) {
+    ZOOMED.with(|z| z.borrow_mut().retain(|(c, _)| !inside(c, window)));
+    ICONS.with(|i| i.borrow_mut().retain(|(b, _)| !inside(b, window)));
+}
+
+fn inside(view: &NSView, window: &NSWindow) -> bool {
+    view.window().is_some_and(|w| std::ptr::eq(&*w, window))
+}
+
+/// The controls in `window` a zoom sets the font of.
+pub fn zoomed_controls(window: &NSWindow) -> usize {
+    ZOOMED.with(|z| z.borrow().iter().filter(|(c, _)| inside(c, window)).count())
 }
 
 fn ns(text: &str) -> Retained<NSString> {

@@ -23,7 +23,7 @@ pub fn main() -> ExitCode {
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 41] = [
+    let cases: [(&str, fn()); 42] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
@@ -170,6 +170,10 @@ pub fn main() -> ExitCode {
             zoom_cases::table_rows_and_headers_follow_the_zoom,
         ),
         (
+            "a_zoom_keeps_the_task_bound",
+            zoom_cases::a_zoom_keeps_the_task_bound,
+        ),
+        (
             "return_closes_show_log_from_its_text",
             plumbing_cases::return_closes_show_log_from_its_text,
         ),
@@ -190,12 +194,15 @@ pub fn main() -> ExitCode {
             watch_cases::a_loop_waiting_in_its_own_mode_logs_no_stall,
         ),
     ];
-    // A name filter, as libtest takes one: the first argument that is not
-    // an option.
-    let filter: Option<String> = std::env::args().skip(1).find(|a| !a.starts_with('-'));
+    // Name filters, as libtest takes them: every argument that is not an
+    // option; a case runs when its name holds any of them.
+    let filters: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
     let (mut passed, mut failed) = (0, 0);
     for (name, case) in cases {
-        if filter.as_deref().is_some_and(|f| !name.contains(f)) {
+        if !filters.is_empty() && !filters.iter().any(|f| name.contains(f.as_str())) {
             continue;
         }
         match catch_unwind(AssertUnwindSafe(case)) {

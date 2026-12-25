@@ -30,7 +30,7 @@ use qconvoy_app::palette::{Entry, Target as PaletteTarget};
 use qconvoy_app::prefs::{Channel, Theme, WindowSize};
 use qconvoy_app::view::{Answer, Ask, AskId, Request};
 use qconvoy_app::watchdog::{Breadcrumb, Probe};
-use qconvoy_app::{CloseReport, logs};
+use qconvoy_app::{CloseReport, logs, parts};
 
 use crate::indicator::Indicator;
 use crate::lifecycle::{self, Stop};
@@ -282,7 +282,9 @@ impl<C: FrameController> Frame<C> {
         if let Some(f) = f {
             f();
         }
+        parts::mark("relayout");
         self.grow_to_least();
+        parts::mark("grow");
     }
 
     fn on_tag(self: &Rc<Self>, tag: isize) {
@@ -450,10 +452,10 @@ impl<C: FrameController> Frame<C> {
         self.indicator.redraw(sys::app_is_dark());
     }
 
-    /// `WindowView::set_zoom`: every control's font, then the layout.
+    /// `WindowView::set_zoom`: every zoomed control's font and icon. The
+    /// view sets its own controls' fonts, then calls [`Self::layout`] once.
     pub fn set_zoom(&self, percent: u16) {
         widgets::set_zoom(percent);
-        self.layout();
     }
 
     /// `WindowView::set_profiles`. With no profile the one placeholder row
@@ -631,6 +633,7 @@ impl<C: FrameController> Frame<C> {
         self.settings.borrow_mut().take();
         self.log_window.borrow_mut().take();
         self.window.orderOut(None);
+        widgets::forget(&self.window);
         if let Some(l) = logs::get() {
             l.set_listener(None);
         }

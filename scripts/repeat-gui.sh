@@ -8,9 +8,10 @@
 # Every run goes on after a failure; a failed macOS run prints its crash
 # reports, and the script fails when any run failed. QCONVOY_GUI_COVERAGE=1
 # builds with -C instrument-coverage, as the coverage job's build is.
-# QCONVOY_GUI_RELEASE=1 runs only the row-cap cases, in a release build,
-# where their bound is asserted. QCONVOY_GUI_LOAD=N (default 0) keeps N busy
-# loops running beside the tests. On Linux it runs nothing.
+# QCONVOY_GUI_RELEASE=1 runs only the row-cap cases, and on macOS the zoom
+# bound case, in a release build, where their bound is asserted.
+# QCONVOY_GUI_LOAD=N (default 0) keeps N busy loops running beside the
+# tests. On Linux it runs nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -58,6 +59,9 @@ if [[ "${QCONVOY_GUI_RELEASE:-}" == 1 ]]; then
     build=release
     cmd+=(--release)
     filter=(-- row_cap)
+    if [[ "$crate" == qconvoy-mac ]]; then
+        filter+=(a_zoom_keeps_the_task_bound)
+    fi
 fi
 "${cmd[@]}" --no-run
 out=$(mktemp -d)
@@ -98,12 +102,13 @@ for ((i = 1; i <= runs; i++)); do
 done | awk '{ r[$1] = r[$1] " " $2 } END { for (c in r) print "  " c ":" r[c]; if (!length(r)) print "  none" }'
 echo "UI tasks past 100 ms (label: runs with one, tasks, longest ms):"
 for ((i = 1; i <= runs; i++)); do
-    sed -n 's/^stall: .*UI task \([^ ]*\) took \([0-9]*\) ms.*/\1 \2/p' "$out/$i.log" \
-        | sed "s/^/$i /"
-done | awk '
-    { runs[$2 " " $1] = 1; tasks[$2]++; if ($3 > top[$2]) top[$2] = $3 }
+    # A label can hold spaces (Zoom &In), so the fields are |-separated.
+    sed -n 's/^stall: UI task \(.*\) took \([0-9]*\) ms; .*/\1|\2/p' "$out/$i.log" \
+        | sed "s/^/$i|/"
+done | awk -F '|' '
+    { runs[$2 "|" $1] = 1; tasks[$2]++; if ($3 > top[$2]) top[$2] = $3 }
     END {
-        for (k in runs) { split(k, p, " "); n[p[1]]++ }
+        for (k in runs) { split(k, p, "|"); n[p[1]]++ }
         for (l in tasks) printf "  %s: %d of '"$runs"', %d, %d\n", l, n[l], tasks[l], top[l]
         if (length(tasks) == 0) print "  none"
     }'

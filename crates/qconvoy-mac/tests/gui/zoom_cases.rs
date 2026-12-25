@@ -1,10 +1,13 @@
 //! What the zoom scales besides fonts and spacing: button bezels, button
-//! icons, pop-up text, table rows and headers.
+//! icons, pop-up text, table rows and headers; the windows it sets fonts in,
+//! and its task bound.
 
 use std::time::Duration;
 
 use objc2_app_kit::{NSButton, NSTextField};
 use qconvoy_app::keymap::CommandId;
+use qconvoy_app::parts;
+use qconvoy_app::watchdog::record::{self, Kind, Mark};
 use qconvoy_mac::widgets::{self, frame};
 
 use super::harness::*;
@@ -217,4 +220,44 @@ fn title_height(t: &objc2_app_kit::NSTableView) -> f64 {
         (Some(top), Some(bottom)) => (bottom - top + 1) as f64 / scale,
         _ => 0.0,
     }
+}
+
+/// A zoom sets fonts in open windows only: an ended sheet's controls and a
+/// quit window's leave the zoom list, even while the window lives on.
+/// Prints each zoom task's parts; the 100 ms bound is asserted in a release
+/// build.
+pub fn a_zoom_keeps_the_task_bound() {
+    let f = send_fixture("zoom-bound");
+    let window = f.app.frame.window.clone();
+    assert!(
+        widgets::zoomed_controls(&window) > 0,
+        "the window's controls"
+    );
+    (f.app.frame.run)(CommandId::About);
+    assert!(
+        pump_until(Duration::from_secs(30), || window.attachedSheet().is_some()),
+        "About opens"
+    );
+    let about = window.attachedSheet().expect("the About sheet");
+    assert!(widgets::zoomed_controls(&about) > 0, "About's controls");
+    end_sheets(&window);
+    assert_eq!(widgets::zoomed_controls(&about), 0, "an ended sheet's");
+    let before = Mark::now();
+    for id in [
+        CommandId::ZoomIn,
+        CommandId::ZoomIn,
+        CommandId::ZoomIn,
+        CommandId::ZoomReset,
+    ] {
+        (f.app.frame.run)(id);
+    }
+    for line in parts::recent().iter().filter(|l| l.contains(" Zoom")) {
+        println!("gui: {line}");
+    }
+    let s = record::since(&before, Kind::Task);
+    if !cfg!(debug_assertions) {
+        assert!(s.is_empty(), "{s:#?}");
+    }
+    drop(f);
+    assert_eq!(widgets::zoomed_controls(&window), 0, "a quit window's");
 }

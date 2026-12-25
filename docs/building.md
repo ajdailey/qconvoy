@@ -25,7 +25,7 @@ Fix formatting with `cargo fmt --all`, `taplo fmt`, `shfmt -w scripts` and
 cargo build --release
 scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run
 scripts/check.sh       # the gate
-scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows, macOS) the row-cap cases
+scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows, macOS) the row-cap and zoom bound cases
 scripts/repeat-test.sh # one test QCONVOY_REPEAT_RUNS times (Repeating a test)
 scripts/repeat-gui.sh  # (Windows, macOS) the display tests QCONVOY_GUI_RUNS times, with failure and stall rates
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
@@ -54,7 +54,8 @@ scripts/package-upgrade.sh [TAG]  # .deb and .rpm receive service upgrade from r
   `fuzz/regressions/<target>/`, and `cargo test` replays it.
 - `scripts/slow-tests.sh` runs the row-cap cases in a release build: on
   Windows the Win32 Send table and Add Folder of 100,000 files, on macOS the
-  AppKit Send table. Each fails when a UI task takes 100 ms or more. On Linux
+  AppKit Send table and a zoom. Each fails when a UI task takes 100 ms or
+  more. On Linux
   the script skips them.
 
 ### Third-party licenses
@@ -123,7 +124,7 @@ script's header lists the rest of its report. On Linux it runs nothing.
 | Variable | Effect |
 |---|---|
 | `QCONVOY_GUI_COVERAGE=1` | Builds with `-C instrument-coverage` |
-| `QCONVOY_GUI_RELEASE=1` | Runs only the row-cap cases, in a release build, where their bound is asserted |
+| `QCONVOY_GUI_RELEASE=1` | Runs only the row-cap cases, and on macOS the zoom bound case, in a release build, where their bound is asserted |
 | `QCONVOY_GUI_LOAD=N` | Keeps N busy loops (default 0, at most one less than the CPU count) beside the tests; the 100 ms bound holds with a CPU to spare, and a fully busy runner stalls `ShowWindow` and `SetFocus` |
 
 A failed `scripts/test.sh` run on macOS prints the crash reports written

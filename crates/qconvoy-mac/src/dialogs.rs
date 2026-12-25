@@ -346,6 +346,7 @@ impl Sheet {
         let done = RcBlock::new(move |_: NSModalResponse| {
             keep.ended.set(true);
             keep.panel.orderOut(None);
+            widgets::forget(keep.panel.window());
             let ends: Vec<Action> = keep.on_end.borrow().clone();
             ends.iter().for_each(|f| f());
         });
