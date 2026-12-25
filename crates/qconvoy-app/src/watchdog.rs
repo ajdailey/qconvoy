@@ -19,7 +19,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
@@ -284,6 +284,12 @@ pub struct Probe {
     /// Microseconds since `epoch` of the last check that found the UI loop
     /// waiting; 0 for none.
     seen_waiting: AtomicU64,
+    /// True while the last check found the UI loop waiting.
+    was_waiting: AtomicBool,
+    /// Microseconds since `epoch` from which a wait with no reported wake
+    /// counts as ended: the first check that found the loop awake after it;
+    /// 0 for none.
+    resumed: AtomicU64,
     /// True while the UI loop waits for an event, read on the watchdog
     /// thread.
     waiting: Box<dyn Fn() -> bool + Send + Sync>,
@@ -322,7 +328,9 @@ impl Probe {
     /// an outstanding probe is the OS's delay in waking it or a loop mode
     /// that does not run posted tasks, not a stall: lateness counts only
     /// from the later of the post, the last wake reported to
-    /// [`Self::woke`], and the last check that found the loop waiting.
+    /// [`Self::woke`], and, for a wait whose wake is not reported, the
+    /// first check that found the loop awake after it, so time the loop may
+    /// have waited between two checks never counts.
     pub fn with_waiting(waiting: impl Fn() -> bool + Send + Sync + 'static) -> Probe {
         Probe {
             epoch: Instant::now(),
@@ -331,6 +339,8 @@ impl Probe {
             modal: AtomicU32::new(0),
             woke: AtomicU64::new(0),
             seen_waiting: AtomicU64::new(0),
+            was_waiting: AtomicBool::new(false),
+            resumed: AtomicU64::new(0),
             waiting: Box::new(waiting),
         }
     }
@@ -362,11 +372,18 @@ impl Probe {
         }
         if (self.waiting)() {
             self.seen_waiting.store(self.micros(now), Ordering::Release);
+            self.was_waiting.store(true, Ordering::Release);
             return None;
         }
-        let since = posted
-            .max(self.woke.load(Ordering::Acquire))
-            .max(self.seen_waiting.load(Ordering::Acquire));
+        let woke = self.woke.load(Ordering::Acquire);
+        if self.was_waiting.swap(false, Ordering::AcqRel) {
+            // The wait ended between the last check and this one. A wake
+            // reported since that check times it; otherwise count from now.
+            let seen = self.seen_waiting.load(Ordering::Acquire);
+            let resumed = if woke >= seen { seen } else { self.micros(now) };
+            self.resumed.store(resumed, Ordering::Release);
+        }
+        let since = posted.max(woke).max(self.resumed.load(Ordering::Acquire));
         let late = Duration::from_micros(self.micros(now).saturating_sub(since));
         if late <= BUDGET || self.warned.swap(posted, Ordering::AcqRel) == posted {
             return None;

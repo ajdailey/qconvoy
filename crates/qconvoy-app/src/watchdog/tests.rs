@@ -140,16 +140,27 @@ fn a_waiting_loop_counts_only_its_awake_time() {
     assert!(probe.check(at(420), &crumbs).is_some(), "110 ms awake");
     probe.ran(at(430));
     // A wait the frontend sees but whose wake it does not report (a loop
-    // mode its wake callback is not in) counts from the check that saw it.
+    // mode its wake callback is not in) ends, for the count, at the first
+    // check that finds the loop awake: the wake may have come just before.
     waiting.store(true, Ordering::Release);
     assert!(probe.post(at(500)));
     assert_eq!(probe.check(at(650), &crumbs), None);
     waiting.store(false, Ordering::Release);
-    assert_eq!(probe.check(at(740), &crumbs), None, "90 ms since the wait");
-    assert!(
-        probe.check(at(760), &crumbs).is_some(),
-        "110 ms since the wait"
+    assert_eq!(probe.check(at(700), &crumbs), None, "first seen awake");
+    assert_eq!(
+        probe.check(at(790), &crumbs),
+        None,
+        "90 ms awake, 140 ms since the check that saw the wait"
     );
+    assert!(probe.check(at(810), &crumbs).is_some(), "110 ms awake");
+    probe.ran(at(820));
+    // A reported wake after the last check that saw the wait times it.
+    waiting.store(true, Ordering::Release);
+    assert!(probe.post(at(900)));
+    assert_eq!(probe.check(at(950), &crumbs), None);
+    wake(&probe, 960);
+    assert_eq!(probe.check(at(1000), &crumbs), None, "40 ms awake");
+    assert!(probe.check(at(1070), &crumbs).is_some(), "110 ms awake");
 }
 
 #[test]

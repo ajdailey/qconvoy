@@ -107,9 +107,10 @@ A frontend that can see its loop wait builds the probe with
 `Probe::with_waiting` and reports each wake to `Probe::woke`. A probe
 outstanding while the loop waits is the OS's delay in waking the thread, or a
 loop mode that runs no posted task, not a stall: no WARN, and lateness counts
-from the later of the post, the last wake and the last check that found the
-loop waiting. macOS does this; Win32 and GTK use `Probe::default`, whose
-lateness counts from the post.
+from the later of the post and the last wake. A wait whose wake is not reported
+counts as ended at the first check that finds the loop awake, so time the loop
+may have waited between two checks never counts. macOS does this; Win32 and GTK
+use `Probe::default`, whose lateness counts from the post.
 
 `watchdog::record` counts every task stall and late-probe WARN of the process
 and keeps the newest 256 lines of each `Kind`. Display tests take a
