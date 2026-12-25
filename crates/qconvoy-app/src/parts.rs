@@ -4,8 +4,9 @@
 //! running since the previous mark. When the guard drops, the record's line
 //! `parts of <task>: <part> <ms>, ..., rest <ms>; total <ms> ms` goes to
 //! [`recent`] and to the log: INFO when the task passed [`BUDGET`], else
-//! DEBUG. A task with no mark records nothing; a mark with no record open,
-//! and a `begin` inside an open record, do nothing.
+//! DEBUG. A line past the budget also goes to [`slow`], which later lines do
+//! not evict. A task with no mark records nothing; a mark with no record
+//! open, and a `begin` inside an open record, do nothing.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -19,6 +20,9 @@ use crate::watchdog::BUDGET;
 /// Lines [`recent`] keeps.
 pub const RECENT_LINES: usize = 256;
 
+/// Lines [`slow`] keeps; it drops the newest past this.
+pub const SLOW_LINES: usize = 64;
+
 struct Record {
     task: &'static str,
     start: Instant,
@@ -31,6 +35,7 @@ thread_local! {
 }
 
 static RECENT: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+static SLOW: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Closes the record [`begin`] opened, if it opened one.
 pub struct Timed(bool);
@@ -75,6 +80,11 @@ pub fn recent() -> Vec<String> {
     lines.iter().cloned().collect()
 }
 
+/// The first [`SLOW_LINES`] lines of tasks past [`BUDGET`], oldest first.
+pub fn slow() -> Vec<String> {
+    SLOW.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 fn ms(d: Duration) -> String {
     let tenths = d.as_micros() / 100;
     format!("{}.{}", tenths / 10, tenths % 10)
@@ -111,6 +121,10 @@ impl Drop for Timed {
         );
         if total > BUDGET {
             info!("{line}");
+            let mut slow = SLOW.lock().unwrap_or_else(PoisonError::into_inner);
+            if slow.len() < SLOW_LINES {
+                slow.push(line.clone());
+            }
         } else {
             debug!("{line}");
         }
@@ -151,6 +165,26 @@ mod tests {
             !line.contains("outside") && !line.contains("inner"),
             "{line}"
         );
+    }
+
+    #[test]
+    fn only_a_task_past_the_budget_goes_to_slow() {
+        {
+            let _t = begin("parts-slow");
+            // The task's own length, not a wait for an event.
+            std::thread::sleep(BUDGET + Duration::from_millis(5));
+            mark("wait");
+        }
+        {
+            let _t = begin("parts-quick");
+            mark("one");
+        }
+        let slow = slow();
+        assert!(
+            slow.iter()
+                .any(|l| l.starts_with("parts of parts-slow: wait "))
+        );
+        assert!(!slow.iter().any(|l| l.contains("parts-quick")));
     }
 
     #[test]

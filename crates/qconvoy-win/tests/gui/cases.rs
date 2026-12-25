@@ -121,9 +121,16 @@ pub fn main() -> ExitCode {
             }
         }
     }
-    // Read by scripts/repeat-gui.sh.
-    for line in qconvoy_app::parts::recent() {
+    // Read by scripts/repeat-gui.sh; a slow line the ring evicted comes from
+    // parts::slow.
+    let recent = qconvoy_app::parts::recent();
+    for line in &recent {
         println!("{line}");
+    }
+    for line in qconvoy_app::parts::slow() {
+        if !recent.contains(&line) {
+            println!("{line}");
+        }
     }
     for line in record::since(&Mark::default(), Kind::Task) {
         println!("stall: {line}");
