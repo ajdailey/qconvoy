@@ -57,9 +57,12 @@ impl Drop for Rig {
 }
 
 impl Rig {
+    /// Pumps until no work runs and the view shows it. A worker lowers the
+    /// busy count before it posts the busy message, so the live count can
+    /// read zero while the view still renders the controls disabled as busy.
     pub(super) fn settle(&mut self) {
         pump(&self.d, &mut self.c, ReceiveController::handle, |c| {
-            !c.base.busy() && !c.base.saving()
+            !c.base.busy() && !c.view().rec.busy && !c.base.saving()
         });
         self.d.drain(|m| self.c.handle(m)).unwrap();
     }

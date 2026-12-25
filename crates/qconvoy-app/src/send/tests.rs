@@ -53,9 +53,11 @@ impl Drop for Rig {
 }
 
 impl Rig {
+    /// Pumps until no work runs and the view shows it; see the receive
+    /// rig's `settle`.
     pub(super) fn settle(&mut self) {
         pump(&self.d, &mut self.c, SendController::handle, |c| {
-            !c.base.busy() && !c.base.saving()
+            !c.base.busy() && !c.view().rec.busy && !c.base.saving()
         });
         self.d.drain(|m| self.c.handle(m)).unwrap();
     }

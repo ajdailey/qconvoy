@@ -53,7 +53,7 @@ impl Rig {
     fn settle(&mut self) {
         let c = self.c.as_mut().unwrap();
         pump(&self.d, c, SendController::handle, |c| {
-            !c.base.busy() && !c.base.saving() && !c.base.checking
+            !c.base.busy() && !c.view().rec.busy && !c.base.saving() && !c.base.checking
         });
         self.d.drain(|m| c.handle(m)).unwrap();
     }
