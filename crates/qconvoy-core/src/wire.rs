@@ -27,6 +27,12 @@ pub const KEEPALIVE_PROBES: u32 = 3;
 
 const READ_SIZE: usize = 64 * 1024;
 
+#[cfg(test)]
+thread_local! {
+    /// Reads made by [`Conn::finish`] on this thread.
+    static FINISH_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// One input from the peer.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Input<'a> {
@@ -200,6 +206,8 @@ impl Conn {
         while start.elapsed() < Duration::from_secs(1) {
             self.buf.clear();
             self.start = 0;
+            #[cfg(test)]
+            FINISH_READS.with(|n| n.set(n.get() + 1));
             match self.fill() {
                 Ok(true) => {}
                 _ => break,
@@ -271,14 +279,14 @@ mod tests {
     #[test]
     fn finish_waits_for_the_peer_only_after_a_write() {
         let (_quiet, conn) = pair();
-        let start = Instant::now();
         conn.finish();
-        assert!(start.elapsed() < Duration::from_millis(500), "no wait");
+        assert_eq!(FINISH_READS.with(std::cell::Cell::get), 0, "no wait");
         let (_quiet, mut conn) = pair();
         conn.write(b"x").unwrap();
         let start = Instant::now();
         conn.finish();
         assert!(start.elapsed() >= Duration::from_secs(1), "the 1 s wait");
+        assert!(FINISH_READS.with(std::cell::Cell::get) > 0, "reads counted");
     }
 
     #[test]
