@@ -6,8 +6,9 @@
 # longest of a few tasks, of each part of theme-icons and ask, and of each
 # change at the 100,000-row cap, and the first chunk of the 100,000-row add.
 # Every run goes on after a failure; a failed macOS run prints its crash
-# reports, and the script fails when any run failed. QCONVOY_GUI_COVERAGE=1
-# builds with -C instrument-coverage, as the coverage job's build is.
+# reports and, after a signal, its last Objective-C exception, and the
+# script fails when any run failed. QCONVOY_GUI_COVERAGE=1 builds with
+# -C instrument-coverage, as the coverage job's build is.
 # QCONVOY_GUI_RELEASE=1 runs only the row-cap cases, and on macOS the zoom
 # bound case, in a release build, where their bound is asserted.
 # QCONVOY_GUI_LOAD=N (default 0) keeps N busy loops running beside the
@@ -86,6 +87,11 @@ for ((i = 1; i <= runs; i++)); do
         if grep -q 'signal:' "$out/$i.log"; then
             echo "repeat-gui: run $i ended on a signal; its last lines:"
             tail -n 20 "$out/$i.log"
+            if grep -q '^gui: objc exception' "$out/$i.log"; then
+                echo "repeat-gui: run $i's last Objective-C exception:"
+                awk '/^gui: objc exception/ { n = NR } { l[NR] = $0 }
+                    END { for (j = n; j <= NR && j < n + 45; j++) print l[j] }' "$out/$i.log"
+            fi
         fi
         if [[ "$crate" == qconvoy-mac ]]; then
             python3 scripts/crash-reports.py "$since" gui-

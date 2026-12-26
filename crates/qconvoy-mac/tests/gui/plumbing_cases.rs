@@ -385,6 +385,21 @@ fn ring_len() -> usize {
     qconvoy_app::logs::get().map_or(0, |l| l.lines().len())
 }
 
+/// An unset role lets AppKit insert the full-screen button mid-display,
+/// which ended the process in the idle case (an `NSGenericException`).
+pub fn every_window_sets_its_full_screen_role() {
+    use objc2_app_kit::NSWindowCollectionBehavior as B;
+    let f = fixture("full-screen");
+    let main = f.app.frame.window.collectionBehavior();
+    assert!(main.contains(B::FullScreenPrimary | B::FullScreenAllowsTiling));
+    (f.app.frame.run)(CommandId::About);
+    let s = sheet(&f.app.frame.window).expect("About opens as a sheet");
+    assert!(
+        s.collectionBehavior()
+            .contains(B::FullScreenAuxiliary | B::FullScreenDisallowsTiling)
+    );
+}
+
 pub fn an_idle_window_runs_every_probe() {
     let f = fixture("idle");
     pump(Duration::from_secs(1));

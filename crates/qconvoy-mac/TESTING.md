@@ -15,6 +15,9 @@ Icon and display tests of `qconvoy-mac`. Crate overview:
   pool, as under `NSApplication::run`. Without one, nothing AppKit
   autoreleases is freed: every closed sheet's window stays alive with its
   controls attached (measured on both macOS runners).
+- The harness prints every Objective-C exception as it is thrown (`gui: objc
+  exception`, with the throwing stack): AppKit ends the process on one raised
+  inside its display flush without printing it.
 - The 100 ms bounds fail only in a release build; `scripts/slow-tests.sh`
   runs the row-cap case and `a_zoom_keeps_the_task_bound` in release.
 - Late-probe checks read `qconvoy_app::watchdog::record`, never the 500-line
