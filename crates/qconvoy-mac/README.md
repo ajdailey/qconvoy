@@ -167,9 +167,12 @@ The window follows the "Layout rules" of the layout sketches with `u` = 8 pt at
   headers; the window then lays out once and grows to its least size,
   keeping its top left.
 - `widgets` keeps every zoomed control and button icon in a list a zoom
-  walks, and the lists retain each control. A sheet's end and the ordered
-  quit call `widgets::forget` on their window, so its controls are freed
-  with it rather than at the next zoom.
+  walks. The lists hold each control weakly, so they keep nothing alive,
+  and a zoom sets the font of every live control, including one out of its
+  view at that moment. A sheet's end and the ordered quit call
+  `widgets::forget` on their window, so a later zoom skips its controls
+  while the window outlives its owner. A label built to measure text
+  (`widgets::probe`) never enters the list.
 - Text buttons and drop-downs draw the flexible push bezel, which spans the
   row height; the push bezel keeps AppKit's fixed height inside a taller
   frame. A button's icon stays beside its text when the button is wider than

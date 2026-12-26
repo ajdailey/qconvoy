@@ -4,7 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::{MainThreadOnly, Message};
 use objc2_app_kit::{
     NSAccessibility, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSButtonType,
@@ -46,8 +46,8 @@ pub const ICON: f64 = 16.0;
 
 thread_local! {
     static ZOOM: Cell<u16> = const { Cell::new(100) };
-    static ZOOMED: RefCell<Vec<(Retained<NSControl>, Weight)>> = const { RefCell::new(Vec::new()) };
-    static ICONS: RefCell<Vec<(Retained<NSButton>, Icon)>> = const { RefCell::new(Vec::new()) };
+    static ZOOMED: RefCell<Vec<(Weak<NSControl>, Weight)>> = const { RefCell::new(Vec::new()) };
+    static ICONS: RefCell<Vec<(Weak<NSButton>, Icon)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The zoom in percent.
@@ -79,47 +79,79 @@ pub fn font(weight: Weight) -> Retained<NSFont> {
 /// the control lives.
 pub fn zoomed(control: &NSControl, weight: Weight) {
     control.setFont(Some(&font(weight)));
-    ZOOMED.with(|z| z.borrow_mut().push((control.retain(), weight)));
+    ZOOMED.with(|z| z.borrow_mut().push((Weak::new(control), weight)));
 }
 
 /// Shows `icon` on `button` at the zoom, and again at each zoom while the
 /// button lives.
 fn zoomed_icon(button: &NSButton, icon: Icon) {
     button.setImage(icons::ui_at(icon, scaled(ICON)).as_deref());
-    ICONS.with(|i| i.borrow_mut().push((button.retain(), icon)));
+    ICONS.with(|i| i.borrow_mut().push((Weak::new(button), icon)));
 }
 
-/// Sets the zoom and every zoomed control's font and button icon; controls
-/// in no view hierarchy are dropped from the lists.
+/// The live entries of `list`; freed controls leave it.
+fn live<T: Message, V: Copy>(list: &mut Vec<(Weak<T>, V)>) -> Vec<(Retained<T>, V)> {
+    let mut out = Vec::new();
+    list.retain(|(weak, v)| match weak.load() {
+        Some(c) => {
+            out.push((c, *v));
+            true
+        }
+        None => false,
+    });
+    out
+}
+
+/// Sets the zoom and every live zoomed control's font and button icon,
+/// attached or not, so a control out of its view at a zoom still matches
+/// it when shown again.
 pub fn set_zoom(percent: u16) {
     ZOOM.with(|z| z.set(percent));
-    ZOOMED.with(|z| {
-        let mut list = z.borrow_mut();
-        list.retain(|(c, _)| crate::sys::attached(c));
-        for (c, w) in list.iter() {
-            c.setFont(Some(&font(*w)));
-            if let Ok(field) = c.clone().downcast::<NSTextField>() {
-                crate::sys::placeholder::refresh(&field);
-            }
+    let controls = ZOOMED.with(|z| live(&mut z.borrow_mut()));
+    for (c, w) in &controls {
+        c.setFont(Some(&font(*w)));
+        if let Some(field) = c.downcast_ref::<NSTextField>() {
+            crate::sys::placeholder::refresh(field);
         }
-    });
+    }
     parts::mark("zoom-fonts");
-    ICONS.with(|i| {
-        let mut list = i.borrow_mut();
-        list.retain(|(b, _)| crate::sys::attached(b));
-        for (b, icon) in list.iter() {
-            b.setImage(icons::ui_at(*icon, scaled(ICON)).as_deref());
-        }
-    });
+    let buttons = ICONS.with(|i| live(&mut i.borrow_mut()));
+    for (b, icon) in &buttons {
+        b.setImage(icons::ui_at(*icon, scaled(ICON)).as_deref());
+    }
     parts::mark("zoom-icons");
 }
 
-/// Drops `window`'s controls from the zoom lists, which retain each
-/// control. Call when the window closes for good, so its controls are freed
-/// with it rather than at the next zoom.
+/// Drops `window`'s controls from the zoom lists, which hold each control
+/// weakly. Call when the window closes for good: a closed window can
+/// outlive its owner with its controls attached, and every later zoom would
+/// set their fonts.
 pub fn forget(window: &NSWindow) {
-    ZOOMED.with(|z| z.borrow_mut().retain(|(c, _)| !inside(c, window)));
-    ICONS.with(|i| i.borrow_mut().retain(|(b, _)| !inside(b, window)));
+    ZOOMED.with(|z| {
+        z.borrow_mut()
+            .retain(|(c, _)| c.load().is_some_and(|c| !inside(&c, window)));
+    });
+    ICONS.with(|i| {
+        i.borrow_mut()
+            .retain(|(b, _)| b.load().is_some_and(|b| !inside(&b, window)));
+    });
+}
+
+/// The live controls in the zoom lists, button icons included.
+pub fn zoom_entries() -> usize {
+    let controls = ZOOMED.with(|z| {
+        z.borrow()
+            .iter()
+            .filter(|(c, _)| c.load().is_some())
+            .count()
+    });
+    let buttons = ICONS.with(|i| {
+        i.borrow()
+            .iter()
+            .filter(|(b, _)| b.load().is_some())
+            .count()
+    });
+    controls + buttons
 }
 
 fn inside(view: &NSView, window: &NSWindow) -> bool {
@@ -128,11 +160,24 @@ fn inside(view: &NSView, window: &NSWindow) -> bool {
 
 /// The controls in `window` a zoom sets the font of.
 pub fn zoomed_controls(window: &NSWindow) -> usize {
-    ZOOMED.with(|z| z.borrow().iter().filter(|(c, _)| inside(c, window)).count())
+    ZOOMED.with(|z| {
+        z.borrow()
+            .iter()
+            .filter(|(c, _)| c.load().is_some_and(|c| inside(&c, window)))
+            .count()
+    })
 }
 
 fn ns(text: &str) -> Retained<NSString> {
     NSString::from_str(text)
+}
+
+/// A label showing `text` in the body font at the zoom, outside the zoom
+/// list: for measuring text only.
+pub fn probe(text: &str) -> Retained<NSTextField> {
+    let l = NSTextField::labelWithString(&ns(text), mtm());
+    l.setFont(Some(&font(Weight::Body)));
+    l
 }
 
 /// A label showing `text`.

@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use objc2::rc::Weak;
 use objc2_app_kit::NSAccessibility;
 use objc2_foundation::NSString;
 use qconvoy_app::catalog;
@@ -58,9 +59,11 @@ pub fn command_palette(
     let shown: Rc<RefCell<Vec<Entry>>> = Rc::new(RefCell::new(palette::filter(&all, "")));
     let run = {
         let shown = Rc::clone(&shown);
-        let list = list.clone();
+        // Weak: the table's own activated hook holds `run`.
+        let list = Weak::from_retained(&list);
         let sheet = Rc::downgrade(&s);
         Rc::new(move || {
+            let Some(list) = list.load() else { return };
             let pick = table::selected(&list)
                 .first()
                 .and_then(|i| shown.borrow().get(*i).cloned());

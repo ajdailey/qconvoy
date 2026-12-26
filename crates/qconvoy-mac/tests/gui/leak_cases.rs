@@ -1,14 +1,15 @@
-//! Closed dialogs free their windows.
+//! Closed dialogs free their windows, tables and zoomed controls.
 
 use std::time::Duration;
 
 use objc2::rc::{Weak, autoreleasepool};
-use objc2_app_kit::NSWindow;
+use objc2_app_kit::{NSTableView, NSWindow};
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::view::Secret;
-use qconvoy_mac::sys;
+use qconvoy_mac::{sys, widgets};
 
 use super::harness::*;
+use super::plumbing_cases::find;
 
 /// Opens of each dialog.
 const OPENS: usize = 3;
@@ -19,21 +20,45 @@ fn windows() -> usize {
     autoreleasepool(|_| sys::app().windows().count())
 }
 
-/// Opens a dialog with `open`, closes it, and returns its window, weakly.
-fn open_close(f: &Fixture, name: &str, open: &dyn Fn(&Fixture)) -> Weak<NSWindow> {
+/// A closed dialog's window and tables, held weakly.
+struct Closed {
+    window: Weak<NSWindow>,
+    tables: Vec<Weak<NSTableView>>,
+}
+
+impl Closed {
+    fn alive(&self) -> usize {
+        autoreleasepool(|_| {
+            usize::from(self.window.load().is_some())
+                + self.tables.iter().filter(|t| t.load().is_some()).count()
+        })
+    }
+}
+
+/// Opens a dialog with `open`, closes it, and returns its window and
+/// tables, weakly.
+fn open_close(f: &Fixture, name: &str, open: &dyn Fn(&Fixture)) -> Closed {
     autoreleasepool(|_| {
         open(f);
         let s = sheet(&f.app.frame.window).unwrap_or_else(|| panic!("{name} opens"));
-        let weak = Weak::from_retained(&s);
+        let closed = Closed {
+            window: Weak::from_retained(&s),
+            tables: find::<NSTableView>(&s)
+                .iter()
+                .map(Weak::from_retained)
+                .collect(),
+        };
         drop(s);
         end_sheets(&f.app.frame.window);
-        weak
+        closed
     })
 }
 
 /// Each dialog, opened from its menu command or the function the command
-/// runs, then closed, leaves no window behind: the sheet's window is freed
-/// and the application's window count is back where it started.
+/// runs, then closed, leaves nothing behind: the sheet's window and tables
+/// are freed, the application's window count is back where it started, and
+/// so is the count of live controls in the zoom lists, which a measuring
+/// label or a closed dialog's control would raise.
 pub fn closed_dialogs_are_freed() {
     let held = held_fetch();
     held.release();
@@ -65,16 +90,19 @@ pub fn closed_dialogs_are_freed() {
     ];
     let start = windows();
     for (name, open) in &dialogs {
-        let weaks: Vec<Weak<NSWindow>> =
-            (0..OPENS).map(|_| open_close(&f, name, &**open)).collect();
+        let entries = widgets::zoom_entries();
+        let closed: Vec<Closed> = (0..OPENS).map(|_| open_close(&f, name, &**open)).collect();
+        let alive = || closed.iter().map(Closed::alive).sum::<usize>();
         let freed = pump_until(Duration::from_secs(30), || {
-            autoreleasepool(|_| weaks.iter().all(|w| w.load().is_none())) && windows() == start
+            alive() == 0 && windows() == start && widgets::zoom_entries() == entries
         });
         assert!(
             freed,
-            "{name}: {} of {OPENS} closed windows alive, {} windows, {start} at the start",
-            autoreleasepool(|_| weaks.iter().filter(|w| w.load().is_some()).count()),
-            windows()
+            "{name}: {} closed windows and tables alive, {} windows ({start} at the start), \
+             {} zoomed controls ({entries} at the start)",
+            alive(),
+            windows(),
+            widgets::zoom_entries()
         );
     }
 }

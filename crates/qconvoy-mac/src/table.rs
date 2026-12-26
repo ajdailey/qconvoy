@@ -111,7 +111,7 @@ pub fn zoom(table: &Table) {
 
 /// The width of `text` in the body font, plus the cell padding.
 fn text_width(text: &str) -> f64 {
-    let l = widgets::label(text);
+    let l = widgets::probe(text);
     widgets::fit(&l).width + widgets::scaled(PAD)
 }
 
