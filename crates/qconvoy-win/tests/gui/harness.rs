@@ -2,6 +2,7 @@
 //! Send window over it, a held update check, key files, the loop pump and
 //! the process's worker threads.
 
+use std::cell::RefCell;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -148,6 +149,17 @@ pub fn pump_until(bound: Duration, done: impl Fn() -> bool) -> bool {
         std::thread::sleep(Duration::from_millis(5));
     }
     done()
+}
+
+/// The bound of a wait on an effect the window produces.
+pub const WAIT: Duration = Duration::from_secs(30);
+
+/// Handles window messages until `check` passes; past [`WAIT`], fails with
+/// its last error.
+pub fn wait_for(check: impl Fn() -> Result<(), String>) {
+    let last = RefCell::new(String::new());
+    let passed = pump_until(WAIT, || check().map_err(|e| *last.borrow_mut() = e).is_ok());
+    assert!(passed, "after {WAIT:?}: {}", last.borrow());
 }
 
 pub fn pump(d: Duration) {
