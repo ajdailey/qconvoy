@@ -90,11 +90,8 @@ pub fn receive_fields_and_enablement_render_from_the_controller() {
     assert!(!w.staging_reset.isEnabled());
     // An edit of the address reaches the controller through the delegate.
     assert!(sys::type_text(&f.app.frame.window, &w.bind, "x"));
-    pump(Duration::from_millis(20));
-    assert_eq!(
-        tooltip(&w.receive),
-        reason_tip(ReceiveControl::Receive, Reason::NoAddress)
-    );
+    let no_address = reason_tip(ReceiveControl::Receive, Reason::NoAddress);
+    wait_for(|| equals(tooltip(&w.receive), no_address.clone(), "Receive's tooltip"));
     w.bind.setStringValue(&NSString::from_str(""));
     assert!(sys::type_text(&f.app.frame.window, &w.bind, "127.0.0.1"));
     // A key file dropped on the key field is read on a worker; it fills the
@@ -108,18 +105,21 @@ pub fn receive_fields_and_enablement_render_from_the_controller() {
     // Receive at Startup: the check box and the menu item share the state.
     assert_ne!(w.at_startup.state(), NSControlStateValueOn);
     sys::fire(&w.at_startup);
-    pump(Duration::from_millis(20));
-    let item = f
-        .app
-        .frame
-        .items
-        .iter()
-        .find(|(id, _)| *id == CommandId::ReceiveAtStartup)
-        .map(|(_, i)| i.state());
-    assert_eq!(
-        (w.at_startup.state(), item),
-        (NSControlStateValueOn, Some(NSControlStateValueOn))
-    );
+    let item = || {
+        f.app
+            .frame
+            .items
+            .iter()
+            .find(|(id, _)| *id == CommandId::ReceiveAtStartup)
+            .map(|(_, i)| i.state())
+    };
+    wait_for(|| {
+        equals(
+            (w.at_startup.state(), item()),
+            (NSControlStateValueOn, Some(NSControlStateValueOn)),
+            "the check box and menu item states",
+        )
+    });
 }
 
 pub fn the_received_log_keeps_its_cap_and_its_menu() {
@@ -150,8 +150,13 @@ pub fn the_received_log_keeps_its_cap_and_its_menu() {
     // One selected row enables Show in Folder and Copy Path.
     assert!(!w.copy_path.isEnabled());
     table::select(&w.table, 0);
-    pump(Duration::from_millis(20));
-    assert!(w.copy_path.isEnabled() && w.show_in_folder.isEnabled());
+    wait_for(|| {
+        holds(
+            w.copy_path.isEnabled() && w.show_in_folder.isEnabled(),
+            true,
+            "Copy Path and Show in Folder enabled",
+        )
+    });
     // Shift+F10 and the Menu key open the row menu below the row.
     assert!(table::opens_menu(key('\u{F70D}', true)));
     assert!(table::opens_menu(key('\u{F735}', false)));
@@ -178,13 +183,10 @@ pub fn the_received_log_keeps_its_cap_and_its_menu() {
     assert!(w.remove.isEnabled() && !w.copy_path.isEnabled());
     // Delete removes the selected rows from the log; the files stay.
     table::select(&w.table, 1);
-    pump(Duration::from_millis(20));
+    drain();
     assert!(w.table.press(key('\u{7f}', false)));
-    pump(Duration::from_millis(20));
-    assert_eq!(
-        usize::try_from(w.table.numberOfRows()).unwrap(),
-        MAX_LOG - 1
-    );
+    let left = isize::try_from(MAX_LOG - 1).unwrap();
+    wait_for(|| equals(w.table.numberOfRows(), left, "the rows"));
     assert_eq!(w.rows.borrow()[1].cells[1], "file-3.txt");
 }
 
@@ -218,21 +220,23 @@ pub fn the_receiver_runs_and_the_indicator_follows() {
     );
     for (id, dark) in [(CommandId::ThemeDark, true), (CommandId::ThemeLight, false)] {
         (f.app.frame.run)(id);
-        pump(Duration::from_millis(100));
         // The read-back passes through a color space conversion (measured
         // 0x4ac163 for 0x3fb950 on macos-15), so the pixel is matched to the
         // nearer of the two theme colors.
-        let rgb = ind.dot.image().and_then(|i| sys::center_rgb(&i)).unwrap();
-        let near = |c: u32| -> i64 {
-            [16, 8, 0]
-                .iter()
-                .map(|s| (i64::from((rgb >> s) & 0xff) - i64::from((c >> s) & 0xff)).abs())
-                .sum()
-        };
-        assert!(
-            near(Connection::Up.rgb(dark)) < near(Connection::Up.rgb(!dark)),
-            "dark {dark}: {rgb:06x}"
-        );
+        wait_for(|| {
+            let rgb = ind.dot.image().and_then(|i| sys::center_rgb(&i)).unwrap();
+            let near = |c: u32| -> i64 {
+                [16, 8, 0]
+                    .iter()
+                    .map(|s| (i64::from((rgb >> s) & 0xff) - i64::from((c >> s) & 0xff)).abs())
+                    .sum()
+            };
+            holds(
+                near(Connection::Up.rgb(dark)) < near(Connection::Up.rgb(!dark)),
+                true,
+                &format!("dot {rgb:06x} nearer the dark {dark} color"),
+            )
+        });
     }
     sys::fire(&w.stop);
     assert!(pump_until(Duration::from_secs(10), || ind.state()
@@ -303,14 +307,16 @@ pub fn receive_and_stop_hand_the_focus_to_each_other() {
     assert!(pump_until(Duration::from_secs(10), || w
         .receive
         .isEnabled()));
-    pump(Duration::from_millis(50));
-    let holder = sys::first_responder(&f.app.frame.window)
-        .map(|r| format!("{:?}", r.class()))
-        .unwrap_or_default();
-    assert!(
-        on(&w.receive),
-        "Receive takes the focus back; it is on {holder}"
-    );
+    wait_for(|| {
+        let holder = sys::first_responder(&f.app.frame.window)
+            .map(|r| format!("{:?}", r.class()))
+            .unwrap_or_default();
+        holds(
+            on(&w.receive),
+            true,
+            &format!("the focus on Receive (on {holder})"),
+        )
+    });
     // A render carries only changed states: one that disables Stop while
     // Receive stays disabled, and so is not in it, still hands the focus
     // to Receive once a later render enables it (the start's busy count

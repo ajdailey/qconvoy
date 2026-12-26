@@ -98,8 +98,7 @@ pub fn about_lays_out_the_icon_beside_its_column() {
     for _ in 0..3 {
         (f.app.frame.run)(CommandId::ZoomIn);
     }
-    pump(Duration::from_millis(50));
-    assert_eq!(widgets::zoom(), 150);
+    wait_zoom(150);
     open(&*f.app.frame.run, &f.app.frame.window, "Receive 150 %");
     (f.app.frame.run)(CommandId::ZoomReset);
     drop(f);

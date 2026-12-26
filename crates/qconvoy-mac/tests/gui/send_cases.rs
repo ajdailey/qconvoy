@@ -27,6 +27,10 @@ fn reason_tip(control: SendControl, reason: Reason) -> String {
     )
 }
 
+fn names(want: &[&str]) -> Vec<String> {
+    want.iter().map(|n| n.to_string()).collect()
+}
+
 fn press(key: char, command: bool, option: bool, shift: bool) -> KeyPress {
     KeyPress {
         key,
@@ -68,17 +72,14 @@ pub fn send_fields_and_enablement_render_from_the_controller() {
     );
     // An edit of the host reaches the controller through the delegate.
     assert!(sys::type_text(&f.app.frame.window, &w.host, "127.0.0.1"));
-    pump(Duration::from_millis(20));
-    assert_eq!(
-        tooltip(&w.send),
-        reason_tip(SendControl::Send, Reason::NoKey)
-    );
+    let no_key = reason_tip(SendControl::Send, Reason::NoKey);
+    wait_for(|| equals(tooltip(&w.send), no_key.clone(), "Send's tooltip"));
     assert!(w.add_files.isEnabled() && !w.cancel.isEnabled());
     assert_eq!(tooltip(&w.add_files), "Add files to send (Cmd+O)");
     // The Sessions drop-down sets the controller's sessions.
     w.sessions.selectItemAtIndex(3);
     sys::fire(&w.sessions);
-    pump(Duration::from_millis(20));
+    drain();
     assert_eq!(w.sessions.indexOfSelectedItem(), 3);
     // A key file dropped on the key field is read on a worker.
     let key = key_file(f.dir.path());
@@ -97,9 +98,14 @@ pub fn send_fields_and_enablement_render_from_the_controller() {
     assert!(pump_until(Duration::from_secs(5), || w.send.isEnabled()));
     assert_eq!(text(&f.app.frame.status), catalog::added(1));
     table::select(&w.table, 0);
-    pump(Duration::from_millis(20));
-    let details = w.details.string().to_string();
-    assert!(details.starts_with("a.txt"), "{details}");
+    wait_for(|| {
+        let details = w.details.string().to_string();
+        holds(
+            details.starts_with("a.txt"),
+            true,
+            &format!("{details:?} from a.txt"),
+        )
+    });
     assert!(w.remove.isEnabled() && w.copy_details.isEnabled());
 }
 
@@ -149,10 +155,9 @@ pub fn rows_move_drop_and_remove_through_the_controller() {
     f.add_rows(&["a.txt", "b.txt", "c.txt"]);
     // A keyboard move: Cmd+Option+Down in the table.
     table::select(&w.table, 0);
-    pump(Duration::from_millis(20));
+    drain();
     assert!(w.table.press(press('\u{F701}', true, true, false)));
-    pump(Duration::from_millis(20));
-    assert_eq!(f.names(), ["b.txt", "a.txt", "c.txt"]);
+    wait_for(|| equals(f.names(), names(&["b.txt", "a.txt", "c.txt"]), "the rows"));
     assert_eq!(text(&f.app.frame.status), catalog::moved_to(2, 3));
     assert_eq!(
         table::selected(&w.table),
@@ -161,8 +166,7 @@ pub fn rows_move_drop_and_remove_through_the_controller() {
     );
     // A row drag dropped at the end.
     assert!(w.table.dropped(Dropped::Rows(vec![1]), 3));
-    pump(Duration::from_millis(20));
-    assert_eq!(f.names(), ["b.txt", "c.txt", "a.txt"]);
+    wait_for(|| equals(f.names(), names(&["b.txt", "c.txt", "a.txt"]), "the rows"));
     assert_eq!(table::selected(&w.table), [2]);
     // Files dropped from outside queue at the drop position.
     let d = f.dir.path().join("d.txt");
@@ -178,7 +182,7 @@ pub fn rows_move_drop_and_remove_through_the_controller() {
         CONTEXT.len()
     );
     table::select(&w.table, 1);
-    pump(Duration::from_millis(20));
+    drain();
     let at = table::menu_point(&w.table);
     let cell = w.table.frameOfCellAtColumn_row(0, 1);
     assert_eq!(at.y, cell.origin.y + cell.size.height + table::POPUP_RISE);
@@ -216,7 +220,7 @@ pub fn rows_move_drop_and_remove_through_the_controller() {
     );
     // Delete removes the selected rows.
     table::select(&w.table, 0);
-    pump(Duration::from_millis(20));
+    drain();
     assert!(w.table.press(press('\u{7f}', false, false, false)));
     assert!(pump_until(Duration::from_secs(5), || f.rows() == 3));
     assert_eq!(f.names(), ["d.txt", "c.txt", "a.txt"]);
@@ -226,11 +230,10 @@ pub fn the_text_tab_queues_its_text_as_a_row() {
     let f = send_fixture("send-text");
     let w = &f.app.w;
     w.tabs.selectTabViewItemAtIndex(1);
-    pump(Duration::from_millis(50));
+    drain();
     assert!(!w.queue_text.isEnabled());
     assert!(sys::type_text(&f.app.frame.window, &w.text, "hello"));
-    pump(Duration::from_millis(20));
-    assert!(w.queue_text.isEnabled());
+    wait_for(|| holds(w.queue_text.isEnabled(), true, "Queue Text enabled"));
     sys::fire(&w.queue_text);
     assert!(pump_until(Duration::from_secs(5), || f.rows() == 1));
     w.tabs.selectTabViewItemAtIndex(0);
@@ -275,7 +278,13 @@ pub fn a_disabled_button_shows_its_reason_on_hover() {
     sys::app().activateIgnoringOtherApps(true);
     f.app.frame.window.makeKeyAndOrderFront(None);
     w.tabs.selectTabViewItemAtIndex(1);
-    pump(Duration::from_millis(200));
+    // A tooltip shows only in the key window; the Browse check below prints
+    // and skips where none shows.
+    let window = &f.app.frame.window;
+    if !pump_until(WAIT, || window.isKeyWindow()) {
+        println!("gui: the Send window did not become key within {WAIT:?}");
+    }
+    drain();
     let content = &f.app.frame.content;
     // The view under the pointer carries the disabled reason.
     assert!(!w.queue_text.isEnabled());

@@ -42,8 +42,7 @@ pub fn the_allow_row_shows_an_entry_error_and_disables_receive() {
         &w.allow,
         "192.0.2.0/24, 192.0.2.300"
     ));
-    pump(Duration::from_millis(20));
-    assert!(!w.allow_error.isHidden());
+    wait_for(|| holds(w.allow_error.isHidden(), false, "the entry error hidden"));
     let shown = "Not an IP address or prefix: 192.0.2.300";
     assert_eq!(text(&w.allow_error), shown);
     assert_eq!(tooltip(&w.allow_error), shown);
@@ -57,9 +56,8 @@ pub fn the_allow_row_shows_an_entry_error_and_disables_receive() {
     assert_eq!(tooltip(&w.receive), reason);
     w.allow.setStringValue(&NSString::from_str(""));
     assert!(sys::type_text(window, &w.allow, "2001:db8::/32"));
-    pump(Duration::from_millis(20));
-    assert!(w.allow_error.isHidden());
-    assert!(w.receive.isEnabled());
+    wait_for(|| holds(w.allow_error.isHidden(), true, "the entry error hidden"));
+    wait_for(|| holds(w.receive.isEnabled(), true, "Receive enabled"));
 }
 
 /// WCAG relative luminance of sRGB `c`, components 0 to 1.
@@ -203,7 +201,8 @@ pub fn every_dark_placeholder_reads_at_4_5_to_1() {
             .frame
             .shell
             .with("test-fields", |c| c.set_landing(Some(landing.clone())));
-        pump(Duration::from_millis(100));
+        let dark = id == CommandId::ThemeDark;
+        wait_theme(&f.app.frame.content, dark);
         // AppKit's own placeholder color, for the record.
         let system = contrast_on(window, &w.allow, &NSColor::placeholderTextColor());
         println!("  {theme} placeholderTextColor: {system:.2}:1");
@@ -219,7 +218,7 @@ pub fn every_dark_placeholder_reads_at_4_5_to_1() {
         );
         let s = send_fixture("send-cue");
         (s.app.frame.run)(id);
-        pump(Duration::from_millis(100));
+        wait_theme(&s.app.frame.content, dark);
         assert_placeholders(
             &s.app.frame.window,
             &[&*s.app.w.port],
@@ -240,15 +239,18 @@ pub fn a_long_staging_placeholder_is_cut_at_the_end() {
             .frame
             .shell
             .with("test-fields", |c| c.set_landing(Some(landing.clone())));
-        pump(Duration::from_millis(100));
-        let value = w
-            .staging
-            .placeholderAttributedString()
-            .expect("a staging placeholder");
-        assert!(
-            value.size().width > w.staging.frame().size.width,
-            "{id:?}: the placeholder fits its field"
-        );
+        wait_theme(&f.app.frame.content, id == CommandId::ThemeDark);
+        wait_for(|| {
+            let wide = w
+                .staging
+                .placeholderAttributedString()
+                .is_some_and(|v| v.size().width > w.staging.frame().size.width);
+            holds(
+                wide,
+                true,
+                &format!("{id:?}: a placeholder wider than its field"),
+            )
+        });
         assert_eq!(
             sys::placeholder::line_break(&w.staging),
             Some(NSLineBreakMode::ByTruncatingTail),

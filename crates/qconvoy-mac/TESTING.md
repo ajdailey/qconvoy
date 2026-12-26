@@ -11,6 +11,11 @@ Icon and display tests of `qconvoy-mac`. Crate overview:
   its own harness, pumping the run loop in its default mode. The `test` and
   `coverage` jobs run it on the macOS runners, whose logged-in session draws
   windows.
+- A case waits on the effect it reads, bounded by the harness's `WAIT`
+  (30 s): `wait_for` polls a check, and `drain` waits for a marker block
+  queued on the main queue behind every task a step queued. A fixed `pump`
+  precedes no assertion; the watchdog cases keep their timed idle spells
+  and blocks.
 - Each case and each event the pump hands on run inside an autorelease
   pool, as under `NSApplication::run`. Without one, nothing AppKit
   autoreleases is freed: every closed sheet's window stays alive with its

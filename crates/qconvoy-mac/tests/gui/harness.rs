@@ -1,6 +1,7 @@
-//! What every display case shares: temp directories, the run-loop pump,
-//! the Receive fixture, key files, sheets.
+//! What every display case shares: temp directories, the run-loop pump and
+//! the waits on an effect, the Receive fixture, key files, sheets.
 
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -8,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
-use objc2_app_kit::NSWindow;
+use objc2_app_kit::{NSView, NSWindow};
 use qconvoy_app::fields::{ReceiveFields, SendFields};
 use qconvoy_app::keymap::Program;
 use qconvoy_app::launch::{Mode, Settings};
@@ -93,6 +94,70 @@ pub fn pump(d: Duration) {
     pump_until(d, || false);
 }
 
+/// The bound of a wait on an effect the window produces.
+pub const WAIT: Duration = Duration::from_secs(30);
+
+/// Runs the run loop until `check` passes; past [`WAIT`], fails with its
+/// last error.
+pub fn wait_for(check: impl Fn() -> Result<(), String>) {
+    let last = RefCell::new(String::new());
+    let passed = pump_until(WAIT, || check().map_err(|e| *last.borrow_mut() = e).is_ok());
+    assert!(passed, "after {WAIT:?}: {}", last.borrow());
+}
+
+/// `Ok` when `got` is `want`.
+pub fn holds(got: bool, want: bool, what: &str) -> Result<(), String> {
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("{what} is {got}, not {want}"))
+    }
+}
+
+/// `Ok` when `got` equals `want`.
+pub fn equals<T: PartialEq + std::fmt::Debug>(got: T, want: T, what: &str) -> Result<(), String> {
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("{what} is {got:?}, not {want:?}"))
+    }
+}
+
+/// Runs the run loop until a block queued now on the main queue runs, after
+/// every block queued before it; false past [`WAIT`]. For a `Drop`, which
+/// must not panic.
+pub fn drained() -> bool {
+    let ran = Rc::new(Cell::new(false));
+    let set = Rc::clone(&ran);
+    qconvoy_mac::wake::later(move || set.set(true));
+    pump_until(WAIT, || ran.get())
+}
+
+/// [`drained`], failing past [`WAIT`]: every task a step queued has run.
+pub fn drain() {
+    assert!(drained(), "the marker block did not run within {WAIT:?}");
+}
+
+/// Waits until `view` is drawn in Dark when `dark`, else in Light, then
+/// drains.
+pub fn wait_theme(view: &NSView, dark: bool) {
+    wait_for(|| holds(sys::is_dark(view), dark, "the view's Dark appearance"));
+    drain();
+}
+
+/// Waits until the zoom is `percent`, then drains.
+pub fn wait_zoom(percent: u16) {
+    wait_for(|| equals(qconvoy_mac::widgets::zoom(), percent, "the zoom"));
+    drain();
+}
+
+/// Drains a new window's startup tasks. The frame starts the watchdog from
+/// a task that its first queued task queues, so it takes two drains.
+fn settle() {
+    drain();
+    drain();
+}
+
 /// Runs the run loop for `d` and returns its longest single turn.
 pub fn slowest_turn(d: Duration) -> Duration {
     let start = Instant::now();
@@ -137,7 +202,7 @@ pub fn fixture_with(
     startup.runtime = qconvoy_mac::lifecycle::runtime();
     edit(&mut startup);
     let app = receive::build(startup);
-    pump(Duration::from_millis(100));
+    settle();
     Fixture { dir, app }
 }
 
@@ -146,7 +211,7 @@ impl Drop for Fixture {
         end_sheets(&self.app.frame.window);
         self.app.frame.quit();
         self.app.frame.window.orderOut(None);
-        pump(Duration::from_millis(20));
+        drained();
     }
 }
 
@@ -170,7 +235,7 @@ pub fn send_fixture_with(
     startup.runtime = qconvoy_mac::lifecycle::runtime();
     edit(&mut startup);
     let app = qconvoy_mac::send::build(startup);
-    pump(Duration::from_millis(100));
+    settle();
     SendFixture { dir, app }
 }
 
@@ -215,7 +280,7 @@ impl Drop for SendFixture {
         end_sheets(&self.app.frame.window);
         self.app.frame.quit();
         self.app.frame.window.orderOut(None);
-        pump(Duration::from_millis(20));
+        drained();
     }
 }
 
@@ -232,12 +297,19 @@ pub fn sheet(window: &NSWindow) -> Option<Retained<NSWindow>> {
     window.attachedSheet()
 }
 
-/// Ends every sheet on `window`, nested ones first.
+/// Ends every sheet on `window`, nested ones first, waiting for each to
+/// detach and for the tasks its end queued. Does not panic: a `Drop` calls
+/// it.
 pub fn end_sheets(window: &NSWindow) {
     while let Some(s) = window.attachedSheet() {
         end_sheets(&s);
         window.endSheet(&s);
-        pump(Duration::from_millis(20));
+        pump_until(WAIT, || {
+            window
+                .attachedSheet()
+                .is_none_or(|a| Retained::as_ptr(&a) != Retained::as_ptr(&s))
+        });
+        drained();
     }
 }
 
