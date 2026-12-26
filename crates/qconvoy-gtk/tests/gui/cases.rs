@@ -32,7 +32,7 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
-    let cases: [(&str, fn()); 36] = [
+    let cases: [(&str, fn()); 37] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -169,6 +169,10 @@ pub fn main() -> ExitCode {
         (
             "the_send_table_at_its_row_cap_keeps_the_task_bound",
             cap_cases::the_send_table_at_its_row_cap_keeps_the_task_bound,
+        ),
+        (
+            "a_partial_removal_at_the_row_cap_keeps_the_task_bound",
+            cap_cases::a_partial_removal_at_the_row_cap_keeps_the_task_bound,
         ),
         (
             "receive_and_stop_hand_the_focus_to_each_other",

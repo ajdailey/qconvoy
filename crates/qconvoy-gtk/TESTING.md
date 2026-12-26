@@ -11,9 +11,9 @@ Unit and display tests of `qconvoy-gtk`. Crate overview:
 - `tests/gui.rs` builds real windows on the main thread with its own harness.
   `scripts/test.sh` runs it under `xvfb-run -a` with the X11 backend; without
   a display it prints the reason and passes.
-- The palette and switcher, Select All and Licenses bounds fail only in a
-  release build; the row-cap add and Remove of every row fail past 100 ms in
-  every build. Stall and late-probe checks read
+- The palette and switcher, Select All, Licenses and row-cap partial removal
+  bounds fail only in a release build; the row-cap add and Remove of every row
+  fail past 100 ms in every build. Stall and late-probe checks read
   `qconvoy_app::watchdog::record`, never the 500-line log ring.
 
 ## Screenshots
@@ -34,7 +34,7 @@ the engine it delivers through, which holds two sessions open mid-file;
 | `layout_cases.rs` | The layout rules at 100 % and 150 % zoom, at 1100 by 760 and at the least size, including the log row wrap |
 | `indicator_cases.rs` | The indicator's word, tooltip and dot color for Receive and for a failing Test Connection |
 | `about_cases.rs` | Licenses within 100 ms; the update channel width and a channel change |
-| `cap_cases.rs` | 100,000 Send rows: every add task and Remove of every row, with its release of the old rows, held to 100 ms |
+| `cap_cases.rs` | 100,000 Send rows: every add task and Remove of every row, with its release of the old rows, held to 100 ms; Remove of every other row and of all but the first, with the release, held to 100 ms in a release build |
 
 `the_watchdog_starts_after_the_first_frame` runs first, since only the
 process's first window pays the one-time startup cost; it fails when the
