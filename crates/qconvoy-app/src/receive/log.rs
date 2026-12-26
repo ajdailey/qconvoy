@@ -29,6 +29,9 @@ pub struct ReceivedLog {
     rows: VecDeque<ReceivedRow>,
     selected: BTreeSet<u64>,
     next: u64,
+    /// Row ids read by [`Self::position`].
+    #[cfg(test)]
+    reads: std::cell::Cell<u64>,
 }
 
 impl ReceivedLog {
@@ -79,7 +82,13 @@ impl ReceivedLog {
 
     /// The row position of `id`.
     pub fn position(&self, id: u64) -> Option<usize> {
-        self.rows.binary_search_by_key(&id, |r| r.id).ok()
+        self.rows
+            .binary_search_by_key(&id, |r| {
+                #[cfg(test)]
+                self.reads.set(self.reads.get() + 1);
+                r.id
+            })
+            .ok()
     }
 
     /// Selected ids.
@@ -136,11 +145,17 @@ mod tests {
         assert_eq!(log.single(), None);
         assert_eq!(log.remove_selected(), vec![2, row.id]);
         assert_eq!(log.rows().len(), MAX_LOG - 2);
-        // Select All on a full log is one binary search per id.
+        // Select All on a full log is one binary search per id: about
+        // log2(n) row reads each, where a scan reads n / 2.
         let all: Vec<u64> = log.rows().iter().map(|r| r.id).collect();
-        let started = std::time::Instant::now();
+        log.reads.set(0);
         log.select(&all);
         assert_eq!(log.selected().len(), MAX_LOG - 2);
-        assert!(started.elapsed() < std::time::Duration::from_millis(100));
+        let n = u64::try_from(all.len()).unwrap();
+        let reads = log.reads.get();
+        assert!(
+            (n..=n * u64::from(n.ilog2() + 3)).contains(&reads),
+            "{reads} row reads for {n} ids"
+        );
     }
 }
