@@ -94,10 +94,6 @@ pub fn pump_until(bound: Duration, done: impl Fn() -> bool) -> bool {
     done()
 }
 
-pub fn pump(d: Duration) {
-    pump_until(d, || false);
-}
-
 /// The bound of every wait on an effect: generous, since it costs nothing
 /// when the case passes.
 pub const WAIT: Duration = Duration::from_secs(30);
@@ -108,6 +104,12 @@ pub fn wait_for(check: impl Fn() -> Result<(), String>) {
     let last = RefCell::new(String::new());
     let passed = pump_until(WAIT, || check().map_err(|e| *last.borrow_mut() = e).is_ok());
     assert!(passed, "after {WAIT:?}: {}", last.borrow());
+}
+
+/// Runs the main loop until `done` holds; past [`WAIT`], fails naming
+/// `what`.
+pub fn wait_until(what: &str, done: impl Fn() -> bool) {
+    wait_for(|| holds(done(), true, what));
 }
 
 /// `Ok` when `got` is `want`.
@@ -308,8 +310,7 @@ pub fn menu_item_returns_the_focus(
     let in_field =
         || GtkWindowExt::focus(window).is_some_and(|f| f == *field || f.is_ancestor(field));
     assert!(field.grab_focus());
-    pump(Duration::from_millis(20));
-    assert!(in_field(), "the field takes the focus");
+    wait_until("the focus in the field", in_field);
     let bar = descendant(window.upcast_ref(), &|w| w.is::<gtk4::PopoverMenuBar>()).unwrap();
     let item = descendant(&bar, &|w| {
         w.is_focusable() && w.parent().is_some_and(|p| p != bar)
@@ -320,11 +321,10 @@ pub fn menu_item_returns_the_focus(
         .and_downcast::<gtk4::Popover>()
         .expect("the bar's menus exist when the bar is built");
     menu.popup();
-    pump(Duration::from_millis(50));
-    assert!(!in_field());
+    wait_until("the focus out of the field", || !in_field());
     WidgetExt::activate_action(window, action, None).unwrap();
     menu.popdown();
-    pump_until(Duration::from_secs(2), in_field)
+    pump_until(WAIT, in_field)
 }
 
 /// The UI task bound, asserted in a release build only: a debug build
@@ -332,6 +332,14 @@ pub fn menu_item_returns_the_focus(
 /// (measured), too close to the bound to assert, and host load from other
 /// processes stretches any turn.
 pub const TASK_BOUND: Duration = Duration::from_millis(100);
+
+/// Waits until none of QConvoy's worker threads runs.
+pub fn no_workers() {
+    wait_for(|| {
+        let left = worker_thread_names();
+        holds(left.is_empty(), true, &format!("no worker in {left:?}"))
+    });
+}
 
 /// QConvoy's worker threads now running in this process.
 pub fn worker_thread_names() -> Vec<String> {

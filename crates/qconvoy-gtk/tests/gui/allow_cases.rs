@@ -4,8 +4,6 @@
 //! Every placeholder of both programs reads at 4.5:1 or more on its field in
 //! Light and Dark, and one wider than its field ends in an ellipsis.
 
-use std::time::Duration;
-
 use gtk4::prelude::*;
 use gtk4::{gdk, graphene};
 use qconvoy_app::catalog;
@@ -31,9 +29,7 @@ pub fn the_allow_row_shows_an_entry_error_and_disables_receive() {
         c.set_landing(Some(landing.clone()));
         c.set_key_file(Some(key.clone()));
     });
-    assert!(pump_until(Duration::from_secs(5), || w
-        .receive
-        .is_sensitive()));
+    wait_until("Receive enabled", || w.receive.is_sensitive());
     let top = &f.app.frame.window;
     let x = |widget: &gtk4::Widget| widget.compute_bounds(top).unwrap().x();
     let edge = |widget: &gtk4::Widget| {

@@ -47,7 +47,7 @@ pub fn the_update_channel_fits_its_widest_item_and_a_change_rechecks() {
     let fetch = held.clone();
     let f = fixture_with("update-dialog", |s| s.fetch = fetch);
     WidgetExt::activate_action(&f.app.frame.window, "win.check-for-updates", None).unwrap();
-    assert!(pump_until(Duration::from_secs(5), || update_dialog().is_some()));
+    wait_until("the update dialog open", || update_dialog().is_some());
     let (w, channel) = update_dialog().unwrap();
     assert_eq!(channel.selected(), 0);
     // A drop-down beside it showing only the longest item.
@@ -65,8 +65,9 @@ pub fn the_update_channel_fits_its_widest_item_and_a_change_rechecks() {
     );
     // A channel change closes the dialog and opens the new channel's result.
     channel.set_selected(1);
-    assert!(pump_until(Duration::from_secs(5), || update_dialog()
-        .is_some_and(|(n, _)| n != w)));
+    wait_until("the new channel's dialog open", || {
+        update_dialog().is_some_and(|(n, _)| n != w)
+    });
     let (next, channel) = update_dialog().unwrap();
     assert!(!w.is_visible());
     assert_eq!(channel.selected(), 1);

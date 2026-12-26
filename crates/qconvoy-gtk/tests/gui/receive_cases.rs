@@ -148,9 +148,7 @@ pub fn receive_fields_and_enablement_render_from_the_controller() {
         .frame
         .shell
         .with("test-key", |c| c.set_key_file(Some(key.clone())));
-    assert!(pump_until(Duration::from_secs(5), || w
-        .receive
-        .is_sensitive()));
+    wait_until("Receive enabled", || w.receive.is_sensitive());
     assert!(!f.app.frame.fingerprint.text().is_empty());
     assert_eq!(tooltip(&w.receive), "Start receiving (Ctrl+R)");
     // Receive at Startup: the check box and the menu item share the state.
@@ -189,7 +187,7 @@ pub fn a_busy_worker_shows_busy_with_receive_disabled() {
         reason_tip(ReceiveControl::GenerateKey, Reason::Busy)
     );
     held.release();
-    assert!(pump_until(Duration::from_secs(5), || cursor().is_none()));
+    wait_until("the busy cursor cleared", || cursor().is_none());
     assert!(f.app.w.generate_key.is_sensitive());
     // The failed check opens the update dialog.
     for w in gtk4::Window::list_toplevels() {
@@ -219,22 +217,21 @@ pub fn a_key_file_dropped_on_the_key_field_is_read() {
     let key = key_file(f.dir.path());
     let list = gtk4::gdk::FileList::from_array(&[gio::File::for_path(&key)]);
     assert!(qconvoy_gtk::keydrop::dropped(frame, &w.key, &list));
-    assert!(pump_until(Duration::from_secs(5), || !frame
-        .fingerprint
-        .text()
-        .is_empty()));
+    wait_until("the fingerprint shown", || {
+        !frame.fingerprint.text().is_empty()
+    });
     assert_eq!(w.key.text().as_str(), key.to_string_lossy());
     // A held update check keeps a worker busy, which makes the field
     // insensitive.
     WidgetExt::activate_action(&frame.window, "win.check-for-updates", None).unwrap();
-    assert!(pump_until(Duration::from_secs(5), || !w.key.is_sensitive()));
+    wait_until("the key field insensitive", || !w.key.is_sensitive());
     let other = f.dir.path().join("other.key");
     std::fs::copy(&key, &other).unwrap();
     let list = gtk4::gdk::FileList::from_array(&[gio::File::for_path(&other)]);
     assert!(!qconvoy_gtk::keydrop::dropped(frame, &w.key, &list));
     assert_eq!(w.key.text().as_str(), key.to_string_lossy());
     held.release();
-    assert!(pump_until(Duration::from_secs(5), || w.key.is_sensitive()));
+    wait_until("the key field sensitive", || w.key.is_sensitive());
     for t in gtk4::Window::list_toplevels() {
         if let Ok(t) = t.downcast::<gtk4::Window>()
             && t != *frame.window.upcast_ref::<gtk4::Window>()
@@ -303,9 +300,7 @@ pub fn the_received_log_keeps_its_cap_and_its_menu() {
         "below the row, not the table's top: {x}, {y}"
     );
     press(&w.table, "Menu");
-    assert!(pump_until(Duration::from_secs(2), || w
-        .context
-        .is_visible()));
+    wait_until("the context menu shown", || w.context.is_visible());
     let (_, at) = w.context.pointing_to();
     #[allow(clippy::cast_possible_truncation)]
     let want = (x as i32, y as i32);
@@ -350,8 +345,9 @@ pub fn free_port() -> u16 {
 pub fn the_receiver_runs_and_the_ordered_quit_leaves_no_thread() {
     let f = fixture("recv-quit");
     let w = &f.app.w;
-    assert!(pump_until(Duration::from_secs(2), || worker_thread_names()
-        .contains(&"watchdog".to_string())));
+    wait_until("the watchdog running", || {
+        worker_thread_names().contains(&"watchdog".to_string())
+    });
     w.bind.set_text("127.0.0.1");
     w.port.set_text(&free_port().to_string());
     let key = key_file(f.dir.path());
@@ -361,16 +357,16 @@ pub fn the_receiver_runs_and_the_ordered_quit_leaves_no_thread() {
         c.set_landing(Some(landing.clone()));
         c.set_key_file(Some(key.clone()));
     });
-    assert!(pump_until(Duration::from_secs(5), || w
-        .receive
-        .is_sensitive()));
+    wait_until("Receive enabled", || w.receive.is_sensitive());
     w.receive.emit_clicked();
-    assert!(pump_until(Duration::from_secs(5), || w.stop.is_sensitive()
-        && f.app
-            .frame
-            .status
-            .text()
-            .starts_with("Receiving on 127.0.0.1:")));
+    wait_until("the receiver running", || {
+        w.stop.is_sensitive()
+            && f.app
+                .frame
+                .status
+                .text()
+                .starts_with("Receiving on 127.0.0.1:")
+    });
     assert!(
         !w.bind.is_sensitive(),
         "fields are disabled while receiving"
@@ -379,11 +375,7 @@ pub fn the_receiver_runs_and_the_ordered_quit_leaves_no_thread() {
     f.app.quit();
     assert_eq!(f.app.frame.shell.stop(), Stop::Clean);
     assert!(!f.app.frame.window.is_visible());
-    assert!(
-        pump_until(Duration::from_secs(2), || worker_thread_names().is_empty()),
-        "{:?}",
-        worker_thread_names()
-    );
+    no_workers();
 }
 
 /// Runs `id` through the window action and waits for its effect.
@@ -398,23 +390,22 @@ fn runs(window: &gtk4::ApplicationWindow, status: &gtk4::Label, id: CommandId) {
         Handler::CommandLine => "Command-Line Options",
         Handler::Guide => {
             WidgetExt::activate_action(window, &format!("win.{name}"), None).unwrap();
-            assert!(
-                pump_until(Duration::from_secs(10), || status
-                    .text()
-                    .starts_with("The user guide is not installed")),
-                "{}",
-                status.text()
-            );
+            wait_for(|| {
+                holds(
+                    status.text().starts_with("The user guide is not installed"),
+                    true,
+                    &format!("the guide-missing status (status {:?})", status.text()),
+                )
+            });
             return;
         }
         _ if id == CommandId::ManageProfiles => catalog::MANAGE_TITLE,
         _ => return,
     };
     WidgetExt::activate_action(window, &format!("win.{name}"), None).unwrap();
-    assert!(
-        pump_until(Duration::from_secs(2), || toplevel(title).is_some()),
-        "{name} opened no {title} window"
-    );
+    wait_until(&format!("{name} opened a {title} window"), || {
+        toplevel(title).is_some()
+    });
     if id == CommandId::CommandLineOptions {
         let shown = toplevel(title).unwrap();
         assert!(find_label(shown.upcast_ref(), "Close").is_some());
@@ -532,25 +523,22 @@ pub fn manage_profiles_renders_its_buttons_from_the_controller() {
     let app = receive::build(&APP.with(Clone::clone), startup);
     show(&app.frame.window);
     WidgetExt::activate_action(&app.frame.window, "win.manage-profiles", None).unwrap();
-    assert!(pump_until(Duration::from_secs(2), || toplevel(
-        catalog::MANAGE_TITLE
-    )
-    .is_some()));
+    wait_until("Manage Profiles open", || {
+        toplevel(catalog::MANAGE_TITLE).is_some()
+    });
     let w = toplevel(catalog::MANAGE_TITLE).unwrap();
     assert_eq!(app.frame.owner(), w, "dialogs open over Manage Profiles");
     let button = |text: &str| {
         let l = find_label(w.upcast_ref(), text).unwrap();
         l.parent().and_downcast::<gtk4::Button>().unwrap()
     };
-    assert!(pump_until(Duration::from_secs(2), || button("Rename...")
-        .is_sensitive()));
+    wait_until("Rename enabled", || button("Rename...").is_sensitive());
     assert!(button("Import...").is_sensitive());
     // Rename opens its name dialog over Manage Profiles.
     button("Rename...").emit_clicked();
-    assert!(pump_until(Duration::from_secs(2), || toplevel(
-        "Rename Profile"
-    )
-    .is_some()));
+    wait_until("Rename Profile open", || {
+        toplevel("Rename Profile").is_some()
+    });
     let rename = toplevel("Rename Profile").unwrap();
     assert_eq!(rename.transient_for().as_ref(), Some(&w));
     assert_unique_mnemonics(rename.upcast_ref(), "Rename Profile");

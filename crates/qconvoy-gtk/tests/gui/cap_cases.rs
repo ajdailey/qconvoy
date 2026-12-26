@@ -129,7 +129,7 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     let took = timed("remove all", || command(&f, CommandId::RemoveSelected));
     assert!(took < TASK_BOUND, "Remove of every row took {took:?}");
     assert_eq!(rows(&f), 0, "the table empties in the Remove task");
-    assert!(pump_until(Duration::from_secs(10), || f.app.w.held() == 0));
+    wait_until("every removed row released", || f.app.w.held() == 0);
     let release: Vec<f64> = qconvoy_app::parts::recent()
         .into_iter()
         .filter(|l| l.contains("of release-rows"))
@@ -174,7 +174,7 @@ pub fn a_partial_removal_at_the_row_cap_keeps_the_task_bound() {
         command(&f, CommandId::RemoveSelected)
     });
     assert_eq!(rows(&f), 1);
-    assert!(pump_until(Duration::from_secs(30), || f.app.w.held() == 0));
+    wait_until("every removed row released", || f.app.w.held() == 0);
     if !cfg!(debug_assertions) {
         assert!(
             every_other < TASK_BOUND && one_run < TASK_BOUND,

@@ -300,8 +300,7 @@ pub fn run(out: &Path, demo: &Path) {
     drain();
 }
 
-/// Opens and closes Show Log, which hides the New warning marker: a theme
-/// switch in a debug build can hold the UI loop past the watchdog's bound.
+/// Opens and closes Show Log, which hides the New warning marker.
 fn seen_log(owner: &gtk4::ApplicationWindow) {
     action(owner, "win.show-log");
     assert!(pump_until(WAIT, || over(owner, catalog::LOG_TITLE).is_some()));
@@ -312,13 +311,33 @@ fn seen_log(owner: &gtk4::ApplicationWindow) {
     );
 }
 
-/// The README pair and the guide's main windows in `theme`.
+/// Settles both windows until neither shows the New warning marker, opening
+/// Show Log in each window that shows it. A theme switch in a debug build, or
+/// host load, holds the UI loop past the watchdog's bound, and the late probe
+/// logs a warning at any point before the capture.
+fn no_marker(tx: &Rc<send::App>, rx: &Rc<receive::App>) {
+    let shown = || {
+        [
+            (&tx.frame.window, tx.frame.warning.is_visible()),
+            (&rx.frame.window, rx.frame.warning.is_visible()),
+        ]
+    };
+    wait_for(|| {
+        for (w, _) in shown().into_iter().filter(|s| s.1) {
+            seen_log(w);
+        }
+        tx.w.table.grab_focus();
+        settle(&tx.frame.window);
+        settle(&rx.frame.window);
+        let on = shown().iter().any(|s| s.1);
+        holds(on, false, "a New warning marker after Show Log")
+    });
+}
+
+/// The README pair and the guide's main windows in `theme`, captured with no
+/// main-loop turn after [`no_marker`], so no marker appears in between.
 fn windows(tx: &Rc<send::App>, rx: &Rc<receive::App>, out: &Path, guide: &Path, theme: &str) {
-    seen_log(&tx.frame.window);
-    seen_log(&rx.frame.window);
-    tx.w.table.grab_focus();
-    settle(&tx.frame.window);
-    settle(&rx.frame.window);
+    no_marker(tx, rx);
     capture::pair(
         &tx.frame.window,
         &rx.frame.window,

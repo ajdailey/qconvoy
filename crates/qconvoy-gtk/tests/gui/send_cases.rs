@@ -197,18 +197,13 @@ pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
     // falls when the worker returns.
     f.app.w.cancel.emit_clicked();
     held.release();
-    assert!(pump_until(Duration::from_secs(5), || cursor(&f.app).is_none()));
+    wait_until("the busy cursor cleared", || cursor(&f.app).is_none());
     f.app
         .frame
         .shell
         .with("test-add", |c| c.add_paths(vec![file], None));
-    assert!(pump_until(Duration::from_secs(5), || f
-        .app
-        .w
-        .store()
-        .n_items()
-        == 1));
-    assert!(pump_until(Duration::from_secs(5), || cursor(&f.app).is_none()));
+    wait_until("the row added", || f.app.w.store().n_items() == 1);
+    wait_until("the busy cursor cleared", || cursor(&f.app).is_none());
     assert_eq!(f.app.frame.status.text(), "Added 1 file");
     // Selecting the row in the view reaches the controller: Details fills.
     f.app.w.selection.select_item(0, true);
@@ -240,14 +235,11 @@ pub fn escape_in_a_search_field_closes_its_window() {
         ),
     ] {
         WidgetExt::activate_action(&f.app.frame.window, action, None).unwrap();
-        assert!(pump_until(Duration::from_secs(2), || toplevel(title).is_some()));
+        wait_until("the search window open", || toplevel(title).is_some());
         let field = find_search_entry(toplevel(title).unwrap().upcast_ref()).unwrap();
         // The search entry's Escape binding emits stop-search.
         field.emit_by_name::<()>("stop-search", &[]);
-        assert!(
-            pump_until(Duration::from_secs(2), || toplevel(title).is_none()),
-            "{title} stays open"
-        );
+        closed(title);
     }
 }
 
@@ -268,11 +260,7 @@ pub fn context_keys_are_bound_and_open_the_menu() {
         .unwrap();
     assert!(!f.app.w.context.is_visible());
     menu.activate(gtk4::ShortcutActionFlags::empty(), &table, None);
-    assert!(pump_until(Duration::from_secs(2), || f
-        .app
-        .w
-        .context
-        .is_visible()));
+    wait_until("the context menu shown", || f.app.w.context.is_visible());
     f.app.w.context.popdown();
     for field in [
         f.app.w.host.clone().upcast::<gtk4::Widget>(),
@@ -323,7 +311,7 @@ pub fn about_opens_with_the_program_icon() {
             .filter_map(|w| w.downcast::<gtk4::Window>().ok())
             .find(|w| w.title().is_some_and(|t| t.starts_with("QConvoy Send ")))
     };
-    assert!(pump_until(Duration::from_secs(2), || about().is_some()));
+    wait_until("About open", || about().is_some());
     let w = about().unwrap();
     assert!(w.is_modal());
     assert_eq!(w.icon_name().as_deref(), Some("qconvoy"));
@@ -336,8 +324,9 @@ pub fn about_opens_with_the_program_icon() {
 pub fn the_watchdog_starts_after_the_first_frame() {
     let before = Mark::now();
     let f = fixture("watchdog");
-    assert!(pump_until(Duration::from_secs(2), || worker_thread_names()
-        .contains(&"watchdog".to_string())));
+    wait_until("the watchdog running", || {
+        worker_thread_names().contains(&"watchdog".to_string())
+    });
     // The watchdog warns while a probe is late, so a stall of the start is
     // recorded before the case goes on.
     let late = record::since(&before, Kind::Probe);
@@ -359,17 +348,14 @@ pub fn the_watchdog_starts_after_the_first_frame() {
 
 pub fn the_ordered_quit_leaves_no_worker() {
     let f = fixture("quit");
-    assert!(pump_until(Duration::from_secs(2), || worker_thread_names()
-        .contains(&"watchdog".to_string())));
+    wait_until("the watchdog running", || {
+        worker_thread_names().contains(&"watchdog".to_string())
+    });
     f.app.quit();
     assert!(f.app.quitting());
     assert_eq!(f.app.frame.shell.stop(), Stop::Clean);
     assert!(!f.app.frame.window.is_visible());
-    assert!(
-        pump_until(Duration::from_secs(2), || worker_thread_names().is_empty()),
-        "{:?}",
-        worker_thread_names()
-    );
+    no_workers();
     // A second quit does nothing.
     f.app.quit();
     assert_eq!(
@@ -390,7 +376,7 @@ pub fn sigterm_closes_the_window_through_the_ordered_quit() {
         .status()
         .unwrap();
     assert!(status.success());
-    assert!(pump_until(Duration::from_secs(5), || f.app.quitting()));
+    wait_until("the quit started", || f.app.quitting());
     assert_eq!(f.app.frame.shell.stop(), Stop::Clean);
 }
 
@@ -409,12 +395,7 @@ fn add_rows(f: &Fixture, names: &[&str]) {
         .frame
         .shell
         .with("test-add", |c| c.add_paths(files, None));
-    assert!(pump_until(Duration::from_secs(5), || f
-        .app
-        .w
-        .store()
-        .n_items()
-        == want));
+    wait_until("the rows added", || f.app.w.store().n_items() == want);
 }
 
 fn row_names(f: &Fixture) -> Vec<String> {
@@ -455,12 +436,7 @@ pub fn row_drag_moves_rows_through_the_controller() {
     std::fs::write(&d, b"d").unwrap();
     let files = gtk4::gdk::FileList::from_array(&[gio::File::for_path(&d)]).to_value();
     assert!(send::drag::drop_value(&f.app, &files, 1));
-    assert!(pump_until(Duration::from_secs(5), || f
-        .app
-        .w
-        .store()
-        .n_items()
-        == 4));
+    wait_until("the dropped row added", || f.app.w.store().n_items() == 4);
     assert_eq!(row_names(&f), ["b.txt", "d.txt", "c.txt", "a.txt"]);
     // Any other value is refused.
     assert!(!send::drag::drop_value(&f.app, &"text".to_value(), 0));
@@ -539,11 +515,7 @@ pub fn the_table_menu_opens_below_the_focused_row() {
         "below the row: {y}"
     );
     press(table, "<Shift>F10");
-    assert!(pump_until(Duration::from_secs(2), || f
-        .app
-        .w
-        .context
-        .is_visible()));
+    wait_until("the context menu shown", || f.app.w.context.is_visible());
     let (_, at) = f.app.w.context.pointing_to();
     #[allow(clippy::cast_possible_truncation)]
     let want = (x as i32, y as i32);

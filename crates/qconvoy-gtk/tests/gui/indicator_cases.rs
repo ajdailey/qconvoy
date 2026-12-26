@@ -1,8 +1,6 @@
 //! The GTK connection indicator: the word, its accessible name and the
 //! dot's color follow the controller, in Light and Dark.
 
-use std::time::Duration;
-
 use gtk4::gdk;
 use gtk4::prelude::*;
 use qconvoy_app::catalog;
@@ -63,27 +61,23 @@ pub fn the_indicator_shows_the_controller_state() {
         c.set_landing(Some(landing.clone()));
         c.set_key_file(Some(key.clone()));
     });
-    assert!(pump_until(Duration::from_secs(5), || w
-        .receive
-        .is_sensitive()));
+    wait_until("Receive enabled", || w.receive.is_sensitive());
     w.receive.emit_clicked();
-    assert!(pump_until(Duration::from_secs(5), || {
+    wait_until("the indicator Up", || {
         frame.indicator.state() == Some(Connection::Up)
-    }));
+    });
     shows(&frame.indicator, Program::Receive, Connection::Up, dark);
     let other = if dark { "light" } else { "dark" };
     WidgetExt::activate_action(&frame.window, "win.theme", Some(&other.to_variant())).unwrap();
-    assert!(pump_until(Duration::from_secs(2), || frame.theme.dark() != dark));
+    wait_until("the theme switched", || frame.theme.dark() != dark);
     shows(&frame.indicator, Program::Receive, Connection::Up, !dark);
     w.stop.emit_clicked();
-    assert!(pump_until(Duration::from_secs(10), || w
-        .receive
-        .is_sensitive()));
+    wait_until("Receive enabled after Stop", || w.receive.is_sensitive());
     shows(&frame.indicator, Program::Receive, Connection::Idle, !dark);
     // The theme is process-wide in GTK; the later cases start from it.
     let back = if dark { "dark" } else { "light" };
     WidgetExt::activate_action(&frame.window, "win.theme", Some(&back.to_variant())).unwrap();
-    assert!(pump_until(Duration::from_secs(2), || frame.theme.dark() == dark));
+    wait_until("the theme switched back", || frame.theme.dark() == dark);
 
     // Nothing listens on the port, so Test Connection fails.
     let s = super::send_cases::fixture("indicator-send");
@@ -96,10 +90,10 @@ pub fn the_indicator_shows_the_controller_state() {
     frame
         .shell
         .with("test-key", |c| c.set_key_file(Some(key.clone())));
-    assert!(pump_until(Duration::from_secs(5), || w.test.is_sensitive()));
+    wait_until("Test Connection enabled", || w.test.is_sensitive());
     w.test.emit_clicked();
-    assert!(pump_until(Duration::from_secs(20), || {
+    wait_until("the indicator Failed", || {
         frame.indicator.state() == Some(Connection::Failed)
-    }));
+    });
     shows(&frame.indicator, Program::Send, Connection::Failed, dark);
 }

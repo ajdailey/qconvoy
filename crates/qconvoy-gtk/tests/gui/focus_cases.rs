@@ -2,7 +2,6 @@
 
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use gtk4::prelude::*;
 use qconvoy_gtk::lifecycle::Stop;
@@ -36,12 +35,16 @@ fn press_and_expect(
 ) {
     assert!(button.grab_focus(), "{what}: the button takes no focus");
     button.activate();
-    assert!(
-        pump_until(Duration::from_secs(10), || focus(window).as_ref()
-            == Some(then.upcast_ref())),
-        "{what}: focus on {:?}",
-        focus(window).map(|w| w.type_().name())
-    );
+    wait_for(|| {
+        holds(
+            focus(window).as_ref() == Some(then.upcast_ref()),
+            true,
+            &format!(
+                "{what}: the focus handed on (focus on {:?})",
+                focus(window).map(|w| w.type_().name())
+            ),
+        )
+    });
 }
 
 /// Prints what GTK does with the focus of a widget made insensitive, with
@@ -78,17 +81,12 @@ pub fn receive_and_stop_hand_the_focus_to_each_other() {
         c.set_landing(Some(landing.clone()));
         c.set_key_file(Some(key.clone()));
     });
-    assert!(pump_until(Duration::from_secs(5), || w
-        .receive
-        .is_sensitive()));
+    wait_until("Receive enabled", || w.receive.is_sensitive());
     let window = &f.app.frame.window;
     press_and_expect(window, &w.receive, &w.stop, "Receive");
-    assert!(pump_until(Duration::from_secs(5), || f
-        .app
-        .frame
-        .status
-        .text()
-        .starts_with("Receiving on")));
+    wait_until("the receiver running", || {
+        f.app.frame.status.text().starts_with("Receiving on")
+    });
     // Stop disables both buttons until the receiver ends; the focus waits
     // on a Tab stop, then moves to Receive.
     press_and_expect(window, &w.stop, &w.receive, "Stop");
@@ -119,23 +117,25 @@ pub fn send_and_cancel_hand_the_focus_to_each_other() {
             .with("test-add", |c| c.add_paths(vec![p], None));
     };
     add("one.txt");
-    assert!(pump_until(Duration::from_secs(5), || w.send.is_sensitive()));
+    wait_until("Send enabled", || w.send.is_sensitive());
     let window = &f.app.frame.window;
     press_and_expect(window, &w.send, &w.cancel, "Send");
     // The canceled row stays sendable: Send takes the focus back and
     // resends the row.
     w.cancel.activate();
-    assert!(
-        pump_until(Duration::from_secs(10), || !w.cancel.is_sensitive()
-            && focus(window).as_ref() == Some(w.send.upcast_ref())),
-        "Cancel: focus on {:?}, not Send",
-        focus(window).map(|w| w.type_().name())
-    );
+    wait_for(|| {
+        holds(
+            !w.cancel.is_sensitive() && focus(window).as_ref() == Some(w.send.upcast_ref()),
+            true,
+            &format!(
+                "Cancel off and the focus on Send (focus on {:?})",
+                focus(window).map(|w| w.type_().name())
+            ),
+        )
+    });
     press_and_expect(window, &w.send, &w.cancel, "Send again");
     w.cancel.activate();
-    assert!(pump_until(Duration::from_secs(10), || !w
-        .cancel
-        .is_sensitive()));
+    wait_until("Cancel insensitive", || !w.cancel.is_sensitive());
     f.app.quit();
     assert_eq!(f.app.frame.shell.stop(), Stop::Clean);
     drop(silent);
