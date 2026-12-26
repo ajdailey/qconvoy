@@ -28,11 +28,11 @@ on:
         type: string
         default: ""
       gui_runs:
-        description: Runs of the Win32 and AppKit display tests, plain and coverage builds, on the Windows and macOS test runners (1 runs nothing)
+        description: Runs of the display tests, in the test, coverage and release builds, on the gate and every test runner (1 runs nothing)
         type: number
         default: 1
       gui_load:
-        description: Busy loops beside the repeated Win32 display tests (capped at CPUs - 1)
+        description: Busy loops beside the repeated display tests (capped at CPUs - 1)
         type: number
         default: 0
 
@@ -71,6 +71,29 @@ jobs:
           QCONVOY_REPEAT_TARGET: ${{ inputs.repeat_target }}
           QCONVOY_REPEAT_TEST: ${{ inputs.repeat_test }}
         run: scripts/repeat-test.sh
+      # Empty outside workflow_dispatch; repeat-gui.sh validates the value.
+      - name: Repeat GUI tests
+        shell: bash
+        env:
+          QCONVOY_GUI_RUNS: ${{ inputs.gui_runs }}
+          QCONVOY_GUI_LOAD: ${{ inputs.gui_load }}
+        run: scripts/repeat-gui.sh
+      - name: Repeat GUI tests (coverage build)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          QCONVOY_GUI_RUNS: ${{ inputs.gui_runs }}
+          QCONVOY_GUI_LOAD: ${{ inputs.gui_load }}
+          QCONVOY_GUI_COVERAGE: "1"
+        run: scripts/repeat-gui.sh
+      - name: Repeat GUI tests (release build)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          QCONVOY_GUI_RUNS: ${{ inputs.gui_runs }}
+          QCONVOY_GUI_LOAD: ${{ inputs.gui_load }}
+          QCONVOY_GUI_RELEASE: "1"
+        run: scripts/repeat-gui.sh
       - run: scripts/check.sh
       # Empty outside workflow_dispatch; slow-tests.sh validates the value.
       - name: Slow tests
@@ -125,8 +148,7 @@ jobs:
           QCONVOY_REPEAT_TARGET: ${{ inputs.repeat_target }}
           QCONVOY_REPEAT_TEST: ${{ inputs.repeat_test }}
         run: scripts/repeat-test.sh
-      # Empty outside workflow_dispatch; repeat-gui.sh validates the value and
-      # runs nothing on Linux.
+      # Empty outside workflow_dispatch; repeat-gui.sh validates the value.
       - name: Repeat GUI tests
         shell: bash
         env:

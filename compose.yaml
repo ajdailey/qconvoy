@@ -47,6 +47,11 @@ services:
       QCONVOY_REPEAT_PACKAGE: ${QCONVOY_REPEAT_PACKAGE:-}
       QCONVOY_REPEAT_TARGET: ${QCONVOY_REPEAT_TARGET:-}
       QCONVOY_REPEAT_TEST: ${QCONVOY_REPEAT_TEST:-}
+      # Read by scripts/repeat-gui.sh; passed through from the caller.
+      QCONVOY_GUI_RUNS: ${QCONVOY_GUI_RUNS:-1}
+      QCONVOY_GUI_LOAD: ${QCONVOY_GUI_LOAD:-0}
+      QCONVOY_GUI_COVERAGE: ${QCONVOY_GUI_COVERAGE:-}
+      QCONVOY_GUI_RELEASE: ${QCONVOY_GUI_RELEASE:-}
     command: bash scripts/build-in-container.sh
 
 volumes:

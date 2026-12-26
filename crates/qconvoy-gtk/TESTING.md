@@ -18,7 +18,8 @@ Unit and display tests of `qconvoy-gtk`. Crate overview:
   precedes no assertion. Animations are off, so a painted frame shows no
   style transition part way through.
 - The palette and switcher, Select All, Licenses and row-cap partial removal
-  bounds fail only in a release build; the row-cap add and Remove of every row
+  bounds fail only in a release build, where `scripts/slow-tests.sh` runs
+  them (`scripts/gui-release.sh`); the row-cap add and Remove of every row
   fail past 100 ms in every build. Stall and late-probe checks read
   `qconvoy_app::watchdog::record`, never the 500-line log ring.
 

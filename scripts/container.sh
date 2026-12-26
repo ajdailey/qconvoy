@@ -17,11 +17,12 @@ die() {
 
 usage() {
     cat <<'USAGE'
-usage: container.sh [--rebuild] [gate|slow|repeat|fuzz|coverage|shots|build|shell|clean]
+usage: container.sh [--rebuild] [gate|slow|repeat|gui|fuzz|coverage|shots|build|shell|clean]
 
   gate        scripts/check.sh, as CI runs it
   slow        scripts/slow-tests.sh, as CI runs it
   repeat      scripts/repeat-test.sh with the caller's QCONVOY_REPEAT_* values
+  gui         scripts/repeat-gui.sh with the caller's QCONVOY_GUI_* values
   fuzz        scripts/fuzz.sh, as CI runs it
   coverage    scripts/coverage.sh, lcov report to dist/lcov.info
   shots       scripts/screenshots.sh, images into docs/images
@@ -55,7 +56,7 @@ while [[ $# -gt 0 ]]; do
         usage
         exit 0
         ;;
-    gate | slow | repeat | fuzz | coverage | shots | build | shell | clean)
+    gate | slow | repeat | gui | fuzz | coverage | shots | build | shell | clean)
         [[ -z "$SUB" ]] || die "one command only; see --help"
         SUB=$1
         ;;
@@ -73,6 +74,7 @@ build) ;;
 gate) CMD=(bash scripts/check.sh) ;;
 slow) CMD=(bash scripts/slow-tests.sh) ;;
 repeat) CMD=(bash scripts/repeat-test.sh) ;;
+gui) CMD=(bash scripts/repeat-gui.sh) ;;
 fuzz) CMD=(bash scripts/fuzz.sh) ;;
 coverage) CMD=(bash scripts/coverage.sh dist/lcov.info) ;;
 shots) CMD=(bash scripts/screenshots.sh) ;;
