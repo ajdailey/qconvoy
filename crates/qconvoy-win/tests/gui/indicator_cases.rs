@@ -35,27 +35,41 @@ fn near(a: u32, b: u32) -> bool {
     (0..3).all(|k| ((a >> (k * 8)) & 0xff).abs_diff((b >> (k * 8)) & 0xff) <= 8)
 }
 
-/// The word, the accessible name and the dot of `frame` show `state`.
-fn shows<C: FrameController>(frame: &Frame<C>, program: Program, state: Connection, dark: bool) {
+/// `Ok` when the word, the accessible name and the dot of `frame` show
+/// `state`.
+fn shows<C: FrameController>(
+    frame: &Frame<C>,
+    program: Program,
+    state: Connection,
+    dark: bool,
+) -> Result<(), String> {
     let ind = &frame.indicator;
-    assert_eq!(ind.state(), Some(state));
-    assert_eq!(ind.word.text(), catalog::connection_word(program, state));
-    assert_eq!(
-        theme::accessible_name(ind.word).as_deref(),
-        Some(catalog::connection_name(program, state).as_str())
-    );
+    let at = format!("{state:?} dark {dark}");
+    if ind.state() != Some(state) {
+        return Err(format!("{at}: indicator state {:?}", ind.state()));
+    }
+    let word = ind.word.text();
+    if word != catalog::connection_word(program, state) {
+        return Err(format!("{at}: word {word:?}"));
+    }
+    let name = theme::accessible_name(ind.word);
+    if name.as_deref() != Some(catalog::connection_name(program, state).as_str()) {
+        return Err(format!("{at}: accessible name {name:?}"));
+    }
     let painted = dot_rgb(frame);
-    assert!(
-        near(painted, state.rgb(dark)),
-        "{state:?} dark {dark}: painted {painted:06x}, want {:06x}",
-        state.rgb(dark)
-    );
+    if !near(painted, state.rgb(dark)) {
+        return Err(format!(
+            "{at}: painted {painted:06x}, want {:06x}",
+            state.rgb(dark)
+        ));
+    }
+    Ok(())
 }
 
 fn the_indicator_shows_the_controller_state() {
     let f = fixture("indicator");
     let (frame, w) = (&f.app.frame, &f.app.w);
-    shows(frame, Program::Receive, Connection::Idle, false);
+    wait_for(|| shows(frame, Program::Receive, Connection::Idle, false));
     w.bind.set_text("127.0.0.1");
     w.port.set_text(&free_port().to_string());
     let landing = f.dir.path().join("in");
@@ -69,19 +83,17 @@ fn the_indicator_shows_the_controller_state() {
     assert!(pump_until(Duration::from_secs(5), || {
         frame.indicator.state() == Some(Connection::Up)
     }));
-    pump(Duration::from_millis(50));
-    shows(frame, Program::Receive, Connection::Up, false);
+    wait_for(|| shows(frame, Program::Receive, Connection::Up, false));
     f.app.run_command(CommandId::ThemeDark);
-    pump(Duration::from_millis(100));
-    shows(frame, Program::Receive, Connection::Up, true);
+    wait_for(|| shows(frame, Program::Receive, Connection::Up, true));
     controls::click(w.stop);
     assert!(pump_until(Duration::from_secs(10), || w.receive.enabled()));
-    shows(frame, Program::Receive, Connection::Idle, true);
+    wait_for(|| shows(frame, Program::Receive, Connection::Idle, true));
 
     // Nothing listens on the port, so Test Connection fails.
     let s = send_fixture("indicator-send");
     let (frame, w) = (&s.app.frame, &s.app.w);
-    shows(frame, Program::Send, Connection::Idle, false);
+    wait_for(|| shows(frame, Program::Send, Connection::Idle, false));
     w.host.set_text("127.0.0.1");
     w.port.set_text(&free_port().to_string());
     let key = key_file(s.dir.path());
@@ -93,6 +105,5 @@ fn the_indicator_shows_the_controller_state() {
     assert!(pump_until(Duration::from_secs(20), || {
         frame.indicator.state() == Some(Connection::Failed)
     }));
-    pump(Duration::from_millis(50));
-    shows(frame, Program::Send, Connection::Failed, false);
+    wait_for(|| shows(frame, Program::Send, Connection::Failed, false));
 }

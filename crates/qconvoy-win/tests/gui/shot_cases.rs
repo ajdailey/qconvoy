@@ -87,7 +87,7 @@ fn open_dialog<C: FrameController>(frame: &Frame<C>, open: impl FnOnce()) -> Hwn
         pump_until(Duration::from_secs(5), || new().is_some()),
         "no dialog"
     );
-    pump(Duration::from_millis(50));
+    drain(frame);
     new().unwrap()
 }
 
@@ -129,16 +129,17 @@ fn dialog_case(dialog: Hwnd, dir: Option<&Path>, name: &str, buttons: &[&str], p
     }
     shot(dir, dialog, name);
     dialog.post_close();
-    pump(Duration::from_millis(50));
+    wait_for(|| holds(dialog.exists(), false, &format!("the {name} dialog")));
 }
 
-/// Shrinks `window` to its least size, checks every control is inside it
-/// and, below the work area's height, `table` at least `TABLE_ROWS` lines
-/// high, shoots it, and restores the size.
-fn least_case(window: Hwnd, table: Hwnd, line: i32, dir: Option<&Path>, name: &str) {
+/// Shrinks `frame`'s window to its least size, checks every control is
+/// inside it and, below the work area's height, `table` at least
+/// `TABLE_ROWS` lines high, shoots it, and restores the size.
+fn least_case<C: FrameController>(frame: &Frame<C>, table: Hwnd, dir: Option<&Path>, name: &str) {
+    let (window, line) = (frame.window, frame.ui.borrow().m.line);
     let r = window.window_rect();
     window.resize(1, 1);
-    pump(Duration::from_millis(50));
+    drain(frame);
     assert_inside(window, name);
     let t = rect(window, table);
     // The least size is capped to the work area (150 % zoom on a 768 px
@@ -157,7 +158,7 @@ fn least_case(window: Hwnd, table: Hwnd, line: i32, dir: Option<&Path>, name: &s
     }
     shot(dir, window, name);
     window.resize(r.w, r.h);
-    pump(Duration::from_millis(50));
+    drain(frame);
 }
 
 fn every_window_and_dialog_keeps_the_layout_rules() {
@@ -170,13 +171,12 @@ fn every_window_and_dialog_keeps_the_layout_rules() {
             let f = fixture_with(&format!("shots-receive-{tag}"), theme);
             let frame = &f.app.frame;
             frame.set_zoom(zoom);
-            pump(Duration::from_millis(50));
+            drain(frame);
             let pad = frame.ui.borrow().m.pad;
             let at = |w: &str| format!("receive-{w}-{tag}");
             assert_inside(frame.window, &at("main"));
             shot(dir, frame.window, &at("main"));
-            let line = frame.ui.borrow().m.line;
-            least_case(frame.window, f.app.w.table, line, dir, &at("main-least"));
+            least_case(frame, f.app.w.table, dir, &at("main-least"));
             let d = open_dialog(frame, || f.app.run_command(CommandId::SaveProfileAs));
             assert_inside(d, &at("saveas"));
             assert_buttons(d, &[catalog::OK, catalog::CANCEL], pad, &at("saveas"));
@@ -224,12 +224,11 @@ fn every_window_and_dialog_keeps_the_layout_rules() {
             let s = send_fixture_with(&format!("shots-send-{tag}"), theme);
             let frame = &s.app.frame;
             frame.set_zoom(zoom);
-            pump(Duration::from_millis(50));
+            drain(frame);
             let at = |w: &str| format!("send-{w}-{tag}");
             assert_inside(frame.window, &at("main"));
             shot(dir, frame.window, &at("main"));
-            let line = frame.ui.borrow().m.line;
-            least_case(frame.window, s.app.w.table, line, dir, &at("main-least"));
+            least_case(frame, s.app.w.table, dir, &at("main-least"));
             let d = open_dialog(frame, || s.app.run_command(CommandId::EnterKey));
             dialog_case(
                 d,

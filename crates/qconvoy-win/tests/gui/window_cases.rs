@@ -100,7 +100,7 @@ fn windows_and_dialogs_fit_the_work_area() {
             d.work_area()
         );
         d.close();
-        pump(Duration::from_millis(20));
+        wait_for(|| holds(d.exists(), false, &format!("the {id:?} dialog")));
     }
     drop(r);
     let dir = TempDir::new("fit-send");
@@ -204,7 +204,7 @@ fn manage_profiles_disables_row_buttons_with_no_profile() {
     f.app.run_command(CommandId::ManageProfiles);
     let open = || frame.dialogs.borrow().iter().copied().find(|d| d.exists());
     assert!(pump_until(Duration::from_secs(5), || open().is_some()));
-    pump(Duration::from_millis(50));
+    drain(frame);
     let d = open().unwrap();
     let children = d.children();
     for text in [

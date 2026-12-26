@@ -1,7 +1,5 @@
 //! Edit margins across a zoom and a theme switch, in both programs.
 
-use std::time::Duration;
-
 use qconvoy_app::keymap::CommandId;
 use qconvoy_win::frame::{Frame, FrameController};
 use qconvoy_win::sys::{Hwnd, controls, edits};
@@ -39,7 +37,7 @@ fn edit_margins_return_after_a_zoom_and_a_theme_switch() {
     assert!(!start.is_empty(), "Receive has edits");
     for id in commands {
         f.app.run_command(id);
-        pump(Duration::from_millis(20));
+        drain(&f.app.frame);
     }
     assert_eq!(margins(&f.app.frame), start, "Receive");
     let s = send_fixture("margins-send");
@@ -47,7 +45,7 @@ fn edit_margins_return_after_a_zoom_and_a_theme_switch() {
     assert!(!start.is_empty(), "Send has edits");
     for id in commands {
         s.app.run_command(id);
-        pump(Duration::from_millis(20));
+        drain(&s.app.frame);
     }
     assert_eq!(margins(&s.app.frame), start, "Send");
 }

@@ -205,8 +205,8 @@ fn moves_and_a_row_drag_reach_the_controller() {
     app.drag.begin(app, 0);
     app.drag.moved(app, mx, my);
     app.drag.cancel(app);
+    drain(&app.frame);
     assert_eq!(row_names(app), ["a", "b", "c"]);
-    pump(Duration::from_millis(50));
 }
 
 fn a_drop_reaches_the_controller() {

@@ -411,8 +411,13 @@ fn every_frame_command_opens_its_window() {
             assert!(!frame.window.enabled(), "{id:?} is modal");
             d.close();
         }
-        pump(Duration::from_millis(20));
-        assert!(frame.window.enabled(), "{id:?} left the window disabled");
+        wait_for(|| {
+            holds(
+                frame.window.enabled(),
+                true,
+                &format!("the window after {id:?} closed"),
+            )
+        });
     }
     assert_eq!(
         handler(CommandId::Cut),
@@ -540,7 +545,7 @@ fn a_zoom_keeps_the_window_icons_and_the_task_bound() {
         let t = Instant::now();
         f.app.run_command(id);
         println!("  {id:?}: {} ms", t.elapsed().as_millis());
-        pump(Duration::from_millis(20));
+        drain(&f.app.frame);
         assert_eq!(qconvoy_win::sys::gdi::window_icons(window), icons);
     }
     for line in qconvoy_app::parts::recent()

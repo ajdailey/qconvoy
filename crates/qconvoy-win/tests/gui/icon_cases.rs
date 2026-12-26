@@ -49,7 +49,7 @@ fn a_switch_before_the_icons_render_waits_for_them() {
     );
     let before = icons().ui_renders();
     f.app.run_command(CommandId::ThemeDark);
-    pump(Duration::from_millis(20));
+    drain(frame);
     assert!(icons().dark());
     assert_eq!(
         icons().ui_renders(),
