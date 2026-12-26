@@ -13,6 +13,7 @@ use qconvoy_app::labels::{self, Control, Part};
 use qconvoy_app::send::SendControl;
 
 use super::drag::{self, Drag};
+use super::held::HeldRows;
 use super::row::RowObject;
 use crate::frame::Chrome;
 use crate::icons::{Icon, button};
@@ -31,7 +32,7 @@ pub struct Widgets {
     pub enter_key: gtk4::Button,
     pub tabs: gtk4::Notebook,
     store: RefCell<gio::ListStore>,
-    held: RefCell<Vec<gio::ListStore>>,
+    held: RefCell<HeldRows>,
     pub selection: RowSelection,
     pub table: gtk4::ColumnView,
     pub table_scroll: gtk4::ScrolledWindow,
@@ -436,30 +437,23 @@ impl Widgets {
         let empty = gio::ListStore::new::<RowObject>();
         let old = self.store.replace(empty.clone());
         self.selection.set_model(&empty);
-        let mut held = self.held.borrow_mut();
-        held.push(old);
-        held.len() == 1
+        self.held.borrow_mut().push_store(old)
+    }
+
+    /// Holds `rows`, removed from the table, until [`Self::release`] drops
+    /// them; true when none were held.
+    pub fn hold(&self, rows: Vec<glib::Object>) -> bool {
+        self.held.borrow_mut().push_rows(rows)
     }
 
     /// Drops up to `max` held rows, last first; true while rows remain held.
     pub fn release(&self, max: u32) -> bool {
-        let Some(old) = self.held.borrow().last().cloned() else {
-            return false;
-        };
-        let n = old.n_items();
-        let k = n.min(max);
-        old.splice(n.saturating_sub(k), k, &[] as &[glib::Object]);
-        let mut held = self.held.borrow_mut();
-        held.retain(|s| s.n_items() > 0);
-        !held.is_empty()
+        self.held.borrow_mut().release(max)
     }
 
     /// Rows removed from the table and not yet released.
     pub fn held(&self) -> u32 {
-        self.held
-            .borrow()
-            .iter()
-            .fold(0u32, |n, s| n.saturating_add(s.n_items()))
+        self.held.borrow().count()
     }
 
     /// Indices of the selected rows.

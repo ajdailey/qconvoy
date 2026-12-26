@@ -154,8 +154,13 @@ impl SendView for GtkSendView {
         for r in &mut local {
             *r = r.start.saturating_sub(span.start)..r.end.saturating_sub(span.start);
         }
-        change::remove(&mut kept, &local);
+        let gone = change::take(&mut kept, &local);
         splice(&store, span, &kept);
+        parts::mark("gtk-splice");
+        if app.w.hold(gone) {
+            release_later(&app);
+        }
+        parts::mark("gtk-hold");
     }
 
     fn rows_moved(&mut self, order: &[Range<usize>]) {
@@ -263,7 +268,7 @@ const RELEASE_CHUNK: u32 = 2_000;
 
 /// Releases the held rows, [`RELEASE_CHUNK`] per idle UI task: GTK
 /// finalizes a row object in the task that drops its last reference, and
-/// 100,000 of them take longer than the task bound.
+/// finalizing 100,000 takes up to half the task bound in a release build.
 fn release_later(app: &Rc<App>) {
     let app = Rc::downgrade(app);
     glib::idle_add_local(move || {
