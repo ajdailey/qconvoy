@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use objc2::Message;
 use objc2_app_kit::{
-    NSButton, NSControlStateValueOn, NSImageView, NSPopUpButton, NSTextField, NSView, NSWindow,
+    NSButton, NSControlStateValueOn, NSImageView, NSPopUpButton, NSTableView, NSTextField, NSView,
+    NSWindow,
 };
 use qconvoy_app::catalog;
 use qconvoy_app::enablement::Reason;
@@ -149,8 +150,13 @@ pub fn theme_switches_at_run_time() {
         assert_eq!(state(id), Some(true));
     }
     (f.app.frame.run)(CommandId::ThemeSystem);
-    pump(Duration::from_millis(50));
-    assert!(sys::app().appearance().is_none(), "System follows the OS");
+    wait_for(|| {
+        holds(
+            sys::app().appearance().is_some(),
+            false,
+            "an appearance set under System",
+        )
+    });
     assert_eq!(state(CommandId::ThemeSystem), Some(true));
 }
 
@@ -159,8 +165,7 @@ pub fn a_busy_worker_shows_busy_with_receive_disabled() {
     let fetch = held.clone();
     let f = fixture_with("busy", |s| s.fetch = fetch);
     (f.app.frame.run)(CommandId::CheckForUpdates);
-    pump(Duration::from_millis(20));
-    assert!(f.app.frame.busy_shown());
+    wait_for(|| holds(f.app.frame.busy_shown(), true, "busy shown"));
     assert_eq!(
         tooltip(&f.app.w.generate_key),
         labels::tooltip(
@@ -229,12 +234,9 @@ pub fn every_command_has_a_handler() {
             Handler::CommandLine => opens_sheet(&f.app, c.id, &display(catalog::command(c.id))),
             Handler::Guide => {
                 (f.app.frame.run)(c.id);
-                pump(Duration::from_millis(50));
                 let guide = qconvoy_mac::frame::guide_path(&f.dir.settings().install_dir);
-                assert_eq!(
-                    text(&f.app.frame.status),
-                    catalog::guide_missing(&guide.to_string_lossy())
-                );
+                let missing = catalog::guide_missing(&guide.to_string_lossy());
+                wait_for(|| equals(text(&f.app.frame.status), missing.clone(), "the status"));
             }
             Handler::Responder(_) | Handler::Program | Handler::Controller => {}
         }
@@ -256,8 +258,20 @@ pub fn the_palette_filters_and_runs_a_command() {
         .into_iter()
         .find(|t| t.isEditable())
         .expect("the filter field");
+    let list = find::<NSTableView>(&s)
+        .into_iter()
+        .next()
+        .expect("the palette list");
+    let all = list.numberOfRows();
     assert!(sys::type_text(&s, &filter, "keyboard sh"));
-    pump(Duration::from_millis(20));
+    wait_for(|| {
+        let rows = list.numberOfRows();
+        holds(
+            rows > 0 && rows < all,
+            true,
+            &format!("{rows} of {all} rows filtered"),
+        )
+    });
     sys::do_command(&s, "insertNewline:");
     assert!(pump_until(Duration::from_secs(2), || {
         f.app

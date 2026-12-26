@@ -83,7 +83,7 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     let table = &f.app.w.table;
     selection(&f, "select all", || sys::select_all(table));
     selection(&f, "select one", || qconvoy_mac::table::select(table, 0));
-    pump(Duration::from_millis(50));
+    drain();
     timed("move to bottom", || command(&f, CommandId::MoveToBottom));
     assert_eq!(f.app.w.selected(), [MAX_ROWS - 1]);
     timed("move to top", || command(&f, CommandId::MoveToTop));
@@ -100,7 +100,7 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     timed("remove", || command(&f, CommandId::RemoveSelected));
     assert_eq!(f.rows(), MAX_ROWS - 1);
     sys::select_all(table);
-    pump(Duration::from_millis(50));
+    drain();
     timed("remove all", || command(&f, CommandId::RemoveSelected));
     assert_eq!(f.rows(), 0);
     command(&f, CommandId::ThemeSystem);

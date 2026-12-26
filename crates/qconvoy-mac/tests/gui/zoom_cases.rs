@@ -68,8 +68,7 @@ pub fn button_bezels_span_their_row_at_each_zoom() {
                 (f.app.frame.run)(CommandId::ZoomIn);
             }
         }
-        pump(Duration::from_millis(100));
-        assert_eq!(widgets::zoom(), zoom);
+        wait_zoom(zoom);
         let what = format!("{zoom} %");
         spans(&w.browse_landing, &w.landing, &what);
         spans(&w.browse_key, &w.key, &what);
@@ -134,8 +133,7 @@ pub fn popup_text_centers_in_its_bezel() {
                 (f.app.frame.run)(CommandId::ZoomIn);
             }
         }
-        pump(Duration::from_millis(100));
-        assert_eq!(widgets::zoom(), zoom);
+        wait_zoom(zoom);
         let p = &f.app.frame.profiles;
         let (top, bottom) = bezel(p);
         let (t, b) = ink(p);
@@ -159,14 +157,13 @@ pub fn table_rows_and_headers_follow_the_zoom() {
     f.add_rows(&["a.txt"]);
     let t = &f.app.w.table;
     (f.app.frame.run)(CommandId::ThemeLight);
-    pump(Duration::from_millis(50));
+    wait_theme(&f.app.frame.content, false);
     let header_h = || t.headerView().map_or(0.0, |h| h.frame().size.height);
     let (font_100, height_100) = (title_height(t), header_h());
     for _ in 0..3 {
         (f.app.frame.run)(CommandId::ZoomIn);
     }
-    pump(Duration::from_millis(100));
-    assert_eq!(widgets::zoom(), 150);
+    wait_zoom(150);
     #[allow(deprecated, reason = "the tables are cell-based")]
     let cell = t.preparedCellAtColumn_row(0, 0).expect("a cell");
     let size = cell.font().map_or(0.0, |f| f.pointSize());

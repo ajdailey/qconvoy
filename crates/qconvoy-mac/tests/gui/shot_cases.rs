@@ -1,8 +1,6 @@
 //! Screenshots of both main windows and every dialog in Light and Dark,
 //! written to `QCONVOY_SHOTS/macos` for the CI artifact. Each one must draw.
 
-use std::time::Duration;
-
 use objc2_app_kit::NSWindow;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_mac::sys;
@@ -25,7 +23,7 @@ pub fn every_window_in_both_themes() {
         (CommandId::ThemeDark, "dark"),
     ] {
         (f.app.frame.run)(theme);
-        pump(Duration::from_millis(200));
+        wait_theme(&f.app.frame.content, tag == "dark");
         shoot(&f.app.frame.window, &format!("receive-{tag}"));
         for (id, name) in [
             (CommandId::About, "about"),
@@ -39,13 +37,13 @@ pub fn every_window_in_both_themes() {
         ] {
             (f.app.frame.run)(id);
             let s = sheet(&f.app.frame.window).unwrap_or_else(|| panic!("{name} opens"));
-            pump(Duration::from_millis(200));
+            drain();
             shoot(&s, &format!("{name}-{tag}"));
             end_sheets(&f.app.frame.window);
         }
         qconvoy_mac::settings::open(&f.app.frame);
         let s = sheet(&f.app.frame.window).expect("Preferences opens");
-        pump(Duration::from_millis(200));
+        drain();
         shoot(&s, &format!("preferences-{tag}"));
         end_sheets(&f.app.frame.window);
     }
@@ -61,14 +59,14 @@ pub fn the_send_window_in_both_themes() {
     ] {
         (f.app.frame.run)(theme);
         f.app.w.tabs.selectTabViewItemAtIndex(0);
-        pump(Duration::from_millis(200));
+        wait_theme(&f.app.frame.content, tag == "dark");
         shoot(&f.app.frame.window, &format!("send-{tag}"));
         f.app.w.tabs.selectTabViewItemAtIndex(1);
-        pump(Duration::from_millis(200));
+        drain();
         shoot(&f.app.frame.window, &format!("send-text-{tag}"));
         (f.app.frame.run)(CommandId::EnterKey);
         let s = sheet(&f.app.frame.window).expect("Enter Key opens");
-        pump(Duration::from_millis(200));
+        drain();
         shoot(&s, &format!("enter-key-{tag}"));
         end_sheets(&f.app.frame.window);
     }

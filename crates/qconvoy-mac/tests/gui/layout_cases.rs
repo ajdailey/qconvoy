@@ -1,7 +1,5 @@
 //! The Receive and Send windows against the layout rules of `layout.md`.
 
-use std::time::Duration;
-
 use objc2_app_kit::{NSTextField, NSView, NSWindow};
 use objc2_foundation::NSSize;
 use qconvoy_app::catalog;
@@ -188,18 +186,17 @@ pub fn receive_rows_share_heights_columns_and_wrap() {
             for _ in 0..3 {
                 (f.app.frame.run)(CommandId::ZoomIn);
             }
-            pump(Duration::from_millis(50));
         }
-        assert_eq!(widgets::zoom(), zoom);
+        wait_zoom(zoom);
         f.app
             .frame
             .window
             .setContentSize(NSSize::new(1100.0, 760.0));
-        pump(Duration::from_millis(50));
+        drain();
         check(&f, &format!("{zoom} % at 1100 by 760"));
         let least = f.app.frame.window.contentMinSize();
         f.app.frame.window.setContentSize(least);
-        pump(Duration::from_millis(50));
+        drain();
         check(&f, &format!("{zoom} % at the least size {least:?}"));
     }
     (f.app.frame.run)(CommandId::ZoomReset);
@@ -212,18 +209,17 @@ pub fn send_rows_share_heights_columns() {
             for _ in 0..3 {
                 (f.app.frame.run)(CommandId::ZoomIn);
             }
-            pump(Duration::from_millis(50));
         }
-        assert_eq!(widgets::zoom(), zoom);
+        wait_zoom(zoom);
         f.app
             .frame
             .window
             .setContentSize(NSSize::new(1100.0, 760.0));
-        pump(Duration::from_millis(50));
+        drain();
         check_send(&f, &format!("Send {zoom} % at 1100 by 760"));
         let least = f.app.frame.window.contentMinSize();
         f.app.frame.window.setContentSize(least);
-        pump(Duration::from_millis(50));
+        drain();
         check_send(&f, &format!("Send {zoom} % at the least size {least:?}"));
     }
     (f.app.frame.run)(CommandId::ZoomReset);
@@ -251,8 +247,7 @@ fn zoom_to_150(run: &dyn Fn(CommandId)) {
     for _ in 0..3 {
         run(CommandId::ZoomIn);
     }
-    pump(Duration::from_millis(50));
-    assert_eq!(widgets::zoom(), 150);
+    wait_zoom(150);
 }
 
 pub fn a_zoom_grows_the_window_to_its_least_size() {
