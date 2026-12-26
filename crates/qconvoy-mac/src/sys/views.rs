@@ -116,6 +116,7 @@ impl Panel {
             msg_send![super(this), initWithContentRect: NSRect::ZERO, styleMask: style, backing: NSBackingStoreType::Buffered, defer: false]
         };
         super::keep_on_close(&w);
+        super::full_screen_role(&w, false);
         w
     }
 

@@ -21,10 +21,11 @@ pub fn main() -> ExitCode {
     if let Err(e) = qconvoy_app::logs::install(Program::Receive, logs.path()) {
         println!("gui: logger not installed: {e}");
     }
+    sys::print_exceptions();
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 43] = [
+    let cases: [(&str, fn()); 44] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
@@ -185,6 +186,10 @@ pub fn main() -> ExitCode {
         (
             "window_tabbing_is_off",
             plumbing_cases::window_tabbing_is_off,
+        ),
+        (
+            "every_window_sets_its_full_screen_role",
+            plumbing_cases::every_window_sets_its_full_screen_role,
         ),
         (
             "a_disabled_button_shows_its_reason_on_hover",

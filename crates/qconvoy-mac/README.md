@@ -16,6 +16,7 @@ domain state. On Linux and Windows the crate holds only `svg`.
 | `sys::table`, `sys::ax`, `sys::drop` | The table with its row drag and file drops; a row read back through accessibility; the key field's drop |
 | `sys::runloop` | The main run loop's wait state and wake observer for the watchdog probe; `wait_in_own_mode`, built with `test-input`, for the display tests |
 | `sys::pointer` | `hover`, the pointer move the display tests post; built only with the `test-input` feature the crate's own tests enable |
+| `sys::exceptions` | `print_exceptions`, which prints every Objective-C exception with its throwing stack as it is thrown; built only with `test-input` |
 | `frame` | `Frame`: the window with its menu bar, profile switcher, fingerprint and status row, every `WindowView` call, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command; the palette's entries |
 | `frame::startup` | The dispatcher, the controller's install, the watchdog start, `run` |

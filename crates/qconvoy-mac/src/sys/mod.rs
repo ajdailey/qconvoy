@@ -8,6 +8,8 @@
 mod ax;
 mod delegates;
 mod drop;
+#[cfg(feature = "test-input")]
+mod exceptions;
 pub mod placeholder;
 #[cfg(feature = "test-input")]
 mod pointer;
@@ -32,6 +34,8 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 pub use ax::AxCell;
 pub use delegates::{AppDelegate, FieldDelegate, Target, TextDelegate, WindowDelegate};
 pub use drop::{DropField, files};
+#[cfg(feature = "test-input")]
+pub use exceptions::print_exceptions;
 #[cfg(feature = "test-input")]
 pub use pointer::{hover, park};
 #[cfg(feature = "test-input")]
@@ -140,6 +144,22 @@ pub fn set_app_delegate(delegate: &AppDelegate) {
 pub fn keep_on_close(window: &NSWindow) {
     // SAFETY: the window is held by a `Retained` until the crate drops it.
     unsafe { window.setReleasedWhenClosed(false) };
+}
+
+/// Sets the window's full-screen role before its first display: `primary`
+/// takes full screen and tiles; otherwise it joins another window's full
+/// screen and never tiles. Left unset, AppKit recomputes the role during
+/// display, and a change inserts the full-screen button into the title bar
+/// while AppKit enumerates its subviews, which raises `NSGenericException`
+/// and ends the process.
+fn full_screen_role(window: &NSWindow, primary: bool) {
+    use objc2_app_kit::NSWindowCollectionBehavior as B;
+    let role = if primary {
+        B::FullScreenPrimary | B::FullScreenAllowsTiling
+    } else {
+        B::FullScreenAuxiliary | B::FullScreenDisallowsTiling
+    };
+    window.setCollectionBehavior(window.collectionBehavior() | role);
 }
 
 /// The named appearance, Light or Dark; `None` follows the system.
@@ -497,6 +517,7 @@ pub fn main_window(width: f64, height: f64) -> Retained<NSWindow> {
         )
     };
     keep_on_close(&w);
+    full_screen_role(&w, true);
     w
 }
 
