@@ -47,6 +47,7 @@ pub struct Flush<T> {
     slot: Shared<T>,
     site: Site,
     write: Write<T>,
+    coalesce: Duration,
 }
 
 impl<T: Send + 'static> Flush<T> {
@@ -59,7 +60,15 @@ impl<T: Send + 'static> Flush<T> {
             })),
             site,
             write,
+            coalesce: COALESCE,
         }
+    }
+
+    /// Test seam: the writer waits `coalesce` in place of [`COALESCE`].
+    #[cfg(test)]
+    fn with_coalesce(mut self, coalesce: Duration) -> Flush<T> {
+        self.coalesce = coalesce;
+        self
     }
 
     /// Stores `snapshot` over any unwritten one and starts the writer on
@@ -81,11 +90,12 @@ impl<T: Send + 'static> Flush<T> {
         }
         let shared = Arc::clone(&self.slot);
         let write = Arc::clone(&self.write);
+        let coalesce = self.coalesce;
         let started = tasks.start(self.site, None, move |token| {
             let _unwound = Unwound(Arc::clone(&shared));
             let mut error = None;
             loop {
-                token.wait(COALESCE);
+                token.wait(coalesce);
                 let next = {
                     let mut slot = lock(&shared);
                     match slot.latest.take() {
@@ -208,14 +218,14 @@ mod tests {
     fn close_writes_the_waiting_snapshot_at_once() {
         let (_d, tasks) = tasks();
         let (tx, rx) = mpsc::channel();
+        // A writer that waited out this coalesce would outlive the close bound.
         let flush = Flush::new(
             Site::SavePrefs,
             Arc::new(move |v: &u32| tx.send(*v).map_err(|e| e.to_string())),
-        );
+        )
+        .with_coalesce(Duration::from_secs(600));
         flush.publish(&tasks, 7, Msg::Failed).unwrap();
-        let start = Instant::now();
-        tasks.close(Duration::from_secs(5)).unwrap();
-        assert!(start.elapsed() < COALESCE, "close skips the wait");
+        tasks.close(Duration::from_secs(30)).unwrap();
         assert_eq!(rx.try_recv(), Ok(7));
     }
 
