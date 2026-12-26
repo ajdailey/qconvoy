@@ -322,12 +322,6 @@ pub fn set_menu(view: &NSView, menu: &NSMenu) {
     unsafe { view.setMenu(Some(menu)) };
 }
 
-/// True while `view` is in a view hierarchy.
-pub fn attached(view: &NSView) -> bool {
-    // SAFETY: `superview` returns the parent or nil.
-    view.window().is_some() || unsafe { view.superview() }.is_some()
-}
-
 /// Starts or stops the spinning of `spinner`.
 pub fn spin(spinner: &objc2_app_kit::NSProgressIndicator, on: bool) {
     // SAFETY: `startAnimation:` and `stopAnimation:` take any sender.
