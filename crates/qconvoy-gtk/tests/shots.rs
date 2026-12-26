@@ -40,9 +40,11 @@ fn main() -> std::process::ExitCode {
         eprintln!("shots: GTK did not start: {e}");
         return std::process::ExitCode::FAILURE;
     }
-    // A blinking caret would differ between runs.
+    // A blinking caret would differ between runs, and a style transition
+    // would draw part way through after a settled frame.
     if let Some(settings) = gtk4::Settings::default() {
         settings.set_gtk_cursor_blink(false);
+        settings.set_gtk_enable_animations(false);
     }
     scenes::run(std::path::Path::new(&out), std::path::Path::new(&demo));
     std::process::ExitCode::SUCCESS

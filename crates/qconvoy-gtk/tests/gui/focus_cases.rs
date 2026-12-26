@@ -53,11 +53,10 @@ fn gtk_without_a_handoff() {
     row.append(&a);
     row.append(&b);
     window.set_child(Some(&row));
-    window.present();
-    pump(Duration::from_millis(50));
+    show(&window);
     a.grab_focus();
     a.set_sensitive(false);
-    pump(Duration::from_millis(20));
+    drain();
     println!(
         "  GTK without a handoff: focus {:?}",
         focus(&window).map(|w| w.type_().name())

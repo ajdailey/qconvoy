@@ -52,8 +52,7 @@ pub fn fixture_with(
     edit(&mut startup);
     let gtk_app = APP.with(Clone::clone);
     let app = send::build(&gtk_app, startup);
-    app.frame.window.present();
-    pump(Duration::from_millis(100));
+    show(&app.frame.window);
     Fixture {
         _dir: dir,
         gtk_app,
@@ -65,7 +64,7 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         self.app.quit();
         self.app.frame.window.destroy();
-        pump(Duration::from_millis(20));
+        drain();
     }
 }
 
@@ -81,7 +80,7 @@ pub fn enablement_renders_from_the_controller() {
     );
     assert_eq!(tooltip(&w.send), want);
     w.host.set_text("receiver.invalid");
-    pump(Duration::from_millis(20));
+    drain();
     let want = labels::tooltip(
         Program::Send,
         Control::Send(SendControl::Send),
@@ -149,7 +148,7 @@ pub fn theme_switches_at_run_time_and_reinks_icons() {
     let settings = gtk4::Settings::default().unwrap();
     WidgetExt::activate_action(&f.app.frame.window, "win.theme", Some(&"dark".to_variant()))
         .unwrap();
-    pump(Duration::from_millis(20));
+    drain();
     assert!(settings.is_gtk_application_prefer_dark_theme());
     assert!(f.app.frame.icons.dark());
     WidgetExt::activate_action(
@@ -158,7 +157,7 @@ pub fn theme_switches_at_run_time_and_reinks_icons() {
         Some(&"light".to_variant()),
     )
     .unwrap();
-    pump(Duration::from_millis(20));
+    drain();
     assert!(!settings.is_gtk_application_prefer_dark_theme());
     assert!(!f.app.frame.icons.dark());
     let state = f
@@ -187,7 +186,7 @@ pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
     };
     // A manual update check holds a busy worker until the fetch is released.
     WidgetExt::activate_action(&f.app.frame.window, "win.check-for-updates", None).unwrap();
-    pump(Duration::from_millis(20));
+    drain();
     assert_eq!(cursor(&f.app).as_deref(), Some("progress"));
     assert!(!f.app.w.test.is_sensitive());
     assert!(
@@ -213,7 +212,7 @@ pub fn busy_cursor_follows_the_busy_count_and_rows_render() {
     assert_eq!(f.app.frame.status.text(), "Added 1 file");
     // Selecting the row in the view reaches the controller: Details fills.
     f.app.w.selection.select_item(0, true);
-    pump(Duration::from_millis(20));
+    drain();
     assert!(
         f.app.w.details.text().starts_with("a.txt"),
         "{}",
@@ -294,7 +293,7 @@ pub fn context_keys_are_bound_and_open_the_menu() {
     let mut xs = Vec::new();
     for at in [0, -1] {
         f.app.w.host.set_position(at);
-        pump(Duration::from_millis(20));
+        settle(&f.app.frame.window);
         qconvoy_gtk::fieldmenu::popup_at_caret(&text);
         let caret = qconvoy_gtk::fieldmenu::caret(&text).unwrap();
         let menu = std::iter::successors(text.first_child(), |w| w.next_sibling())
@@ -339,7 +338,8 @@ pub fn the_watchdog_starts_after_the_first_frame() {
     let f = fixture("watchdog");
     assert!(pump_until(Duration::from_secs(2), || worker_thread_names()
         .contains(&"watchdog".to_string())));
-    pump(Duration::from_millis(600));
+    // The watchdog warns while a probe is late, so a stall of the start is
+    // recorded before the case goes on.
     let late = record::since(&before, Kind::Probe);
     assert!(late.is_empty(), "a normal start logged a stall: {late:#?}");
     // A block of the main loop after start still warns. A probe posts up to
@@ -347,9 +347,13 @@ pub fn the_watchdog_starts_after_the_first_frame() {
     // block can end before any probe is BUDGET late.
     let block = watchdog::PROBE_EVERY + watchdog::BUDGET + Duration::from_millis(250);
     glib::idle_add_local_once(move || std::thread::sleep(block));
-    assert!(pump_until(Duration::from_secs(3), || {
-        !record::since(&before, Kind::Probe).is_empty()
-    }));
+    wait_for(|| {
+        holds(
+            record::since(&before, Kind::Probe).is_empty(),
+            false,
+            "no probe warning",
+        )
+    });
     drop(f);
 }
 
@@ -425,13 +429,13 @@ pub fn row_drag_moves_rows_through_the_controller() {
     add_rows(&f, &["a.txt", "b.txt", "c.txt"]);
     let rows = send::drag::RowDrag(vec![0]).to_value();
     assert!(send::drag::drop_value(&f.app, &rows, 3));
-    pump(Duration::from_millis(20));
+    drain();
     assert_eq!(row_names(&f), ["b.txt", "c.txt", "a.txt"]);
     assert_eq!(f.app.frame.status.text(), "Moved to 3 of 3");
     assert_eq!(f.app.w.selected(), [2], "the moved row stays selected");
     // The drop position: the upper half of a row drops before it, the
     // lower half after it, below every row at the end.
-    pump(Duration::from_millis(100));
+    settle(&f.app.frame.window);
     let scroll: &gtk4::Widget = f.app.w.table_scroll.upcast_ref();
     let cell = find_label(f.app.w.table.upcast_ref(), "c.txt").unwrap();
     let b = cell.compute_bounds(scroll).unwrap();
@@ -475,7 +479,7 @@ pub fn a_row_reads_as_file_state_and_progress() {
         .frame
         .shell
         .with("test-progress", |c| c.view_mut().set_row(0, &row));
-    pump(Duration::from_millis(50));
+    settle(&f.app.frame.window);
     let mut all = Vec::new();
     descendants(f.app.w.table.upcast_ref(), &mut all);
     let named = all
@@ -507,9 +511,9 @@ pub fn a_keyboard_move_announces_the_new_position() {
     let f = fixture("move");
     add_rows(&f, &["a.txt", "b.txt", "c.txt"]);
     f.app.w.selection.select_item(0, true);
-    pump(Duration::from_millis(20));
+    drain();
     WidgetExt::activate_action(&f.app.frame.window, "win.move-down", None).unwrap();
-    pump(Duration::from_millis(20));
+    drain();
     assert_eq!(row_names(&f), ["b.txt", "a.txt", "c.txt"]);
     assert_eq!(f.app.frame.status.text(), "Moved to 2 of 3");
     // GTK 4.14 exposes a Status-role label with an empty AT-SPI name.
@@ -525,7 +529,7 @@ pub fn the_table_menu_opens_below_the_focused_row() {
     let table = &f.app.w.table;
     table.grab_focus();
     table.scroll_to(1, None, gtk4::ListScrollFlags::FOCUS, None);
-    pump(Duration::from_millis(100));
+    settle(&f.app.frame.window);
     let (x, y) = qconvoy_gtk::table::focus_point(&f.app.frame.window, table);
     let cell = find_label(table.upcast_ref(), "b.txt").unwrap();
     let b = cell.compute_bounds(table).unwrap();
@@ -562,7 +566,7 @@ fn lists_open_within_the_bound(count: usize) {
                 .unwrap();
         }
     });
-    pump(Duration::from_millis(300));
+    drain();
     assert_eq!(
         f.app.frame.profile_names.n_items(),
         u32::try_from(count.max(1)).unwrap()
@@ -575,6 +579,7 @@ fn lists_open_within_the_bound(count: usize) {
     let palette = t.elapsed().max(slowest_turn(Duration::from_millis(300)));
     let w = toplevel(qconvoy_app::catalog::PALETTE_TITLE).unwrap();
     let field = find_search_entry(w.upcast_ref()).unwrap();
+    let every = list_rows(w.upcast_ref());
     let t = std::time::Instant::now();
     field.set_text("cfu");
     let filter = t.elapsed().max(slowest_turn(Duration::from_millis(400)));
@@ -594,7 +599,15 @@ fn lists_open_within_the_bound(count: usize) {
     // A bind sets no tooltip (two thirds of an X11 fill when it did): each
     // row and its keys label query theirs on hover.
     field.set_text("");
-    pump(Duration::from_millis(400));
+    wait_for(|| {
+        let shown = list_rows(w.upcast_ref());
+        holds(
+            shown == every,
+            true,
+            &format!("{shown} of {every} entries shown"),
+        )
+    });
+    settle(&w);
     let mut all = Vec::new();
     descendants(w.upcast_ref(), &mut all);
     let list = all

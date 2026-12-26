@@ -5,8 +5,6 @@
 //! window at its minimum size, at zoom 100 % and 150 %. `GDK_SCALE` changes
 //! device pixels only, so these logical bounds hold at every scale.
 
-use std::time::Duration;
-
 use gtk4::graphene::Rect;
 use gtk4::prelude::*;
 use qconvoy_app::keymap::CommandId;
@@ -64,7 +62,7 @@ fn zoom_to<C: FrameController>(frame: &std::rc::Rc<Frame<C>>, percent: u16) {
             frame.run_command(CommandId::ZoomIn);
         }
     }
-    pump(Duration::from_millis(300));
+    settle_size(frame.window.upcast_ref());
 }
 
 /// Asserts the fingerprint is a read-only field Tab reaches, as tall as the
@@ -116,11 +114,43 @@ fn assert_separator(field: &gtk4::Entry, port: &gtk4::Entry, top: &gtk4::Window,
     );
 }
 
-/// The window at its least size: every size request below it is raised to
-/// it.
-fn shrink(window: &impl IsA<gtk4::Window>) {
-    window.set_default_size(1, 1);
-    pump(Duration::from_millis(200));
+/// Settles `top` until a round of a painted frame, an X server round trip
+/// and another painted frame leaves its size as it was: a resize the
+/// window asks for in one frame takes effect when the server's configure
+/// event arrives, and a new width can change the least height.
+fn settle_size(top: &gtk4::Window) {
+    for _ in 0..10 {
+        let before = (top.width(), top.height());
+        settle(top);
+        WidgetExt::display(top).sync();
+        settle(top);
+        if (top.width(), top.height()) == before {
+            return;
+        }
+    }
+    panic!("the window size changes after 10 rounds");
+}
+
+/// Sets `top`'s default size, 1100 by 760 or with `least` 1 by 1, which
+/// the window raises to its least size, settles its size and waits until
+/// every square button is square.
+fn resize(top: &gtk4::Window, least: bool) {
+    let (dw, dh) = if least { (1, 1) } else { (1100, 760) };
+    top.set_default_size(dw, dh);
+    settle_size(top);
+    wait_for(|| {
+        let mut all = Vec::new();
+        descendants(top.upcast_ref(), &mut all);
+        match all
+            .iter()
+            .filter(|b| b.is_mapped() && b.has_css_class("qconvoy-square"))
+            .map(|b| bounds(b, top))
+            .find(|r| (r.width() - r.height()).abs() >= SAME)
+        {
+            None => Ok(()),
+            Some(r) => Err(format!("a square button is {r:?}")),
+        }
+    });
 }
 
 pub fn receive_rows_share_heights_columns_and_wrap() {
@@ -130,12 +160,7 @@ pub fn receive_rows_share_heights_columns_and_wrap() {
     for zoom in [100, 150] {
         zoom_to(frame, zoom);
         for least in [false, true] {
-            if least {
-                shrink(top);
-            } else {
-                top.set_default_size(1100, 760);
-                pump(Duration::from_millis(200));
-            }
+            resize(top, least);
             let at = format!("at {zoom} %{}", if least { ", least size" } else { "" });
             assert_band(
                 top,
@@ -256,12 +281,7 @@ pub fn send_rows_share_heights_columns() {
     for zoom in [100, 150] {
         zoom_to(frame, zoom);
         for least in [false, true] {
-            if least {
-                shrink(top);
-            } else {
-                top.set_default_size(1100, 760);
-                pump(Duration::from_millis(200));
-            }
+            resize(top, least);
             let at = format!("at {zoom} %{}", if least { ", least size" } else { "" });
             assert_band(
                 top,

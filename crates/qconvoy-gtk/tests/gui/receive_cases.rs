@@ -50,8 +50,7 @@ fn fixture_with(tag: &str, edit: impl FnOnce(&mut qconvoy_app::Startup<ReceiveFi
     let mut startup = qconvoy_app::load::<ReceiveFields>(Program::Receive, dir.settings());
     edit(&mut startup);
     let app = receive::build(&APP.with(Clone::clone), startup);
-    app.frame.window.present();
-    pump(Duration::from_millis(100));
+    show(&app.frame.window);
     Fixture { dir, app }
 }
 
@@ -59,7 +58,7 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         self.app.quit();
         self.app.frame.window.destroy();
-        pump(Duration::from_millis(20));
+        drain();
     }
 }
 
@@ -157,7 +156,7 @@ pub fn receive_fields_and_enablement_render_from_the_controller() {
     // Receive at Startup: the check box and the menu item share the state.
     assert!(!w.at_startup.is_active());
     w.at_startup.emit_by_name::<()>("activate", &[]);
-    pump(Duration::from_millis(20));
+    drain();
     let state = f
         .app
         .frame
@@ -183,7 +182,7 @@ pub fn a_busy_worker_shows_busy_with_receive_disabled() {
     };
     // A manual update check holds a busy worker until the fetch is released.
     WidgetExt::activate_action(&f.app.frame.window, "win.check-for-updates", None).unwrap();
-    pump(Duration::from_millis(20));
+    drain();
     assert_eq!(cursor().as_deref(), Some("progress"));
     assert_eq!(
         tooltip(&f.app.w.generate_key),
@@ -283,13 +282,13 @@ pub fn the_received_log_keeps_its_cap_and_its_menu() {
     // One selected row enables Show in Folder and Copy Path.
     assert!(!w.copy_path.is_sensitive());
     w.selection.select_item(0, true);
-    pump(Duration::from_millis(20));
+    drain();
     assert!(w.copy_path.is_sensitive() && w.show_in_folder.is_sensitive());
     // The keyboard menu opens below the focused row.
     w.table.grab_focus();
     w.table
         .scroll_to(0, None, gtk4::ListScrollFlags::FOCUS, None);
-    pump(Duration::from_millis(100));
+    settle(&f.app.frame.window);
     for key in ["<Shift>F10", "Menu", "Delete"] {
         assert!(
             shortcuts(w.table.upcast_ref())
@@ -331,9 +330,9 @@ pub fn the_received_log_keeps_its_cap_and_its_menu() {
     // Remove from Log on the table key drops the rows; the files stay.
     w.selection.unselect_all();
     w.selection.select_item(1, true);
-    pump(Duration::from_millis(20));
+    drain();
     press(&w.table, "Delete");
-    pump(Duration::from_millis(20));
+    drain();
     assert_eq!(w.store.n_items(), u32::try_from(MAX_LOG - 1).unwrap());
     assert_eq!(
         w.store.item(1).unwrap().property::<String>("name"),
@@ -422,7 +421,7 @@ fn runs(window: &gtk4::ApplicationWindow, status: &gtk4::Label, id: CommandId) {
     }
     assert_unique_mnemonics(toplevel(title).unwrap().upcast_ref(), title);
     toplevel(title).unwrap().close();
-    pump(Duration::from_millis(20));
+    closed(title);
 }
 
 /// The mnemonic letters of the menu bar of `program`.
@@ -531,8 +530,7 @@ pub fn manage_profiles_renders_its_buttons_from_the_controller() {
             .unwrap();
     }
     let app = receive::build(&APP.with(Clone::clone), startup);
-    app.frame.window.present();
-    pump(Duration::from_millis(100));
+    show(&app.frame.window);
     WidgetExt::activate_action(&app.frame.window, "win.manage-profiles", None).unwrap();
     assert!(pump_until(Duration::from_secs(2), || toplevel(
         catalog::MANAGE_TITLE
@@ -559,8 +557,8 @@ pub fn manage_profiles_renders_its_buttons_from_the_controller() {
     assert_unique_mnemonics(w.upcast_ref(), catalog::MANAGE_TITLE);
     rename.close();
     w.close();
-    pump(Duration::from_millis(20));
+    closed(catalog::MANAGE_TITLE);
     app.quit();
     app.frame.window.destroy();
-    pump(Duration::from_millis(20));
+    drain();
 }

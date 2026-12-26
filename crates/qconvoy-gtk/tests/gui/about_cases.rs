@@ -27,7 +27,7 @@ pub fn licenses_open_inside_the_task_bound() {
             );
         }
         w.close();
-        pump(Duration::from_millis(50));
+        closed(&title);
     }
 }
 
@@ -71,5 +71,5 @@ pub fn the_update_channel_fits_its_widest_item_and_a_change_rechecks() {
     assert!(!w.is_visible());
     assert_eq!(channel.selected(), 1);
     next.close();
-    pump(Duration::from_millis(50));
+    closed(catalog::UPDATE_TITLE);
 }

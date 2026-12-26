@@ -104,7 +104,7 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     timed("select one", || {
         sel.select_item(0, true);
     });
-    pump(Duration::from_millis(50));
+    drain();
     timed("move to bottom", || command(&f, CommandId::MoveToBottom));
     assert_eq!(f.app.w.selected(), [MAX_ROWS - 1]);
     timed("move to top", || command(&f, CommandId::MoveToTop));
@@ -124,7 +124,7 @@ pub fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     timed("remove", || command(&f, CommandId::RemoveSelected));
     assert_eq!(rows(&f), all - 1);
     sel.select_all();
-    pump(Duration::from_millis(50));
+    drain();
     let from = Mark::now();
     let took = timed("remove all", || command(&f, CommandId::RemoveSelected));
     assert!(took < TASK_BOUND, "Remove of every row took {took:?}");

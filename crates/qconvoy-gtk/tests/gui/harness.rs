@@ -1,7 +1,10 @@
-//! What every display case shares: temp directories, the main-loop pump,
-//! shortcut and widget lookups, the worker thread list.
+//! What every display case shares: temp directories, the main-loop pump and
+//! the waits on an effect, shortcut and widget lookups, the worker thread
+//! list.
 
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -93,6 +96,68 @@ pub fn pump_until(bound: Duration, done: impl Fn() -> bool) -> bool {
 
 pub fn pump(d: Duration) {
     pump_until(d, || false);
+}
+
+/// The bound of every wait on an effect: generous, since it costs nothing
+/// when the case passes.
+pub const WAIT: Duration = Duration::from_secs(30);
+
+/// Runs the main loop until `check` passes; past [`WAIT`], fails with its
+/// last error.
+pub fn wait_for(check: impl Fn() -> Result<(), String>) {
+    let last = RefCell::new(String::new());
+    let passed = pump_until(WAIT, || check().map_err(|e| *last.borrow_mut() = e).is_ok());
+    assert!(passed, "after {WAIT:?}: {}", last.borrow());
+}
+
+/// `Ok` when `got` is `want`.
+pub fn holds(got: bool, want: bool, what: &str) -> Result<(), String> {
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("{what} is {got}, not {want}"))
+    }
+}
+
+/// Runs the main loop until a low-priority idle task queued now runs: every
+/// idle task, posted message and redraw ready before it has run.
+pub fn drain() {
+    let ran = Rc::new(Cell::new(false));
+    let set = Rc::clone(&ran);
+    glib::idle_add_local_full(glib::Priority::LOW, move || {
+        set.set(true);
+        glib::ControlFlow::Break
+    });
+    wait_for(|| holds(ran.get(), true, "the marker task run"));
+}
+
+/// Drains, runs the main loop until `widget`'s window paints a frame, which
+/// applies a queued style change and lays out a queued resize, then drains
+/// what that frame queued.
+pub fn settle(widget: &impl IsA<gtk4::Widget>) {
+    drain();
+    let clock = widget
+        .frame_clock()
+        .expect("a shown widget has a frame clock");
+    let painted = Rc::new(Cell::new(false));
+    let set = Rc::clone(&painted);
+    let id = clock.connect_after_paint(move |_| set.set(true));
+    clock.request_phase(gtk4::gdk::FrameClockPhase::AFTER_PAINT);
+    wait_for(|| holds(painted.get(), true, "a painted frame"));
+    clock.disconnect(id);
+    drain();
+}
+
+/// Presents `window` and settles it: its first frame has painted and the
+/// tasks that frame queued, the watchdog's start among them, have run.
+pub fn show(window: &(impl IsA<gtk4::Window> + IsA<gtk4::Widget>)) {
+    window.present();
+    settle(window);
+}
+
+/// Waits until no shown top-level window's title starts with `title`.
+pub fn closed(title: &str) {
+    wait_for(|| holds(toplevel(title).is_some(), false, &format!("{title} open")));
 }
 
 pub fn tooltip(w: &impl IsA<gtk4::Widget>) -> String {
@@ -195,6 +260,16 @@ pub fn find_search_entry(w: &gtk4::Widget) -> Option<gtk4::SearchEntry> {
         child = c.next_sibling();
     }
     None
+}
+
+/// The entries the first list view under `w` shows; a search field filters
+/// them after its search delay.
+pub fn list_rows(w: &gtk4::Widget) -> u32 {
+    let mut all = Vec::new();
+    descendants(w, &mut all);
+    all.iter()
+        .find_map(|l| l.downcast_ref::<gtk4::ListView>()?.model())
+        .map_or(0, |m| m.n_items())
 }
 
 /// The open top-level window whose title starts with `title`.
