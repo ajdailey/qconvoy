@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use gtk4::gio;
 use gtk4::prelude::*;
@@ -22,7 +21,9 @@ use qconvoy_proto::key::Psk;
 
 use super::capture;
 use super::engines::{FixedClock, FixedPeer, Offline, Scripted};
-use super::harness::{find_search_entry, pump, pump_until};
+use super::harness::{
+    WAIT, drain, find_search_entry, holds, list_rows, pump_until, settle, show, wait_for,
+};
 
 /// The mock key: a fixed public pattern, never a key in use.
 const MOCK_KEY: [u8; 32] = [
@@ -52,8 +53,6 @@ const WINDOW: WindowSize = WindowSize {
     width: 860,
     height: 780,
 };
-
-const BOUND: Duration = Duration::from_secs(30);
 
 fn settings(demo: &Path, name: &str) -> Settings {
     Settings {
@@ -115,18 +114,29 @@ fn over(owner: &gtk4::ApplicationWindow, title: &str) -> Option<gtk4::Window> {
         })
 }
 
+/// Closes `w` and waits until no window over `owner` has `title`.
+fn close(owner: &gtk4::ApplicationWindow, w: &gtk4::Window, title: &str) {
+    w.close();
+    wait_for(|| {
+        holds(
+            over(owner, title).is_some(),
+            false,
+            &format!("{title} open"),
+        )
+    });
+}
+
 /// Opens the window `name` runs, waits for `title`, writes it and closes it.
 fn dialog(owner: &gtk4::ApplicationWindow, name: &str, title: &str, path: &Path) {
     action(owner, name);
     assert!(
-        pump_until(BOUND, || over(owner, title).is_some()),
+        pump_until(WAIT, || over(owner, title).is_some()),
         "{title} opens"
     );
-    pump(Duration::from_millis(400));
     let w = over(owner, title).unwrap();
+    settle(&w);
     capture::save(&w, path);
-    w.close();
-    pump(Duration::from_millis(200));
+    close(owner, &w, title);
 }
 
 pub fn run(out: &Path, demo: &Path) {
@@ -164,15 +174,14 @@ pub fn run(out: &Path, demo: &Path) {
         Arc::new(FixedPeer),
         Arc::new(FixedClock::default()),
     );
-    rx.frame.window.present();
-    pump(Duration::from_millis(300));
+    show(&rx.frame.window);
     action(&rx.frame.window, "win.receive");
     let receiving = || {
         let mut on = false;
         rx.frame.shell.with("shots", |c| on = c.receiving());
         on
     };
-    assert!(pump_until(BOUND, receiving), "the receiver starts");
+    assert!(pump_until(WAIT, receiving), "the receiver starts");
 
     // QConvoy Send, part way through the run.
     let mut ss = qconvoy_app::load::<SendFields>(Program::Send, settings(demo, "send"));
@@ -210,8 +219,7 @@ pub fn run(out: &Path, demo: &Path) {
     let engine = Arc::new(Scripted::new(order, stall));
     let tx_app = application("io.github.ajdailey.qconvoy.SendShots");
     let tx = send::build_with(&tx_app, ss, engine.clone());
-    tx.frame.window.present();
-    pump(Duration::from_millis(300));
+    show(&tx.frame.window);
     // One at a time: an added list is sorted by name.
     for (n, file) in files.into_iter().enumerate() {
         tx.frame
@@ -219,12 +227,12 @@ pub fn run(out: &Path, demo: &Path) {
             .with("shots", |c| c.add_paths(vec![file], None));
         let rows = u32::try_from(n + 1).unwrap();
         assert!(
-            pump_until(BOUND, || tx.w.store().n_items() == rows),
+            pump_until(WAIT, || tx.w.store().n_items() == rows),
             "row {rows} added"
         );
     }
     assert!(
-        pump_until(BOUND, || tx.w.send.is_sensitive()),
+        pump_until(WAIT, || tx.w.send.is_sensitive()),
         "Send is enabled"
     );
     // Before Send: Enter Key and Manage Profiles are off while sending.
@@ -263,7 +271,7 @@ pub fn run(out: &Path, demo: &Path) {
             && engine.held.load(Ordering::SeqCst) == held
             && rx.frame.status.text() == catalog::receiving(&format!("127.0.0.1:{port}"), held)
     };
-    if !pump_until(BOUND, landed) {
+    if !pump_until(WAIT, landed) {
         let mut n = 0;
         rx.frame.shell.with("shots", |c| n = c.log().rows().len());
         panic!(
@@ -274,30 +282,34 @@ pub fn run(out: &Path, demo: &Path) {
         );
     }
     tx.w.selection.select_item(2, true);
-    pump(Duration::from_millis(600));
+    settle(&tx.frame.window);
 
     windows(&tx, &rx, out, &guide, "light");
 
     for w in [&tx.frame.window, &rx.frame.window] {
         WidgetExt::activate_action(w, "win.theme", Some(&"dark".to_variant())).unwrap();
     }
-    pump(Duration::from_millis(600));
+    settle(&tx.frame.window);
+    settle(&rx.frame.window);
     windows(&tx, &rx, out, &guide, "dark");
 
     tx.quit();
     rx.quit();
     tx.frame.window.destroy();
     rx.frame.window.destroy();
-    pump(Duration::from_millis(200));
+    drain();
 }
 
 /// Opens and closes Show Log, which hides the New warning marker: a theme
 /// switch in a debug build can hold the UI loop past the watchdog's bound.
 fn seen_log(owner: &gtk4::ApplicationWindow) {
     action(owner, "win.show-log");
-    assert!(pump_until(BOUND, || over(owner, catalog::LOG_TITLE).is_some()));
-    over(owner, catalog::LOG_TITLE).unwrap().close();
-    pump(Duration::from_millis(300));
+    assert!(pump_until(WAIT, || over(owner, catalog::LOG_TITLE).is_some()));
+    close(
+        owner,
+        &over(owner, catalog::LOG_TITLE).unwrap(),
+        catalog::LOG_TITLE,
+    );
 }
 
 /// The README pair and the guide's main windows in `theme`.
@@ -305,7 +317,8 @@ fn windows(tx: &Rc<send::App>, rx: &Rc<receive::App>, out: &Path, guide: &Path, 
     seen_log(&tx.frame.window);
     seen_log(&rx.frame.window);
     tx.w.table.grab_focus();
-    pump(Duration::from_millis(300));
+    settle(&tx.frame.window);
+    settle(&rx.frame.window);
     capture::pair(
         &tx.frame.window,
         &rx.frame.window,
@@ -324,13 +337,20 @@ fn palette(owner: &gtk4::ApplicationWindow, path: &Path) {
     let title = catalog::PALETTE_TITLE;
     action(owner, "win.command-palette");
     assert!(
-        pump_until(BOUND, || over(owner, title).is_some()),
+        pump_until(WAIT, || over(owner, title).is_some()),
         "palette opens"
     );
     let w = over(owner, title).unwrap();
+    let every = list_rows(w.upcast_ref());
     find_search_entry(w.upcast_ref()).unwrap().set_text("prof");
-    pump(Duration::from_millis(600));
+    wait_for(|| {
+        holds(
+            list_rows(w.upcast_ref()) < every,
+            true,
+            "the palette filtered",
+        )
+    });
+    settle(&w);
     capture::save(&w, path);
-    w.close();
-    pump(Duration::from_millis(200));
+    close(owner, &w, title);
 }

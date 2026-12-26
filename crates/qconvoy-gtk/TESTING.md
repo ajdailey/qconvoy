@@ -11,6 +11,12 @@ Unit and display tests of `qconvoy-gtk`. Crate overview:
 - `tests/gui.rs` builds real windows on the main thread with its own harness.
   `scripts/test.sh` runs it under `xvfb-run -a` with the X11 backend; without
   a display it prints the reason and passes.
+- A case waits on the effect it reads, bounded by the harness's `WAIT`
+  (30 s): `wait_for` polls a check, `drain` waits for a low-priority idle
+  task queued behind every ready task, and `settle` drains around a painted
+  frame, so a queued style change and resize are laid out. A fixed `pump`
+  precedes no assertion. Animations are off, so a painted frame shows no
+  style transition part way through.
 - The palette and switcher, Select All, Licenses and row-cap partial removal
   bounds fail only in a release build; the row-cap add and Remove of every row
   fail past 100 ms in every build. Stall and late-probe checks read

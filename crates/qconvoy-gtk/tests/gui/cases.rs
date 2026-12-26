@@ -32,6 +32,11 @@ pub fn main() -> ExitCode {
         println!("gui: skipped, GTK did not start: {e}");
         return ExitCode::SUCCESS;
     }
+    // A case reads a frame once it has painted; a style transition would
+    // still be part way through it.
+    if let Some(settings) = gtk4::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
     let cases: [(&str, fn()); 37] = [
         // First: only the process's first window pays the one-time cost.
         (
