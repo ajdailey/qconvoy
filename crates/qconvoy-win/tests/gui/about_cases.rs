@@ -14,6 +14,7 @@ use qconvoy_win::dialogs::crlf;
 use qconvoy_win::form::Dialog;
 use qconvoy_win::icons;
 use qconvoy_win::sys::controls::{self, Kind};
+use qconvoy_win::sys::edits;
 use qconvoy_win::sys::shell;
 
 use super::harness::*;
@@ -118,7 +119,10 @@ fn licenses_open_inside_the_task_bound() {
         println!("  {run}: Licenses open {open:?}, longest turn after it {turn:?}");
         if !cfg!(debug_assertions) {
             let took = open.max(turn);
-            assert!(took < Duration::from_millis(100), "Licenses took {took:?}");
+            assert!(
+                took < Duration::from_millis(100),
+                "Licenses took {took:?}: open {open:?}, longest turn {turn:?}"
+            );
         }
         w.close();
         pump(Duration::from_millis(20));
@@ -127,9 +131,10 @@ fn licenses_open_inside_the_task_bound() {
 
 const THIRD_PARTY: &str = include_str!("../../../../THIRD-PARTY.txt");
 
-/// The Licenses edit holds the whole text, past an edit's 32,767-character
-/// default limit, and Copy puts all of it on the clipboard. The clipboard's
-/// text is restored after.
+/// Copy puts the whole Licenses text on the clipboard while the edit is
+/// still filling, and the edit ends holding all of it, past an edit's
+/// 32,767-character default limit, with its first line still at the top.
+/// The clipboard's text is restored after.
 fn licenses_show_and_copy_the_full_text() {
     let f = fixture("licenses-text");
     let frame = &f.app.frame;
@@ -151,7 +156,6 @@ fn licenses_show_and_copy_the_full_text() {
         .copied()
         .find(|c| controls::is_edit(*c))
         .expect("the Licenses window has its text edit");
-    assert!(body.text() == shown, "the edit holds the full text");
     let copy = children
         .iter()
         .copied()
@@ -166,6 +170,9 @@ fn licenses_show_and_copy_the_full_text() {
         shell::copy_text(w, &saved).unwrap();
     }
     assert!(copied, "Copy put the full text on the clipboard");
+    let filled = pump_until(Duration::from_secs(30), || body.text() == shown);
+    assert!(filled, "the edit holds the full text");
+    assert_eq!(edits::top_line(body), 0, "the first line stays at the top");
     w.close();
     pump(Duration::from_millis(20));
 }

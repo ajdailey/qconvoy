@@ -29,4 +29,5 @@ pub mod send;
 pub mod shell;
 #[allow(unsafe_code, reason = "the platform module")]
 pub mod sys;
+pub mod textfill;
 pub mod theme;

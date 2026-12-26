@@ -121,7 +121,10 @@ pub fn licenses_open_inside_the_task_bound() {
         println!("gui: {run} Licenses open {open:?}, longest turn after it {turn:?}");
         if !cfg!(debug_assertions) {
             let took = open.max(turn);
-            assert!(took < TASK_BOUND, "Licenses took {took:?}");
+            assert!(
+                took < TASK_BOUND,
+                "Licenses took {took:?}: open {open:?}, longest turn {turn:?}"
+            );
         }
         end_sheets(window);
     }

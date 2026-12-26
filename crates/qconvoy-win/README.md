@@ -15,7 +15,7 @@ crate is empty.
 | `sys::droptarget`, `sys::rows` | The OLE drop target; list view row geometry, the mouse capture, the tab control |
 | `sys::dark` | Dark header text and tab strip; owned tooltips and combo lists; the tests' pixel read |
 | `sys::menubar` | The dark menu bar and the pop-up menu side, through undocumented Windows interfaces |
-| `sys::edits` | Edit text past the 32,767-character default limit; edit margins held at 0 |
+| `sys::edits` | Edit text past the 32,767-character default limit; an append that keeps the selection and top line; edit margins held at 0 |
 | `frame` | `Frame`: what both windows share, every `WindowView` call, deferred UI work, shared window messages, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command |
 | `frame::run` | `run`: settings, logger, process setup, message loop, exit code; `start`, which reports a rejected command line through a `Notice` |
@@ -26,6 +26,7 @@ crate is empty.
 | `menus` | The menu bar, context menus and accelerators from the keymap |
 | `focus` | The focus handoff when a render disables the focused control |
 | `form` | `Dialog`, the helper every dialog is built on |
+| `textfill` | `TextFill`: a text window's text put into its edit 16 KiB per timer tick, so no UI task wraps all of it |
 | `dialogs`, `about`, `help`, `palette`, `manage`, `fieldmenu` | The `Ask` dialogs, Show Key, text windows; About and the update dialog; Show Log and Keyboard Shortcuts; the palette; Manage Profiles; a text field's menu |
 | `layout` | Row layout sized from the font |
 | `keydrop` | The key field's drop target in both programs |

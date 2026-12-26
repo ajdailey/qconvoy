@@ -193,11 +193,7 @@ struct Update {
 pub fn update<C: FrameController>(frame: &Rc<Frame<C>>, ask: &UpdateAsk, respond: Respond) {
     let d = Dialog::new(frame.owner(), catalog::UPDATE_TITLE, false, frame.look());
     let message = d.add(Kind::Paragraph, 100, &ask.message());
-    let notes = (!ask.notes().is_empty()).then(|| {
-        let notes = d.add(Kind::Note, 101, "");
-        edits::set_long_text(notes, &crlf(ask.notes()));
-        notes
-    });
+    let notes = (!ask.notes().is_empty()).then(|| d.add(Kind::Note, 101, ""));
     let startup = d.add(Kind::Check, 102, catalog::CHECK_AT_STARTUP);
     controls::set_checked(startup, ask.at_startup);
     let channel_label = d.add(Kind::FieldLabel, 103, catalog::UPDATE_CHANNEL);
@@ -264,6 +260,9 @@ pub fn update<C: FrameController>(frame: &Rc<Frame<C>>, ask: &UpdateAsk, respond
     rows.push((u.d.buttons(&buttons), m.line));
     let h = u.d.lay(w, &rows);
     u.d.show(w, h, close);
+    if let Some(n) = notes {
+        edits::set_long_text(n, &crlf(ask.notes()));
+    }
     frame.opened(u.d.hwnd);
     frame.update_dialog.set(u.d.hwnd);
 }

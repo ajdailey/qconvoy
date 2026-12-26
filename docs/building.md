@@ -54,9 +54,10 @@ scripts/package-upgrade.sh [TAG]  # .deb and .rpm receive service upgrade from r
   `fuzz/regressions/<target>/`, and `cargo test` replays it.
 - `scripts/slow-tests.sh` ends with `scripts/gui-release.sh`, which runs in
   a release build the display cases whose 100 ms bound is asserted only
-  there: the row-cap cases (on Windows also Add Folder of 100,000 files), a
-  zoom on Windows and macOS, Received log Select All on macOS and Linux, and
-  on Linux the GTK palette and switcher and Licenses, under `xvfb-run`.
+  there: the row-cap cases (on Windows also Add Folder of 100,000 files),
+  Licenses on Windows and Linux, a zoom on Windows and macOS, Received log
+  Select All on macOS and Linux, and on Linux the GTK palette and switcher,
+  under `xvfb-run`.
 
 ### Third-party licenses
 

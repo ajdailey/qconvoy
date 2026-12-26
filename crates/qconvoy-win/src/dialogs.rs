@@ -15,9 +15,9 @@ use crate::form::{self, Dialog};
 use crate::frame::{Frame, FrameController};
 use crate::layout::Width;
 use crate::sys::controls::{self, Kind};
-use crate::sys::edits;
 use crate::sys::shell::{self, Pick};
 use crate::sys::{Event, Handler, Hwnd};
+use crate::textfill::{self, TextFill};
 
 /// A dialog's answer callback, run once.
 pub type Respond = Box<dyn FnOnce(Answer)>;
@@ -329,7 +329,11 @@ pub struct TextWindow {
     body: Hwnd,
     copy: Hwnd,
     close: Hwnd,
+    fill: RefCell<Option<TextFill>>,
 }
+
+/// The [`TextWindow`] timer that puts in the next chunk of its text.
+const FILL_TIMER: usize = 1;
 
 /// Opens a text window titled `title` over the frame's main window.
 pub fn text_window<C: FrameController>(frame: &Rc<Frame<C>>, title: &str, text: &str) {
@@ -341,7 +345,6 @@ pub fn text_window<C: FrameController>(frame: &Rc<Frame<C>>, title: &str, text: 
 pub fn open_text(owner: Hwnd, look: form::Look, title: &str, text: &str) -> Hwnd {
     let d = Dialog::new(owner, title, true, look);
     let body = d.add(Kind::Note, 100, "");
-    edits::set_long_text(body, &crlf(text));
     let copy = d.add(Kind::Button, 101, catalog::DIALOG_COPY);
     let close = d.add(Kind::DefaultButton, form::OK, catalog::CLOSE);
     let t = Rc::new(TextWindow {
@@ -349,12 +352,18 @@ pub fn open_text(owner: Hwnd, look: form::Look, title: &str, text: &str) -> Hwnd
         body,
         copy,
         close,
+        fill: RefCell::new(None),
     });
     t.d.route(t.clone());
     let w = t.d.width(110);
     let h = t.d.height(t.d.m.text.saturating_mul(30));
     t.layout(w, h);
     t.d.show(w, h, close);
+    let fill = TextFill::start(t.body, crlf(text));
+    if !fill.done() {
+        t.d.hwnd.set_timer(FILL_TIMER, textfill::TICK_MS);
+    }
+    *t.fill.borrow_mut() = Some(fill);
     t.d.hwnd
 }
 
@@ -386,9 +395,18 @@ impl Handler for TextWindow {
                 self.layout(w, h);
                 Some(0)
             }
+            Event::Timer(FILL_TIMER) => {
+                let more = self.fill.borrow().as_ref().is_some_and(TextFill::next);
+                if !more {
+                    hwnd.kill_timer(FILL_TIMER);
+                }
+                Some(0)
+            }
             Event::Command { control, code, .. } if control == self.copy => {
-                if code == controls::CLICKED {
-                    let _ = shell::copy_text(self.d.hwnd, &self.body.text());
+                if code == controls::CLICKED
+                    && let Some(f) = self.fill.borrow().as_ref()
+                {
+                    let _ = shell::copy_text(self.d.hwnd, f.text());
                 }
                 Some(0)
             }
