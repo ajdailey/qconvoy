@@ -68,13 +68,13 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     assert!(pump_until(Duration::from_secs(60), || rows::count(table) == MAX_ROWS));
     println!("  add, later chunks: {} ms in all", t.elapsed().as_millis());
     timed("select all", || controls::select_all_rows(table));
-    pump(Duration::from_millis(50));
+    drain(&app.frame);
     timed("selection report", || {
         let sel = controls::selected_rows(table);
         app.frame.shell.with("test-select", |c| c.select(&sel));
     });
     controls::focus_row(table, 0);
-    pump(Duration::from_millis(50));
+    drain(&app.frame);
     timed("move to bottom", || {
         app.run_command(CommandId::MoveToBottom)
     });
@@ -85,11 +85,9 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
         }
     });
     timed("theme dark", || app.run_command(CommandId::ThemeDark));
-    timed("theme dark, later tasks", || pump(Duration::from_millis(5)));
+    timed("theme dark, later tasks", || drain(&app.frame));
     timed("theme light", || app.run_command(CommandId::ThemeLight));
-    timed("theme light, later tasks", || {
-        pump(Duration::from_millis(5))
-    });
+    timed("theme light, later tasks", || drain(&app.frame));
     // A command that changes nothing on screen: the controller's refresh of
     // every control and command at the cap.
     timed("refresh only (Reset Zoom)", || {
@@ -146,7 +144,7 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
         "menu icons rendered on the UI thread"
     );
     controls::focus_row(table, MAX_ROWS - 1);
-    pump(Duration::from_millis(50));
+    drain(&app.frame);
     timed("move to top", || app.run_command(CommandId::MoveToTop));
     timed("move down", || app.run_command(CommandId::MoveDown));
     timed("drag to the end", || {
@@ -158,7 +156,7 @@ fn the_send_table_at_its_row_cap_keeps_the_task_bound() {
     timed("remove", || app.run_command(CommandId::RemoveSelected));
     assert_eq!(rows::count(table), MAX_ROWS - 1);
     controls::select_all_rows(table);
-    pump(Duration::from_millis(50));
+    drain(&app.frame);
     timed("remove all", || app.run_command(CommandId::RemoveSelected));
     assert_eq!(rows::count(table), 0);
     let s = record::since(&before, Kind::Task);
@@ -203,8 +201,10 @@ fn add_folder_at_the_row_cap_keeps_the_loop_answering() {
     let stop = Arc::new(AtomicBool::new(false));
     let start = Instant::now();
     let workers = Workers::new();
+    let pinged = Arc::new(AtomicBool::new(false));
     {
         let (seen, stop, window) = (Arc::clone(&seen), Arc::clone(&stop), app.frame.window);
+        let pinged = Arc::clone(&pinged);
         workers
             .spawn("test-pinger", move |_| {
                 while !stop.load(Ordering::Acquire) {
@@ -219,6 +219,7 @@ fn add_folder_at_the_row_cap_keeps_the_loop_answering() {
                     drop(s);
                     std::thread::sleep(Duration::from_millis(2));
                 }
+                pinged.store(true, Ordering::Release);
             })
             .unwrap();
     }
@@ -248,7 +249,7 @@ fn add_folder_at_the_row_cap_keeps_the_loop_answering() {
     let total = start.elapsed();
     // The pinger's last send is answered while the loop pumps.
     stop.store(true, Ordering::Release);
-    pump(Duration::from_millis(200));
+    wait_for(|| holds(pinged.load(Ordering::Acquire), true, "the pinger's end"));
     workers.close(Duration::from_secs(10)).unwrap();
     assert!(
         done,

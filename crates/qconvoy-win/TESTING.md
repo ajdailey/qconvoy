@@ -7,6 +7,10 @@ Display tests of `qconvoy-win`. Crate overview: [README.md](README.md).
 - `tests/gui.rs` builds hidden windows on the test's main thread with its own
   harness and drives them with messages; no case sends real input. It runs on
   the Windows runners of CI's `test` and `coverage` jobs.
+- A case waits on the effect it reads, bounded by the harness's `WAIT`
+  (30 s): `wait_for` polls a check, and `drain` waits for a marker task
+  queued behind the frame's deferred tasks, so every task a step queued has
+  run. A fixed `pump` precedes no assertion.
 - A drop goes through `sys::droptarget::simulate`, which calls the registered
   target's `DragEnter`, `DragOver` and `Drop` with a shell data object holding
   the paths.

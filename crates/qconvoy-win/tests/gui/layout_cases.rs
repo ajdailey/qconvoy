@@ -5,8 +5,6 @@
 //! on the label's line, at 100 % zoom and at 150 %; the icon gap of a text
 //! button and the table header's name.
 
-use std::time::Duration;
-
 use qconvoy_app::catalog;
 use qconvoy_win::sys::{Hwnd, Rect, buttons, controls, gdi, theme};
 
@@ -96,7 +94,7 @@ fn receive_rows_share_heights_gaps_and_columns() {
     let (frame, w) = (&f.app.frame, &f.app.w);
     for zoom in [100, 150] {
         frame.set_zoom(zoom);
-        pump(Duration::from_millis(20));
+        drain(frame);
         let m = frame.ui.borrow().m;
         let win = frame.window;
         let at = format!("at {zoom} %");
@@ -232,7 +230,7 @@ fn send_rows_share_heights_gaps_and_columns() {
     let (frame, w) = (&f.app.frame, &f.app.w);
     for zoom in [100, 150] {
         frame.set_zoom(zoom);
-        pump(Duration::from_millis(20));
+        drain(frame);
         let m = frame.ui.borrow().m;
         let win = frame.window;
         let at = format!("at {zoom} %");

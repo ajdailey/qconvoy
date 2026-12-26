@@ -192,18 +192,19 @@ fn a_destroyed_update_dialog_clears_its_handle() {
         "the second update dialog opened"
     );
     older.close();
-    pump(Duration::from_millis(20));
-    assert!(!older.exists());
+    wait_for(|| holds(older.exists(), false, "the older dialog"));
     assert_eq!(
         frame.update_dialog.get(),
         newer,
         "the older destroy keeps the newer handle"
     );
     newer.close();
-    pump(Duration::from_millis(20));
-    assert!(!newer.exists());
-    assert!(
-        frame.update_dialog.get().is_none(),
-        "the destroy clears the handle"
-    );
+    wait_for(|| {
+        holds(newer.exists(), false, "the newer dialog")?;
+        holds(
+            frame.update_dialog.get().is_none(),
+            true,
+            "the destroy clears the handle",
+        )
+    });
 }

@@ -126,7 +126,7 @@ fn every_cue_reads_at_4_5_to_1_in_both_themes() {
             .frame
             .shell
             .with("test-fields", |c| c.set_landing(Some(landing.clone())));
-        pump(Duration::from_millis(50));
+        drain(&f.app.frame);
         let read = assert_cues(f.app.frame.window, &format!("Receive {theme:?}"));
         assert!(
             read.iter().any(|c| c == catalog::ALLOW_ANY),
@@ -145,14 +145,20 @@ fn a_long_staging_cue_ends_in_an_ellipsis() {
             .frame
             .shell
             .with("test-fields", |c| c.set_landing(Some(landing.clone())));
-        pump(Duration::from_millis(50));
         let staging = f.app.w.staging;
-        let cue = cue::text(staging);
-        assert!(cue.contains(&"x".repeat(200)), "{theme:?}: cue {cue:?}");
-        let shown = cue::shown(staging);
-        assert!(
-            shown.ends_with("...") && shown.len() < cue.len(),
-            "{theme:?}: drawn as {shown:?}"
-        );
+        wait_for(|| {
+            let cue = cue::text(staging);
+            holds(
+                cue.contains(&"x".repeat(200)),
+                true,
+                &format!("{theme:?}: cue {cue:?} holding the landing"),
+            )?;
+            let shown = cue::shown(staging);
+            holds(
+                shown.ends_with("...") && shown.len() < cue.len(),
+                true,
+                &format!("{theme:?}: cue drawn as {shown:?} clipped"),
+            )
+        });
     }
 }

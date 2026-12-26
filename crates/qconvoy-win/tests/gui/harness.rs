@@ -2,7 +2,7 @@
 //! Send window over it, a held update check, key files, the loop pump and
 //! the process's worker threads.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -23,6 +23,7 @@ use qconvoy_core::records::LandedEntry;
 use qconvoy_core::sender::Item;
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::key::Psk;
+use qconvoy_win::frame::{Frame, FrameController};
 use qconvoy_win::receive::{self, App};
 use qconvoy_win::send;
 use qconvoy_win::sys::{process, window};
@@ -123,7 +124,7 @@ pub fn fixture_with(name: &str, theme: Theme) -> Fixture {
     let dir = TempDir::new(name);
     let fetch = Arc::new(HeldFetch::default());
     let app = receive::build(startup(dir.path(), theme, Arc::clone(&fetch)));
-    pump(Duration::from_millis(50));
+    drain(&app.frame);
     Fixture { app, fetch, dir }
 }
 
@@ -160,6 +161,24 @@ pub fn wait_for(check: impl Fn() -> Result<(), String>) {
     let last = RefCell::new(String::new());
     let passed = pump_until(WAIT, || check().map_err(|e| *last.borrow_mut() = e).is_ok());
     assert!(passed, "after {WAIT:?}: {}", last.borrow());
+}
+
+/// `Ok` when `got` is `want`.
+pub fn holds(got: bool, want: bool, what: &str) -> Result<(), String> {
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("{what} is {got}, not {want}"))
+    }
+}
+
+/// Handles window messages until a task queued now on `frame` runs, after
+/// every task queued before it.
+pub fn drain<C: FrameController>(frame: &Frame<C>) {
+    let ran = Rc::new(Cell::new(false));
+    let set = Rc::clone(&ran);
+    frame.defer("test-marker", Box::new(move || set.set(true)));
+    wait_for(|| holds(ran.get(), true, "the marker task run"));
 }
 
 pub fn pump(d: Duration) {
@@ -246,7 +265,7 @@ pub fn send_fixture_with(name: &str, theme: Theme) -> SendFixture {
     let fetch = Arc::new(HeldFetch::default());
     let s = startup_of::<SendFields>(Program::Send, dir.path(), theme, Arc::clone(&fetch));
     let app = send::build(s);
-    pump(Duration::from_millis(50));
+    drain(&app.frame);
     SendFixture { app, fetch, dir }
 }
 

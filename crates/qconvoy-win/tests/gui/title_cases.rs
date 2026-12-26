@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::prefs::Theme;
+use qconvoy_win::frame::{Frame, FrameController};
 use qconvoy_win::icons::{self, Icon};
 use qconvoy_win::sys::menu::{self, Menu};
 use qconvoy_win::sys::{Hwnd, dark, menubar, theme};
@@ -74,47 +75,62 @@ struct Tally {
     wrong: Vec<String>,
 }
 
-/// Opens each modal dialog over `main`, shows it on top, and turns the
-/// simulated app mode [`SWITCHES`] times, sending `WM_SETTINGCHANGE` to
-/// `main` and the dialog as Windows' broadcast does; after each, the
-/// dialog's title attribute, its title bar on screen where the runner
-/// shows it, and the active window.
-fn switch_with_each_dialog(
+/// Opens each modal dialog over `frame`'s window, shows it on top, and turns
+/// the simulated app mode [`SWITCHES`] times, sending `WM_SETTINGCHANGE` to
+/// the window and the dialog as Windows' broadcast does; after each, waits
+/// for the dialog's title attribute and its title bar on screen where the
+/// runner shows it, then reads the active window once the switch's queued
+/// tasks ran.
+fn switch_with_each_dialog<C: FrameController>(
     name: &str,
-    main: Hwnd,
-    dialogs: &RefCell<Vec<Hwnd>>,
+    frame: &Frame<C>,
     run: &dyn Fn(CommandId),
     tally: &mut Tally,
 ) {
     for id in DIALOGS {
-        let d = open_dialog(dialogs, || run(id));
+        let d = open_dialog(&frame.dialogs, || run(id));
         menubar::show_on_top(d);
         d.activate();
-        pump(Duration::from_millis(100));
+        drain(frame);
         let active = Hwnd::active();
         for i in 0..SWITCHES {
             let dark_side = i % 2 == 0;
             qconvoy_win::theme::simulate_system(Some(dark_side));
-            dark::send_color_set_change(main);
+            dark::send_color_set_change(frame.window);
             dark::send_color_set_change(d);
-            pump(Duration::from_millis(150));
             tally.steps += 1;
             let what = format!("{name} {id:?} switch {i} to dark {dark_side}");
-            if theme::dark_title(d) != dark_side {
-                tally.wrong.push(format!("{what}: attribute"));
+            let wrong = || {
+                let mut wrong = Vec::new();
+                if theme::dark_title(d) != dark_side {
+                    wrong.push(format!("{what}: attribute"));
+                }
+                if let Some(l) = theme::title_luminance(d)
+                    && ((dark_side && l > DARK_MAX) || (!dark_side && l < LIGHT_MIN))
+                {
+                    wrong.push(format!("{what}: title reads {l:.2}"));
+                }
+                wrong
+            };
+            // After a wrong step the rest are read at once, so a broken
+            // switch fails within one bound.
+            let bound = if tally.wrong.is_empty() {
+                WAIT
+            } else {
+                Duration::ZERO
+            };
+            pump_until(bound, || wrong().is_empty());
+            tally.wrong.extend(wrong());
+            if theme::title_luminance(d).is_some() {
+                tally.screen += 1;
             }
+            drain(frame);
             if Hwnd::active() != active {
                 tally.wrong.push(format!("{what}: activation moved"));
             }
-            if let Some(l) = theme::title_luminance(d) {
-                tally.screen += 1;
-                if (dark_side && l > DARK_MAX) || (!dark_side && l < LIGHT_MIN) {
-                    tally.wrong.push(format!("{what}: title reads {l:.2}"));
-                }
-            }
         }
         d.close();
-        pump(Duration::from_millis(20));
+        wait_for(|| holds(d.exists(), false, &format!("{name} {id:?} dialog")));
     }
 }
 
@@ -125,24 +141,12 @@ fn dialog_title_bars_follow_every_app_mode_change() {
     {
         let r = fixture_with("title-receive", Theme::System);
         let run = |id| r.app.run_command(id);
-        switch_with_each_dialog(
-            "Receive",
-            r.app.frame.window,
-            &r.app.frame.dialogs,
-            &run,
-            &mut tally,
-        );
+        switch_with_each_dialog("Receive", &r.app.frame, &run, &mut tally);
     }
     {
         let s = send_fixture_with("title-send", Theme::System);
         let run = |id| s.app.run_command(id);
-        switch_with_each_dialog(
-            "Send",
-            s.app.frame.window,
-            &s.app.frame.dialogs,
-            &run,
-            &mut tally,
-        );
+        switch_with_each_dialog("Send", &s.app.frame, &run, &mut tally);
     }
     println!(
         "  {} switches, {} title bars read from the screen, {} wrong",
@@ -161,7 +165,7 @@ fn a_switch_closes_an_open_pop_up_menu() {
     let main = r.app.frame.window;
     menubar::show_on_top(main);
     main.activate();
-    pump(Duration::from_millis(50));
+    drain(&r.app.frame);
     let menu = Menu::of(main)
         .and_then(|bar| bar.sub(0))
         .expect("a File menu");
@@ -182,7 +186,6 @@ fn a_switch_closes_an_open_pop_up_menu() {
     let (x, y) = main.to_screen(10, 10);
     let _ = menu.track(main, x, y);
     let took = start.elapsed();
-    pump(Duration::from_millis(20));
     // windows-11-arm shows no window on its screen, and the menu does not
     // enter its loop there.
     if !was_open.get() {
@@ -194,7 +197,7 @@ fn a_switch_closes_an_open_pop_up_menu() {
         took < Duration::from_secs(4),
         "the switch left the menu open"
     );
-    assert!(theme::dark_title(main), "the switch reached the window");
+    wait_for(|| holds(theme::dark_title(main), true, "the window's dark title"));
 }
 
 fn move_commands_draw_the_arrow_icons() {

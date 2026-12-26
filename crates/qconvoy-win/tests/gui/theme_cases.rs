@@ -3,8 +3,7 @@
 //! switch each way and an app-mode change under System, with every window,
 //! its text and its size kept.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::cell::RefCell;
 use std::time::Duration;
 
 use qconvoy_app::keymap::CommandId;
@@ -70,14 +69,6 @@ fn side(control: Hwnd, dark: bool, what: &str) -> Result<(), String> {
     on_side(l, dark, what)
 }
 
-fn holds(got: bool, want: bool, what: &str) -> Result<(), String> {
-    if got == want {
-        Ok(())
-    } else {
-        Err(format!("{what} is {got}, not {want}"))
-    }
-}
-
 fn title(window: Hwnd, dark: bool, what: &str) -> Result<(), String> {
     holds(
         theme::dark_title(window),
@@ -109,14 +100,6 @@ fn open_dialog(dialogs: &RefCell<Vec<Hwnd>>, open: impl FnOnce()) -> Hwnd {
     open();
     assert!(pump_until(Duration::from_secs(5), || live().len() > before.len()));
     live().into_iter().find(|d| !before.contains(d)).unwrap()
-}
-
-/// A task to queue behind a frame's deferred tasks, and the flag it sets
-/// when it runs, after them.
-fn marker() -> (Rc<Cell<bool>>, Box<dyn FnOnce()>) {
-    let ran = Rc::new(Cell::new(false));
-    let set = Rc::clone(&ran);
-    (ran, Box::new(move || set.set(true)))
 }
 
 /// Resets the simulated app mode when a case ends, failed or not.
@@ -436,11 +419,8 @@ fn scroll_bars_follow_every_switch() {
 fn switch_both(r: &Fixture, s: &SendFixture, id: CommandId) {
     r.app.run_command(id);
     s.app.run_command(id);
-    let (r_ran, task) = marker();
-    r.app.frame.defer("test-marker", task);
-    let (s_ran, task) = marker();
-    s.app.frame.defer("test-marker", task);
-    wait_for(|| holds(r_ran.get() && s_ran.get(), true, "both markers run"));
+    drain(&r.app.frame);
+    drain(&s.app.frame);
 }
 
 fn a_switch_back_reuses_both_programs_icons() {
@@ -480,9 +460,7 @@ fn the_first_switch_renders_no_icon_on_the_ui_thread() {
     );
     let before = icons().ui_renders();
     f.app.run_command(CommandId::ThemeDark);
-    let (ran, task) = marker();
-    f.app.frame.defer("test-marker", task);
-    wait_for(|| holds(ran.get(), true, "the marker run"));
+    drain(&f.app.frame);
     assert!(icons().dark());
     assert_eq!(
         icons().ui_renders(),

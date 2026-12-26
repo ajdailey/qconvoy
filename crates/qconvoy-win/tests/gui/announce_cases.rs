@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use qconvoy_app::send::{Add, SendMsg};
+use qconvoy_win::announce::Kind;
 use qconvoy_win::shell::Stop;
 use qconvoy_win::sys::listener::{self, Heard};
 use qconvoy_win::sys::{Hwnd, announcer, controls};
@@ -91,6 +92,9 @@ impl Listener {
         }
     }
 }
+
+/// The text of the announcement that ends the case's listening.
+const MARKER: &str = "test-marker";
 
 fn count(heard: &[String], text: &str) -> usize {
     heard.iter().filter(|h| *h == text).count()
@@ -178,7 +182,12 @@ fn each_change_reaches_a_screen_reader_once() {
         .borrow()
         .len()
         == 2));
-    pump(Duration::from_millis(300));
+    // A later announcement on each window: once it is heard, every one
+    // raised before it has been.
+    s.app.frame.announce(Kind::Connection, MARKER.into());
+    r.app.frame.announce(Kind::Connection, MARKER.into());
+    hears(&heard_s, MARKER);
+    hears(&heard_r, MARKER);
 
     let (sent, got) = (heard_s.heard(), heard_r.heard());
     eprintln!("send heard {sent:?}");
