@@ -88,7 +88,12 @@ pub fn main() -> ExitCode {
     if let Err(e) = logs::install(Program::Receive, logs_dir.path()) {
         eprintln!("logger: {e}");
     }
-    let filter: Option<String> = std::env::args().skip(1).find(|a| !a.starts_with('-'));
+    // Name filters, as libtest takes them: every argument that is not an
+    // option; a case runs when its name contains one, or when none is given.
+    let filters: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
     let mut failed = 0;
     let all = super::about_cases::CASES
         .into_iter()
@@ -109,7 +114,7 @@ pub fn main() -> ExitCode {
         .chain(super::announce_cases::CASES)
         .chain(super::startup_cases::CASES);
     for (name, case) in all {
-        if filter.as_deref().is_some_and(|f| !name.contains(f)) {
+        if !filters.is_empty() && !filters.iter().any(|f| name.contains(f.as_str())) {
             continue;
         }
         let start = Instant::now();

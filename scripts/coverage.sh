@@ -17,15 +17,10 @@ command -v cargo-llvm-cov >/dev/null || {
 # Either path separator: the Windows job reports backslash paths.
 ignore='[/\\]tests[/\\]|[/\\]tests\.rs$|_tests\.rs$|[/\\](testutil|testdir|testkit|fuzzing)\.rs$|qconvoy-proto[/\\]src[/\\](loopback\.rs$|vectors[/\\])'
 
-# The GTK display tests need an X server: on Linux the run is under xvfb-run,
-# on a 1280x1024x24 screen as scripts/test.sh.
+# The GTK display tests need an X server: on Linux the run is under xvfb.sh.
 run=()
 if [[ "$(uname -s)" == Linux ]]; then
-    command -v xvfb-run >/dev/null || {
-        echo "coverage: xvfb-run not found; run scripts/install-gtk-deps.sh" >&2
-        exit 1
-    }
-    run=(env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1280x1024x24")
+    run=(scripts/xvfb.sh)
 fi
 
 mkdir -p "$(dirname "$out")"

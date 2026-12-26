@@ -16,7 +16,8 @@ Icon and display tests of `qconvoy-mac`. Crate overview:
   autoreleases is freed: every closed sheet's window stays alive with its
   controls attached (measured on both macOS runners).
 - The 100 ms bounds fail only in a release build; `scripts/slow-tests.sh`
-  runs the row-cap case and `a_zoom_keeps_the_task_bound` in release.
+  runs the row-cap, zoom, Licenses and Received log cases in release
+  (`scripts/gui-release.sh`).
 - Late-probe checks read `qconvoy_app::watchdog::record`, never the 500-line
   log ring.
 

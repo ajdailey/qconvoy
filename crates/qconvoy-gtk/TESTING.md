@@ -12,7 +12,8 @@ Unit and display tests of `qconvoy-gtk`. Crate overview:
   `scripts/test.sh` runs it under `xvfb-run -a` with the X11 backend; without
   a display it prints the reason and passes.
 - The palette and switcher, Select All, Licenses and row-cap partial removal
-  bounds fail only in a release build; the row-cap add and Remove of every row
+  bounds fail only in a release build, where `scripts/slow-tests.sh` runs
+  them (`scripts/gui-release.sh`); the row-cap add and Remove of every row
   fail past 100 ms in every build. Stall and late-probe checks read
   `qconvoy_app::watchdog::record`, never the 500-line log ring.
 

@@ -25,9 +25,9 @@ Fix formatting with `cargo fmt --all`, `taplo fmt`, `shfmt -w scripts` and
 cargo build --release
 scripts/test.sh        # cargo test --workspace; on Linux under xvfb-run
 scripts/check.sh       # the gate
-scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and (Windows, macOS) the row-cap and zoom bound cases
+scripts/slow-tests.sh  # release-mode multi-GB transfer, stress rounds and the release-only display bounds
 scripts/repeat-test.sh # one test QCONVOY_REPEAT_RUNS times (Repeating a test)
-scripts/repeat-gui.sh  # (Windows, macOS) the display tests QCONVOY_GUI_RUNS times, with failure and stall rates
+scripts/repeat-gui.sh  # the display tests QCONVOY_GUI_RUNS times, with failure and stall rates
 scripts/fuzz.sh [SECS] # each fuzz target for SECS seconds (default 60) on the pinned nightly
 scripts/coverage.sh    # tests under cargo-llvm-cov; lcov report in target/coverage/lcov.info
 scripts/package.sh linux-x86_64  # the target's packages into dist/ (Archives)
@@ -52,11 +52,12 @@ scripts/package-upgrade.sh [TAG]  # .deb and .rpm receive service upgrade from r
   `strace`, its scan and test runs made no network connection.
 - `scripts/fuzz.sh` keeps a fuzz input that crashed a target in
   `fuzz/regressions/<target>/`, and `cargo test` replays it.
-- `scripts/slow-tests.sh` runs the row-cap cases in a release build: on
-  Windows the Win32 Send table and Add Folder of 100,000 files, on macOS the
-  AppKit Send table and a zoom. Each fails when a UI task takes 100 ms or
-  more. On Linux
-  the script skips them.
+- `scripts/slow-tests.sh` ends with `scripts/gui-release.sh`, which runs in
+  a release build the display cases whose 100 ms bound is asserted only
+  there: the row-cap cases (on Windows also Add Folder of 100,000 files) and
+  Licenses on every platform, a zoom on Windows and macOS, Received log
+  Select All on macOS and Linux, and on Linux the GTK palette and switcher,
+  under `xvfb-run`.
 
 ### Third-party licenses
 
@@ -115,16 +116,17 @@ QCONVOY_REPEAT_RUNS=200 QCONVOY_REPEAT_PACKAGE=qconvoy-core QCONVOY_REPEAT_TARGE
   scripts/repeat-test.sh
 ```
 
-`scripts/repeat-gui.sh` runs the Win32 display tests on Windows and the AppKit
-ones on macOS `QCONVOY_GUI_RUNS` times (default 1 runs nothing), on through
-failures, and fails when any run failed. It prints the runs each case failed
-in and the UI tasks past 100 ms with their parts (`qconvoy_app::parts`); the
-script's header lists the rest of its report. On Linux it runs nothing.
+`scripts/repeat-gui.sh` runs the Win32 display tests on Windows, the AppKit
+ones on macOS and the GTK ones on Linux under `xvfb-run`
+`QCONVOY_GUI_RUNS` times (default 1 runs nothing), on through failures, and
+fails when any run failed. It prints the runs each case failed in and the UI
+tasks past 100 ms with their parts (`qconvoy_app::parts`); the script's header
+lists the rest of its report.
 
 | Variable | Effect |
 |---|---|
 | `QCONVOY_GUI_COVERAGE=1` | Builds with `-C instrument-coverage` |
-| `QCONVOY_GUI_RELEASE=1` | Runs only the row-cap cases, and on macOS the zoom bound case, in a release build, where their bound is asserted |
+| `QCONVOY_GUI_RELEASE=1` | Runs only the cases `scripts/gui-release.sh` runs, in a release build, where their bound is asserted |
 | `QCONVOY_GUI_LOAD=N` | Keeps N busy loops (default 0, at most one less than the CPU count) beside the tests; the 100 ms bound holds with a CPU to spare, and a fully busy runner stalls `ShowWindow` and `SetFocus` |
 
 A failed `scripts/test.sh` run on macOS prints the crash reports written
@@ -133,7 +135,7 @@ during it (`scripts/crash-reports.py`).
 `QCONVOY_MULTI_GB_RUNS=N` makes `scripts/slow-tests.sh` run the multi-GB test
 up to N times, with the same stop, pass count and range. `compose.yaml` passes
 these variables into the container, where `scripts/container.sh repeat` runs
-`repeat-test.sh`.
+`repeat-test.sh` and `scripts/container.sh gui` runs `repeat-gui.sh`.
 
 A manual CI run (`workflow_dispatch`) takes these inputs and publishes
 nothing; its concurrency group is separate from the push runs on the same ref.
@@ -142,7 +144,7 @@ nothing; its concurrency group is separate from the push runs on the same ref.
 |---|---|---|
 | `repeat_runs`, `repeat_package`, `repeat_target`, `repeat_test` | 1, empty | `Repeat test` step of `gate` and every `test` runner, before the test suite |
 | `multi_gb_runs` | 1 | `Slow tests` step of `gate` and every `test` runner |
-| `gui_runs`, `gui_load` | 1, 0 | `repeat-gui.sh` on the Windows and macOS `test` runners, in the test, coverage and release builds |
+| `gui_runs`, `gui_load` | 1, 0 | `repeat-gui.sh` on `gate` and every `test` runner, in the test, coverage and release builds |
 
 ```sh
 gh workflow run ci.yml -R ajdailey/qconvoy --ref main -f multi_gb_runs=20
@@ -238,11 +240,12 @@ frontend crate, which is empty on the other platforms.
 | Windows | `qconvoy-win` | The Rust toolchain only | `crates/qconvoy-win/tests/gui.rs`: hidden windows on the test's main thread; CI's Windows `test` and `coverage` runners |
 | macOS | `qconvoy-mac` | The Rust toolchain and Xcode's command line tools | `crates/qconvoy-mac/tests/gui.rs`: windows in the logged-in session; CI's macOS `test` and `coverage` runners or a Mac, never a container |
 
-`scripts/test.sh` runs `cargo test --workspace`, on Linux under `xvfb-run` on
-a 1280x1024x24 screen with `WAYLAND_DISPLAY` unset, so the display tests open
-no window on the desktop. `check.sh` runs the tests through it, and
-`coverage.sh` and `repeat-test.sh` wrap their runs the same way; each fails
-when `xvfb-run` is missing. A `cargo test` without a display skips each
+`scripts/test.sh` runs `cargo test --workspace`, on Linux through
+`scripts/xvfb.sh`: under `xvfb-run` on a 1280x1024x24 screen with
+`WAYLAND_DISPLAY` unset, so the display tests open no window on the desktop.
+`check.sh` runs the tests through it, and `coverage.sh`, `repeat-test.sh`,
+`repeat-gui.sh` and `gui-release.sh` wrap their runs in `xvfb.sh` too; each
+fails when `xvfb-run` is missing. A `cargo test` without a display skips each
 display case and prints the reason.
 
 Clippy for the Windows targets runs on Linux with the cross toolchain's C
@@ -393,6 +396,7 @@ on `PATH`.
 | `scripts/container.sh gate` | `scripts/check.sh` |
 | `scripts/container.sh slow` | `scripts/slow-tests.sh` |
 | `scripts/container.sh repeat` | `scripts/repeat-test.sh` |
+| `scripts/container.sh gui` | `scripts/repeat-gui.sh` |
 | `scripts/container.sh fuzz` | `scripts/fuzz.sh` |
 | `scripts/container.sh coverage` | `scripts/coverage.sh`, report in `dist/lcov.info` |
 | `scripts/container.sh shots` | `scripts/screenshots.sh`, images in `docs/images` |

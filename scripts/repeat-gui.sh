@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the display tests (qconvoy-win --test gui on Windows, qconvoy-mac
-# --test gui on macOS) QCONVOY_GUI_RUNS times (default 1, which runs nothing)
+# --test gui on macOS, qconvoy-gtk --test gui on Linux under xvfb.sh)
+# QCONVOY_GUI_RUNS times (default 1, which runs nothing)
 # and prints, per failing case, the runs it failed, and per UI task label the
 # runs with a task past 100 ms, then each such task's parts, the median and
 # longest of a few tasks, of each part of theme-icons and ask, and of each
@@ -8,10 +9,9 @@
 # Every run goes on after a failure; a failed macOS run prints its crash
 # reports, and the script fails when any run failed. QCONVOY_GUI_COVERAGE=1
 # builds with -C instrument-coverage, as the coverage job's build is.
-# QCONVOY_GUI_RELEASE=1 runs only the row-cap cases, and on macOS the zoom
-# bound case, in a release build, where their bound is asserted.
-# QCONVOY_GUI_LOAD=N (default 0) keeps N busy loops running beside the
-# tests. On Linux it runs nothing.
+# QCONVOY_GUI_RELEASE=1 runs only the cases scripts/gui-release.sh runs, in a
+# release build, where their bound is asserted. QCONVOY_GUI_LOAD=N (default
+# 0) keeps N busy loops running beside the tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -40,8 +40,9 @@ fi
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*) crate=qconvoy-win ;;
 Darwin) crate=qconvoy-mac ;;
+Linux) crate=qconvoy-gtk ;;
 *)
-    echo "repeat-gui: the display tests need Windows or macOS; skipped"
+    echo "repeat-gui: the display tests need Windows, macOS or Linux; skipped"
     exit 0
     ;;
 esac
@@ -54,14 +55,12 @@ if [[ "${QCONVOY_GUI_COVERAGE:-}" == 1 ]]; then
     export LLVM_PROFILE_FILE="$PWD/target/gui-coverage/profraw/%p-%m.profraw"
 fi
 cmd=(cargo test --locked -p "$crate" --test gui)
-filter=()
+if [[ "$crate" == qconvoy-gtk ]]; then
+    cmd=(scripts/xvfb.sh "${cmd[@]}")
+fi
 if [[ "${QCONVOY_GUI_RELEASE:-}" == 1 ]]; then
     build=release
-    cmd+=(--release)
-    filter=(-- row_cap)
-    if [[ "$crate" == qconvoy-mac ]]; then
-        filter+=(a_zoom_keeps_the_task_bound)
-    fi
+    cmd=(scripts/gui-release.sh)
 fi
 "${cmd[@]}" --no-run
 out=$(mktemp -d)
@@ -79,7 +78,7 @@ done
 failed=0
 for ((i = 1; i <= runs; i++)); do
     since=$(date +%s)
-    if ! "${cmd[@]}" ${filter[@]+"${filter[@]}"} >"$out/$i.log" 2>&1; then
+    if ! "${cmd[@]}" >"$out/$i.log" 2>&1; then
         failed=$((failed + 1))
         echo "repeat-gui: run $i failed:"
         grep -E '\.\.\. FAILED|panicked|signal:' "$out/$i.log" || true

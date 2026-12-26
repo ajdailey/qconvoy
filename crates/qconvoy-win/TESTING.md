@@ -13,7 +13,8 @@ Display tests of `qconvoy-win`. Crate overview: [README.md](README.md).
 - Licenses, the zoom case and the row-cap cases fail past 100 ms only in a
   release build; `no_ui_task_passed_its_bound` fails on any stall of the run
   in every build. Stall checks read `qconvoy_app::watchdog::record`, never
-  the 500-line log ring. `scripts/slow-tests.sh` runs both row-cap cases in release.
+  the 500-line log ring. `scripts/slow-tests.sh` runs Licenses, the zoom
+  case and the row-cap cases in release (`scripts/gui-release.sh`).
 
 ## Screenshots
 

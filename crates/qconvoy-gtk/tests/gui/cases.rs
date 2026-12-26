@@ -183,12 +183,15 @@ pub fn main() -> ExitCode {
             focus_cases::send_and_cancel_hand_the_focus_to_each_other,
         ),
     ];
-    // A name filter, as libtest takes one: the first argument that is not
-    // an option.
-    let filter: Option<String> = std::env::args().skip(1).find(|a| !a.starts_with('-'));
+    // Name filters, as libtest takes them: every argument that is not an
+    // option; a case runs when its name contains one, or when none is given.
+    let filters: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
     let (mut passed, mut failed) = (0, 0);
     for (name, case) in cases {
-        if filter.as_deref().is_some_and(|f| !name.contains(f)) {
+        if !filters.is_empty() && !filters.iter().any(|f| name.contains(f.as_str())) {
             continue;
         }
         match catch_unwind(AssertUnwindSafe(case)) {

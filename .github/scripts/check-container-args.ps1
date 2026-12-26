@@ -41,6 +41,7 @@ $cases = @(
   @('gate', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/check.sh")),
   @('slow', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/slow-tests.sh")),
   @('repeat', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/repeat-test.sh")),
+  @('gui', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/repeat-gui.sh")),
   @('fuzz', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/fuzz.sh")),
   @('coverage', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/coverage.sh dist/lcov.info")),
   @('shots', $null, 0, @("QCONVOY_OUT=$dist"; $head; "$run bash scripts/screenshots.sh")),

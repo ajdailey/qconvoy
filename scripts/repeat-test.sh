@@ -37,11 +37,7 @@ fi
     || die "QCONVOY_REPEAT_TEST must be a test path such as module::name"
 
 if [[ "$(uname -s)" == Linux && -z "${QCONVOY_REPEAT_UNDER_XVFB:-}" ]]; then
-    command -v xvfb-run >/dev/null || {
-        echo "repeat-test: xvfb-run not found; run scripts/install-gtk-deps.sh" >&2
-        exit 1
-    }
-    exec env -u WAYLAND_DISPLAY QCONVOY_REPEAT_UNDER_XVFB=1 xvfb-run -a -s "-screen 0 1280x1024x24" bash scripts/repeat-test.sh
+    exec env QCONVOY_REPEAT_UNDER_XVFB=1 scripts/xvfb.sh bash scripts/repeat-test.sh
 fi
 
 cmd=(cargo test --locked -p "$package" "${target_args[@]}")

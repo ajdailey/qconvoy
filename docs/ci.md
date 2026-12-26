@@ -26,7 +26,7 @@ coverage x3 -----------------------------> coverage-badge  push to main
 
 | Job | Runners | Does |
 |---|---|---|
-| `gate` | `ubuntu-latest` | Installs the tools (`install-tools.sh`, `install-gtk-deps.sh`), runs `scripts/repeat-test.sh`, `scripts/check.sh`, `scripts/slow-tests.sh` and `check-container-args.ps1` (below) |
+| `gate` | `ubuntu-latest` | Installs the tools (`install-tools.sh`, `install-gtk-deps.sh`), runs `scripts/repeat-test.sh`, `repeat-gui.sh` (test, coverage and release builds), `scripts/check.sh`, `scripts/slow-tests.sh` and `check-container-args.ps1` (below) |
 | `fuzz` | `ubuntu-latest` | `scripts/fuzz.sh 60` on the pinned nightly; a crash uploads `fuzz/regressions` as `fuzz-regressions` |
 | `test` | `windows-latest`, `windows-11-arm`, `macos-15`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `repeat-test.sh`, `repeat-gui.sh` (test, coverage and release builds), `scripts/test.sh` and `slow-tests.sh` natively, `ubuntu-24.04-arm` after `install-gtk-deps.sh` and under `xvfb-run`; Windows and macOS upload the layout screenshots as `layout-shots-<runner>`, kept 7 days |
 | `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov, on Linux inside `xvfb-run` after `install-gtk-deps.sh`; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
