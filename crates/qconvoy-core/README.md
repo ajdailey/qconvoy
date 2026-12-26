@@ -417,20 +417,23 @@ configures 127.0.0.1 only. The staging-failure case makes the resume directory
 read-only; it returns early when the process can still write there (root), and
 is Unix-only because a read-only Windows directory still allows file creation.
 
-`tests/common` supplies:
+`tests/common` supplies, one module per group:
 
-- a proxy that cuts the first connection after a byte count, and names its
-  first failure in the assertion message;
-- `Silent`, a fake receiver that runs the receiver session to `OFFER` or
-  `DIGEST`, then holds the connection open or closes it without an outcome;
-- `Raw`, a sender driven frame by frame;
-- `log_to_stderr`, every record at DEBUG with the elapsed time and thread
-  name;
-- `Rx::probe`, the receiver's tasks and staged files logged every interval.
-- `Events` (`tests/common/events.rs`), the sender's events, and
-  `assert_resumed_cleanly`, which fails a resume test whose sender retried
-  after a refused landing or resent from chunk 0, either of which still lands
-  the file.
+- `proxy.rs`, a proxy that cuts the first connection after a byte count, and
+  names its first failure in the assertion message;
+- `silent.rs`, `Silent`, a fake receiver that runs the receiver session to
+  `OFFER` or `DIGEST`, then holds the connection open or closes it without
+  an outcome;
+- `raw.rs`, `Raw`, a sender driven frame by frame;
+- `rx.rs`, a receiver on an ephemeral port, and `Rx::probe`, its tasks and
+  staged files logged every interval;
+- `logs.rs`, `log_to_stderr`, every record at DEBUG with the elapsed time
+  and thread name;
+- `events.rs`, `Events`, the sender's events, and `assert_resumed_cleanly`,
+  which fails a resume test whose sender retried after a refused landing or
+  resent from chunk 0, either of which still lands the file;
+- `files.rs` (temp directories, generated files) and `watchdog.rs` (aborts
+  a hung test with its name).
 
 `tests/stress.rs` prints its seed first. `QCONVOY_STRESS_SEED` replays a seed
 and `QCONVOY_STRESS_ITERATIONS` sets the rounds: 3 in the gate, 40 in
