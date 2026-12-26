@@ -16,8 +16,10 @@ use super::harness::*;
 const DRAWN: f64 = 1.5;
 
 /// The top and bottom of `b`'s drawn bezel in its parent, y down: the
-/// mostly opaque pixels of a column 5 pt inside its left edge, past the
-/// corner rounding and before the icon.
+/// pixels of a column 5 pt inside its left edge, past the corner rounding
+/// and before the icon, with over half the column's highest alpha. A fixed
+/// cut misses the macOS 27 look, whose bezel peaks near 0.08 alpha where
+/// the older look reaches 1.0.
 fn bezel(b: &NSButton) -> (f64, f64) {
     let bounds = b.bounds();
     let rep = b
@@ -27,11 +29,12 @@ fn bezel(b: &NSButton) -> (f64, f64) {
     let scale = rep.pixelsHigh() as f64 / bounds.size.height;
     let fr = b.frame();
     let x = ((frame(b).0 - fr.origin.x + 5.0) * scale) as isize;
-    let rows: Vec<isize> = (0..rep.pixelsHigh())
-        .filter(|y| {
-            rep.colorAtX_y(x, *y)
-                .is_some_and(|c| c.alphaComponent() > 0.5)
-        })
+    let alpha: Vec<f64> = (0..rep.pixelsHigh())
+        .map(|y| rep.colorAtX_y(x, y).map_or(0.0, |c| c.alphaComponent()))
+        .collect();
+    let peak = alpha.iter().copied().fold(0.0, f64::max);
+    let rows: Vec<usize> = (0..alpha.len())
+        .filter(|&y| peak > 0.01 && alpha[y] > peak / 2.0)
         .collect();
     let (Some(top), Some(bottom)) = (rows.first(), rows.last()) else {
         panic!("no bezel drawn on {}", b.title());
