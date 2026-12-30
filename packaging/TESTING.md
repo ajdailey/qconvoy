@@ -60,7 +60,8 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
   `/usr/local/bin`, and `receive.key` is qconvoy 0600. After the service
   round, `service remove` deletes the copy and the unit and keeps the key,
   and a second `service install --generate-key` keeps that key in
-  `receive.key` and `sender.key`, checked by fingerprint.
+  `receive.key` and `sender.key`, checked by fingerprint. A reinstall without
+  `--allow` keeps the `allow` list of `qconvoy.toml` and says so.
 - Service round, run on the archive's install and again on the package's: a
   file sent over loopback with `sender.key` lands, and a stop exits 0 with
   the log ending in a clean stop.
@@ -241,7 +242,9 @@ The script walks the setup's pages by window message and saves each with
   `SERVICE_CONTROL_STOP` and ending in a clean stop.
 - Uninstall removes the service and the rule and keeps the settings. A
   silent reinstall with `/SERVICE` keeps the key: `receive.key` and
-  `sender.key` match its fingerprint.
+  `sender.key` match its fingerprint. It keeps the `allow` list of
+  `qconvoy.toml`; a kept file with an unknown setting exits 6 with a message
+  naming the file and registers nothing.
 - Keys: a missing `/KEYFILE=` exits 2; `/KEYFILE=` over the kept key writes
   that key to `receive.key` and `sender.key`, checked by fingerprint.
 - Failures: a file as `/LANDING=` exits 6 with `qconvoy`'s message and

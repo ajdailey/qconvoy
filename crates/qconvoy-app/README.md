@@ -213,6 +213,11 @@ The receiver runs on its own `Run`:
   is disabled (`Reason::AllowInvalid`) and `ReceiveView::set_allow_error`
   shows the entry. A stored value that does not parse is kept with a load
   warning rather than dropped, since the empty default admits every address.
+  A stored array reads as its entries, and another type as its TOML text.
+- `ReceiveFields::from_disk` logs a stored setting it does not know. When no
+  list is stored beside it, `allow` becomes `unknown-setting:<name>`, which
+  does not parse, so a misspelled `allow` disables Receive and Receive at
+  Startup until the operator edits the field.
 - Switching profile stops the receiver, and asks first while
   `Receiver::transfers` is above zero.
 - With Receive at Startup on, the receiver starts once the key is read.

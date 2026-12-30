@@ -58,7 +58,7 @@ Run setup with `/S` and these switches:
 | `/SERVICE` | With `/MACHINE`: install and start the receive service |
 | `/PORT=<n>` | The service's port; 7655 by default |
 | `/LANDING=<folder>` | The service's landing folder; `C:\ProgramData\QConvoy\landing` by default |
-| `/KEYFILE=<file>` | Import this key for the service. Without it, setup keeps the key in `C:\ProgramData\QConvoy\receive.key`, or generates one when there is none |
+| `/KEYFILE=<file>` | Import this key for the service. Without it, setup keeps the key in `C:\ProgramData\QConvoy\receive.key`, or generates one when there is none. It also keeps the list of allowed senders (`allow`) in `qconvoy.toml` there |
 
 `/S` alone installs for the current user, or upgrades the all-users install
 when the caller is elevated and one exists. Silent setup never starts a

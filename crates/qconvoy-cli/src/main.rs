@@ -157,7 +157,12 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit
                 warning: None,
                 bad_allow: None,
             },
-            Err(why) => return refuse_config(&cli.common, &settings, &why),
+            Err(why) => {
+                // The service has no stderr: its log file, when the file
+                // still names one, is where an operator reads the reason.
+                let file = config::load(&config_path).config;
+                return refuse_config(&cli.common, &file, &settings, &why);
+            }
         }
     } else {
         config::load(&config_path)
@@ -210,15 +215,16 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit
 }
 
 /// True for the commands that start a receiver, which refuse a malformed
-/// configuration file instead of loading the defaults.
+/// configuration file, or one with an unknown setting, instead of loading the
+/// defaults.
 fn receives(command: &Command) -> bool {
     matches!(command, Command::Receive(_) | Command::Service(_))
 }
 
-/// Logs `why` through the `--log` and `--debug` logger, or to stderr when
+/// Logs `why` through the logger `common` and `file` name, or to stderr when
 /// that does not start, and returns the usage exit.
-fn refuse_config(common: &Common, settings: &Settings, why: &str) -> Exit {
-    if start_logging(common, &Config::default(), settings).is_ok() {
+fn refuse_config(common: &Common, file: &Config, settings: &Settings, why: &str) -> Exit {
+    if start_logging(common, file, settings).is_ok() {
         error!("{why}");
         log::logger().flush();
     } else {
@@ -269,16 +275,9 @@ fn send_command(args: &args::SendArgs, ctx: &Ctx<'_>, run: &mut Run) -> Exit {
         Err(e) => return usage(&e),
     };
     if ctx.common.save
-        && let Err(e) = options::save_send(
-            &ctx.config_path,
-            ctx.file.clone(),
-            args,
-            key_arg,
-            &ctx.settings,
-        )
+        && let Err(exit) = save_send(args, ctx)
     {
-        error!("save {}: {e}", ctx.config_path.display());
-        return Exit::Failed;
+        return exit;
     }
     let psk = match keys::load(plan.key_file.as_deref(), run) {
         Ok(k) => k,
@@ -319,20 +318,23 @@ fn save_send_only(args: &args::SendArgs, ctx: &Ctx<'_>) -> Exit {
     if let Err(e) = options::check_send_sessions(args) {
         return usage(&e);
     }
-    let key_arg = ctx.common.key_file.as_deref();
-    match options::save_send(
-        &ctx.config_path,
-        ctx.file.clone(),
-        args,
-        key_arg,
-        &ctx.settings,
-    ) {
-        Ok(()) => Exit::Ok,
-        Err(e) => {
-            error!("save {}: {e}", ctx.config_path.display());
-            Exit::Failed
-        }
+    save_send(args, ctx).err().unwrap_or(Exit::Ok)
+}
+
+/// Writes the `send` options. A file a receiver would refuse is not
+/// replaced: the values read from it lack its allow list or the setting that
+/// is wrong, so the next receiver would admit every address.
+fn save_send(args: &args::SendArgs, ctx: &Ctx<'_>) -> Result<(), Exit> {
+    if let Err(why) = config::load_for_receiver(&ctx.config_path) {
+        error!("save {why}; the file is unchanged");
+        return Err(Exit::Failed);
     }
+    let key_arg = ctx.common.key_file.as_deref();
+    let file = ctx.file.clone();
+    options::save_send(&ctx.config_path, file, args, key_arg, &ctx.settings).map_err(|e| {
+        error!("save {}: {e}", ctx.config_path.display());
+        Exit::Failed
+    })
 }
 
 fn receive_command(args: &ReceiveArgs, ctx: &Ctx<'_>, run: &mut Run, ready: &dyn Fn()) -> Exit {

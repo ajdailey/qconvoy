@@ -29,7 +29,7 @@ fn a_missing_file_loads_the_defaults_silently() {
 }
 
 #[test]
-fn a_malformed_or_oversized_file_is_kept_as_invalid() {
+fn a_malformed_or_oversized_file_loads_the_defaults_and_stays() {
     let dir = TempDir::new("cfg");
     let path = dir.path().join("qconvoy.toml");
     for content in [
@@ -41,9 +41,100 @@ fn a_malformed_or_oversized_file_is_kept_as_invalid() {
         std::fs::write(&path, &content).unwrap();
         let loaded = load(&path);
         assert_eq!(loaded.config, Config::default());
-        assert!(loaded.warning.is_some());
-        assert!(!path.exists());
-        assert_eq!(std::fs::read(invalid_path(&path)).unwrap(), content);
+        let warning = loaded.warning.unwrap();
+        assert!(warning.contains("qconvoy.toml"), "{warning}");
+        assert_eq!(std::fs::read(&path).unwrap(), content);
+        assert!(!invalid_path(&path).exists());
+        assert!(load_for_receiver(&path).is_err());
+    }
+}
+
+#[test]
+fn a_malformed_settings_file_is_kept_as_invalid() {
+    let dir = TempDir::new("cfg");
+    let path = dir.path().join("mock.toml");
+    std::fs::write(&path, "[mock\n").unwrap();
+    let (table, warning) = load_file::<toml::Table>(&path);
+    assert!(table.is_empty() && warning.is_some());
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read_to_string(invalid_path(&path)).unwrap(),
+        "[mock\n"
+    );
+}
+
+#[test]
+fn every_setting_the_program_writes_is_known() {
+    let text = || Some("mock".to_string());
+    let file = || Some(PathBuf::from("mock"));
+    let config = Config {
+        receive: ReceiveSection {
+            address: text(),
+            landing_dir: file(),
+            staging_dir: file(),
+            max_file_size: Some(1),
+            sessions: Some(1),
+            key_file: file(),
+            allow: AllowList::parse("192.0.2.1").unwrap(),
+        },
+        send: SendSection {
+            peer: text(),
+            sessions: Some(1),
+            retry_for_secs: Some(1),
+            key_file: file(),
+            outbox_dir: file(),
+            watch_dir: file(),
+        },
+        log: LogSection {
+            file: file(),
+            debug: Some(true),
+        },
+    };
+    let written: toml::Table = toml::from_str(&to_text(&config).unwrap()).unwrap();
+    assert_eq!(unknown(&written), None);
+    let count = |t: &toml::Table| {
+        t.values()
+            .map(|v| v.as_table().unwrap().len())
+            .sum::<usize>()
+    };
+    assert_eq!(
+        count(&written),
+        KNOWN.iter().map(|(_, k)| k.len()).sum::<usize>()
+    );
+}
+
+#[test]
+fn a_receiver_load_refuses_an_unknown_setting_and_other_loads_ignore_it() {
+    let dir = TempDir::new("cfg");
+    let path = dir.path().join("qconvoy.toml");
+    for (content, why) in [
+        (
+            "[receive]\nalow = [\"192.0.2.1\"]\n",
+            "unknown setting alow in [receive]",
+        ),
+        (
+            "allow = [\"192.0.2.1\"]\n[receive]\n",
+            "unknown setting allow outside a section",
+        ),
+        (
+            "[send]\nallow = [\"192.0.2.1\"]\n",
+            "unknown setting allow in [send]",
+        ),
+        (
+            "[recieve]\nallow = [\"192.0.2.1\"]\n",
+            "unknown section [recieve]",
+        ),
+        (
+            "[receive.\"mock\\u001b\"]\n",
+            "unknown setting mock\\u{1b} in [receive]",
+        ),
+    ] {
+        std::fs::write(&path, content).unwrap();
+        let e = load_for_receiver(&path).unwrap_err();
+        assert_eq!(e, format!("{}: {why}", path.display()));
+        let loaded = load(&path);
+        assert_eq!((loaded.warning, loaded.bad_allow), (None, None));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), content);
     }
 }
 

@@ -10,7 +10,7 @@ fn list(s: &str) -> AllowList {
 
 #[test]
 fn an_empty_list_admits_every_address() {
-    let empty = list(" , ");
+    let empty = list("  ");
     assert!(empty.is_empty());
     for a in ["192.0.2.1", "::1", "::ffff:198.51.100.7"] {
         assert!(empty.admits(ip(a)), "{a}");
@@ -69,6 +69,34 @@ fn a_mapped_peer_address_matches_its_ipv4_entry() {
     assert!(list("::ffff:0:0/96").admits(ip("198.51.100.1")));
 }
 
+// Regression: `::ffff:192.0.2.0/24` became `::/24`, which admits every IPv4
+// address.
+#[test]
+fn an_ipv6_prefix_that_would_cover_every_ipv4_address_is_an_error() {
+    for text in [
+        "::ffff:192.0.2.0/24",
+        "::ffff:192.0.2.0/95",
+        "::ffff:0:0/80",
+        "::192.0.2.0/24",
+        "::1/64",
+        "2001:db8::/0",
+    ] {
+        let e = AllowList::parse(text).unwrap_err();
+        assert_eq!((e.entry.as_str(), e.problem), (text, Problem::CoversIpv4));
+    }
+    for (text, shown) in [
+        ("::/0", "::/0"),
+        ("::/64", "::/64"),
+        ("::ffff:0:0/96", "0.0.0.0/0"),
+    ] {
+        let l = list(text);
+        assert_eq!(l.to_string(), shown);
+        assert!(l.admits(ip("192.0.2.1")), "{text}");
+    }
+    assert_eq!(list("::1/96").to_string(), "::/96");
+    assert_eq!(list("2001:db8::7/32").to_string(), "2001:db8::/32");
+}
+
 #[test]
 fn host_bits_are_cleared() {
     let l = list("192.0.2.77/24, 2001:db8::77/64");
@@ -92,6 +120,7 @@ fn an_invalid_entry_is_named() {
             "2001:db8::/129",
             Problem::PrefixTooLong(128),
         ),
+        (" , ", ",", Problem::NotAnAddress),
         ("192.0.2.0/", "192.0.2.0/", Problem::NotAnAddress),
         ("192.0.2.0/+8", "192.0.2.0/+8", Problem::NotAnAddress),
         ("192.0.2.0/8/8", "192.0.2.0/8/8", Problem::NotAnAddress),

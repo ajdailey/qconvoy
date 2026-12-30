@@ -477,6 +477,64 @@ fn generate_key_keeps_an_existing_key() {
 }
 
 #[test]
+fn install_keeps_the_allow_list_of_the_kept_configuration() {
+    let dir = TempDir::new("svc-allow");
+    let file = dir.path().join("qconvoy.toml");
+    let host = Fake {
+        elevated: true,
+        root: Some(dir.path().to_path_buf()),
+        ..Fake::default()
+    };
+    let run = |args: &ServiceArgs| {
+        let lines = command(args, None, exe(), &host, FAST)?;
+        let got = host.got.lock().unwrap().take().unwrap();
+        let installed = dir.path().join("installed.toml");
+        std::fs::write(&installed, &got.config).unwrap();
+        let config = config::load_for_receiver(&installed).unwrap();
+        Ok::<_, Failure>((lines, config.receive.allow.to_string()))
+    };
+    let shown = Path::new("/svc").join("qconvoy.toml");
+    let kept = format!("kept the existing allow list in {}", shown.display());
+    let (lines, allow) = run(&args(true, false)).unwrap();
+    assert!(allow.is_empty() && !lines.contains(&kept), "{lines:?}");
+
+    std::fs::write(&file, "[receive]\nallow = [\"192.0.2.1\"]\n").unwrap();
+    let new_key = ServiceArgs {
+        new_key: true,
+        ..args(false, false)
+    };
+    for a in [args(true, false), new_key] {
+        let (lines, allow) = run(&a).unwrap();
+        assert_eq!(allow, "192.0.2.1");
+        assert!(lines.contains(&kept), "{lines:?}");
+    }
+    let mut replace = args(true, false);
+    replace.allow = Some(qconvoy_core::allow::AllowList::parse("::/0").unwrap());
+    let (lines, allow) = run(&replace).unwrap();
+    assert_eq!(allow, "::/0");
+    assert!(!lines.contains(&kept), "{lines:?}");
+
+    for content in [
+        "[receive\n",
+        "[receive]\nallow = [\"192.0.2.300\"]\n",
+        "[receive]\nalow = [\"192.0.2.1\"]\n",
+    ] {
+        std::fs::write(&file, content).unwrap();
+        let Failure(exit, text, lines) = run(&args(true, false)).unwrap_err();
+        assert_eq!((exit, lines), (Exit::Usage, Vec::new()), "{content}");
+        assert!(text.contains(&file.display().to_string()), "{text}");
+        assert!(host.got.lock().unwrap().is_none(), "{content}");
+        assert_eq!(run(&replace).unwrap().1, "::/0");
+    }
+    // Unreadable as a file on every platform.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let Failure(exit, text, _) = run(&args(true, false)).unwrap_err();
+    assert_eq!(exit, Exit::Usage);
+    assert!(text.contains("cannot read"), "{text}");
+}
+
+#[test]
 fn new_key_replaces_an_existing_key_and_names_the_old_fingerprint() {
     let dir = TempDir::new("svc-new");
     let psk = Psk::from_bytes([5; 32]);

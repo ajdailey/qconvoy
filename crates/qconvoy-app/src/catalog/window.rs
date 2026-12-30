@@ -152,6 +152,7 @@ pub fn allow_error(e: &qconvoy_core::allow::AllowError) -> String {
     match e.problem {
         Problem::NotAnAddress => format!("Not an IP address or prefix: {}", e.entry),
         Problem::PrefixTooLong(max) => format!("Prefix length over {max}: {}", e.entry),
+        Problem::CoversIpv4 => format!("Prefix covers every IPv4 address: {}", e.entry),
         Problem::TooMany => format!("More than {MAX_ENTRIES} entries"),
     }
 }

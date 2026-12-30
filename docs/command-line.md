@@ -44,9 +44,18 @@ administrator command prompt; otherwise it exits 1 and says so.
 - `--key-file` copies the key in that file instead.
 - `--allow` limits the senders to the listed IPv4 and IPv6 addresses and
   prefixes; repeat it, or separate entries with commas. The list is written to
-  the service's configuration as `allow`. An entry that is not an address or
-  prefix exits 2 and installs nothing. If the configuration file later holds
-  an error, such as an `allow` entry that is not an address or prefix, the
+  the service's configuration as `allow`. An empty value, or an entry that is
+  not an address or prefix, exits 2 and installs nothing.
+- Without `--allow`, a reinstall keeps the `allow` list of the service's
+  existing `qconvoy.toml` and prints `kept the existing allow list in <file>`.
+  When that file cannot be read, is malformed or holds an unknown setting, the
+  command names it, exits 2 and installs nothing: correct the file, or give
+  `--allow`.
+- To accept any address again, run `qconvoy service remove`, then `qconvoy
+  service install` with `--allow ::/0`. Or delete the `allow` line from
+  `qconvoy.toml` and restart the service.
+- If the configuration file later holds an error, such as an `allow` entry
+  that is not an address or prefix or a setting with an unknown name, the
   service does not start until the file is corrected.
 - When the installed key replaces a different service key, the command prints
   the old fingerprint and the file senders now need.

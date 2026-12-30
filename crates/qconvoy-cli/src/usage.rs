@@ -47,7 +47,8 @@ macro_rules! install_options {
   --new-key               generate a key, replacing the service's existing one
   --allow <addr[/len]>    accept connections only from this address or
                           prefix; repeat it, or separate entries with commas
-                          (default: any address)
+                          (default: the service's existing list, or any
+                          address when there is none; ::/0 for any address)
   --start                 start the service and enable it at boot
 "
     };
@@ -89,7 +90,8 @@ receive:
   --sessions <n>          connections received at once (default 16)
   --allow <addr[/len]>    accept connections only from this address or
                           prefix, IPv4 or IPv6; repeat it, or separate
-                          entries with commas (default: any address)
+                          entries with commas (default: the configuration
+                          file's list, or any address; ::/0 for any address)
 
 service install (as root, or from an administrator prompt):
 ",

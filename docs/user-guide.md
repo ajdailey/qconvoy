@@ -448,7 +448,8 @@ log lines naming the file. **Edit > Show in Folder** (`Ctrl+Shift+F` (macOS:
    may connect, separated by commas, such as `192.0.2.10, 198.51.100.0/24,
    2001:db8::/32`. Leave it empty to allow any address. An entry that is not
    an address or prefix is named beside the field, and **File > Receive** is
-   unavailable until you correct it.
+   unavailable until you correct it. `::ffff:192.0.2.0/24` is also refused,
+   because it covers every IPv4 address: enter `192.0.2.0/24`.
 3. Select **Landing folder**, where received files are saved.
 4. Optional: select **Staging folder**, which holds files while they arrive.
    It must be on the same disk as the landing folder. Without one, QConvoy
@@ -519,7 +520,11 @@ qconvoy-receive` (Linux) shows the service running.
 
 `--port <n>` and `--landing <dir>` change the port and the landing folder.
 `--allow <addr[/len]>`, repeated or with entries separated by commas, limits
-the senders to those addresses and prefixes, as **Allow from** does.
+the senders to those addresses and prefixes, as **Allow from** does. Without
+`--allow`, the command keeps the list in the service's `qconvoy.toml` when one
+is there, and says so. To accept any address again, remove the service and
+install it with `--allow ::/0`, or delete the `allow` line from that file and
+restart the service.
 `--generate-key` keeps the key in the service's settings folder when one is
 there, and prints its fingerprint; otherwise it generates a key.
 `--new-key` generates a key and replaces the existing one; the output names
@@ -702,8 +707,14 @@ copies of one program write the same files, and the last write wins.
 
 A settings or profiles file that cannot be read, is from another version or
 is larger than 1 MiB is renamed to `<name>.invalid`. The defaults load and a
-warning is logged. `qconvoy.toml` is the exception for `qconvoy receive`
-and the receive service: see [Configuration file](#configuration-file).
+warning is logged. `qconvoy.toml` is the exception and stays in place: see
+[Configuration file](#configuration-file).
+
+QConvoy Receive keeps an **Allow from** list it cannot read in the field, where
+you correct it. When a profile or the fields at the last quit hold a setting
+QConvoy Receive does not know and no list, the field shows
+`unknown-setting:<name>`. Enter the addresses, or clear the field to allow any
+address.
 
 On Linux in explicit and portable mode, QConvoy Send and QConvoy Receive put
 the shader cache in `cache/shaders` unless `MESA_SHADER_CACHE_DIR` or
@@ -760,7 +771,7 @@ qconvoy send --peer receiver.example.test --key-file send.key report.pdf photos/
 | `receive --staging <dir>` | Folder for files while they arrive, on the landing folder's disk; `<landing>.staging` by default |
 | `receive --max-file-size <bytes>` | Largest file accepted; 0, the default, for no limit |
 | `receive --sessions <n>` | Connections received at once; 16 by default |
-| `receive --allow <addr[/len]>` | Accept connections only from this IPv4 or IPv6 address or prefix; repeat it, or separate entries with commas. Any address by default |
+| `receive --allow <addr[/len]>` | Accept connections only from this IPv4 or IPv6 address or prefix; repeat it, or separate entries with commas. Any address by default; `::/0` allows any address over a saved list |
 | `keygen <key-file>` | Write a new key file, readable by your account only |
 | `fingerprint` | Print the key's fingerprint |
 | `service install` | Install the receive service ([Run the receive service](#run-the-receive-service)): `--port <n>` (7655 by default), `--landing <dir>`, `--allow <addr[/len]>`, `--key-file <file>`, `--generate-key` or `--new-key`, `--start`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 seconds later |
@@ -803,17 +814,20 @@ key_file = "receive.key"
 allow = ["192.0.2.10", "198.51.100.0/24"]
 ```
 
-`allow` is a list, and `--allow` on the command line replaces it.
+`allow` is a list, and `--allow` on the command line replaces it. `--allow
+::/0` allows any address; `--allow` with an empty value exits 2.
 
-When `qconvoy.toml` cannot be read or holds an error, such as an `allow`
-entry that is not an address or prefix, `qconvoy receive` and the receive
-service do not start. They exit 2 with a message naming the file and the
-error, and the file stays in place. Correct the file and start again.
+An error in `qconvoy.toml` never changes or renames the file:
 
-`qconvoy send` and `qconvoy fingerprint` follow the rule for other settings
-files: the file is renamed to `qconvoy.toml.invalid`, the defaults load and a
-warning is logged. An `allow` entry that is not an address or prefix is the
-exception: they log the message, keep the file and use its other values.
+| Error | `qconvoy receive`, the receive service | `qconvoy send`, `qconvoy fingerprint` |
+|---|---|---|
+| The file cannot be read or is malformed | Exits 2 | Logs a warning and uses the defaults |
+| An `allow` entry is not an address or prefix | Exits 2 | Logs a warning and uses the other values |
+| A section or setting has a name QConvoy does not know, such as `alow` | Exits 2 | Ignores it |
+
+The message names the file and the error. Correct the file and start again.
+Until then, `send --save` exits 1 and leaves the file unchanged, and `service
+install` without `--allow` exits 2 and installs nothing.
 
 ## Logs and troubleshooting
 
@@ -895,7 +909,8 @@ package repository, delete `/etc/apt/sources.list.d/ajdailey.sources` and
 
 Uninstalling keeps the settings folder, and the receive service's settings,
 key and landing folder. Installing the receive service again keeps that key,
-so senders keep working. To remove every file QConvoy wrote, delete:
+so senders keep working, and the list of allowed senders. The port and landing
+folder are the ones you give, or the defaults. To remove every file QConvoy wrote, delete:
 
 - the settings folder ([Find the settings folder](#find-the-settings-folder));
 - the landing and staging folders;

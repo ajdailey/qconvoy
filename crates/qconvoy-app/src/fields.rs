@@ -7,14 +7,15 @@
 //! component is dropped at load with a warning, so a profile cannot name a
 //! path outside the base by a relative value.
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 
 use qconvoy_core::allow::{AllowError, AllowList};
 use qconvoy_core::escape;
 use qconvoy_core::settings::Settings;
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// The default port of both programs.
 pub const DEFAULT_PORT: u16 = 7655;
@@ -177,7 +178,7 @@ impl ReceiveFields {
 }
 
 /// The stored Receive fields.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ReceiveDisk {
     /// Address to bind.
@@ -195,9 +196,29 @@ pub struct ReceiveDisk {
     /// Key file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<String>,
-    /// The allow list as typed.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The allow list as typed. A stored array of texts reads as their list,
+    /// and another type as its TOML text, which does not parse as a list.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "allow_text"
+    )]
     pub allow: Option<String>,
+    /// The stored settings this build does not know.
+    #[serde(flatten, skip_serializing)]
+    pub unknown: BTreeMap<String, IgnoredAny>,
+}
+
+fn allow_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let text = |v: toml::Value| match v {
+        toml::Value::String(s) => s,
+        other => other.to_string(),
+    };
+    Ok(Some(match toml::Value::deserialize(d)? {
+        toml::Value::Array(list) if !list.is_empty() => {
+            list.into_iter().map(text).collect::<Vec<_>>().join(", ")
+        }
+        other => text(other),
+    }))
 }
 
 impl Fields for ReceiveFields {
@@ -212,6 +233,7 @@ impl Fields for ReceiveFields {
             staging_dir: store(&self.staging_dir),
             key_file: store(&self.key_file),
             allow: Some(self.allow.clone()).filter(|a| !a.trim().is_empty()),
+            unknown: BTreeMap::new(),
         }
     }
 
@@ -237,7 +259,16 @@ impl Fields for ReceiveFields {
         // An allow list that does not parse is kept, not dropped: the
         // empty default admits every address. The row shows the error and
         // Receive stays disabled until it is corrected.
-        let allow = disk.allow.unwrap_or_default();
+        let mut allow = disk.allow.unwrap_or_default();
+        // The same for a misspelled `allow`: without a list, the unknown
+        // setting takes its place as an entry that does not parse.
+        if let Some(name) = disk.unknown.keys().next() {
+            let name = escape::escape(name.as_bytes());
+            warnings.push(format!("unknown setting {name}"));
+            if allow.trim().is_empty() {
+                allow = format!("unknown-setting:{name}");
+            }
+        }
         if let Err(e) = AllowList::parse(&allow) {
             warnings.push(format!("allow {e}"));
         }
@@ -318,7 +349,7 @@ mod tests {
             key_file: Some("a\0b".into()),
             bind: Some("not an address".into()),
             port: Some(0),
-            allow: None,
+            ..ReceiveDisk::default()
         };
         let f = ReceiveFields::from_disk(disk, &s, &mut w);
         assert_eq!(f.landing_dir, Some(base.join("in/box")));
@@ -346,6 +377,41 @@ mod tests {
         };
         assert_eq!(blank.to_disk(&s).allow, None);
         assert_eq!(f.to_disk(&s).allow.as_deref(), Some(f.allow.as_str()));
+    }
+
+    // Regression: a misspelled or mistyped `allow` left the field empty, which
+    // admits every address, with Receive at Startup starting the receiver.
+    #[test]
+    fn a_stored_list_under_another_name_or_type_never_reads_as_any_address() {
+        let dir = crate::testkit::TempDir::new("fields-unknown");
+        let s = portable(dir.path());
+        let file = dir.path().join("profiles.toml");
+        for (stored, allow, parses) in [
+            ("alow = \"192.0.2.1\"", "unknown-setting:alow", false),
+            ("allow = [\"192.0.2.1\", \"::1\"]", "192.0.2.1, ::1", true),
+            ("allow = 5", "5", false),
+            ("allow = \" , \"", " , ", false),
+            (
+                "allow = \"::ffff:192.0.2.0/24\"",
+                "::ffff:192.0.2.0/24",
+                false,
+            ),
+            ("mock = 1\nallow = \"192.0.2.1\"", "192.0.2.1", true),
+            ("port = 7401", "", true),
+        ] {
+            let mut w = Vec::new();
+            let last: toml::Table = toml::from_str(stored).unwrap();
+            let f: ReceiveFields = crate::last::from_table(&last, &s, &mut w);
+            assert_eq!((f.allow.as_str(), f.allow_list().is_ok()), (allow, parses));
+            let text =
+                format!("[[profile]]\nid = \"0123456789abcdef\"\nname = \"mock\"\n{stored}\n");
+            std::fs::write(&file, text).unwrap();
+            let (p, warnings) = crate::profiles::Profiles::<ReceiveFields>::load(&file, &s);
+            assert_eq!(p.list()[0].fields, f, "{warnings:?}");
+            assert_eq!(warnings, w);
+            // Stored again, it is still not the empty list.
+            assert_eq!(f.to_disk(&s).allow.is_none(), allow.is_empty());
+        }
     }
 
     #[test]

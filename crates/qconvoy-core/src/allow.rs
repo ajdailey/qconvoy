@@ -7,7 +7,8 @@
 //! address (`::ffff:192.0.2.1`) matches its IPv4 entries. An IPv6 prefix that
 //! covers the mapped form of an IPv4 address (`::/0`, `::ffff:0:0/96`) matches
 //! that address too. A prefix with host bits set (`192.0.2.7/24`) stands for
-//! its network.
+//! its network, except an IPv6 prefix that would then cover every IPv4
+//! address (`::ffff:192.0.2.0/24`), which is an error; `::/0` is accepted.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -31,7 +32,8 @@ pub struct Prefix {
 
 impl Prefix {
     /// Parses `addr` or `addr/len`. An IPv4-mapped IPv6 prefix of length 96
-    /// or more becomes the IPv4 prefix it maps.
+    /// or more becomes the IPv4 prefix it maps. An IPv6 prefix with host bits
+    /// set whose network covers the IPv4-mapped range is an error.
     pub fn parse(text: &str) -> Result<Prefix, AllowError> {
         let fail = |problem| AllowError::new(text, problem);
         let (addr, len) = match text.split_once('/') {
@@ -59,7 +61,14 @@ impl Prefix {
         {
             return Ok(Prefix::new(IpAddr::V4(v4), len.saturating_sub(96)));
         }
-        Ok(Prefix::new(addr, len))
+        let prefix = Prefix::new(addr, len);
+        if let (IpAddr::V6(net), true) = (prefix.net, prefix.net != addr)
+            && len <= 96
+            && in6(net, Ipv4Addr::UNSPECIFIED.to_ipv6_mapped(), len)
+        {
+            return Err(fail(Problem::CoversIpv4));
+        }
+        Ok(prefix)
     }
 
     fn new(addr: IpAddr, len: u8) -> Prefix {
@@ -119,6 +128,9 @@ pub enum Problem {
     NotAnAddress,
     /// A prefix length past the address's bits, which it carries.
     PrefixTooLong(u8),
+    /// An IPv6 prefix, not written as a network, that covers every IPv4
+    /// address.
+    CoversIpv4,
     /// More than [`MAX_ENTRIES`] entries.
     TooMany,
 }
@@ -154,6 +166,11 @@ impl fmt::Display for AllowError {
             Problem::PrefixTooLong(max) => {
                 write!(f, "{}: the prefix length is over {max}", self.entry)
             }
+            Problem::CoversIpv4 => write!(
+                f,
+                "{}: the prefix covers every IPv4 address; give an IPv4 prefix, or ::/0 for any address",
+                self.entry
+            ),
             Problem::TooMany => write!(f, "more than {MAX_ENTRIES} entries"),
         }
     }
@@ -166,13 +183,17 @@ impl std::error::Error for AllowError {}
 pub struct AllowList(Vec<Prefix>);
 
 impl AllowList {
-    /// Parses entries separated by commas or white space. Empty text is the
-    /// empty list.
+    /// Parses entries separated by commas or white space. Blank text is the
+    /// empty list; separators with no entry are an error.
     pub fn parse(text: &str) -> Result<AllowList, AllowError> {
-        AllowList::from_entries(
+        let list = AllowList::from_entries(
             text.split(|c: char| c == ',' || c.is_whitespace())
                 .filter(|e| !e.is_empty()),
-        )
+        )?;
+        if list.is_empty() && !text.trim().is_empty() {
+            return Err(AllowError::new(text.trim(), Problem::NotAnAddress));
+        }
+        Ok(list)
     }
 
     /// Parses each of `entries` as one address or prefix.

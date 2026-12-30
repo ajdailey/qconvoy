@@ -263,11 +263,17 @@ fn check_service(s: &ServiceArgs, common: &Common, extra: &[PathBuf]) -> Result<
     }
 }
 
-/// Adds the entries of one `--allow` value, commas or spaces between them.
+/// Adds the entries of one `--allow` value, commas or spaces between them. A
+/// value with no entry is an error: the empty list admits every address.
 fn allow(list: &mut Option<AllowList>, flag: &str, value: OsString) -> Result<(), UsageError> {
     let text = text_of(flag, value)?;
     let bad = |e: qconvoy_core::allow::AllowError| UsageError(format!("{flag} {e}"));
     let more = AllowList::parse(&text).map_err(bad)?;
+    if more.is_empty() {
+        return Err(UsageError(format!(
+            "{flag} needs an address or prefix; ::/0 allows any address"
+        )));
+    }
     list.get_or_insert_default().extend(&more).map_err(bad)
 }
 
@@ -384,6 +390,15 @@ mod tests {
             panic!("an invalid entry parses")
         };
         assert_eq!(e, "--allow 192.0.2.300: not an IP address or prefix");
+        for args in [
+            &["receive", "--allow", ""][..],
+            &["receive", "--allow="],
+            &["receive", "--allow", "192.0.2.1", "--allow", " "],
+            &["service", "install", "--generate-key", "--allow", ""],
+        ] {
+            let UsageError(e) = run(args).unwrap_err();
+            assert!(e.starts_with("--allow needs an address"), "{args:?}: {e}");
+        }
     }
 
     #[test]

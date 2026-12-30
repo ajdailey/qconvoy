@@ -98,11 +98,14 @@ components page, after the folder page and skipped for portable.
 - After the files, the section runs `"<folder>\qconvoy.exe" service install
   --port <n> --landing "<folder>" --generate-key|--new-key|--key-file "<file>"
   [--start]`. The finish page shows its output (the fingerprint, where
-  `sender.key` is, any replaced key's fingerprint) in a read-only box with a
+  `sender.key` is, a kept allow list, any replaced key's fingerprint) in a read-only box with a
   scroll bar between a one-line finish text and the check boxes.
 - A failure shows the output in a message box, or the exit code when there is
   none. When the service is registered after a failure, the box names it
   installed but not running, and the finish page shows the output too.
+- Setup has no allow list option. `service install` keeps the list of an
+  existing `C:\ProgramData\QConvoy\qconvoy.toml`, and fails when it cannot
+  read that file.
 - `/SERVICE` selects the section for `/MACHINE`, with `/PORT=`, `/LANDING=`,
   `/KEYFILE=` (none keeps an existing `receive.key` or generates one) and
   Start the service now. The

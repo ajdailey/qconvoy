@@ -5,8 +5,9 @@
 
 mod common;
 
+use std::path::Path;
 #[cfg(unix)]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Output;
 use std::time::Duration;
 
@@ -145,63 +146,150 @@ fn option_misuse_exits_with_2_and_names_the_option() {
     }
 }
 
+/// Runs `receive` over the settings in `dir`, which it is expected to refuse.
+fn refused_receive(dir: &TempDir, key: &Path, extra: &[&str]) -> String {
+    let out = qconvoy(dir.path())
+        .args(["receive", "--listen", "127.0.0.1:0", "--landing"])
+        .arg(dir.path().join("in"))
+        .arg("--key-file")
+        .arg(key)
+        .args(extra)
+        .output()
+        .unwrap_or_else(|e| panic!("run qconvoy: {e}"));
+    assert_eq!(out.status.code(), Some(2), "{extra:?}: {out:?}");
+    assert!(
+        !dir.path().join("in").exists(),
+        "the receiver did not start"
+    );
+    stderr(&out)
+}
+
 #[test]
-fn a_malformed_config_file_refuses_receive_and_is_set_aside_by_send() {
-    let _watchdog = watchdog("a_malformed_config_file_refuses_receive_and_is_set_aside_by_send");
+fn a_config_file_receive_refuses_stays_in_place_for_every_command() {
+    let _watchdog = watchdog("a_config_file_receive_refuses_stays_in_place_for_every_command");
     let dir = TempDir::new("bad-config");
     let key = key_file(dir.path());
     let settings = dir.path().join("settings");
     std::fs::create_dir_all(&settings).expect("mkdir");
     let file = settings.join("qconvoy.toml");
-    let kept = settings.join("qconvoy.toml.invalid");
-    for (content, why) in [
-        ("[receive\n", "is malformed"),
-        ("[receive]\nsessions = \"four\"\n", "is malformed"),
+    // The warning `fingerprint` logs; none for a setting it does not know.
+    for (content, why, warned) in [
+        ("[receive\n", "is malformed", true),
+        (
+            "[receive]\nallow = [\"192.0.2.1\"]\nsessions = \"four\"\n",
+            "is malformed",
+            true,
+        ),
         (
             "[receive]\nallow = [\"192.0.2.0/24\", \"192.0.2.300\"]\n",
             "allow 192.0.2.300: not an IP address",
+            true,
+        ),
+        (
+            "[receive]\nallow = [\"::ffff:192.0.2.0/24\"]\n",
+            "covers every IPv4 address",
+            true,
+        ),
+        (
+            "[receive]\nalow = [\"192.0.2.1\"]\n",
+            "unknown setting alow in [receive]",
+            false,
+        ),
+        (
+            "allow = [\"192.0.2.1\"]\n[receive]\n",
+            "unknown setting allow outside a section",
+            false,
+        ),
+        (
+            "[send]\nallow = [\"192.0.2.1\"]\n",
+            "unknown setting allow in [send]",
+            false,
         ),
     ] {
         std::fs::write(&file, content).expect("write");
+        let e = refused_receive(&dir, &key, &[]);
+        assert!(
+            e.contains(why) && e.contains("qconvoy.toml"),
+            "{content}: {e}"
+        );
+
         let out = qconvoy(dir.path())
-            .args(["receive", "--listen", "127.0.0.1:0", "--landing"])
-            .arg(dir.path().join("in"))
-            .arg("--key-file")
+            .args(["fingerprint", "--key-file"])
             .arg(&key)
             .output()
             .expect("run qconvoy");
-        assert_eq!(out.status.code(), Some(2), "{content}: {out:?}");
-        assert!(stderr(&out).contains(why), "{content}: {}", stderr(&out));
+        assert_eq!(out.status.code(), Some(0), "{content}: {out:?}");
+        assert_eq!(stderr(&out).contains(why), warned, "{}", stderr(&out));
+
+        let out = qconvoy(dir.path())
+            .args(["send", "--save", "--peer", "127.0.0.1:9"])
+            .output()
+            .expect("run qconvoy");
+        assert_eq!(out.status.code(), Some(1), "{content}: {out:?}");
+        let e = stderr(&out);
+        assert!(e.contains(why) && e.contains("is unchanged"), "{e}");
+
         assert_eq!(std::fs::read_to_string(&file).expect("kept"), content);
-        assert!(!kept.exists(), "{content}");
-        assert!(
-            !dir.path().join("in").exists(),
-            "the receiver did not start"
-        );
+        let names: Vec<_> = std::fs::read_dir(&settings)
+            .expect("settings folder")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(names, ["qconvoy.toml"], "{content}");
+        refused_receive(&dir, &key, &[]);
     }
 
-    // A command that starts no receiver warns on a bad allow entry and runs.
-    let out = qconvoy(dir.path())
-        .args(["fingerprint", "--key-file"])
-        .arg(&key)
-        .output()
-        .expect("run qconvoy");
-    assert_eq!(out.status.code(), Some(0), "{out:?}");
-    assert!(stderr(&out).contains("192.0.2.300"), "{}", stderr(&out));
-    assert!(file.exists() && !kept.exists());
+    // The reason also goes to the log file the configuration names, which is
+    // where the service's operator reads it.
+    std::fs::write(
+        &file,
+        "[receive]\nalow = [\"192.0.2.1\"]\n[log]\nfile = \"mock.log\"\n",
+    )
+    .expect("write");
+    refused_receive(&dir, &key, &[]);
+    let log = std::fs::read_to_string(settings.join("mock.log")).expect("log");
+    assert!(log.contains("unknown setting alow in [receive]"), "{log}");
+}
 
-    // send keeps the settings rule for any other malformed file.
-    std::fs::write(&file, "[receive\n").expect("write");
+#[test]
+fn an_allow_option_without_an_address_or_over_every_ipv4_starts_no_receiver() {
+    let _watchdog =
+        watchdog("an_allow_option_without_an_address_or_over_every_ipv4_starts_no_receiver");
+    let dir = TempDir::new("empty-allow");
+    let key = key_file(dir.path());
+    let settings = dir.path().join("settings");
+    std::fs::create_dir_all(&settings).expect("mkdir");
+    let file = settings.join("qconvoy.toml");
+    let content = "[receive]\nallow = [\"192.0.2.1\"]\n";
+    std::fs::write(&file, content).expect("write");
+    for (extra, why) in [
+        (
+            &["--allow", ""][..],
+            "--allow needs an address or prefix; ::/0 allows any address",
+        ),
+        (&["--allow=", "--save"], "--allow needs an address"),
+        (
+            &["--allow", "::ffff:192.0.2.0/24"],
+            "--allow ::ffff:192.0.2.0/24: the prefix covers every IPv4 address",
+        ),
+    ] {
+        let e = refused_receive(&dir, &key, extra);
+        assert!(e.contains(why), "{extra:?}: {e}");
+    }
+    assert_eq!(std::fs::read_to_string(&file).expect("kept"), content);
+
+    // The documented way back to any address over the file's list.
+    let (_rx, addr) = receiver(dir.path(), |c| {
+        c.args(["--allow", "::/0"]);
+    });
+    let sent = dir.path().join("a.txt");
+    std::fs::write(&sent, b"alpha").expect("write");
     let out = qconvoy(dir.path())
-        .args(["send", "--save", "--peer", "127.0.0.1:9"])
+        .args(["send", "--peer", &addr, "--key-file"])
+        .arg(&key)
+        .arg(&sent)
         .output()
         .expect("run qconvoy");
     assert_eq!(out.status.code(), Some(0), "{out:?}");
-    assert!(stderr(&out).contains("is malformed"), "{}", stderr(&out));
-    assert_eq!(
-        std::fs::read_to_string(&kept).expect("set aside"),
-        "[receive\n"
-    );
 }
 
 #[test]

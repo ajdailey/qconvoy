@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 use qconvoy_core::clock::random_key;
 use qconvoy_core::config::{self, Config, LogSection, ReceiveSection};
 use qconvoy_core::keyfile;
+use qconvoy_core::settings::CONFIG_FILE;
 use qconvoy_proto::key::Psk;
 use qconvoy_sys::service::{Host, Spec};
 
@@ -137,6 +138,25 @@ fn install(
             false,
         ),
     };
+    let config_file = paths.settings_dir.join(CONFIG_FILE);
+    // Read before `host.install` replaces it. A file that a receiver would
+    // refuse stops the install: its list would be lost.
+    let (allow, kept_allow) = match &args.allow {
+        Some(allow) => (allow.clone(), false),
+        None => {
+            let old = config::load_for_receiver(&host.local(&config_file)).map_err(|why| {
+                Failure(
+                    Exit::Usage,
+                    format!(
+                        "service install: {why}; nothing was installed. Correct the file, or give --allow to replace its allow list"
+                    ),
+                    Vec::new(),
+                )
+            })?;
+            let kept = !old.receive.allow.is_empty();
+            (old.receive.allow, kept)
+        }
+    };
     let port = args.port.unwrap_or(DEFAULT_PORT);
     let landing = args
         .landing
@@ -151,7 +171,7 @@ fn install(
             landing_dir: Some(landing.clone()),
             staging_dir: Some(staging.clone()),
             key_file: Some(paths.key_file.clone()),
-            allow: args.allow.clone().unwrap_or_default(),
+            allow,
             ..ReceiveSection::default()
         },
         log: LogSection {
@@ -183,6 +203,12 @@ fn install(
         lines.push(format!(
             "kept the existing key in {}",
             paths.key_file.display()
+        ));
+    }
+    if kept_allow {
+        lines.push(format!(
+            "kept the existing allow list in {}",
+            config_file.display()
         ));
     }
     let fingerprint = psk.fingerprint().to_string();

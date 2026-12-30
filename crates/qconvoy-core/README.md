@@ -27,7 +27,7 @@ identity, write-through renames and the directory flush.
 | `receiver::describe` | The cause in a not-admitted or failed-handshake line: a phrase from the receiver's side, then the reason name in parentheses (`the sender holds a different key (AUTH_FAILED)`) |
 | `receiver::stoplog` | The INFO line for each session a stop ends |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
-| `allow` | `AllowList`: IPv4 and IPv6 addresses and prefixes, matched against a peer's canonical address (an IPv4-mapped peer matches its IPv4 entries); empty admits every address; at most 1024 entries; an entry that does not parse in the configuration file sets `Loaded::bad_allow` |
+| `allow` | `AllowList`: IPv4 and IPv6 addresses and prefixes, matched against a peer's canonical address (an IPv4-mapped peer matches its IPv4 entries); empty admits every address; an IPv6 prefix with host bits set that covers the IPv4-mapped range (`::ffff:192.0.2.0/24`) is an error; at most 1024 entries; an entry that does not parse in the configuration file sets `Loaded::bad_allow` |
 | `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 2048 chunks and the resume record update on the file's sync thread |
 | `landing` | The landing thread: the landing record, placement, the landed record, crash recovery, the retry of a placed landing left unrecorded |
 | `placement` | `Placement::place`, create-only; `probe` chooses the mode and checks directory sync |
@@ -42,7 +42,7 @@ identity, write-through renames and the directory flush.
 | `wire` | `Conn`: tick-bounded reads, the 2-byte framing, the lingering close after a write |
 | `workers`, `cancel` | `Workers`, `CancelToken`, `BusyGuard` |
 | `clock` | Wall-clock milliseconds, fresh message ids and nonces, `random_key` |
-| `config` | The TOML file and its `.invalid` handling, or none for a receiver; `load_file` and `save_file` for any settings file |
+| `config` | The TOML file, loaded for a receiver or for another command; `load_file`, with its `.invalid` handling, and `save_file` for any settings file |
 | `settings` | The settings directory (explicit, portable, per user) and stored-path resolution |
 | `keyfile` | Key file, environment variable, prompt; key file writing |
 | `escape` | Escaping of peer-supplied text for logs and screens |
@@ -275,14 +275,19 @@ already synced.
   device or socket fails at once as "not a regular file". The permission
   warning reads the handle the key was read through. The bytes read, key text
   and `Psk` are zeroized on drop.
-- `config::load` and `config::load_file` rename a malformed or over-1 MiB
-  file to `<name>.invalid` and return the defaults with one warning for the
-  caller to log. Exception: when `[receive]` `allow` does not parse,
-  `config::load` leaves the file in place and sets `Loaded::bad_allow`, naming
-  the entry. `config::load_for_receiver` renames nothing and returns every
-  malformed or unreadable file as an error naming it.
-  `config::save_file` refuses a text over 1 MiB and leaves the file as it
-  was.
+- `config::load_for_receiver` returns a malformed, over-1 MiB or unreadable
+  file, and one with a section or setting not in `config::KNOWN`, as an error
+  naming the file. A new setting goes in `KNOWN` too; a test compares the two.
+- `config::load` returns the defaults with one warning for the caller to log,
+  and ignores an unknown setting. When only `[receive]` `allow` does not
+  parse, it returns the other values and sets `Loaded::bad_allow`, naming the
+  entry.
+- Neither renames the file. A receiver started after a rename would load the
+  defaults, which admit every address.
+- `config::load_file`, for the other settings files, renames a malformed or
+  over-1 MiB file to `<name>.invalid` and returns the defaults with one
+  warning. `config::save_file` refuses a text over 1 MiB and leaves the file
+  as it was.
 - `Receiver::bind` calls `on_received` on the landing thread with the landed
   record, its path and the sender's address; `peer` is `None` for a landing
   finished at start from its landing record.

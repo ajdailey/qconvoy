@@ -1,11 +1,12 @@
 //! The TOML configuration file. Command-line options override its values.
 //!
-//! A file that is larger than [`MAX_CONFIG`], is not UTF-8 or does not parse
-//! is renamed to `<name>.invalid`, and the defaults load with one warning.
-//! A `[receive]` `allow` entry that does not parse is the exception: [`load`]
-//! leaves the file in place and reports it in [`Loaded::bad_allow`].
-//! [`load_for_receiver`] sets nothing aside and returns every such case as an
-//! error.
+//! [`load`] and [`load_for_receiver`] leave a file that is larger than
+//! [`MAX_CONFIG`], is not UTF-8 or does not parse in place. Renamed, it would
+//! leave the next receiver with the defaults, which admit every address.
+//! [`load`] uses the defaults with one warning; [`load_for_receiver`] returns
+//! an error, also for a section or setting this build does not know.
+//! [`load_file`], for the other settings files, renames a malformed file to
+//! `<name>.invalid`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -102,8 +103,8 @@ pub struct Config {
 pub struct Loaded {
     /// The values read, or the defaults.
     pub config: Config,
-    /// Set when the file was malformed and kept as `<name>.invalid`, or,
-    /// with `bad_allow`, when the rest of the file is malformed too.
+    /// Set when the file is malformed or cannot be read; with `bad_allow`,
+    /// when the rest of the file is malformed too.
     pub warning: Option<String>,
     /// Set, naming the entry, when `[receive]` `allow` does not parse. The
     /// file stays in place, and `config` holds the rest of it with an empty
@@ -112,7 +113,9 @@ pub struct Loaded {
     pub bad_allow: Option<String>,
 }
 
-/// Reads `path`. A missing file loads the defaults with no warning.
+/// Reads `path`. A missing file loads the defaults with no warning; a file
+/// that cannot be read or is malformed loads them with one, and stays in
+/// place. A section or setting this build does not know is ignored.
 pub fn load(path: &Path) -> Loaded {
     if let Some((config, warning, why)) = check_allow(path) {
         return Loaded {
@@ -121,7 +124,10 @@ pub fn load(path: &Path) -> Loaded {
             bad_allow: Some(why),
         };
     }
-    let (config, warning) = load_file(path);
+    let (config, warning) = match read_config(path) {
+        Ok((config, _)) => (config, None),
+        Err(why) => (Config::default(), Some(format!("{why}; using defaults"))),
+    };
     Loaded {
         config,
         warning,
@@ -131,17 +137,77 @@ pub fn load(path: &Path) -> Loaded {
 
 /// Reads `path` for a command that starts a receiver. A missing file loads
 /// the defaults. A file that cannot be read, is larger than [`MAX_CONFIG`],
-/// is not UTF-8 or does not parse, an `allow` entry included, is an error
-/// naming the file, and the file stays in place.
+/// is not UTF-8 or does not parse, an `allow` entry included, or that holds a
+/// section or setting this build does not know, is an error naming the file,
+/// and the file stays in place.
 pub fn load_for_receiver(path: &Path) -> Result<Config, String> {
+    let (config, table) = read_config(path)?;
+    match unknown(&table) {
+        Some(what) => Err(format!("{}: {what}", path.display())),
+        None => Ok(config),
+    }
+}
+
+/// The values and the TOML table of `path`, both empty for a missing file, or
+/// the message naming the file and what is wrong with it.
+fn read_config(path: &Path) -> Result<(Config, toml::Table), String> {
     let bytes = match read_capped(path, MAX_CONFIG) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Config::default()),
-        Err(e) => return Err(format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Default::default()),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
     };
-    let text = std::str::from_utf8(&bytes)
-        .map_err(|_| format!("{} is malformed (not UTF-8)", path.display()))?;
-    toml::from_str(text).map_err(|e| format!("{} is malformed ({})", path.display(), e.message()))
+    let malformed = |why: &str| format!("{} is malformed ({why})", path.display());
+    let text = std::str::from_utf8(&bytes).map_err(|_| malformed("not UTF-8"))?;
+    let config = toml::from_str(text).map_err(|e| malformed(e.message()))?;
+    let table = toml::from_str(text).map_err(|e| malformed(e.message()))?;
+    Ok((config, table))
+}
+
+/// Every section and setting of [`Config`].
+const KNOWN: [(&str, &[&str]); 3] = [
+    (
+        "receive",
+        &[
+            "address",
+            "landing_dir",
+            "staging_dir",
+            "max_file_size",
+            "sessions",
+            "key_file",
+            "allow",
+        ],
+    ),
+    (
+        "send",
+        &[
+            "peer",
+            "sessions",
+            "retry_for_secs",
+            "key_file",
+            "outbox_dir",
+            "watch_dir",
+        ],
+    ),
+    ("log", &["file", "debug"]),
+];
+
+/// Names the first section or setting of `table` that is not in [`KNOWN`].
+fn unknown(table: &toml::Table) -> Option<String> {
+    let shown = |name: &str| crate::escape::escape(name.as_bytes());
+    for (name, value) in table {
+        let Some((section, settings)) = KNOWN.iter().find(|(s, _)| s == name) else {
+            return Some(if value.is_table() {
+                format!("unknown section [{}]", shown(name))
+            } else {
+                format!("unknown setting {} outside a section", shown(name))
+            });
+        };
+        let mut names = value.as_table().into_iter().flat_map(toml::Table::keys);
+        if let Some(key) = names.find(|k| !settings.contains(&k.as_str())) {
+            return Some(format!("unknown setting {} in [{section}]", shown(key)));
+        }
+    }
+    None
 }
 
 /// When `path` is TOML whose `[receive]` `allow` does not parse: the rest of

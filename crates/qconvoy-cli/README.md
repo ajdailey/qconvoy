@@ -36,11 +36,16 @@ files or `--watch` checks `--sessions`, writes the file and exits without
 reading the key.
 
 `receive` and `service run` read the file through
-`config::load_for_receiver`: a malformed or unreadable file ends them with
-exit 2 before the key is read, and the file stays in place. `send` and
-`fingerprint` use `config::load`, which sets a malformed file aside, and log
-a `[receive]` `allow` entry that does not parse (`Loaded::bad_allow`) as a
-warning.
+`config::load_for_receiver`: a malformed or unreadable file, or one with an
+unknown section or setting, ends them with exit 2 before the key is read.
+`send` and `fingerprint` use `config::load`, which loads the defaults for a
+malformed file, and log that and a `[receive]` `allow` entry that does not
+parse (`Loaded::bad_allow`) as a warning.
+
+No command renames the file or writes over one that a receiver would refuse:
+the next `receive` would find no `allow` list and admit every address. `send
+--save` checks the file with `load_for_receiver` and exits 1. An `--allow`
+value with no entry is a usage error for the same reason.
 
 `send` keeps pending message ids in `<settings>/outbox/<hash of the peer>`
 unless `--outbox` or `outbox_dir` names a directory. One outbox per receiver
@@ -67,6 +72,10 @@ shutdown. From a console, and on Linux and macOS, `service run` exits 2.
   the senders' key. `--new-key` installs a new key whatever is there. When
   the installed key differs from the old one, a line names the old
   fingerprint.
+- Without `--allow`, reads the `allow` list of the existing `qconvoy.toml`
+  through `config::load_for_receiver` before `Host::install` rewrites it, and
+  a line says the list was kept. A file it refuses ends the command with
+  exit 2 and nothing installed. The file's other values are not kept.
 - Writes the installed key to `export_file` (`sender.key`) on every install,
   `--key-file` included, so it never holds a key other than `key_file`'s.
 - With `--start`, `service/watch.rs` samples `Host::state` 20 times, 250 ms
@@ -169,7 +178,7 @@ with the test's name:
 | Suite | Covers |
 |---|---|
 | `tests/cli.rs` | Version, help, `keygen`, `fingerprint`, files and folders landing, `--save`, a watched directory; on Linux, a running receiver is not dumpable |
-| `tests/exits.rs` | Each exit code for a bad key, option (an `--allow` entry included), path or configuration (an `allow` entry included); `--save`, `--debug` and `--max-file-size`; on Unix a watch and a receiver exiting 0 on SIGTERM |
+| `tests/exits.rs` | Each exit code for a bad key, option (an `--allow` entry included), path or configuration (an `allow` entry and an unknown setting included), with the file left in place by every command; `--save`, `--debug` and `--max-file-size`; on Unix a watch and a receiver exiting 0 on SIGTERM |
 | `tests/stop.rs` | Unix: SIGINT, SIGTERM and SIGHUP stop a receiver with exit 0, and SIGINT a sender in its handshake with exit 4. Windows: CTRL_BREAK and a closed pseudoconsole stop a receiver with exit 0, each skipped when the runner cannot provide the console |
 
 Each stop test waits for the process to exit, checks the code and that stderr
