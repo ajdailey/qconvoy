@@ -124,8 +124,8 @@ The script walks the setup's pages by window message and saves each with
   with the shell's token elevation; QConvoy Send is then stopped.
 - The all-users walk must write both common desktop shortcuts, and its
   uninstaller remove them. After the uninstaller walk, a bounded poll must
-  see `%TEMP%` without a temporary copy the walk added (`temp-copies.ps1`,
-  below).
+  see `%TEMP%` and Program Files without a temporary copy the walk added
+  (`temp-copies.ps1`, below).
 - Every page must show a bitmap, and every visible bitmap control must have
   `SS_CENTERIMAGE`; the log gives each control's size and the window DPI.
 - A held-file or running-QConvoy box gets Retry, up to 10 times. A page that
@@ -160,8 +160,8 @@ The script walks the setup's pages by window message and saves each with
   processes Restart Manager reports holding each file left.
 - Temporary copy (`temp-copies.ps1`): after each uninstaller run of the
   cases here, and each setup refusal, a bounded poll of up to 120 s must
-  see no `~nsu*` or `ns*.tmp` entry in `%TEMP%`, no `uninstall-worker.exe`
-  one folder down, and no `PendingFileRenameOperations` entry naming one,
+  see no `~nsu*` or `ns*.tmp` entry in `%TEMP%` or Program Files, no
+  `uninstall-worker.exe` one folder down in `%TEMP%`, and no `PendingFileRenameOperations` entry naming one,
   other than those listed before the run. The not-in-place exit 0 case
   and the interactive uninstall failed this at `043331c`: the `/FINISH` run
   kept its copy in `%TEMP%`, and NSIS queued it for deletion at restart.
@@ -206,6 +206,26 @@ The script walks the setup's pages by window message and saves each with
   own uninstaller exits 0 and removes nothing. After the program stops,
   it exits 0 with the entry gone, and a bounded poll sees the folder
   removed with no `PendingFileRenameOperations` entry for `uninstall.exe`.
+- Elevated setup and uninstall: `/S /MACHINE`, then `uninstall.exe /S`, each
+  run beside `rename-copies.ps1`, which `limited-user.cs` starts as the same user
+  without administrator rights (a LUA token at medium integrity).
+  - That process tries, until the run has ended, to rename every
+    `ns*.tmp` folder in `%TEMP%` and Program Files and to write
+    `uninstall-worker.exe` into it. No try may succeed, and it must have
+    tried a folder in Program Files in each run and each folder in which the
+    check saw the uninstaller's copy.
+  - Both exit 0 and leave no temporary entry.
+  - Setup and the uninstall run with `COR_ENABLE_PROFILING` and a missing
+    `COR_PROFILER_PATH`. No `.NET Runtime` event may name that profiler; a
+    PowerShell started directly before and after must log one.
+- Split token (`installer-split-token.ps1`): an administrator account signs in
+  and the `RunAs` verb gives it the elevated half of its token
+  (`TokenElevationTypeFull`, checked). The runner's own account has none.
+  - A mock `qconvoy.exe` in a current-user install, which the uninstaller
+    starts, and a mock `uninstall.exe` in one that setup replaces each log
+    that they run without administrator rights.
+  - The uninstall exits 0, or 8 with its message with `LICENSE` held open.
+  - The mock `qconvoy.exe` of an all-users install logs administrator rights.
 - Standard user: installs for itself at medium integrity, unelevated;
   `/S /USER` with the caller's profile variables exits 3 and `/S /MACHINE`
   exits 5, each with its message.

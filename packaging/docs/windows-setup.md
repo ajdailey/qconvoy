@@ -250,6 +250,52 @@ run leaves the folder in `%TEMP%` or queues it for deletion at restart.
 | Folder outside Program Files | "An installation for all users must be in a folder under <Program Files>. Choose a folder there, or go back and install for the current user only." | `QConvoy setup: <folder> is not under <Program Files>. An installation for all users must be in a folder under <Program Files>; use /D= a folder there, or /USER.` |
 | Existing all-users install outside Program Files | "QConvoy is installed for all users in <folder>, which is not under <Program Files>. Uninstall it, then run setup again." | `QConvoy setup: QConvoy is installed for all users in <folder>, which is not under <Program Files>. Uninstall it, then run setup again.` |
 
+## Temporary folder
+
+Setup, the uninstaller and `uninstall.exe` call `UseSafeTemp` (`temp.nsh`)
+first in `.onInit` or `un.onInit`. In an elevated run it sets `$TEMP` to
+Program Files, so `$PLUGINSDIR`, with the plugin DLLs and `path.ps1`, is
+created there. An unelevated run uses `%TEMP%`.
+
+- `%TEMP%` does not serve an elevated run: the user may rename any folder in
+  it, whatever that folder's DACL, and put another in its place while no file
+  in it is open.
+- An elevated setup or `uninstall.exe` that cannot create a folder in Program
+  Files exits 2 with a message.
+
+## Programs in a current-user install
+
+A current-user install is in a folder the user can write, so an elevated run
+must not start a program there with administrator rights (`limited.nsh`).
+
+- `NeedsLimited` applies when the process has the elevated half of a split
+  token (`TokenElevationTypeFull`) and the folder is neither under Program
+  Files nor the all-users install's.
+- `uninstall.exe` then runs itself again with the same arguments and
+  `LimitedToken`, before it copies or runs anything from the folder. It passes
+  on its standard output and error and exits with the second run's exit code.
+- Setup runs the uninstaller of a current-user install it replaces the same
+  way (`RunOldUninstaller`). When that does not start, the old install stays
+  and setup goes on.
+- `LimitedToken` is a copy of the process's own token with Administrators for
+  deny only, no administrator privilege and medium integrity
+  (`CreateRestrictedToken`, `LUA_TOKEN`). It needs no signed-in shell, and the
+  account, its profile and its `HKCU` stay the same.
+- `uninstall.exe` exits 2 when it cannot start the second run, as from another
+  administrator's account that cannot read the folder without elevation.
+- An elevated account with no split token (UAC off, the built-in
+  Administrator) uninstalls with its own token.
+- `uninstall.exe` is in the same folder, so this does not cover a replaced
+  `uninstall.exe` that an administrator starts.
+
+## PowerShell environment
+
+`ClearEnvironment` (`environment.nsh`) runs before each PowerShell start of
+setup, the uninstaller and `uninstall.exe`. It removes every `COR_*`,
+`CORECLR_*` and `COMPLUS_*` variable and sets `PSModulePath` to the Windows
+folder's modules. An elevated run inherits the user's environment, where these
+can name a DLL or a module folder that PowerShell loads.
+
 ## Uninstall
 
 - `scripts/nsis-files.py` writes `files.nsh`, sorted by name: a `File` per
@@ -257,16 +303,19 @@ run leaves the folder in `%TEMP%` or queues it for deletion at restart.
   the held-file and leftover checks, and an `RMDir` per folder
   ([testing](../TESTING.md)).
 - `uninstall.exe` (`uninstall.nsi`) copies `uninstall-worker.exe`, the NSIS
-  uninstaller, to a new `ns*.tmp` folder in `%TEMP%` and runs the copy with
+  uninstaller, to a new `ns*.tmp` folder and runs the copy with
   its arguments, adding `_?=<its folder>` when they hold none. It waits and
   exits with the copy's exit code. NSIS's own uninstaller started without
   `_?=` copies itself to `%TEMP%`, starts the copy and exits 0 at once, so a
   caller never sees the result.
   - The copy inherits the standard output and error of `uninstall.exe`, or
     its caller's console, and no other handle.
-  - An elevated `uninstall.exe` creates the folder with owner and DACL
-    Administrators only, as NSIS creates `$PLUGINSDIR`, so an unelevated
-    program cannot replace the copy before it runs.
+  - An elevated `uninstall.exe` creates the folder in Program Files, with
+    owner and DACL Administrators only, from creation. An unelevated one
+    uses `%TEMP%`.
+    - `MakeCopyDir` sets `TMP` and `TEMP` for the copy to Program Files too
+      ([temporary folder](#temporary-folder)).
+    - A name that exists, a link included, fails the folder's creation.
   - The folder is not `$PLUGINSDIR`: NSIS deletes that at exit and queues
     for deletion at restart what it cannot delete, which would be the copy
     the `/FINISH` run uses.
@@ -282,8 +331,8 @@ run leaves the folder in `%TEMP%` or queues it for deletion at restart.
   - After any other run, `uninstall.exe` deletes the copy's folder with the
     same retry before it exits.
   - Nothing queues a restart delete for the copy. When PowerShell does not
-    start, `uninstall.exe` runs the `/FINISH` copy itself, and the copy stays
-    in `%TEMP%`.
+    start, `uninstall.exe` runs the `/FINISH` copy itself, and the copy
+    stays in its folder.
   - Started unelevated for an all-users install, the copy starts
     `uninstall.exe` elevated and exits 0, so the unelevated `uninstall.exe`
     runs `/FINISH`, which deletes nothing while installed files remain, then
@@ -317,7 +366,8 @@ run leaves the folder in `%TEMP%` or queues it for deletion at restart.
   replaces, the uninstaller leaves `uninstall.exe` and the folder to its
   caller.
 - `uninstall.exe` exits 2 with a message when `uninstall-worker.exe` is
-  missing or its copy cannot be made or started.
+  missing, its copy cannot be made or started, or it cannot give up
+  administrator rights ([current-user install](#programs-in-a-current-user-install)).
 
 ## Resources and bitmaps
 

@@ -4,7 +4,7 @@
 ;
 ; An NSIS uninstaller started without _?= copies itself to %TEMP%, starts the
 ; copy and exits 0 at once, so its caller never sees the result. This program
-; copies WORKER to a new folder in %TEMP%, runs the copy with the arguments
+; copies WORKER to a new folder, runs the copy with the arguments
 ; given, adding _?=<this folder> when they hold none, waits for it and exits
 ; with its exit code. The copy inherits this program's standard output and
 ; error and no other handle.
@@ -16,8 +16,14 @@
 ; $PLUGINSDIR: NSIS deletes that at exit and queues what it cannot delete, the
 ; running copy, for deletion at restart.
 ;
+; The copy's folder and both programs' $PLUGINSDIR are in %TEMP%, or in
+; Program Files in an elevated run (temp.nsh).
+;
+; An elevated run for a current-user install runs this program again without
+; administrator rights (limited.nsh).
+;
 ; Exits 2 with a message when WORKER is missing or the copy cannot be made or
-; started.
+; started, or when administrator rights cannot be given up.
 
 Unicode true
 Target amd64-unicode
@@ -34,8 +40,10 @@ SetCompressor /SOLID lzma
 
 !define WORKER "uninstall-worker.exe"
 
-; The folder in $TEMP holding the copy of WORKER, else "".
+; The folder in $TEMP, from UseSafeTemp on, holding the copy of WORKER, else "".
 Var CopyDir
+; The token RunWorker starts a program with, or 0 for this process's own.
+Var Token
 
 Name "QConvoy"
 OutFile "${OUTFILE}"
@@ -54,6 +62,11 @@ VIAddVersionKey "OriginalFilename" "uninstall.exe"
 
 !include "stderr.nsh"
 !insertmacro WRITE_STDERR ""
+!include "environment.nsh"
+!insertmacro CLEAR_ENVIRONMENT ""
+!include "temp.nsh"
+!insertmacro USE_SAFE_TEMP ""
+!include "limited.nsh"
 !include "plugins.nsh"
 !insertmacro END_PLUGINS ""
 
@@ -90,7 +103,8 @@ FunctionEnd
 ; program's standard output and error and no other handle, and RunWorker waits
 ; and sets $1 to its exit code; with $1 0 it inherits nothing, gets no console
 ; window and RunWorker returns at once with $1 0. Sets $1 to "error" and $2 to
-; the Windows error when the program does not start.
+; the Windows error when the program does not start. A $Token other than 0 is
+; the program's token.
 Function RunWorker
   Push $3
   Push $4
@@ -143,7 +157,11 @@ Function RunWorker
   ${If} $7 == 0
     System::Call '*$8(i 104)'
     ; CREATE_NO_WINDOW, which a GUI program ignores.
-    System::Call 'kernel32::CreateProcessW(p 0, w r0, p 0, p 0, i 0, i 0x08000000, p 0, w R6, p r8, p r9) i .r1 ?e'
+    ${If} $Token != 0
+      System::Call 'advapi32::CreateProcessAsUserW(p $Token, p 0, w r0, p 0, p 0, i 0, i 0x08000000, p 0, w R6, p r8, p r9) i .r1 ?e'
+    ${Else}
+      System::Call 'kernel32::CreateProcessW(p 0, w r0, p 0, p 0, i 0, i 0x08000000, p 0, w R6, p r8, p r9) i .r1 ?e'
+    ${EndIf}
     Pop $2
   ${Else}
     ; PROC_THREAD_ATTRIBUTE_HANDLE_LIST limits what the program inherits to
@@ -174,7 +192,11 @@ Function RunWorker
         IntPtrOp $5 $8 + 80
         System::Call '*$5(p 0, p r3, p r4, p R4)'
         ; Inherit the listed handles, EXTENDED_STARTUPINFO_PRESENT.
-        System::Call 'kernel32::CreateProcessW(p 0, w r0, p 0, p 0, i 1, i 0x00080000, p 0, w R6, p r8, p r9) i .r1 ?e'
+        ${If} $Token != 0
+          System::Call 'advapi32::CreateProcessAsUserW(p $Token, p 0, w r0, p 0, p 0, i 1, i 0x00080000, p 0, w R6, p r8, p r9) i .r1 ?e'
+        ${Else}
+          System::Call 'kernel32::CreateProcessW(p 0, w r0, p 0, p 0, i 1, i 0x00080000, p 0, w R6, p r8, p r9) i .r1 ?e'
+        ${EndIf}
         Pop $2
       ${EndIf}
       System::Call 'kernel32::DeleteProcThreadAttributeList(p R4)'
@@ -210,10 +232,23 @@ Function RunWorker
   Pop $3
 FunctionEnd
 
-; Creates a new folder in $TEMP and sets $CopyDir to it. An elevated run gives
-; it an owner and DACL of Administrators alone, as NSIS does for $PLUGINSDIR,
-; so an unelevated program of the same user cannot replace the copy in it.
+; Creates a new folder in $TEMP and sets $CopyDir to it. In an elevated run
+; $TEMP must be Program Files, where an unelevated program can neither create,
+; rename nor delete an entry, and the folder gets an owner and DACL of
+; Administrators alone, as NSIS gives $PLUGINSDIR: owned by the user, the
+; user's unelevated programs could change its DACL. The programs this one
+; starts then get the same folder as TMP and TEMP, so the copy's $PLUGINSDIR
+; is there too.
 Function MakeCopyDir
+  System::Call 'shell32::IsUserAnAdmin() i .r5'
+  ${If} $5 != 0
+    ${If} $TEMP != $PROGRAMFILES64
+      Push "could not create a folder in $PROGRAMFILES64."
+      Call Fail
+    ${EndIf}
+    System::Call 'kernel32::SetEnvironmentVariableW(w "TMP", w "$TEMP")'
+    System::Call 'kernel32::SetEnvironmentVariableW(w "TEMP", w "$TEMP")'
+  ${EndIf}
   ClearErrors
   GetTempFileName $0
   ${If} ${Errors}
@@ -223,8 +258,7 @@ Function MakeCopyDir
   Delete $0
   StrCpy $2 0
   StrCpy $3 0
-  System::Call 'shell32::IsUserAnAdmin() i .r1'
-  ${If} $1 != 0
+  ${If} $5 != 0
     System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "O:BAD:P(A;OICI;FA;;;BA)", i 1, *p .r3, p 0) i .r1 ?e'
     Pop $4
     ${If} $1 == 0
@@ -234,7 +268,8 @@ Function MakeCopyDir
     ; SECURITY_ATTRIBUTES: nLength, the descriptor at 8, bInheritHandle at 16.
     System::Call '*(i 24, i 0, p r3, i 0, i 0) p .r2'
   ${EndIf}
-  ; Fails when the name exists, so the folder is always a new one.
+  ; Fails when the name exists, a link included, so the folder is always a
+  ; new one.
   System::Call 'kernel32::CreateDirectoryW(w r0, p r2) i .r1 ?e'
   Pop $4
   ${If} $2 != 0
@@ -277,6 +312,7 @@ Function Finish
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_COPY", w "$CopyDir\${WORKER}")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_ARGS", w "/S /FINISH _?=$EXEDIR")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_DIR", w "$CopyDir")'
+  Call ClearEnvironment
   StrCpy $0 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Start-Process -FilePath $$env:QCONVOY_FINISH_COPY -ArgumentList $$env:QCONVOY_FINISH_ARGS -NoNewWindow -Wait; foreach ($$i in 1..50) { Remove-Item -LiteralPath $$env:QCONVOY_FINISH_DIR -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $$env:QCONVOY_FINISH_DIR)) { break }; Start-Sleep -Milliseconds 200 }"`
   StrCpy $1 0
   Call RunWorker
@@ -287,8 +323,38 @@ Function Finish
   ${EndIf}
 FunctionEnd
 
+; When this folder's programs must start without administrator rights, runs
+; this program again without them, with the same arguments, and exits with its
+; exit code. Before that it runs nothing from the folder.
+Function RunAgainLimited
+  StrCpy $0 $EXEDIR
+  Call NeedsLimited
+  ${If} $1 != 1
+    Return
+  ${EndIf}
+  Call LimitedToken
+  ${If} $1 == 0
+    Push "could not give up administrator rights (error $2). Start the uninstaller without administrator rights."
+    Call Fail
+  ${EndIf}
+  StrCpy $Token $1
+  StrCpy $0 '"$EXEPATH" $R0'
+  StrCpy $1 1
+  Call RunWorker
+  System::Call 'kernel32::CloseHandle(p $Token)'
+  ${If} $1 == error
+    Push "could not start $EXEPATH without administrator rights (error $2). Start it without administrator rights from the account that installed QConvoy."
+    Call Fail
+  ${EndIf}
+  SetErrorLevel $1
+  ${QUIT}
+FunctionEnd
+
 Function .onInit
+  Call UseSafeTemp
+  StrCpy $Token 0
   ${GetParameters} $R0
+  Call RunAgainLimited
   StrCpy $R1 "$EXEDIR\${WORKER}"
   ${IfNot} ${FileExists} $R1
     Push "$R1 is missing."

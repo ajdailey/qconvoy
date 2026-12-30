@@ -219,6 +219,14 @@ LangString UserEntryName ${LANG_ENGLISH} "QConvoy (current user)"
 !insertmacro WRITE_STDERR ""
 !insertmacro WRITE_STDERR "un."
 
+!include "environment.nsh"
+!insertmacro CLEAR_ENVIRONMENT ""
+!insertmacro CLEAR_ENVIRONMENT "un."
+!include "temp.nsh"
+!insertmacro USE_SAFE_TEMP ""
+!insertmacro USE_SAFE_TEMP "un."
+!include "limited.nsh"
+!insertmacro RUN_OLD_UNINSTALLER
 !include "plugins.nsh"
 !insertmacro END_PLUGINS ""
 !insertmacro END_PLUGINS "un."
@@ -504,6 +512,7 @@ Function ${UN}EditPath
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_ACTION", w "$0")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_SCOPE", w "$1")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_SCRIPT", w "$PLUGINSDIR\path.ps1")'
+  Call ${UN}ClearEnvironment
   ; Invoke-Expression runs the text whatever the execution policy.
   Push '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Invoke-Expression ([IO.File]::ReadAllText($$env:QCONVOY_PATH_SCRIPT))"'
   Call ${UN}RunHidden
@@ -712,11 +721,23 @@ FunctionEnd
 !macroend
 
 Function .onInit
+  Call UseSafeTemp
   StrCpy $IsAdmin 0
   UserInfo::GetAccountType
   Pop $0
   ${If} $0 == "Admin"
     StrCpy $IsAdmin 1
+    ${If} $TEMP != $PROGRAMFILES64
+      StrCpy $0 "Setup could not create a folder in $PROGRAMFILES64."
+      ${If} ${Silent}
+        Push "QConvoy setup: $0"
+        Call WriteStderr
+      ${Else}
+        MessageBox MB_OK|MB_ICONSTOP "$0"
+      ${EndIf}
+      SetErrorLevel 2
+      ${QUIT}
+    ${EndIf}
   ${EndIf}
   StrCpy $DirGiven 0
   ${If} $INSTDIR != ""
@@ -1071,9 +1092,11 @@ Section "-QConvoy"
     Push $0
     Call CloseHeld
     DetailPrint "Removing QConvoy from $0"
-    ExecWait '"$0\uninstall.exe" /S _?=$0'
-    Delete "$0\uninstall.exe"
-    RMDir "$0"
+    Call RunOldUninstaller
+    ${If} $1 != error
+      Delete "$0\uninstall.exe"
+      RMDir "$0"
+    ${EndIf}
   ${EndIf}
 
   !insertmacro QCONVOY_INSTALL_FILES
@@ -1136,6 +1159,7 @@ SectionEnd
 ; Otherwise an all-users install's uninstaller starts itself elevated from the
 ; folder when it runs unelevated; a silent one exits 5 instead.
 Function un.onInit
+  Call un.UseSafeTemp
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/FINISH" $1

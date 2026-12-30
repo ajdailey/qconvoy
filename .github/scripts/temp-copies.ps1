@@ -1,11 +1,12 @@
 # Get-TempCopies and Assert-NoTempCopy, dot-sourced by check-installer.ps1 and
 # installer-screenshots.ps1.
 
-# The NSIS temporary entries in %TEMP% (~nsu*, ns*.tmp), each uninstall-worker.exe one folder
-# down, and each PendingFileRenameOperations entry naming one of them, sorted.
+# The NSIS temporary entries (~nsu*, ns*.tmp) in %TEMP% and in Program Files, where an elevated
+# setup or uninstall keeps them, each uninstall-worker.exe one folder down in %TEMP%, and each
+# PendingFileRenameOperations entry naming one of them, sorted.
 function Get-TempCopies {
   $temp = [IO.Path]::GetTempPath()
-  $found = @(Get-ChildItem -LiteralPath $temp -Force -ErrorAction SilentlyContinue |
+  $found = @(Get-ChildItem -LiteralPath $temp, $env:ProgramFiles -Force -ErrorAction SilentlyContinue |
       Where-Object { $_.Name -like '~nsu*' -or $_.Name -like 'ns*.tmp' } | ForEach-Object { $_.FullName })
   $found += @(Get-ChildItem -LiteralPath $temp -Directory -Force -ErrorAction SilentlyContinue |
       ForEach-Object { Join-Path $_.FullName 'uninstall-worker.exe' } | Where-Object { Test-Path -LiteralPath $_ })
@@ -21,7 +22,7 @@ function Assert-NoTempCopy([string[]] $Before, [string] $What) {
   while ($true) {
     $left = @(Get-TempCopies | Where-Object { $Before -notcontains $_ })
     if ($left.Count -eq 0) { return }
-    if ((Get-Date) -gt $deadline) { throw "$What left in %TEMP%: $($left -join ', ')" }
+    if ((Get-Date) -gt $deadline) { throw "$What left temporary entries: $($left -join ', ')" }
     Start-Sleep -Milliseconds 500
   }
 }

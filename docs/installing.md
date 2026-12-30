@@ -69,6 +69,10 @@ an all-users install applies. The uninstaller exits when the uninstall ends.
 After exit 0 the files and the Installed apps entry are removed, and
 `uninstall.exe` and the folder are deleted right after the uninstaller exits.
 
+Uninstall a current-user install from the account that installed it. Started
+from an administrator command prompt, the uninstaller continues without
+administrator rights.
+
 Example, an all-users install with the receive service, from an
 administrator command prompt:
 
@@ -83,7 +87,7 @@ reason to standard error, without a UAC prompt:
 
 | Exit | Cause | Action |
 |---|---|---|
-| 2 | The folder is not usable: an all-users folder outside Program Files, or an existing all-users install outside it. Or a bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, or a `/KEYFILE=` file that does not exist. Uninstall only: `uninstall-worker.exe` is missing from the folder | Correct the folder or the switches. For the uninstaller, run setup again into the folder, then the uninstaller |
+| 2 | The folder is not usable: an all-users folder outside Program Files, or an existing all-users install outside it. Or a bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, or a `/KEYFILE=` file that does not exist. Uninstall only: `uninstall-worker.exe` is missing from the folder, or the uninstaller could not continue without administrator rights | Correct the folder or the switches. For a missing file, run setup again into the folder, then the uninstaller. Otherwise run the uninstaller from the account that installed QConvoy, without administrator rights |
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` | Install for all users or portable |
 | 4 | Uninstall only: a file stayed held for the 10 s delete retry. The uninstaller and its Installed apps entry stay | Close the program holding the file and run the uninstaller again |
 | 5 | `/MACHINE` from a caller that is not elevated | Run from an administrator command prompt |
