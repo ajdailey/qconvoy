@@ -143,10 +143,15 @@ What they prove:
 - Upgrade: setup over the install keeps a stopped service stopped and starts
   a running one again.
 - Stop: the process exits 0 with a clean stop in the log.
+- Unknown setting in `qconvoy.toml`: the service stops with error 1610 after
+  two restarts, its log names the setting, the file is unchanged and the
+  newest event does not name a missing file. The service runs again on the
+  corrected file.
 - Uninstall removes the service and the rule and keeps the settings. A
   reinstall keeps the key and the `allow` list; a kept `qconvoy.toml` with an
   unknown setting exits 6 and registers nothing.
 - Keys: a missing `/KEYFILE=` exits 2; one over the kept key replaces
   `receive.key` and `sender.key`.
 - Failures: a file as `/LANDING=` exits 6 and registers nothing; a port in use
-  exits 6 and leaves the service registered, not running.
+  exits 6 with exit code 1 in the message and leaves the service registered,
+  not running.

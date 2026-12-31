@@ -5,12 +5,14 @@
 # it; ProgramData\QConvoy holds qconvoy.toml, receive.key readable by Administrators and the
 # service only, which qconvoy fingerprint reads with no warning, and sender.key; the firewall rule allows the port to the service. A file sent
 # over loopback with sender.key lands. Setup over the install restarts the stopped service.
-# Stop ends the process with exit code 0 and the log's last line. The uninstaller removes the
+# Stop ends the process with exit code 0 and the log's last line. With an unknown setting in
+# qconvoy.toml the service stops with error 1610 after two restarts, its log names the setting
+# and the event log blames no missing file. The uninstaller removes the
 # service and the rule and keeps the settings; a reinstall with /SERVICE keeps the key and the
 # allow list, sender.key matches the key, and a kept qconvoy.toml with an unknown setting exits 6. service install --new-key replaces the key and names the old
 # fingerprint. /KEYFILE= over the kept key writes that key to receive.key and
 # sender.key, and a missing /KEYFILE= exits 2. A service install that fails exits 6 with the
-# message qconvoy wrote, and so does one whose service stops after the start, with its state
+# message qconvoy wrote, and so does one whose service stops after the start, with its exit code
 # and the log's error line.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
@@ -48,6 +50,12 @@ function Invoke-Uninstall {
 
 function Get-Rule {
   Get-NetFirewallRule -DisplayName 'QConvoyReceive' -ErrorAction SilentlyContinue
+}
+
+# The errors the service control manager logged for the service since $Since, newest first.
+function Get-StopEvent([datetime] $Since) {
+  $filter = @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7023, 7024; StartTime = $Since }
+  Get-WinEvent -FilterHashtable $filter -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*QConvoy Receive*' }
 }
 
 function Assert-NoService([string] $When) {
@@ -134,6 +142,32 @@ if (-not ($log | Select-String -SimpleMatch 'stop requested: SERVICE_CONTROL_STO
 if ($log[-1] -notlike '*stopped, exit code 0') { throw "the log ends [$($log[-1])]" }
 Write-Output "PASS: Stop ended service process $servicePid with exit code 0 through the ordered shutdown"
 
+$toml = Join-Path $data 'qconvoy.toml'
+$kept = [IO.File]::ReadAllText($toml)
+$wrong = $kept.Replace('[receive]', "[receive]`nalow = [`"192.0.2.1`"]")
+[IO.File]::WriteAllText($toml, $wrong)
+$lines = @(Get-Content -LiteralPath (Join-Path $data 'qconvoy.log')).Count
+$since = Get-Date
+sc.exe start QConvoyReceive | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "sc.exe start exited $LASTEXITCODE" }
+# One stop for the start and one for each of the two restarts, 5 s apart.
+$deadline = (Get-Date).AddSeconds(90)
+while (@(Get-StopEvent $since).Count -lt 3) {
+  if ((Get-Date) -gt $deadline) { throw "$(@(Get-StopEvent $since).Count) stops in the event log 90 s after a start with an unknown setting, expected 3" }
+  Start-Sleep -Milliseconds 500
+}
+$service = Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'"
+if ($service.State -ne 'Stopped' -or $service.ExitCode -ne 1610) { throw "with an unknown setting the service is [$($service.State)], exit code $($service.ExitCode)/$($service.ServiceSpecificExitCode)" }
+$log = @(Get-Content -LiteralPath (Join-Path $data 'qconvoy.log') | Select-Object -Skip $lines)
+if (-not ($log | Select-String -SimpleMatch 'unknown setting alow in [receive]')) { throw "the log does not name the unknown setting:`n$($log -join "`n")" }
+if ([IO.File]::ReadAllText($toml) -cne $wrong) { throw "the service changed $toml" }
+$stop = @(Get-StopEvent $since)[0]
+if ($stop.Message -like '*cannot find*') { throw "event $($stop.Id) names a missing file: $($stop.Message)" }
+[IO.File]::WriteAllText($toml, $kept)
+Start-Service QConvoyReceive
+if ((Get-Service QConvoyReceive).Status -ne 'Running') { throw 'the service does not run on the corrected qconvoy.toml' }
+Write-Output "PASS: an unknown setting stopped the service after two restarts, qconvoy.log named it and the file is unchanged; event $($stop.Id): $($stop.Message)"
+
 $keptKey = (& $qconvoy fingerprint --key-file (Join-Path $data 'receive.key') | Out-String).Trim()
 Invoke-Uninstall
 Assert-NoService 'the uninstaller'
@@ -142,9 +176,7 @@ foreach ($file in @('qconvoy.toml', 'receive.key')) {
 }
 Write-Output 'PASS: the uninstaller removed the service and its firewall rule and kept the settings and key'
 
-$toml = Join-Path $data 'qconvoy.toml'
-$kept = [IO.File]::ReadAllText($toml)
-[IO.File]::WriteAllText($toml, $kept.Replace('[receive]', "[receive]`nalow = [`"192.0.2.1`"]"))
+[IO.File]::WriteAllText($toml, $wrong)
 $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/PORT=$port", "/LANDING=`"$landing`"")
 if ($result.Code -ne 6 -or "$($result.Err)" -notlike "*was not installed (exit 2): *$toml*unknown setting alow in ?receive?*") { throw "setup /SERVICE over a qconvoy.toml with an unknown setting exited $($result.Code): $($result.Err)" }
 Assert-NoService 'a service install over an unknown setting'
@@ -200,11 +232,18 @@ Write-Output 'PASS: a failed service install exited 6 with the message qconvoy s
 Remove-Item -Recurse -Force -LiteralPath $data -ErrorAction SilentlyContinue
 $busy = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, 7714)
 $busy.Start()
+$since = Get-Date
 try { $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/PORT=7714') } finally { $busy.Stop() }
-if ($result.Code -ne 6 -or "$($result.Err)" -notlike '*installed but not running (exit 1): *receive service is not running: *bind 0.0.0.0:7714*') { throw "setup /SERVICE with its port in use exited $($result.Code): $($result.Err)" }
+if ($result.Code -ne 6 -or "$($result.Err)" -notlike '*installed but not running (exit 1): *receive service is not running: *bind 0.0.0.0:7714*' -or $result.Err -notmatch 'exit code 1\b') { throw "setup /SERVICE with its port in use exited $($result.Code): $($result.Err)" }
 if (-not (Get-Service QConvoyReceive -ErrorAction SilentlyContinue)) { throw 'setup /SERVICE with its port in use left no service' }
+$deadline = (Get-Date).AddSeconds(30)
+while (-not ($stop = @(Get-StopEvent $since)[0])) {
+  if ((Get-Date) -gt $deadline) { throw 'no service stop in the event log 30 s after a start with the port in use' }
+  Start-Sleep -Milliseconds 500
+}
+if ($stop.Message -like '*function*') { throw "event $($stop.Id) names a wrong cause: $($stop.Message)" }
 & $qconvoy service remove | Out-Null
 Assert-NoService 'service remove after the port in use'
 Invoke-Uninstall
 Remove-Item -Recurse -Force -LiteralPath $data, $work -ErrorAction SilentlyContinue
-Write-Output 'PASS: --start with the port in use exited 6 with the service state and the bind error, and the service stayed registered'
+Write-Output "PASS: --start with the port in use exited 6 with the service state and the bind error, and the service stayed registered; event $($stop.Id): $($stop.Message)"

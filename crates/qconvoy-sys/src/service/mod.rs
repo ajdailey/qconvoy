@@ -19,6 +19,8 @@ mod other;
 mod paths;
 #[cfg(windows)]
 mod windows;
+#[cfg(any(windows, test))]
+mod windows_exit;
 #[cfg(windows)]
 mod windows_run;
 #[cfg(windows)]

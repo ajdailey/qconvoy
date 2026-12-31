@@ -91,7 +91,7 @@ path a unit file can name as one word).
 
 ### Windows
 
-`windows.rs`, `windows_scm.rs` and `windows_run.rs`:
+`windows.rs`, `windows_scm.rs`, `windows_run.rs` and `windows_exit.rs`:
 
 - `install` refuses a `qconvoy.exe` that is not under the `ProgramFilesDir`
   registry value. It creates `QConvoyReceive`: auto start, virtual account
@@ -118,9 +118,20 @@ path a unit file can name as one word).
   for the process to exit, then deletes the service and the rule.
 - `dispatch` passes the main thread to `StartServiceCtrlDispatcherW`. The
   service main reports start pending, runs the CLI's receiver, and reports
-  stopped with its exit code (`ERROR_SERVICE_SPECIFIC_ERROR` and the code when
-  nonzero). The CLI reports running through `Status::running` once the
-  receiver listens; until then the service accepts no control.
+  stopped with its exit code through `windows_exit.rs`. The CLI reports
+  running through `Status::running` once the receiver listens; until then the
+  service accepts no control.
+- `windows_exit.rs` maps the exit code to the pair Windows logs as event 7023
+  or 7024. Windows looks up its own message for the number, so a small code
+  must not be reported as it is: 2 would read "The system cannot find the file
+  specified". A nonzero exit always gives a nonzero `dwWin32ExitCode`, which
+  the restart actions need. `state` and `start` print QConvoy's code.
+
+  | Exit code | `dwWin32ExitCode` | `dwServiceSpecificExitCode` | Event text |
+  |---|---|---|---|
+  | 0 | 0 | 0 | No error event |
+  | 2 | `ERROR_BAD_CONFIGURATION` (1610) | 0 | 7023, "The configuration data for this product is corrupt. Contact your support personnel." |
+  | Any other | `ERROR_SERVICE_SPECIFIC_ERROR` (1066) | `0x20000000` plus the code | 7024, `%%` and the number: Windows has no message for it |
 
 ### Linux
 
@@ -198,6 +209,7 @@ before writing the key.
 | `service/linux/tests.rs` | Installs and removal in a temporary root with a recording `Ops`: files, modes, owners, command order, refused paths leaving nothing behind |
 | `tests/prompt_pty.rs` (Linux, macOS) | `read_hidden` on a pseudo-terminal: no echo of the key, echo restored, cancel, no terminal |
 | `dump` module tests | `disable`, then the setting read back |
+| `service/windows_exit.rs` module tests (every platform) | Every exit code to Windows and back, and a code Windows set |
 | `file` unit tests | A FIFO or named pipe, a directory, a device and a socket refused at once |
 
 CI's bundle job runs the Windows service (`check-service.ps1`) and the Linux

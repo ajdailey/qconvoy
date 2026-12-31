@@ -29,6 +29,7 @@ use windows_sys::Win32::System::Services::{
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
+use super::windows_exit::describe;
 use super::windows_scm::{configure, create, service, status, wait_exit, wait_state};
 use super::{Host, Paths, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under};
 use crate::windows_acl;
@@ -304,8 +305,9 @@ impl Host for Windows {
         let st = wait_state(&svc, SERVICE_RUNNING)?;
         if st.dwCurrentState != SERVICE_RUNNING {
             return Err(io::Error::other(format!(
-                "the service did not reach running (state {}, exit code {}); see its log",
-                st.dwCurrentState, st.dwServiceSpecificExitCode
+                "the service did not reach running ({}, {}); see its log",
+                state_name(st.dwCurrentState),
+                describe(st.dwWin32ExitCode, st.dwServiceSpecificExitCode)
             )));
         }
         Ok(())
@@ -320,16 +322,15 @@ impl Host for Windows {
             running,
             pid: if running { st.dwProcessId } else { 0 },
             text: format!(
-                "{}, exit code {}, service exit code {}",
+                "{}, {}",
                 state_name(st.dwCurrentState),
-                st.dwWin32ExitCode,
-                st.dwServiceSpecificExitCode
+                describe(st.dwWin32ExitCode, st.dwServiceSpecificExitCode)
             ),
         })
     }
 
     /// Empty: the service control manager writes to the event log, and the
-    /// state's exit codes carry its result.
+    /// state's exit code carries its result.
     fn manager_log(&self, _since: SystemTime) -> io::Result<Vec<String>> {
         Ok(Vec::new())
     }

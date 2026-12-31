@@ -12,9 +12,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use windows_sys::Win32::Foundation::{
-    ERROR_CALL_NOT_IMPLEMENTED, ERROR_SERVICE_SPECIFIC_ERROR, NO_ERROR,
-};
+use windows_sys::Win32::Foundation::{ERROR_CALL_NOT_IMPLEMENTED, NO_ERROR};
 use windows_sys::Win32::System::Services::{
     RegisterServiceCtrlHandlerExW, SERVICE_ACCEPT_PRESHUTDOWN, SERVICE_ACCEPT_STOP,
     SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_PRESHUTDOWN, SERVICE_CONTROL_STOP,
@@ -23,6 +21,7 @@ use windows_sys::Win32::System::Services::{
 };
 use windows_sys::core::PWSTR;
 
+use super::windows_exit::to_windows;
 use super::{SERVICE_NAME, ServiceMain, Status};
 use crate::stop::{StopEvent, deliver, service_mode};
 
@@ -38,23 +37,20 @@ fn wide(text: &str) -> Vec<u16> {
         .collect()
 }
 
-/// Reports `state` to the service control manager.
+/// Reports `state`, and QConvoy's `exit` code, to the service control manager.
 fn report(state: u32, accepts: u32, exit: u8, wait_ms: u32) {
     let handle = HANDLE.load(Ordering::SeqCst);
     if handle.is_null() {
         return;
     }
     let pending = matches!(state, SERVICE_START_PENDING | SERVICE_STOP_PENDING);
+    let (win32, specific) = to_windows(exit);
     let status = SERVICE_STATUS {
         dwServiceType: SERVICE_WIN32_OWN_PROCESS,
         dwCurrentState: state,
         dwControlsAccepted: accepts,
-        dwWin32ExitCode: if exit == 0 {
-            NO_ERROR
-        } else {
-            ERROR_SERVICE_SPECIFIC_ERROR
-        },
-        dwServiceSpecificExitCode: u32::from(exit),
+        dwWin32ExitCode: win32,
+        dwServiceSpecificExitCode: specific,
         dwCheckPoint: if pending {
             CHECKPOINT.fetch_add(1, Ordering::SeqCst).wrapping_add(1)
         } else {
