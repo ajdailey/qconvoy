@@ -206,6 +206,8 @@ a named call.
 - The program, unit files and the running process are the new ones; an
   administrator's drop-in and `qconvoy.toml` stay, and a file lands. The same
   program again, and the installed copy itself, change nothing.
+- With `/usr/local/bin` group-writable, a mock program there is replaced and not
+  run, and the old version is unknown.
 - A port in use exits 1 with the old program, unit files, settings and key back
   and the old service receiving.
 - SIGKILL after the stop and after the unit reload leaves no `qconvoy.toml` to

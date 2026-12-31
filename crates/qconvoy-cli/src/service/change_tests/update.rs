@@ -356,6 +356,56 @@ mod linux {
         }
     }
 
+    /// The version query runs the installed program as root.
+    #[test]
+    fn a_program_another_user_can_change_is_replaced_but_not_run() {
+        let chmod = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        for (at, mode) in [
+            ("", 0o775),
+            ("usr", 0o775),
+            ("usr/local", 0o2775),
+            ("usr/local/bin", 0o2775),
+            ("usr/local/bin", 0o757),
+            (COPY, 0o775),
+            ("a link", 0o775),
+            ("a pipe", 0o666),
+        ] {
+            let (r, root, _) = older("upd-linux-group");
+            let copy = root.join(COPY);
+            match at {
+                "a link" => {
+                    let dir = root.join("opt/mock");
+                    std::fs::create_dir_all(&dir).unwrap();
+                    std::fs::rename(&copy, dir.join("qconvoy")).unwrap();
+                    std::os::unix::fs::symlink(dir.join("qconvoy"), &copy).unwrap();
+                    chmod(&dir, mode);
+                }
+                "a pipe" => {
+                    std::fs::remove_file(&copy).unwrap();
+                    let made = std::process::Command::new("mkfifo").arg(&copy).status();
+                    assert!(made.unwrap().success());
+                    chmod(&copy, mode);
+                }
+                _ => chmod(&root.join(at), mode),
+            }
+            let lines = command(&plain(), None, &r.exe, &r.host, FAST).unwrap();
+            assert_eq!(
+                lines[0],
+                format!(
+                    "updated /{COPY} from an unknown version to {}",
+                    usage::VERSION
+                ),
+                "{at}"
+            );
+            let meta = copy.symlink_metadata().unwrap();
+            assert!(meta.is_file(), "{at}");
+            assert_eq!(meta.permissions().mode() & 0o7777, 0o755, "{at}");
+            assert_eq!(std::fs::read(&copy).unwrap(), NEW, "{at}");
+        }
+    }
+
     #[test]
     fn a_packaged_program_is_never_replaced_and_another_one_changes_nothing() {
         let (r, root, _) = older("upd-linux-package");

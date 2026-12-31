@@ -550,6 +550,12 @@ impl qconvoy_sys::service::Ops for RootOps {
         Ok(String::new())
     }
 
+    fn owner(&self, path: &Path) -> io::Result<u32> {
+        Ok(std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(
+            path,
+        )?))
+    }
+
     fn open_exe(&self, exe: &Path) -> io::Result<std::fs::File> {
         std::fs::File::open(exe)
     }

@@ -2,6 +2,7 @@
 
 use std::fs::{self, File};
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -52,6 +53,10 @@ impl Ops for System {
             ),
         };
         std::os::unix::fs::lchown(path, Some(uid), Some(gid))
+    }
+
+    fn owner(&self, path: &Path) -> io::Result<u32> {
+        Ok(fs::metadata(path)?.uid())
     }
 
     /// The running image, whatever `exe` names by now.

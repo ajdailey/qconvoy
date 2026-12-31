@@ -84,8 +84,10 @@ sudo qconvoy service install --port 7700
   that landed there before lands again when a sender sends it again.
 - On Linux without a `.deb` or `.rpm`, the command also updates the service's
   copy of `qconvoy`, `/usr/local/bin/qconvoy`, and its unit file when they
-  differ from the `qconvoy` you run, and prints the old and new version. Keep
-  your own unit settings in a drop-in, which stays.
+  differ from the `qconvoy` you run, and prints the old and new version. The
+  old one is "an unknown version" when a user other than `root` can change that
+  copy or a folder above it. Keep your own unit settings in a drop-in, which
+  stays.
 - If a step fails, or the changed service does not run, the command puts the
   old program, settings, key and firewall rule back, starts the service again if it was
   running, names the step and exits 1.

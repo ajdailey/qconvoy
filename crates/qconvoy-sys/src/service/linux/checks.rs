@@ -1,10 +1,12 @@
 //! The landing and staging directory checks and the `systemctl show`
 //! parser of the systemd host.
 
+use std::fs;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path};
 
-use super::STATE;
+use super::{Linux, STATE};
 use crate::service::{State, unit_path_ok};
 
 /// Refuses a landing or staging directory the unit cannot name or reach,
@@ -45,6 +47,25 @@ pub(super) fn check_dirs(landing: &Path, staging: &Path) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+impl Linux {
+    /// True when a user other than root owns `file` or a folder above it, up to
+    /// `top`, or one of them is group- or world-writable. The same goes for the
+    /// file a link leads to.
+    pub(super) fn user_writable(&self, file: &Path, top: &Path) -> io::Result<bool> {
+        for start in [file, &fs::canonicalize(file)?] {
+            for path in start.ancestors() {
+                if self.ops.owner(path)? != 0 || fs::metadata(path)?.mode() & 0o022 != 0 {
+                    return Ok(true);
+                }
+                if path == top {
+                    break;
+                }
+            }
+        }
+        Ok(false)
+    }
 }
 
 /// The [`State`] in `systemctl show` output.

@@ -17,7 +17,7 @@
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -73,6 +73,8 @@ pub trait Ops: Sync + Send {
     fn output(&self, program: &str, args: &[&str]) -> io::Result<String>;
     /// Sets the owner and group of `path`, not following a link.
     fn chown(&self, path: &Path, owner: Owner) -> io::Result<()>;
+    /// The user who owns `path`, following a link.
+    fn owner(&self, path: &Path) -> io::Result<u32>;
     /// Opens the running program, `exe`.
     fn open_exe(&self, exe: &Path) -> io::Result<File>;
     /// The effective user id.
@@ -210,7 +212,7 @@ impl Linux {
     /// The binary the unit starts: `exe` itself when only root can change it
     /// and the folders above it, else a copy at [`COPY`], root-owned 0755.
     fn exec_path(&self, exe: &Path, written: &mut Vec<String>) -> io::Result<String> {
-        if !user_writable(exe)? && unit_path_ok(exe) {
+        if !self.user_writable(exe, Path::new("/"))? && unit_path_ok(exe) {
             return Ok(exe.display().to_string());
         }
         let target = self.at(Path::new(COPY));
@@ -344,20 +346,6 @@ fn unit_text(exec: &str) -> String {
 /// The text of [`LANDING_CONF`] for `landing`.
 fn landing_conf(landing: &Path) -> String {
     format!("[Service]\nReadWritePaths={}\n", landing.display())
-}
-
-/// True when a user other than root owns `exe` or one of the folders above
-/// it, or one of them is group- or world-writable.
-fn user_writable(exe: &Path) -> io::Result<bool> {
-    let mut path = Some(exe);
-    while let Some(p) = path {
-        let meta = fs::metadata(p)?;
-        if meta.uid() != 0 || meta.mode() & 0o022 != 0 {
-            return Ok(true);
-        }
-        path = p.parent();
-    }
-    Ok(false)
 }
 
 impl Host for Linux {

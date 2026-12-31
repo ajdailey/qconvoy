@@ -1,3 +1,4 @@
+use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex};
 
 use super::system::lookup;
@@ -51,6 +52,14 @@ impl Ops for Fake {
             .unwrap()
             .push(format!("chown /{} {owner:?}", rel.display()));
         Ok(())
+    }
+
+    /// Files under the root count as root's.
+    fn owner(&self, path: &Path) -> io::Result<u32> {
+        if path.starts_with(&self.root) {
+            return Ok(0);
+        }
+        Ok(fs::metadata(path)?.uid())
     }
 
     fn open_exe(&self, exe: &Path) -> io::Result<File> {

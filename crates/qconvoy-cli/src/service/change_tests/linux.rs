@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::sync::{Arc, Mutex};
 
 use qconvoy_sys::service::{Change, Linux, Ops, Owner};
@@ -89,6 +89,14 @@ impl Ops for Manager {
         })
     }
 
+    /// Files under the root count as root's.
+    fn owner(&self, path: &Path) -> io::Result<u32> {
+        if path.starts_with(&self.0.lock().unwrap().root) {
+            return Ok(0);
+        }
+        Ok(std::fs::metadata(path)?.uid())
+    }
+
     fn open_exe(&self, exe: &Path) -> io::Result<File> {
         File::open(exe)
     }
@@ -140,6 +148,8 @@ pub(super) fn rig(name: &str) -> Rig {
     let exe = dir.path().join("mock-qconvoy");
     std::fs::write(&exe, b"qconvoy 0.0.1\n").unwrap();
     let root = dir.path().join("root");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
     let manager = Manager::default();
     manager.0.lock().unwrap().root = root.clone();
     let host = Linux::new(root, Box::new(manager.clone()));

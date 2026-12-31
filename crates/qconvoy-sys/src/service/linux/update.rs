@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use super::{
     COPY, LANDING_CONF, Linux, Owner, PACKAGE_EXEC, STATE, SYSUSERS, SYSUSERS_FILE, TMPFILES,
-    TMPFILES_FILE, UNIT_FILE, landing_conf, sync_parent, unit_text, user_writable,
+    TMPFILES_FILE, UNIT_FILE, landing_conf, sync_parent, unit_text,
 };
 use crate::service::saved::{Saved, delete};
 use crate::service::{Host, Program, Update, unit_path_ok};
@@ -89,19 +89,20 @@ impl Linux {
         }
         let (new, content) = if copied {
             (named.clone(), Some(content))
-        } else if exe != old && !user_writable(exe)? && unit_path_ok(exe) {
+        } else if exe != old && !self.user_writable(exe, Path::new("/"))? && unit_path_ok(exe) {
             (exe.display().to_string(), None)
         } else {
             return Err(other_program(format!(
                 "the service runs {named}, which qconvoy service install did not write; replace that file with this qconvoy and restart the service"
             )));
         };
+        // The version query runs the old program as root.
+        let writable = self.user_writable(&self.at(&old), &self.root);
         let program = Program {
-            // Run as root, so only a program root alone can change.
-            old_version: if copied || !user_writable(&old).unwrap_or(true) {
-                self.version(&named)
-            } else {
+            old_version: if writable.unwrap_or(true) {
                 None
+            } else {
+                self.version(&named)
             },
             old,
             new: PathBuf::from(&new),
@@ -123,8 +124,12 @@ impl Linux {
     /// True when `program` holds `content`. The running `qconvoy` started from
     /// `program` proves nothing: a recovery can have put the old one back.
     fn runs(&self, program: &Path, content: &[u8]) -> io::Result<bool> {
-        match File::open(self.at(program)) {
-            Ok(file) if file.metadata()?.len() == len(content) => Ok(read(file)? == content),
+        let program = self.at(program);
+        // Opening a pipe would wait for its writer.
+        match fs::metadata(&program) {
+            Ok(meta) if meta.is_file() && meta.len() == len(content) => {
+                Ok(read(File::open(&program)?)? == content)
+            }
             Ok(_) => Ok(false),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(e),

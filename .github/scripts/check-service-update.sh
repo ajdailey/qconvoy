@@ -25,6 +25,9 @@ curl -fsSL --retry 5 -o "$work/old.tar.gz" \
 echo "$sha  $work/old.tar.gz" | sha256sum -c -
 mkdir "$work/old"
 tar -xzf "$work/old.tar.gz" -C "$work/old"
+# The version query runs the installed program, so its folders must be root's.
+sudo chown root / /usr /usr/local /usr/local/bin
+sudo chmod go-w / /usr /usr/local /usr/local/bin
 new=$("$qconvoy" --version)
 new=${new#qconvoy }
 
@@ -108,6 +111,19 @@ says 'nothing was changed'
 remove_service
 [ ! -e $copy ] || fail "service remove left $copy"
 echo "PASS: service install updated release $old to $new, a file landed, and the same program changed nothing"
+
+old_service
+printf '#!/bin/sh\ntouch %s/ran\necho qconvoy 9.9.9\n' "$work" >"$work/mock"
+sudo chmod g+w /usr/local/bin
+sudo cp --remove-destination "$work/mock" "$copy"
+sudo chmod 755 "$copy"
+change 0
+says "updated $copy from an unknown version to $new"
+[ ! -e "$work/ran" ] || fail "service install ran a program a group can change"
+sudo chmod g-w /usr/local/bin
+is_new "an update in a group-writable folder"
+remove_service
+echo "PASS: service install replaced a program in a group-writable folder without running it"
 
 old_service
 hold_port 7731
