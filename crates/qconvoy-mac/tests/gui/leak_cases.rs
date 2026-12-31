@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use objc2::rc::{Weak, autoreleasepool};
+use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSTableView, NSWindow};
 use qconvoy_app::keymap::CommandId;
 use qconvoy_app::view::Secret;
@@ -16,8 +17,22 @@ const OPENS: usize = 3;
 
 type Open = Box<dyn Fn(&Fixture)>;
 
+/// The application's windows of class `NSWindow`, the only one QConvoy
+/// creates. macOS adds and removes helper windows of its own classes, such as
+/// `SPRoundedWindow` on macOS 27. A window with an observer has a subclass
+/// named `NSKVONotifying_NSWindow`.
 fn windows() -> usize {
-    autoreleasepool(|_| sys::app().windows().count())
+    autoreleasepool(|_| {
+        sys::app()
+            .windows()
+            .iter()
+            .filter(|w| {
+                let object: &AnyObject = w.as_ref();
+                let name = object.class().name().to_bytes();
+                name.strip_prefix(b"NSKVONotifying_").unwrap_or(name) == b"NSWindow"
+            })
+            .count()
+    })
 }
 
 /// A closed dialog's window and tables, held weakly.
@@ -56,7 +71,7 @@ fn open_close(f: &Fixture, name: &str, open: &dyn Fn(&Fixture)) -> Closed {
 
 /// Each dialog, opened from its menu command or the function the command
 /// runs, then closed, leaves nothing behind: the sheet's window and tables
-/// are freed, the application's window count is back where it started, and
+/// are freed, the count of QConvoy's windows is back where it started, and
 /// so is the count of live controls in the zoom lists, which a measuring
 /// label or a closed dialog's control would raise.
 pub fn closed_dialogs_are_freed() {

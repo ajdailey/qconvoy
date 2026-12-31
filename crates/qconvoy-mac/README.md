@@ -168,6 +168,8 @@ return the staging field to its default.
   System clears it, so the program follows a system switch while running.
 - UI icons are template images, which AppKit inks for the appearance. The
   connection dot is drawn again when the appearance changes.
+- The Dock shows the bundle's icon. Only a program started outside a bundle sets
+  one: macOS gives that icon no margin, so it looks larger than its neighbors.
 - A field's placeholder is an attributed string in `secondaryLabelColor`
   (`sys::placeholder`), set again in the new font at each zoom:
   `placeholderTextColor` reads only 2.1:1 in Dark (measured). It needs its own

@@ -29,7 +29,7 @@ use objc2_app_kit::{
     NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
     NSControl, NSEvent, NSMenu, NSMenuItem, NSTextField, NSView, NSWindow,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
+use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSNumber, NSString};
 
 pub use ax::AxCell;
 pub use delegates::{AppDelegate, FieldDelegate, Target, TextDelegate, WindowDelegate};
@@ -352,6 +352,13 @@ pub fn spin(spinner: &objc2_app_kit::NSProgressIndicator, on: bool) {
             spinner.stopAnimation(None);
         }
     }
+}
+
+/// True when the program runs from an application bundle that has an icon.
+pub fn bundle_has_icon() -> bool {
+    NSBundle::mainBundle()
+        .objectForInfoDictionaryKey(&NSString::from_str("CFBundleIconFile"))
+        .is_some()
 }
 
 /// Sets the Dock icon.

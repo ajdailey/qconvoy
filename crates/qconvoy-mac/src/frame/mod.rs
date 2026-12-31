@@ -657,8 +657,13 @@ impl<C: FrameController> Frame<C> {
         self.quitting.get()
     }
 
-    /// The program icon as the Dock icon.
+    /// The program icon as the Dock icon of a program started outside an
+    /// application bundle. A bundle's icon stays: macOS draws it with the
+    /// margin of the other Dock icons, which an icon set here does not get.
     pub fn set_app_icon(&self) {
+        if sys::bundle_has_icon() {
+            return;
+        }
         if let Some(img) = crate::icons::app(self.program, true, 256.0) {
             sys::set_app_icon(&img);
         }
