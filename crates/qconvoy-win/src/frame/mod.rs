@@ -210,6 +210,8 @@ pub struct Frame<C: FrameController> {
     pub controls: RefCell<Vec<Hwnd>>,
     /// The headings among them, which take the bold font.
     pub headings: RefCell<Vec<Hwnd>>,
+    /// The hint labels among them, drawn in the hint gray.
+    pub hints: RefCell<Vec<Hwnd>>,
     /// The open dialogs.
     pub dialogs: RefCell<Vec<Hwnd>>,
     /// The open update dialog; its `WM_DESTROY` sets it back to
@@ -302,6 +304,7 @@ impl<C: FrameController> Frame<C> {
             on_rebuild: RefCell::new(None),
             controls: RefCell::new(vec![profiles, fingerprint, word, status, warning]),
             headings: RefCell::new(Vec::new()),
+            hints: RefCell::new(Vec::new()),
             dialogs: RefCell::new(Vec::new()),
             update_dialog: Cell::new(Hwnd::NONE),
             manage: RefCell::new(None),
@@ -356,6 +359,13 @@ impl<C: FrameController> Frame<C> {
         let c = self.add(Kind::Label, id, text);
         controls::set_font(c, &self.ui.borrow().bold);
         self.headings.borrow_mut().push(c);
+        c
+    }
+
+    /// Adds a hint label, drawn in the hint gray.
+    pub fn add_hint(&self, id: u16, text: &str) -> Hwnd {
+        let c = self.add(Kind::Text, id, text);
+        self.hints.borrow_mut().push(c);
         c
     }
 

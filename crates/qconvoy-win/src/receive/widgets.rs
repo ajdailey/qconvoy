@@ -103,7 +103,7 @@ impl Widgets {
             next(),
         );
         let heading = frame.add_heading(next(), catalog::RECEIVED_HEADING);
-        let cap = frame.add(Kind::Text, next(), &catalog::received_cap(MAX_LOG));
+        let cap = frame.add_hint(next(), &catalog::received_cap(MAX_LOG));
         let table = frame.add(
             Kind::Table,
             next(),
@@ -117,7 +117,7 @@ impl Widgets {
             next(),
             command_label(CommandId::RemoveFromLog),
         );
-        let no_open = frame.add(Kind::Text, next(), catalog::NO_OPEN_HINT);
+        let no_open = frame.add_hint(next(), catalog::NO_OPEN_HINT);
         let receive = frame.add(Kind::Button, next(), command_label(CommandId::Receive));
         let stop = frame.add(Kind::Button, next(), command_label(CommandId::Stop));
         let w = Widgets {

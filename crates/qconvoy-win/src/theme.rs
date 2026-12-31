@@ -31,7 +31,7 @@ use crate::sys::{Hwnd, buttons, controls, cue, edits, query};
 const DARK_BG: u32 = 0x0020_2020;
 const DARK_FIELD: u32 = 0x002b_2b2b;
 const DARK_TEXT: u32 = 0x00e6_e6e6;
-/// Dim text, and the cue text of an empty field: 5.4:1 on `DARK_FIELD`.
+/// Dim text of menus and lists, and the cue text of an empty field: 5.4:1 on `DARK_FIELD`.
 const DARK_DIM: u32 = 0x00a0_a0a0;
 /// The cue text of an empty field under Light, the gray the edit draws its
 /// own cue in: 7.2:1 on white, 6.3:1 on `COLOR_BTNFACE`.
@@ -57,6 +57,7 @@ static DARK_BAR: BarColors = BarColors {
 };
 
 thread_local!(static SIMULATED: Cell<Option<bool>> = const { Cell::new(None) });
+thread_local!(static CONTRAST: Cell<Option<bool>> = const { Cell::new(None) });
 
 /// True when `theme` draws dark; System reads `system_dark`, the app mode.
 pub fn is_dark(theme: Theme, system_dark: bool) -> bool {
@@ -77,6 +78,25 @@ pub fn system_dark() -> bool {
 /// Windows'; `None` reads Windows' again.
 pub fn simulate_system(dark: Option<bool>) {
     SIMULATED.with(|s| s.set(dark));
+}
+
+/// Whether a Windows contrast theme is on; the simulated answer while one is
+/// set on this thread.
+fn contrast_theme() -> bool {
+    CONTRAST
+        .with(Cell::get)
+        .unwrap_or_else(theme::contrast_theme)
+}
+
+/// Sets whether a contrast theme is reported on this thread in place of
+/// Windows' answer; `None` reads Windows' again.
+pub fn simulate_contrast(on: Option<bool>) {
+    CONTRAST.with(|c| c.set(on));
+}
+
+/// `ink` as GDI takes a color, `0x00BBGGRR`.
+fn gdi_ink(ink: Ink, dark: bool) -> u32 {
+    ink.rgb(dark, false).swap_bytes() >> 8
 }
 
 thread_local!(static MENUS_DARK: Cell<bool> = const { Cell::new(false) });
@@ -132,15 +152,17 @@ impl Palette {
         gdi::fill(dc, hwnd, &self.background);
     }
 
-    /// The `WM_CTLCOLOR*` reply; `None` keeps the light default.
-    pub fn color(&self, dc: Dc, kind: ColorKind, dim: bool) -> Option<isize> {
+    /// The `WM_CTLCOLOR*` reply; `None` keeps the light default. A hint draws
+    /// as ordinary text while a Windows contrast theme is on.
+    pub fn color(&self, dc: Dc, kind: ColorKind) -> Option<isize> {
+        let hint = kind == ColorKind::Hint && !contrast_theme();
         if !self.dark {
             return match kind {
-                ColorKind::Static | ColorKind::Button | ColorKind::Link => {
+                ColorKind::Static | ColorKind::Hint | ColorKind::Button | ColorKind::Link => {
                     let text = if kind == ColorKind::Link {
                         gdi::system_color(SysColor::HotLight)
-                    } else if dim {
-                        gdi::system_color(SysColor::GrayText)
+                    } else if hint {
+                        gdi_ink(Ink::Hint, false)
                     } else {
                         gdi::system_color(SysColor::Text)
                     };
@@ -150,20 +172,22 @@ impl Palette {
                 ColorKind::Edit | ColorKind::List => None,
             };
         }
-        let text = if dim { DARK_DIM } else { DARK_TEXT };
         match kind {
-            ColorKind::Static | ColorKind::Button => {
+            ColorKind::Static | ColorKind::Hint | ColorKind::Button => {
+                let text = if hint {
+                    gdi_ink(Ink::Hint, true)
+                } else {
+                    DARK_TEXT
+                };
                 gdi::set_colors(dc, text, DARK_BG);
                 Some(self.background.reply())
             }
             ColorKind::Link => {
-                // GDI takes `0x00BBGGRR`.
-                let link = Ink::Link.rgb(true, false).swap_bytes() >> 8;
-                gdi::set_colors(dc, link, DARK_BG);
+                gdi::set_colors(dc, gdi_ink(Ink::Link, true), DARK_BG);
                 Some(self.background.reply())
             }
             ColorKind::Edit | ColorKind::List => {
-                gdi::set_colors(dc, text, DARK_FIELD);
+                gdi::set_colors(dc, DARK_TEXT, DARK_FIELD);
                 Some(self.field.reply())
             }
         }

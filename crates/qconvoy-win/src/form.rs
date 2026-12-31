@@ -263,7 +263,7 @@ impl Dialog {
                 } else {
                     *kind
                 };
-                self.current.palette().color(*dc, kind, false)
+                self.current.palette().color(*dc, kind)
             }
             Event::Erase(dc) => {
                 self.current.palette().erase(*dc, self.hwnd);

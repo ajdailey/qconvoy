@@ -142,8 +142,11 @@ fn every_cue_reads_at_4_5_to_1_in_both_themes() {
     }
 }
 
+/// The least ratio of ordinary text's contrast to a hint's.
+const WEAKER: f64 = 1.5;
+
 /// The error text, the hint labels and the About link, in the same windows
-/// through the switches.
+/// through the switches. Under a contrast theme the hints draw as ordinary text.
 fn colored_texts_read_at_4_5_to_1_across_a_theme_switch() {
     let f = fixture_with("ink", Theme::Light);
     let (w, frame) = (&f.app.w, &f.app.frame);
@@ -154,7 +157,13 @@ fn colored_texts_read_at_4_5_to_1_across_a_theme_switch() {
         let ratio = text_contrast(control);
         println!("  {what}: {ratio:.2}:1");
         assert!(ratio >= 4.5, "{what} reads {ratio:.2}:1");
+        ratio
     };
+    let hints = [
+        (w.cap, "row limit"),
+        (w.no_open, "no-open hint"),
+        (s.app.w.hint, "drop hint"),
+    ];
     for id in [
         CommandId::ThemeLight,
         CommandId::ThemeDark,
@@ -165,10 +174,21 @@ fn colored_texts_read_at_4_5_to_1_across_a_theme_switch() {
         reads(w.allow_error, &format!("{id:?} error"));
         s.app.run_command(id);
         drain(&s.app.frame);
-        reads(w.cap, &format!("{id:?} row limit"));
-        reads(w.no_open, &format!("{id:?} no-open hint"));
-        reads(s.app.w.hint, &format!("{id:?} drop hint"));
-        reads(frame.indicator.word, &format!("{id:?} connection word"));
+        let plain = reads(frame.indicator.word, &format!("{id:?} connection word"));
+        for (hint, name) in hints {
+            let ratio = reads(hint, &format!("{id:?} {name}"));
+            assert!(
+                plain / ratio >= WEAKER,
+                "{id:?} {name} is as strong as text"
+            );
+        }
+        qconvoy_win::theme::simulate_contrast(Some(true));
+        let same = hints.map(|(hint, name)| {
+            let what = format!("{id:?} {name}, contrast theme");
+            (reads(hint, &what) - plain).abs() < 0.1
+        });
+        qconvoy_win::theme::simulate_contrast(None);
+        assert_eq!(same, [true; 3], "{id:?}: hints under a contrast theme");
         f.app.run_command(CommandId::About);
         let opened = || frame.dialogs.borrow().iter().copied().find(|d| d.exists());
         wait_for(|| holds(opened().is_some(), true, "About opened"));

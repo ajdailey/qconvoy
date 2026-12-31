@@ -16,10 +16,12 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::Accessibility::{
     CLSID_AccPropServices, CUIAutomation, IAccPropServices, IUIAutomation, PROPID_ACC_NAME,
 };
+use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, GA_ROOT, GetAncestor, OBJID_CLIENT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WS_HSCROLL, WS_VSCROLL, WindowFromPoint,
+    CHILDID_SELF, GA_ROOT, GetAncestor, OBJID_CLIENT, SPI_GETHIGHCONTRAST, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SetWindowPos, SystemParametersInfoW, WS_HSCROLL, WS_VSCROLL, WindowFromPoint,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -49,6 +51,26 @@ pub fn set_dark_title(hwnd: Hwnd, dark: bool) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
     }
+}
+
+/// True while a Windows contrast theme is on.
+pub fn contrast_theme() -> bool {
+    let size = u32::try_from(size_of::<HIGHCONTRASTW>()).unwrap_or(0);
+    let mut state = HIGHCONTRASTW {
+        cbSize: size,
+        ..Default::default()
+    };
+    // SAFETY: Windows writes at most `cbSize` bytes to `state` during the
+    // call; the scheme name it points to is Windows' own and is not read.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            size,
+            Some(std::ptr::from_mut(&mut state).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && state.dwFlags.contains(HCF_HIGHCONTRASTON)
 }
 
 /// True when the window's title bar is dark.

@@ -22,6 +22,7 @@ documented control themes where Windows has one, `sys::dark` and
 | Menu bar and the line under it | Painted by `sys::menubar`, then `DrawMenuBar` | Subclass removed, then `DrawMenuBar` |
 | Pop-up menus | `SetPreferredAppMode` force dark, then `FlushMenuThemes` | Force light, then `FlushMenuThemes` |
 | Project link in About | `#6cb0ff`, 7.2:1 on the window, through `LIS_DEFAULTCOLORS` (`sys::links`) | `COLOR_HOTLIGHT` |
+| Hint labels: the row limit, the no-open and the drop hint | `#aaaaaa` (`Ink::Hint`); ordinary text under a contrast theme | `#666666`; `COLOR_WINDOWTEXT` under a contrast theme |
 | Windows, labels, fields | `WM_CTLCOLOR*` from the dark palette | System colors |
 
 - A list view's rows take `DarkMode_Explorer`: `DarkMode_ItemsView` leaves the

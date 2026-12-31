@@ -71,6 +71,8 @@ pub struct Mods {
 pub enum ColorKind {
     /// A static control or a read-only edit.
     Static,
+    /// A hint label, weaker than ordinary text.
+    Hint,
     /// A SysLink.
     Link,
     /// An edit control.

@@ -115,7 +115,7 @@ impl Widgets {
             command_label(CommandId::RemoveSelected),
         );
         let delete = frame.add(Kind::Button, next(), command_label(CommandId::DeleteRows));
-        let hint = frame.add(Kind::Text, next(), catalog::DROP_HINT);
+        let hint = frame.add_hint(next(), catalog::DROP_HINT);
         let text_label = frame.add(Kind::Label, next(), part(Part::TextField));
         let text = frame.add(Kind::TextArea, next(), "");
         controls::limit(text, MAX_TEXT);

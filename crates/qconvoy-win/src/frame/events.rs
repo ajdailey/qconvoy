@@ -152,10 +152,12 @@ impl<C: FrameController> Frame<C> {
             Event::Color { dc, control, kind } => {
                 let kind = if controls::is_edit(control) {
                     ColorKind::Edit
+                } else if self.hints.borrow().contains(&control) {
+                    ColorKind::Hint
                 } else {
                     kind
                 };
-                self.current.palette().color(dc, kind, false)
+                self.current.palette().color(dc, kind)
             }
             Event::Erase(dc) => {
                 self.current.palette().erase(dc, hwnd);
