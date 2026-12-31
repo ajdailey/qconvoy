@@ -823,7 +823,7 @@ Each setting has a command-line option, which wins when given:
 
 A relative path is taken from the settings folder with `--settings`, otherwise
 from the program's folder. Only `--save` writes the file, and `service install`
-the receive service's own file.
+the receive service's own file. Both keep every setting and not your comments.
 
 ```toml
 [receive]

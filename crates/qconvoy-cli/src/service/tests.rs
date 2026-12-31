@@ -25,6 +25,8 @@ pub(super) struct Fake {
     pub installed: bool,
     /// The steps of a change that ran, a failed one included.
     pub steps: Mutex<Vec<String>>,
+    /// What runs inside the step of that name.
+    pub during: Option<(&'static str, fn())>,
     /// The steps that fail.
     pub fail: Vec<&'static str>,
     pub pending: Option<Pending>,
@@ -68,6 +70,9 @@ pub(super) fn running(pid: u32) -> State {
 impl Fake {
     fn step(&self, name: &'static str, detail: &str) -> io::Result<()> {
         self.steps.lock().unwrap().push(format!("{name}{detail}"));
+        if let Some((_, act)) = self.during.filter(|(step, _)| *step == name) {
+            act();
+        }
         if self.fail.contains(&name) {
             return Err(io::Error::other(format!("mock {name} failure")));
         }

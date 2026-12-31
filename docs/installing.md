@@ -101,6 +101,11 @@ The uninstaller exits when the uninstall ends. After exit 0 the files and the
 Installed apps entry are removed, and `uninstall.exe` and the folder are
 deleted right after the uninstaller exits.
 
+If a policy blocks both PowerShell and the command prompt, the uninstaller of
+an all-users install can leave two folders in `C:\Program Files`. Delete them:
+`QConvoy`, which holds `uninstall.exe`, and `ns<characters>.tmp`, which holds
+`uninstall-worker.exe`.
+
 ### Exit statuses
 
 Silent setup and the silent uninstaller exit with a status and write the

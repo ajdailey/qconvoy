@@ -456,6 +456,49 @@ fn an_interrupted_change_is_undone_before_the_next_command() {
     assert!(*host.removed.lock().unwrap());
 }
 
+/// A signal without the listener ends this process.
+#[cfg(unix)]
+#[test]
+fn a_signal_during_any_step_does_not_cut_a_change_short() {
+    use qconvoy_sys::stop::{StopEvent, request_stop};
+
+    fn send(event: StopEvent) {
+        request_stop(std::process::id(), event).unwrap();
+    }
+    let signals: [fn(); 3] = [
+        || send(StopEvent::Terminate),
+        || send(StopEvent::Interrupt),
+        || send(StopEvent::Hangup),
+    ];
+    let a = ServiceArgs {
+        port: Some(7800),
+        new_key: true,
+        ..plain()
+    };
+    for (n, step) in ["begin", "hold", "stop", "write_key", "register", "commit"]
+        .into_iter()
+        .enumerate()
+    {
+        let (_dir, mut host) = installed("chg-signal", vec![running(4)]);
+        host.during = Some((step, signals[n % signals.len()]));
+        let lines = uninterrupted(&a, None, exe(), &host, FAST).unwrap();
+        assert_eq!(lines.last().unwrap(), "restarted the receive service");
+        assert!(steps(&host).ends_with(&["commit".into(), "start false".into(), "finish".into()]));
+
+        // Nor its undo.
+        let (_dir, mut host) =
+            installed("chg-signal-undo", vec![running(4), stopped(), running(5)]);
+        host.during = Some(("restore", signals[n % signals.len()]));
+        host.fail = vec!["commit"];
+        let Failure(_, text, _) = uninterrupted(&a, None, exe(), &host, FAST).unwrap_err();
+        assert!(
+            text.ends_with("the old settings are back and the service runs"),
+            "{text}"
+        );
+        assert_eq!(steps(&host).last().unwrap(), "finish");
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux;
 mod update;

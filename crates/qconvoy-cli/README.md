@@ -103,7 +103,7 @@ the reason for exit 2 is in the service's log.
   then `service/watch.rs`. A failed step, or a changed service that does not
   keep running, calls `Change::restore` and starts the old service if it was
   active.
-- `main` holds a `StopListener` for `service install`, so Ctrl+C or SIGTERM does
+- `service::uninterrupted` holds a `StopListener` for `service install`, so Ctrl+C or SIGTERM does
   not end the command between two steps.
 - `install` and `remove` first undo a change that a crash cut short.
 

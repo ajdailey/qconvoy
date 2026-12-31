@@ -87,11 +87,8 @@ fn main() -> ExitCode {
 fn service_command(args: &ServiceArgs, common: &Common) -> ExitCode {
     let exe = std::env::current_exe().unwrap_or_default();
     let host = qconvoy_sys::service::host();
-    // Ctrl+C or a signal does not cut a change short: the command ends when
-    // the change is complete or undone.
-    let _stop = matches!(args.action, Some(ServiceAction::Install))
-        .then(qconvoy_sys::stop::StopListener::install);
-    let result = service::command(args, common.key_file.as_deref(), &exe, host, service::WATCH);
+    let key_file = common.key_file.as_deref();
+    let result = service::uninterrupted(args, key_file, &exe, host, service::WATCH);
     let report = service::report(result);
     output::out(report.stdout.as_bytes());
     output::err(report.stderr.as_bytes());

@@ -11,6 +11,7 @@ use qconvoy_core::keyfile;
 use qconvoy_core::settings::CONFIG_FILE;
 use qconvoy_proto::key::Psk;
 use qconvoy_sys::service::{Host, Paths, Spec};
+use qconvoy_sys::stop::StopListener;
 
 use crate::args::{ServiceAction, ServiceArgs};
 use crate::usage::{self, DEFAULT_PORT, Exit};
@@ -68,6 +69,19 @@ pub const WATCH: Watch = Watch {
     samples: watch::SAMPLES,
     poll: watch::POLL,
 };
+
+/// [`command`], with an `install` that Ctrl+C or a signal does not cut short:
+/// it ends when the change is complete or undone.
+pub fn uninterrupted(
+    args: &ServiceArgs,
+    key_file: Option<&Path>,
+    exe: &Path,
+    host: &dyn Host,
+    watch: Watch,
+) -> Result<Vec<String>, Failure> {
+    let _stop = matches!(args.action, Some(ServiceAction::Install)).then(StopListener::install);
+    command(args, key_file, exe, host, watch)
+}
 
 /// Runs `install` or `remove` on `host` and returns the lines for stdout.
 /// `key_file` is `--key-file`; `exe` is the running binary; `install
