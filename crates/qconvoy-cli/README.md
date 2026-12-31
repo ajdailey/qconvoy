@@ -61,6 +61,9 @@ landing at another.
 `Run::wait` as a stop request, so the service stops through the ordered
 shutdown. From a console, and on Linux and macOS, `service run` exits 2.
 
+Once the receiver listens, a worker logs `Host::port_note` at WARN when the
+firewall rule does not allow the port. Only Windows returns one.
+
 A Windows service has no stderr. When `qconvoy.toml` is malformed, names no log
 or names one that does not open, `service run` logs to `Paths::log_file`, so
 the reason for exit 2 is in the service's log.

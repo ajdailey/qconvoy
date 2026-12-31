@@ -94,7 +94,8 @@ sudo qconvoy service install --port 7700
   running, names the step and exits 1.
 - On Windows, if the firewall rule `QConvoyReceive` does not allow the port in
   `qconvoy.toml`, the command names both ports and prints the `netsh` command
-  that changes the rule. This can happen after you edit the port in the file.
+  that changes the rule. This can happen after you edit the port in the file. The
+  service writes the same line to its log each time it starts.
 - A value or a `qconvoy.toml` that is not usable exits 2 and changes nothing.
 - If the command is interrupted, for example by a power loss, run it again. It
   puts the old settings back first. The service does not start until then.

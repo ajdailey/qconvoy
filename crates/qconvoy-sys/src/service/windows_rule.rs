@@ -48,7 +48,7 @@ pub(super) fn note(rules: &[Ports], name: &str, port: u16) -> Option<String> {
         })
         .collect();
     Some(format!(
-        "the service uses TCP port {port}, but the firewall rule {name} allows {}; to change the rule, run: netsh advfirewall firewall set rule name={name} new localport={port}",
+        "the service uses TCP port {port}, but the firewall rule {name} allows {}; to change the rule, run as administrator: netsh advfirewall firewall set rule name={name} new localport={port}",
         allowed.join(", ")
     ))
 }
@@ -74,7 +74,7 @@ mod tests {
     fn a_rule_for_another_port_gives_the_command_that_sets_it() {
         assert_eq!(
             note_for(&["LPort=7655|"], 7700).unwrap(),
-            "the service uses TCP port 7700, but the firewall rule QConvoyReceive allows 7655; to change the rule, run: netsh advfirewall firewall set rule name=QConvoyReceive new localport=7700"
+            "the service uses TCP port 7700, but the firewall rule QConvoyReceive allows 7655; to change the rule, run as administrator: netsh advfirewall firewall set rule name=QConvoyReceive new localport=7700"
         );
         let text = note_for(&["LPort=80|LPort=443|", "LPort2_10=7000-7099|"], 7100).unwrap();
         assert!(text.contains("allows 80, 443, 7000-7099;"), "{text}");

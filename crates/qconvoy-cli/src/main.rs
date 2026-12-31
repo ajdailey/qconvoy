@@ -201,8 +201,14 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit
     };
     let exit = match &cli.command {
         Command::Send(args) => send_command(args, &ctx, &mut run),
-        Command::Receive(args) => receive_command(args, &ctx, &mut run, ready),
-        Command::Service(_) => receive_command(&ReceiveArgs::default(), &ctx, &mut run, ready),
+        Command::Receive(args) => receive_command(args, &ctx, &mut run, &|_, _| ready()),
+        Command::Service(_) => {
+            let ready = |run: &Run, port| {
+                ready();
+                service::log_port_note(run.workers(), port);
+            };
+            receive_command(&ReceiveArgs::default(), &ctx, &mut run, &ready)
+        }
         Command::Fingerprint => fingerprint_command(&ctx, &mut run),
         _ => Exit::Usage,
     };
@@ -375,7 +381,13 @@ fn save_send(args: &args::SendArgs, ctx: &Ctx<'_>) -> Result<(), Exit> {
     })
 }
 
-fn receive_command(args: &ReceiveArgs, ctx: &Ctx<'_>, run: &mut Run, ready: &dyn Fn()) -> Exit {
+/// Runs the receiver; `ready` gets the port once it listens.
+fn receive_command(
+    args: &ReceiveArgs,
+    ctx: &Ctx<'_>,
+    run: &mut Run,
+    ready: &dyn Fn(&Run, u16),
+) -> Exit {
     let key_arg = ctx.common.key_file.as_deref();
     let plan = match options::receive_plan(args, key_arg, &ctx.file, &ctx.settings) {
         Ok(p) => p,
@@ -405,7 +417,7 @@ fn receive_command(args: &ReceiveArgs, ctx: &Ctx<'_>, run: &mut Run, ready: &dyn
         error!("receive: {e}");
         return Exit::Failed;
     }
-    ready();
+    ready(run, plan.settings.address.port());
     run.wait();
     Exit::Ok
 }

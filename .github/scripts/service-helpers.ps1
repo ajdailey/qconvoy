@@ -1,5 +1,6 @@
 # What the receive service checks share. Dot-source it, then set $err to the file that takes
-# setup's standard error. Run from the repository root as an administrator.
+# setup's standard error, and for Assert-Receives $work to a folder for its files and
+# $script:sent to 0. Run from the repository root as an administrator.
 $setup = (Get-Item "dist\qconvoy-*-$env:TARGET-setup.exe").FullName
 $dir = Join-Path $env:ProgramFiles 'QConvoy'
 $qconvoy = Join-Path $dir 'qconvoy.exe'
@@ -40,4 +41,19 @@ function Get-StopEvent([datetime] $Since) {
 function Assert-NoService([string] $When) {
   if (Get-Service QConvoyReceive -ErrorAction SilentlyContinue) { throw "$When left the QConvoyReceive service" }
   if (Get-Rule) { throw "$When left the QConvoyReceive firewall rule" }
+}
+
+function Get-Fingerprint([string] $File) { (& $qconvoy fingerprint --key-file (Join-Path $data $File) | Out-String).Trim() }
+
+# The service must run, listen on $Port only for the firewall rule, and land a file in $Landing.
+function Assert-Receives([int] $Port, [string] $Landing) {
+  if ((Get-Service QConvoyReceive).Status -ne 'Running') { throw "the service is $((Get-Service QConvoyReceive).Status)" }
+  $rule = (Get-Rule | Get-NetFirewallPortFilter).LocalPort
+  if ($rule -ne "$Port") { throw "the firewall rule allows port $rule, expected $Port" }
+  $script:sent++
+  $name = "mock-$($script:sent).txt"
+  Set-Content -LiteralPath (Join-Path $work $name) -Value "mock $($script:sent)"
+  $text = & $qconvoy send --peer "127.0.0.1:$Port" --key-file (Join-Path $data 'sender.key') --outbox (Join-Path $work 'outbox') (Join-Path $work $name) 2>&1 | Out-String
+  if ($LASTEXITCODE -ne 0) { throw "send to port $Port exited $LASTEXITCODE`: $text" }
+  if (-not (Test-Path -LiteralPath (Join-Path $Landing $name))) { throw "$name did not land in $Landing" }
 }

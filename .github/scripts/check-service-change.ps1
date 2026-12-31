@@ -2,7 +2,7 @@
 # install" over the running service changes the port only, the allow list only, the landing
 # folder, then the key: every other setting in qconvoy.toml stays, the firewall rule follows the
 # port, the restart actions stay, and a file sent afterward lands. The same values, or none, keep
-# the service's process, and a rule for another port is named. A port in use exits 1 with the old settings, key, rule and service back,
+# the service's process, and a rule for another port is named, in the service's log too when it starts. A port in use exits 1 with the old settings, key, rule and service back,
 # and a file as the landing folder exits 2 before anything stops. A stopped service stays stopped
 # without --start. A change cut short is undone by the next run. Setup with /SERVICE changes the
 # switches given (/PORT=, /ALLOW=, /LANDING=, /KEYFILE=) and keeps the rest, and exits 6 with the
@@ -31,8 +31,6 @@ function Invoke-Change([int] $Code, [string[]] $Arguments) {
 
 function Get-ServicePid { (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").ProcessId }
 
-function Get-Fingerprint([string] $File) { (& $qconvoy fingerprint --key-file (Join-Path $data $File) | Out-String).Trim() }
-
 # Everything a failed change puts back, as text.
 function Get-Installed {
   $files = foreach ($file in @('qconvoy.toml', 'receive.key', 'sender.key')) {
@@ -46,19 +44,6 @@ function Get-Installed {
 function Assert-Same([string] $Before, [string] $When) {
   $now = Get-Installed
   if ($now -cne $Before) { throw "$When changed the installed service from`n$Before`nto`n$now" }
-}
-
-# The service must run, listen on $Port only for the firewall rule, and land a file in $Landing.
-function Assert-Receives([int] $Port, [string] $Landing) {
-  if ((Get-Service QConvoyReceive).Status -ne 'Running') { throw "the service is $((Get-Service QConvoyReceive).Status)" }
-  $rule = (Get-Rule | Get-NetFirewallPortFilter).LocalPort
-  if ($rule -ne "$Port") { throw "the firewall rule allows port $rule, expected $Port" }
-  $script:sent++
-  $name = "mock-$($script:sent).txt"
-  Set-Content -LiteralPath (Join-Path $work $name) -Value "mock $($script:sent)"
-  $text = & $qconvoy send --peer "127.0.0.1:$Port" --key-file (Join-Path $data 'sender.key') --outbox (Join-Path $work 'outbox') (Join-Path $work $name) 2>&1 | Out-String
-  if ($LASTEXITCODE -ne 0) { throw "send to port $Port exited $LASTEXITCODE`: $text" }
-  if (-not (Test-Path -LiteralPath (Join-Path $Landing $name))) { throw "$name did not land in $Landing" }
 }
 
 # Holds $Port while $Action runs.
@@ -124,6 +109,34 @@ foreach ($case in @(@('7799', $true), @('7700-7730', $false), @('80,7721', $fals
   if ($noted -ne $case[1] -or $text.Contains('firewall') -ne $case[1]) { throw "with the rule for $($case[0]), service install wrote $text" }
 }
 Assert-Same $before 'service install with another port in the rule'
+
+# The lines the service logs from one start to its stop, whose shutdown waits for its workers.
+# With $Until, stops the service once a line holds it.
+function Get-StartLog([string] $Until) {
+  $log = Join-Path $data 'qconvoy.log'
+  $seen = @(Get-Content -LiteralPath $log).Count
+  Start-Service QConvoyReceive
+  $deadline = (Get-Date).AddSeconds(60)
+  while (-not (Get-Content -LiteralPath $log | Select-Object -Skip $seen | Select-String -SimpleMatch $Until)) {
+    if ((Get-Date) -gt $deadline) { throw "60 s after its start the service has not logged [$Until]:`n$((Get-Content -LiteralPath $log | Select-Object -Skip $seen) -join "`n")" }
+    Start-Sleep -Milliseconds 250
+  }
+  Stop-Service QConvoyReceive
+  @(Get-Content -LiteralPath $log | Select-Object -Skip $seen)
+}
+
+Stop-Service QConvoyReceive
+$note = 'uses TCP port 7721, but the firewall rule QConvoyReceive allows 7799; to change the rule, run as administrator: netsh advfirewall firewall set rule name=QConvoyReceive new localport=7721'
+netsh.exe advfirewall firewall set rule name=QConvoyReceive new localport=7799 | Out-Null
+$noted = @(Get-StartLog $note | Select-String -SimpleMatch 'firewall')
+if ($noted.Count -ne 1 -or "$($noted[0])" -notlike '* WARN *') { throw "the service logged $($noted -join "`n")" }
+netsh.exe advfirewall firewall set rule name=QConvoyReceive new localport=7721 | Out-Null
+$lines = Get-StartLog 'receiving on'
+if ($lines | Select-String -SimpleMatch 'firewall') { throw "with the right rule the service logged`n$($lines -join "`n")" }
+Start-Service QConvoyReceive
+$servicePid = Get-ServicePid
+Assert-Same $before 'two starts of the service'
+Write-Output "PASS: the service named a firewall rule for another port in its log once: $($noted[0])"
 Write-Output 'PASS: service install names a firewall rule that does not cover the port of qconvoy.toml'
 
 $file = Join-Path $work 'not-a-folder'

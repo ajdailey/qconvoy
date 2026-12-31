@@ -10,6 +10,7 @@ use qconvoy_core::clock::random_key;
 use qconvoy_core::config::{self, Config, LogSection, ReceiveSection};
 use qconvoy_core::keyfile;
 use qconvoy_core::settings::CONFIG_FILE;
+use qconvoy_core::workers::Workers;
 use qconvoy_proto::key::Psk;
 use qconvoy_sys::service::{Host, Paths, Spec};
 use qconvoy_sys::stop::StopListener;
@@ -82,6 +83,19 @@ pub fn uninterrupted(
 ) -> Result<Vec<String>, Failure> {
     let _stop = matches!(args.action, Some(ServiceAction::Install)).then(StopListener::install);
     command(args, key_file, exe, host, watch)
+}
+
+/// Logs the line for a firewall rule that does not allow `port`, from a worker:
+/// the service receives meanwhile, and a rule that cannot be read is no error.
+pub fn log_port_note(workers: &Workers, port: u16) {
+    let task = move |_| {
+        if let Some(note) = qconvoy_sys::service::host().port_note(port) {
+            log::warn!("{note}");
+        }
+    };
+    if let Err(e) = workers.spawn("port-note", task) {
+        log::debug!("the firewall rule was not read: {e}");
+    }
 }
 
 /// Runs `install` or `remove` on `host` and returns the lines for stdout.
