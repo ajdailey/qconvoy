@@ -53,7 +53,7 @@ fn wide(text: &OsStr) -> Vec<u16> {
 }
 
 /// Frees a buffer Windows allocated with `LocalAlloc` when dropped.
-struct Local(*mut c_void);
+pub(crate) struct Local(pub(crate) *mut c_void);
 
 impl Drop for Local {
     fn drop(&mut self) {
@@ -203,7 +203,7 @@ pub fn restrict_to_owner(path: &Path) -> io::Result<()> {
 }
 
 /// The security descriptor of the string form `sddl`, freed when dropped.
-fn descriptor(sddl: &str) -> io::Result<Local> {
+pub(crate) fn descriptor(sddl: &str) -> io::Result<Local> {
     let sddl = wide(OsStr::new(sddl));
     let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
     // SAFETY: `sddl` is NUL-terminated; `sd` is a valid out pointer, freed by `Local`.
@@ -391,7 +391,7 @@ pub fn account_sid(name: &str) -> io::Result<String> {
 }
 
 /// The SID of the string form `sid`, freed when dropped.
-fn string_sid(sid: &str) -> io::Result<Local> {
+pub(crate) fn string_sid(sid: &str) -> io::Result<Local> {
     let text = wide(OsStr::new(sid));
     let mut psid: PSID = ptr::null_mut();
     // SAFETY: `text` is NUL-terminated; `psid` is freed by `Local`.

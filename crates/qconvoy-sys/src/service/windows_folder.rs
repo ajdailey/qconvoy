@@ -1,25 +1,23 @@
-//! Folders opened by handle. While the handle is open, no process can rename
-//! or delete the folder or a folder above it, so its path keeps naming the
-//! folder that was checked.
+//! Folders checked by handle and kept in place: while a handle from [`hold`]
+//! or [`pin`] is open, no process can rename or delete the folder or one above
+//! it, so its path keeps naming the folder that was checked.
 
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
-use windows_sys::Win32::Foundation::GENERIC_WRITE;
 use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_GENERIC_READ, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, READ_CONTROL,
 };
 
-use super::busy;
 use super::windows_change::retry;
 use crate::windows_acl::{self, RECEIVE_SERVICE_SID, changeable_by_others, owned_by_admins};
 
-/// The file [`lock`] holds open.
-const LOCK: &str = "service.lock";
+/// The DACL of the file [`pin`] opens.
+const ADMINS_ONLY: &str = "D:P(A;;FA;;;BA)";
 
 /// Who, besides Administrators and SYSTEM, may be able to change a folder
 /// that [`trusted`] accepts.
@@ -71,74 +69,85 @@ pub(super) fn hold(dir: &Path) -> io::Result<Option<File>> {
     ))
 }
 
-/// [`hold`]; `PermissionDenied` for a reparse point of any kind, and for a
-/// folder that Administrators or SYSTEM does not own or that an account
-/// outside `changers` can change.
-pub(super) fn trusted(dir: &Path, changers: Changers) -> io::Result<Option<File>> {
-    let held = hold(dir).map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e));
-    let Some(folder) = held? else {
-        return Ok(None);
+/// Checks the folder `dir`; false when nothing has the name.
+/// `PermissionDenied` for a reparse point or a file, and for a folder that
+/// Administrators or SYSTEM does not own or that an account outside `changers`
+/// can change.
+pub(super) fn trusted(dir: &Path, changers: Changers) -> io::Result<bool> {
+    // Rights that no other handle's sharing mode can refuse.
+    let opened = OpenOptions::new()
+        .access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(dir);
+    let folder = match opened {
+        Ok(folder) => folder,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(refused(dir, &format!("cannot be checked: {e}"))),
     };
-    if folder.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return Err(refused(dir, "is a reparse point; move or delete it"));
-    }
-    if !owned_by_admins(&folder)? {
-        return Err(refused(
-            dir,
-            "is not owned by Administrators or SYSTEM; move or delete it",
-        ));
-    }
-    let others = match changers {
-        Changers::Nobody => changeable_by_others(&folder, None)?,
-        Changers::Service => changeable_by_others(&folder, Some(RECEIVE_SERVICE_SID))?,
-        Changers::Anyone => false,
+    let meta = folder.metadata()?;
+    let why = if meta.file_type().is_symlink() {
+        "is a link or junction"
+    } else if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        "is a reparse point"
+    } else if !meta.is_dir() {
+        "is not a folder"
+    } else if !owned_by_admins(&folder)? {
+        "is not owned by Administrators or SYSTEM"
+    } else {
+        let others = match changers {
+            Changers::Nobody => changeable_by_others(&folder, None)?,
+            Changers::Service => changeable_by_others(&folder, Some(RECEIVE_SERVICE_SID))?,
+            Changers::Anyone => false,
+        };
+        if !others {
+            return Ok(true);
+        }
+        "can be changed by accounts other than Administrators and SYSTEM"
     };
-    if others {
-        return Err(refused(
-            dir,
-            "can be changed by accounts other than Administrators and SYSTEM; move or delete it",
-        ));
-    }
-    Ok(Some(folder))
+    Err(refused(dir, &format!("{why}; move or delete it")))
 }
 
-/// Holds the settings folder `root` and its lock file; `None` when there is no
-/// folder. Windows deletes the lock file when the handle closes, a crash
-/// included.
-pub(super) fn lock(root: &Path, changers: Changers) -> io::Result<Option<Vec<File>>> {
-    let Some(folder) = trusted(root, changers)? else {
+/// Checks the settings folder `root` as [`trusted`] does and opens a new file
+/// in it; `None` when there is no folder. While the file is open, no process
+/// can rename or delete the folder. Unlike [`hold`], no other handle to the
+/// folder makes this fail. Windows deletes the file when it closes.
+pub(super) fn pin(root: &Path, changers: Changers) -> io::Result<Option<File>> {
+    if !trusted(root, changers)? {
         return Ok(None);
-    };
-    let opened = OpenOptions::new()
-        .write(true)
-        .access_mode(GENERIC_WRITE | DELETE)
-        .create(true)
-        .truncate(false)
-        .share_mode(0)
-        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(root.join(LOCK));
-    match opened {
-        Ok(file) => Ok(Some(vec![file, folder])),
-        Err(e) if e.raw_os_error() == i32::try_from(ERROR_SHARING_VIOLATION).ok() => Err(busy()),
-        Err(e) => Err(io::Error::new(
-            e.kind(),
-            format!("{}: {e}", root.join(LOCK).display()),
-        )),
     }
+    let file = pin_file(root)?;
+    // The folder the file keeps in place is the one checked now.
+    if !trusted(root, changers)? {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    Ok(Some(file))
+}
+
+fn pin_file(root: &Path) -> io::Result<File> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let nanos = now.unwrap_or_default().as_nanos();
+    for n in 0..100 {
+        let name = format!("command-{}-{nanos}-{n}.tmp", std::process::id());
+        match windows_acl::create_file(&root.join(name), ADMINS_ONLY, true) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            other => return other,
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
 }
 
 /// Creates the settings folder `root` with the owner and DACL of `sddl`, or
-/// sets them on a [`trusted`] one that is there, and holds it.
+/// sets them on a [`trusted`] one that is there, and pins it.
 pub(super) fn settings(root: &Path, sddl: &str) -> io::Result<File> {
     let created = match windows_acl::create_dir(root, sddl) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
         other => other.map(|()| true)?,
     };
-    let folder = trusted(root, Changers::Service)?.ok_or(io::ErrorKind::NotFound)?;
+    let pinned = pin(root, Changers::Service)?.ok_or(io::ErrorKind::NotFound)?;
     if !created {
         windows_acl::apply(root, sddl)?;
     }
-    Ok(folder)
+    Ok(pinned)
 }
 
 #[cfg(test)]

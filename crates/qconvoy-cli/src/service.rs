@@ -2,7 +2,6 @@
 //! or a systemd unit, through [`Host`]. `install` over an installed service
 //! changes it, in [`change`]. `service run` is in `main`.
 
-use std::io::ErrorKind;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -128,13 +127,17 @@ fn install(
 ) -> Result<Vec<String>, Failure> {
     let paths = host.paths().map_err(|e| failed("service install", e))?;
     need_elevated(host, "install")?;
+    // Before `installed`, which another command could change.
+    let lock = host.lock().map_err(|e| failed("service install", e))?;
     let installed = host.installed().map_err(|e| failed("service install", e))?;
     if installed {
         host.check_exe(exe)
             .map_err(|e| failed("service install", e))?;
     }
-    let lock = host.lock().map_err(|e| failed("service install", e))?;
-    let folder = lock.is_some();
+    let folder = lock
+        .folder
+        .clone()
+        .map_err(|e| failed("service install", e))?;
     let mut lines = Vec::new();
     if folder {
         let line =
@@ -333,16 +336,12 @@ fn remove(exe: &Path, host: &dyn Host) -> Result<Vec<String>, Failure> {
     need_elevated(host, "remove")?;
     host.check_exe(exe)
         .map_err(|e| failed("service remove", e))?;
-    let lock = match host.lock() {
-        // The removal itself does not open the folder.
-        Err(e) if e.kind() == ErrorKind::PermissionDenied => Err(e.to_string()),
-        other => Ok(other.map_err(|e| failed("service remove", e))?),
-    };
+    let lock = host.lock().map_err(|e| failed("service remove", e))?;
     // The settings stay, so they are put back; a failure does not keep the
-    // service installed.
-    let recovered = match &lock {
-        Ok(Some(_)) => change::recover(host, &paths, false),
-        Ok(None) => Ok(None),
+    // service installed. The removal itself does not open the folder.
+    let recovered = match &lock.folder {
+        Ok(true) => change::recover(host, &paths, false),
+        Ok(false) => Ok(None),
         Err(why) => Err(format!("left the service's folder as it is: {why}")),
     };
     let mut lines: Vec<String> = match recovered {

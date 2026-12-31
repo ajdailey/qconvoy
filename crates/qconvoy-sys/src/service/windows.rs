@@ -181,7 +181,7 @@ pub(super) fn plain(exe: &Path) -> String {
 pub(super) fn write_file(path: &Path, bytes: &[u8], sddl: &str) -> io::Result<()> {
     let tmp = new_name(path);
     let _ = fs::remove_file(&tmp);
-    let mut f = windows_acl::create_file(&tmp, sddl)?;
+    let mut f = windows_acl::create_file(&tmp, sddl, false)?;
     let done = f.write_all(bytes).and_then(|()| f.sync_all());
     drop(f);
     let done = done.and_then(|()| fs::rename(&tmp, path));

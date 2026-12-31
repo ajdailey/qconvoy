@@ -1,11 +1,10 @@
 //! macOS and other Unix: no service.
 
-use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::{Change, Host, Paths, Pending, ServiceMain, Spec, State, Update, unsupported};
+use super::{Change, Host, Lock, Paths, Pending, ServiceMain, Spec, State, Update, unsupported};
 
 pub(super) struct Other;
 
@@ -68,7 +67,7 @@ impl Change for Other {
         Err(unsupported())
     }
 
-    fn lock(&self) -> io::Result<Option<Vec<File>>> {
+    fn lock(&self) -> io::Result<Lock> {
         Err(unsupported())
     }
 

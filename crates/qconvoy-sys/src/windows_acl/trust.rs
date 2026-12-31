@@ -14,7 +14,8 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateFileW, DELETE, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_DELETE_CHILD,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_WRITE_ATTRIBUTES, WRITE_DAC, WRITE_OWNER,
+    FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_WRITE_ATTRIBUTES, WRITE_DAC,
+    WRITE_OWNER,
 };
 
 use super::{ACCESS_ALLOWED_ACE_TYPE, Ace, Security, aces, descriptor, string_sid, wide};
@@ -89,8 +90,9 @@ pub fn changeable_by_others(folder: &File, allowed: Option<&str>) -> io::Result<
 
 /// Creates the file `path` for writing with the DACL of `sddl` from the
 /// start; an error when anything, a link included, has the name. No other
-/// process can open it until the handle closes.
-pub fn create_file(path: &Path, sddl: &str) -> io::Result<File> {
+/// process can open it until the handle closes, which deletes the file when
+/// `temporary`.
+pub fn create_file(path: &Path, sddl: &str, temporary: bool) -> io::Result<File> {
     let sd = descriptor(sddl)?;
     let attributes = SECURITY_ATTRIBUTES {
         nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
@@ -98,15 +100,23 @@ pub fn create_file(path: &Path, sddl: &str) -> io::Result<File> {
         bInheritHandle: 0,
     };
     let name = wide(path.as_os_str());
+    let (access, flags) = if temporary {
+        (
+            GENERIC_WRITE | DELETE,
+            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_DELETE_ON_CLOSE,
+        )
+    } else {
+        (GENERIC_WRITE, FILE_FLAG_OPEN_REPARSE_POINT)
+    };
     // SAFETY: `name` is NUL-terminated; the descriptor outlives the call.
     let handle = unsafe {
         CreateFileW(
             name.as_ptr(),
-            GENERIC_WRITE,
+            access,
             0,
             &attributes,
             CREATE_NEW,
-            FILE_FLAG_OPEN_REPARSE_POINT,
+            flags,
             ptr::null_mut(),
         )
     };

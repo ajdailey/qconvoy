@@ -50,7 +50,7 @@ fn a_junction_in_place_of_the_settings_folder_is_refused_and_its_target_unchange
     if !admin_dir(&target, "D:P(A;OICI;FA;;;BA)") {
         return;
     }
-    let file = target.join(LOCK);
+    let file = target.join("mock.txt");
     fs::write(&file, "mock").unwrap();
     let made = Command::new("cmd")
         .args(["/c", "mklink", "/J"])
@@ -59,14 +59,14 @@ fn a_junction_in_place_of_the_settings_folder_is_refused_and_its_target_unchange
     assert!(made.unwrap().status.success());
 
     for changers in [Changers::Anyone, Changers::Service] {
-        let e = lock(&root, changers).unwrap_err();
+        let e = pin(&root, changers).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
-        assert!(e.to_string().ends_with("is a link or junction"), "{e}");
+        assert!(e.to_string().contains("is a link or junction"), "{e}");
     }
     assert!(text(settings(&root, &settings_sddl(RECEIVE_SERVICE_SID))).contains("junction"));
     assert_eq!(fs::read_to_string(&file).unwrap(), "mock");
-    let target = hold(&target).unwrap().unwrap();
-    assert!(!changeable_by_others(&target, None).unwrap(), "same DACL");
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
+    assert!(trusted(&target, Changers::Nobody).unwrap(), "same DACL");
 }
 
 #[test]
@@ -80,10 +80,10 @@ fn a_folder_that_others_own_or_can_change_is_refused() {
     )
     .unwrap();
     for changers in [Changers::Anyone, Changers::Service, Changers::Nobody] {
-        assert!(text(lock(&own, changers)).contains("is not owned by Administrators"));
+        assert!(text(pin(&own, changers)).contains("is not owned by Administrators"));
     }
     assert!(text(settings(&own, &settings_sddl(RECEIVE_SERVICE_SID))).contains("is not owned"));
-    assert_eq!(fs::read_dir(&own).unwrap().count(), 0, "no lock file");
+    assert_eq!(fs::read_dir(&own).unwrap().count(), 0, "nothing written");
 
     for (n, (ace, changeable)) in [
         ("(A;OICI;0x1301bf;;;AU)", true),
@@ -109,25 +109,31 @@ fn a_folder_that_others_own_or_can_change_is_refused() {
         if changeable {
             assert!(text(refused).contains("can be changed by accounts other than"));
         }
-        assert!(trusted(&root, Changers::Anyone).unwrap().is_some(), "{ace}");
+        assert!(trusted(&root, Changers::Anyone).unwrap(), "{ace}");
     }
 }
 
 #[test]
-fn the_locked_settings_folder_keeps_its_name_until_the_lock_ends() {
-    let dir = Dir::new("lock");
+fn a_pinned_settings_folder_keeps_its_name_whatever_the_service_opens() {
+    let dir = Dir::new("pin");
     let (root, other) = (dir.0.join("root"), dir.0.join("other"));
-    assert!(lock(&root, Changers::Service).unwrap().is_none(), "missing");
+    assert!(pin(&root, Changers::Service).unwrap().is_none(), "missing");
     // The folder of an earlier installation, its service removed.
     if !admin_dir(&root, &service_dacl()) {
         return;
     }
     assert!(trusted(&root, Changers::Nobody).is_err(), "the service's");
-    let locked = lock(&root, Changers::Service).unwrap().unwrap();
-    assert!(root.join(LOCK).exists());
-    let e = lock(&root, Changers::Service).unwrap_err();
-    assert_eq!(e.kind(), io::ErrorKind::ResourceBusy);
+    let exclusive = OpenOptions::new()
+        .access_mode(FILE_GENERIC_READ)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(&root)
+        .unwrap();
+    let pinned = pin(&root, Changers::Service).unwrap().unwrap();
+    drop(exclusive);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     assert!(fs::rename(&root, &other).is_err());
+    assert!(fs::remove_dir(&root).is_err());
     assert!(fs::rename(&dir.0, dir.0.with_extension("moved")).is_err());
 
     // What a command does by name while it holds the folder.
@@ -140,8 +146,8 @@ fn the_locked_settings_folder_keeps_its_name_until_the_lock_ends() {
     fs::rename(root.join("mock.key"), root.join("saved").join("mock.key")).unwrap();
     fs::remove_dir_all(root.join("saved")).unwrap();
 
-    drop((held, locked));
-    assert!(!root.join(LOCK).exists());
+    drop((held, pinned));
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
     fs::rename(&root, &other).unwrap();
 }
 
@@ -153,24 +159,22 @@ fn a_new_settings_folder_and_its_files_have_their_dacl_from_the_start() {
         return;
     }
     let sddl = settings_sddl(RECEIVE_SERVICE_SID);
-    let held = settings(&root, &sddl).unwrap();
-    assert!(owned_by_admins(&held).unwrap());
-    assert!(!changeable_by_others(&held, Some(RECEIVE_SERVICE_SID)).unwrap());
-    assert!(changeable_by_others(&held, None).unwrap(), "the service");
-    drop(held);
+    drop(settings(&root, &sddl).unwrap());
+    assert!(trusted(&root, Changers::Service).unwrap());
+    assert!(trusted(&root, Changers::Nobody).is_err(), "the service");
     // One that a removed service left with another DACL gets this one.
     windows_acl::apply(&root, "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FR;;;WD)").unwrap();
-    let held = settings(&root, &sddl).unwrap();
-    assert!(changeable_by_others(&held, None).unwrap());
+    let _held = settings(&root, &sddl).unwrap();
+    assert!(trusted(&root, Changers::Nobody).is_err(), "the service");
 
     let path = root.join("mock.key");
-    let file = windows_acl::create_file(&path, "D:P(A;;FA;;;BA)").unwrap();
+    let file = windows_acl::create_file(&path, "D:P(A;;FA;;;BA)", false).unwrap();
     assert!(
         File::open(&path).is_err(),
         "no other handle until it closes"
     );
     drop(file);
-    let e = windows_acl::create_file(&path, "D:P(A;;FA;;;BA)").unwrap_err();
+    let e = windows_acl::create_file(&path, "D:P(A;;FA;;;BA)", false).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
     let file = File::open(&path).unwrap();
     assert!(!windows_acl::readable_by_others(&file).unwrap());

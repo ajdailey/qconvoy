@@ -2,7 +2,7 @@
 //! and the settings folder, so a change leaves the service control manager
 //! entry alone and edits the firewall rule's port.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::path::Path;
 use std::thread::sleep;
@@ -20,8 +20,9 @@ use super::windows::{
     ACCOUNT, Windows, registered_exe, rule_add, rule_delete, rule_exists, rule_port,
 };
 use super::windows_folder::{self, Changers};
+use super::windows_lock;
 use super::windows_scm::{NO_RESTARTS, restarts, service, set_restarts, stop_and_wait};
-use super::{CONFIG, Change, Host, Pending, Update, same_config};
+use super::{CONFIG, Change, Host, Lock, Pending, Update, same_config};
 use crate::file::sync_dir;
 use crate::windows_acl;
 
@@ -57,11 +58,15 @@ pub(super) fn retry<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
     }
 }
 
-/// Renames and syncs both folders.
+/// Renames and syncs both folders. The service account can hold the settings
+/// folder open so that a sync fails; the rename then counts without one.
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
     retry(|| fs::rename(from, to))?;
     for dir in [from.parent(), to.parent()].into_iter().flatten() {
-        sync_dir(dir)?;
+        match sync_dir(dir) {
+            Err(e) if e.raw_os_error() == i32::try_from(ERROR_SHARING_VIOLATION).ok() => {}
+            other => other?,
+        }
     }
     Ok(())
 }
@@ -135,13 +140,19 @@ impl Change for Windows {
 
     /// A new installation reads what an earlier one left, so no other account
     /// may have been able to write it.
-    fn lock(&self) -> io::Result<Option<Vec<File>>> {
+    fn lock(&self) -> io::Result<Lock> {
+        let held = windows_lock::take()?;
         let changers = if self.installed()? {
             Changers::Anyone
         } else {
             Changers::Service
         };
-        windows_folder::lock(&self.paths()?.settings_dir, changers)
+        let pin = windows_folder::pin(&self.paths()?.settings_dir, changers);
+        let folder = match &pin {
+            Ok(pin) => Ok(pin.is_some()),
+            Err(e) => Err(e.to_string()),
+        };
+        Ok(Lock::new(folder, (pin.ok(), held)))
     }
 
     fn begin(&self, active: bool) -> io::Result<()> {

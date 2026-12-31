@@ -9,8 +9,8 @@
 //! [`Change::restore`] works from the saved folder alone, so it also undoes a
 //! change that a crash cut short.
 
+use std::any::Any;
 use std::fmt;
-use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -30,13 +30,10 @@ pub trait Change {
     /// `qconvoy.toml`.
     fn update(&self, exe: &Path, landing: Option<&Path>) -> io::Result<Update>;
 
-    /// Opens the settings folder and keeps other `service` commands out while
-    /// the files are open; an error when one runs. Runs before any other
-    /// access to the folder. `None` when there is no folder: the caller must
-    /// then read nothing from it, since another process can create it.
-    /// `PermissionDenied` when an account other than an administrator can
-    /// have prepared the folder.
-    fn lock(&self) -> io::Result<Option<Vec<File>>>;
+    /// Keeps other `service` commands out until the result drops; an error
+    /// when one runs. Only an administrator can take the lock. Runs before any
+    /// access to the settings folder.
+    fn lock(&self) -> io::Result<Lock>;
 
     /// Creates the saved folder, readable by administrators only, and
     /// records whether the service manager runs the service. Until
@@ -89,6 +86,26 @@ pub trait Change {
 
     /// Deletes the replaced program and the saved folder.
     fn finish(&self) -> io::Result<()>;
+}
+
+/// The lock of a `service` command, with the settings folder it checked.
+pub struct Lock {
+    /// Whether there is a settings folder. Without one, read nothing from it:
+    /// another process can create it. An error says why the folder there must
+    /// not be opened: an account other than an administrator can have prepared
+    /// it.
+    pub folder: Result<bool, String>,
+    _held: Box<dyn Any>,
+}
+
+impl Lock {
+    /// The lock that `held` keeps.
+    pub fn new(folder: Result<bool, String>, held: impl Any) -> Lock {
+        Lock {
+            folder,
+            _held: Box::new(held),
+        }
+    }
 }
 
 /// What [`Change::write_program`] replaces; empty when the service runs this

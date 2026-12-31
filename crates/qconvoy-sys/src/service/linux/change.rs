@@ -10,9 +10,12 @@ use std::path::Path;
 use super::checks::check_dirs;
 use super::update::program_mark;
 use super::{LANDING_CONF, Linux, Owner, RECORD, SETTINGS, STATE, sync_parent};
+use crate::file::open_or_create_no_follow;
 use crate::service::saved::{ACTIVE, Saved, delete, delete_new};
-use crate::service::{CONFIG, Change, Host, Pending, UNIT_NAME, Update, busy, same_config};
+use crate::service::{CONFIG, Change, Host, Lock, Pending, UNIT_NAME, Update, busy, same_config};
 
+/// The file [`Change::lock`] locks. It stays until a restart.
+const LOCK: &str = "/run/qconvoy-service.lock";
 /// The mark holding the text of [`RECORD`].
 const FILES: &str = "service-files";
 /// The mark for a unit that was not enabled at boot.
@@ -83,14 +86,14 @@ impl Change for Linux {
         self.compare(exe, landing)
     }
 
-    fn lock(&self) -> io::Result<Option<Vec<File>>> {
-        let dir = match File::open(self.at(Path::new(SETTINGS))) {
-            Ok(dir) => dir,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e),
-        };
-        match dir.try_lock() {
-            Ok(()) => Ok(Some(vec![dir])),
+    /// A file only root can open, so the service account cannot hold it.
+    fn lock(&self) -> io::Result<Lock> {
+        if let Some(dir) = Path::new(LOCK).parent() {
+            self.dir_plain(dir)?;
+        }
+        let file = open_or_create_no_follow(&self.at(Path::new(LOCK)))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Lock::new(Ok(self.at(Path::new(SETTINGS)).is_dir()), file)),
             Err(TryLockError::WouldBlock) => Err(busy()),
             Err(TryLockError::Error(e)) => Err(e),
         }

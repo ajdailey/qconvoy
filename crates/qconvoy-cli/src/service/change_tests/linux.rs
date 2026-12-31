@@ -406,8 +406,19 @@ fn an_edited_file_and_a_second_command_are_refused() {
     r.host.finish().unwrap();
     assert_eq!(std::fs::read(&toml).unwrap(), b"[receive]\n");
 
-    let _lock = r.host.lock().unwrap().unwrap();
+    // A handle to the settings folder, which the service account can open,
+    // does not count.
+    let folder = File::open(toml.parent().unwrap()).unwrap();
+    folder.lock().unwrap();
+    let lock = r.host.lock().unwrap();
+    assert_eq!(lock.folder, Ok(true));
+    let file = r.dir.path().join("root/run/qconvoy-service.lock");
+    let mode = file.metadata().unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "root only");
     let Failure(exit, text, _) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert!(text.contains("another qconvoy service command"), "{text}");
+    drop(lock);
+    std::fs::write(&toml, &old).unwrap();
+    command(&plain(), None, &r.exe, &r.host, FAST).unwrap();
 }

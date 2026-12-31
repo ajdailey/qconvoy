@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use qconvoy_core::logfile::utc;
-use qconvoy_sys::service::{Change, Paths, Pending, ServiceMain, State, Update};
+use qconvoy_sys::service::{Change, Lock, Paths, Pending, ServiceMain, State, Update};
 
 use super::*;
 use crate::testdir::TempDir;
@@ -30,8 +30,10 @@ pub(super) struct Fake {
     /// The steps that fail.
     pub fail: Vec<&'static str>,
     pub pending: Option<Pending>,
-    /// The error of `lock`.
-    pub lock: Option<io::ErrorKind>,
+    /// `lock` fails.
+    pub busy: bool,
+    /// `lock` refuses the settings folder.
+    pub refused: bool,
     /// `lock` finds no settings folder.
     pub no_folder: bool,
     /// What `update` returns; `None` when it refuses.
@@ -107,11 +109,12 @@ impl Change for Fake {
             .ok_or_else(|| io::Error::other("the service runs a mock package"))
     }
 
-    fn lock(&self) -> io::Result<Option<Vec<std::fs::File>>> {
-        match self.lock {
-            Some(refused) => Err(io::Error::new(refused, "mock lock refusal")),
-            None => Ok((!self.no_folder).then(Vec::new)),
+    fn lock(&self) -> io::Result<Lock> {
+        if self.busy {
+            return Err(io::Error::other("mock busy"));
         }
+        let refused = self.refused.then(|| "mock refusal".to_string());
+        Ok(Lock::new(refused.map_or(Ok(!self.no_folder), Err), ()))
     }
 
     fn begin(&self, active: bool) -> io::Result<()> {
@@ -837,7 +840,7 @@ fn a_refused_settings_folder_stops_an_install_and_a_removal_leaves_it() {
         let host = Fake {
             elevated: true,
             installed,
-            lock: Some(io::ErrorKind::PermissionDenied),
+            refused: true,
             pending: Some(Pending {
                 held: true,
                 active: true,
@@ -847,11 +850,11 @@ fn a_refused_settings_folder_stops_an_install_and_a_removal_leaves_it() {
         let Failure(exit, text, _) =
             command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
         assert_eq!(exit, Exit::Failed);
-        assert_eq!(text, "service install: mock lock refusal");
+        assert_eq!(text, "service install: mock refusal");
         assert!(host.got.lock().unwrap().is_none());
         if installed {
             let lines = command(&remove, None, exe(), &host, FAST).unwrap();
-            let left = "left the service's folder as it is: mock lock refusal";
+            let left = "left the service's folder as it is: mock refusal";
             assert_eq!(lines, [left, "removed"]);
         }
         assert!(host.steps.lock().unwrap().is_empty());
@@ -859,7 +862,7 @@ fn a_refused_settings_folder_stops_an_install_and_a_removal_leaves_it() {
     let busy = Fake {
         elevated: true,
         installed: true,
-        lock: Some(io::ErrorKind::ResourceBusy),
+        busy: true,
         ..Fake::default()
     };
     assert!(command(&remove, None, exe(), &busy, FAST).is_err());

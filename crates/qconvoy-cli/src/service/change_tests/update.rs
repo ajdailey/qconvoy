@@ -290,7 +290,7 @@ mod linux {
             let now = std::fs::read(&copy).unwrap();
             assert_eq!(now == NEW, steps > 3);
             // The next run is the program the service has, old or new.
-            r.host.lock().unwrap().unwrap();
+            assert_eq!(r.host.lock().unwrap().folder, Ok(true));
             let paths = r.host.paths().unwrap();
             super::super::super::change::recover(&r.host, &paths, true).unwrap();
             if steps == 6 {

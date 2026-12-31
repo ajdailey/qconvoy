@@ -102,11 +102,13 @@ path a unit file can name as one word).
   included. A later step that fails deletes the service and the rule.
 - `windows_folder::hold` opens a folder without following a link and without
   delete sharing. Until the handle closes, no process can rename or delete the
-  folder or one above it, so later calls can use its path. `lock` and `install`
-  hold the service folder; a landing or staging folder is held while its DACL
-  changes.
-- `windows_folder::trusted` also checks the owner and the DACL through that
-  handle. `lock` calls it before any other access to the service folder.
+  folder or one above it, so later calls can use its path. A landing or staging
+  folder is held while its DACL changes.
+- `windows_folder::pin` gives the service folder the same guarantee with an
+  open file inside it, which no other handle to the folder can prevent. `lock`
+  and `install` use it.
+- `windows_folder::trusted` checks the owner and the DACL through a handle.
+  `pin` calls it before any other access to the service folder.
 
   | Folder | Refused when |
   |---|---|
@@ -235,10 +237,13 @@ it. On Windows setup replaces the program, and `update` returns nothing.
   saved folder only, the caller must `restore`; otherwise it must `finish`.
 - `clean` deletes `receive.key.new` and `sender.key.new`, which a crash during an
   installation or a change can leave. Call it before `pending`.
-- `lock` keeps a second `service` command out: `flock` on `/etc/qconvoy`, or
-  `service.lock` open without sharing on Windows. Both end with the process.
-  Call it before any other access to the settings folder. After `None`, no
-  folder, read nothing from the folder.
+- `lock` keeps a second `service` command out until its result drops or the
+  process ends. Call it before any other access to the settings folder, and
+  read nothing from the folder unless `Lock::folder` is `Ok(true)`. The service
+  account can open neither lock:
+  - Linux: `flock` on `/run/qconvoy-service.lock`, mode 0600 root.
+  - Windows: a mutex in a private namespace whose boundary holds the
+    Administrators SID. It also pins the settings folder.
 - Only administrators may read the saved folder: mode 0700 root, or DACL
   `D:P(A;OICI;FA;;;BA)` set when it is created. On Windows the service account
   can create entries in the settings folder, so `pending` checks the saved
