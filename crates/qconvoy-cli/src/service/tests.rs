@@ -411,6 +411,12 @@ fn the_reason_is_the_receivers_last_error_since_the_start() {
         Some("mock ERROR [x] from the journal")
     );
     assert_eq!(watch::reason(&missing, since, &[]), None);
+    #[cfg(unix)]
+    {
+        let link = dir.path().join("link.log");
+        std::os::unix::fs::symlink(&log, &link).unwrap();
+        assert_eq!(watch::reason(&link, since, &[]), None, "a link");
+    }
     let start_failed = State {
         running: false,
         active: false,

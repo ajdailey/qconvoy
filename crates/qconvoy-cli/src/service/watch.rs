@@ -2,12 +2,12 @@
 //! for the whole window, or the command fails with the service's state and
 //! the line that explains it.
 
-use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use qconvoy_core::logfile::utc;
+use qconvoy_sys::file::open_no_follow;
 use qconvoy_sys::service::Host;
 
 /// Samples [`watch`] takes after a start, [`POLL`] apart: about 5 s.
@@ -67,10 +67,16 @@ pub fn reason(log: &Path, since: SystemTime, manager: &[String]) -> Option<Strin
     )
 }
 
-/// The last [`LOG_TAIL`] bytes of `path` from the first whole line.
+/// The last [`LOG_TAIL`] bytes of `path` from the first whole line. The
+/// service account can replace the log, so a link is not followed and only a
+/// regular file is read.
 fn tail(path: &Path) -> io::Result<String> {
-    let mut f = File::open(path)?;
-    let len = f.metadata()?.len();
+    let mut f = open_no_follow(path)?;
+    let meta = f.metadata()?;
+    if !meta.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let len = meta.len();
     let start = len.saturating_sub(LOG_TAIL);
     f.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();

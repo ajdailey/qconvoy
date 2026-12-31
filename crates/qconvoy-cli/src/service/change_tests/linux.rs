@@ -234,6 +234,41 @@ fn a_failed_command_at_any_point_leaves_the_old_files_and_a_running_service() {
     panic!("every call failed");
 }
 
+/// The service account can put anything in the place of its log.
+#[test]
+#[allow(clippy::disallowed_methods, reason = "a test thread")]
+fn a_log_that_is_no_regular_file_does_not_hold_up_the_undo() {
+    let r = rig("chg-linux-log");
+    let root = r.dir.path().join("root");
+    let log = root.join("var/log/qconvoy/qconvoy.log");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&log).status();
+    assert!(made.unwrap().success());
+    {
+        let mut m = r.manager.0.lock().unwrap();
+        m.fail_at = Some(m.calls + 6);
+    }
+    let toml = root.join("etc/qconvoy/qconvoy.toml");
+    let (done, undone) = std::sync::mpsc::channel();
+    let change = std::thread::spawn(move || {
+        let failed = command(&every_change(), None, &r.exe, &r.host, FAST).is_err();
+        done.send((failed, toml.exists())).unwrap();
+        r
+    });
+    let result = undone.recv_timeout(Duration::from_secs(30));
+    if result.is_err() {
+        // Ends the open of the FIFO, so the thread ends.
+        drop(std::fs::OpenOptions::new().write(true).open(&log));
+    }
+    let r = change.join().unwrap();
+    assert_eq!(
+        result,
+        Ok((true, true)),
+        "failed, and the old settings back"
+    );
+    assert!(r.manager.0.lock().unwrap().running);
+}
+
 /// The process ends after a step, without the undo.
 #[test]
 fn a_crash_after_any_step_is_undone_by_the_next_run() {

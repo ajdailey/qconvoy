@@ -30,7 +30,7 @@ mod change;
 mod checks;
 mod system;
 mod update;
-use checks::{check_dirs, parse_show};
+use checks::{check_dirs, open_dir, parse_show};
 use system::System;
 
 const UNIT: &str = include_str!("../../../../packaging/systemd/qconvoy-receive.service");
@@ -248,13 +248,9 @@ impl Linux {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             other => other?,
         }
-        if at.symlink_metadata()?.file_type().is_symlink() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("{} is a symbolic link", dir.display()),
-            ));
-        }
-        fs::set_permissions(&at, fs::Permissions::from_mode(mode))?;
+        // Through the handle: the service account can replace a directory
+        // under `STATE`, and a change of mode by name follows a link.
+        open_dir(&at, dir)?.set_permissions(fs::Permissions::from_mode(mode))?;
         self.ops.chown(&at, owner)
     }
 

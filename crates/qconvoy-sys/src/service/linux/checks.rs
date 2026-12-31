@@ -1,10 +1,12 @@
 //! The landing and staging directory checks and the `systemctl show`
 //! parser of the systemd host.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path};
+
+use rustix::fs::{Mode, OFlags, open};
 
 use super::{Linux, STATE};
 use crate::service::{State, unit_path_ok};
@@ -66,6 +68,25 @@ impl Linux {
         }
         Ok(false)
     }
+}
+
+/// Opens the directory `at`, not following a link in its place; an error
+/// names it `shown`.
+pub(super) fn open_dir(at: &Path, shown: &Path) -> io::Result<File> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    open(at, flags, Mode::empty()).map(File::from).map_err(|e| {
+        let link = at.symlink_metadata().is_ok_and(|m| m.is_symlink());
+        let shown = shown.display();
+        if link {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{shown} is a symbolic link"),
+            )
+        } else {
+            let e = io::Error::from(e);
+            io::Error::new(e.kind(), format!("{shown}: {e}"))
+        }
+    })
 }
 
 /// The [`State`] in `systemctl show` output.

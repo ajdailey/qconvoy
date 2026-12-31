@@ -344,3 +344,24 @@ fn the_passwd_lookup_reads_the_named_line() {
     assert_eq!(lookup(&db, "qconvoy", 3).unwrap(), 987);
     assert!(lookup(&db, "nobody", 2).is_err());
 }
+
+#[test]
+fn a_directory_is_opened_and_a_link_in_its_place_is_refused() {
+    let root = Root::new("open-dir");
+    let (dir, link) = (root.0.join("dir"), root.0.join("link"));
+    fs::create_dir(&dir).unwrap();
+    std::os::unix::fs::symlink(&dir, &link).unwrap();
+    let shown = Path::new("/mock/landing");
+    assert!(open_dir(&dir, shown).unwrap().metadata().unwrap().is_dir());
+    let e = open_dir(&link, shown).unwrap_err();
+    assert_eq!(e.to_string(), "/mock/landing is a symbolic link");
+    fs::write(root.0.join("file"), b"mock").unwrap();
+    assert!(open_dir(&root.0.join("file"), shown).is_err());
+
+    // The service directories: neither the link nor its target changes.
+    let (linux, _) = host(&root);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let e = linux.dir(Path::new("/link"), 0o750, Owner::Service);
+    assert!(e.unwrap_err().to_string().ends_with("is a symbolic link"));
+    assert_eq!(mode(&dir), 0o700);
+}
