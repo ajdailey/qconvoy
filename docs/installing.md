@@ -114,7 +114,10 @@ Run `"<folder>\uninstall.exe" /S`:
 - An all-users install: from an administrator command prompt.
 - A current-user install: from the account that installed it. Started from an
   administrator command prompt, the uninstaller continues without
-  administrator rights.
+  administrator rights. If another administrator's account uninstalls it, the
+  files are removed, but the account that installed QConvoy keeps its entry in
+  Installed apps and in `Path`, and the uninstaller says so. To clear them,
+  install QConvoy in the same folder from that account, then uninstall it.
 
 The uninstaller exits when the uninstall ends. After exit 0 the files and the
 Installed apps entry are removed, and `uninstall.exe` and the folder are

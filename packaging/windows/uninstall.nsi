@@ -5,8 +5,8 @@
 ; An NSIS uninstaller started without _?= copies itself to %TEMP%, starts the
 ; copy and exits 0 at once, so its caller never sees the result. This program
 ; copies WORKER to a new folder, runs the copy with the arguments
-; given, adding _?=<this folder> when they hold none, waits for it and exits
-; with its exit code. The copy inherits this program's standard output and
+; given, adding /ENTRYNOTE _?=<this folder> when they hold no _?=, waits for it
+; and exits with its exit code. The copy inherits this program's standard output and
 ; error and no other handle.
 ;
 ; After a run without _?= that exited 0, PowerShell runs the copy again with
@@ -258,7 +258,8 @@ Function .onInit
   ${Next}
   StrCpy $0 '"$CopyDir\${WORKER}" $R0'
   ${If} $R2 == 1
-    StrCpy $0 '$0 _?=$EXEDIR'
+    ; /ENTRYNOTE: not setup's call, so entry.nsh may say what stays.
+    StrCpy $0 '$0 /ENTRYNOTE _?=$EXEDIR'
   ${EndIf}
   StrCpy $1 1
   Call StartProgram

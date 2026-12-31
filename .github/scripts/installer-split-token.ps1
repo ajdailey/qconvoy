@@ -130,7 +130,7 @@ $process = Start-Process -FilePath (Get-Command pwsh).Source -Verb RunAs -PassTh
 $process.WaitForExit()
 '@
 
-# Dot-sourced by the scripts that walk setup's pages, by window message.
+# Dot-sourced by the scripts that walk the pages of setup or the uninstaller, by window message.
 $pagesScript = @'
 Add-Type -TypeDefinition @"
 using System;
@@ -149,14 +149,14 @@ public static class SetupPages {
   [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
   [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
 
-  // Setup's visible window other than not. It keeps its handle while its caption changes with
-  // the page.
+  // The visible window, other than not, of setup or the uninstaller. It keeps its handle while
+  // its caption changes with the page.
   public static IntPtr Find(IntPtr not) {
     IntPtr found = IntPtr.Zero;
     EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
       StringBuilder cls = new StringBuilder(64);
       GetClassNameW(hwnd, cls, cls.Capacity);
-      if (hwnd != not && IsWindowVisible(hwnd) && cls.ToString() == "#32770" && TextOf(hwnd).StartsWith("QConvoy Setup")) { found = hwnd; }
+      if (hwnd != not && IsWindowVisible(hwnd) && cls.ToString() == "#32770" && (TextOf(hwnd).StartsWith("QConvoy Setup") || TextOf(hwnd).StartsWith("QConvoy Uninstall"))) { found = hwnd; }
       return found == IntPtr.Zero;
     }, IntPtr.Zero);
     return found;

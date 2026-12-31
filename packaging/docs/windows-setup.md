@@ -196,7 +196,8 @@ the one entry, and the uninstaller removes only entries naming the folder.
 - The user's `Path` is that of the account setup runs as
   ([Without administrator rights](#without-administrator-rights)). The same
   holds for the uninstaller: run by another account, it leaves the `Path` entry
-  of the account that installed.
+  of the account that installed ([Another account's
+  install](#another-accounts-install)).
 - A failure is logged on the progress page, and in a silent run written to
   standard error; it does not stop setup or the uninstaller.
 
@@ -338,9 +339,9 @@ folder that PowerShell loads, or a file it writes:
   use ([testing](../TESTING.md)).
 - `uninstall.exe` (`uninstall.nsi`) copies `uninstall-worker.exe`, the NSIS
   uninstaller, to a new `ns*.tmp` folder, runs the copy with its arguments and
-  `_?=<its folder>`, waits and exits with the copy's exit code. NSIS's own
-  uninstaller exits 0 at once from a copy in `%TEMP%`, so a caller never sees
-  the result.
+  `/ENTRYNOTE _?=<its folder>`, waits and exits with the copy's exit code. When
+  its own arguments hold `_?=`, it adds neither. NSIS's own uninstaller exits 0
+  at once from a copy in `%TEMP%`, so a caller never sees the result.
   - The copy inherits the standard output and error of `uninstall.exe`, or
     its caller's console, and no other handle.
   - An elevated `uninstall.exe` creates the folder in Program Files, with
@@ -363,7 +364,8 @@ folder that PowerShell loads, or a file it writes:
     `uninstall.exe` runs it while the elevated one it started still works.
 - The uninstaller removes exactly the installed files,
   `uninstall-worker.exe`, the shortcuts, its `Path` entry and then the
-  registry key; the settings under `%APPDATA%\QConvoy` stay, and so does an
+  registry key ([another account's install](#another-accounts-install) differs);
+  the settings under `%APPDATA%\QConvoy` stay, and so does an
   install folder holding an entry the install did not write.
 - Every delete retries for up to 10 s. Only a shortcut still held is queued for
   deletion at restart. Do not queue an installed file: the queued delete would
@@ -380,6 +382,33 @@ folder that PowerShell loads, or a file it writes:
 - `uninstall.exe` exits 2 with a message when `uninstall-worker.exe` is
   missing, its copy cannot be made or started, or it cannot give up
   administrator rights ([above](#without-administrator-rights)).
+
+### Another account's install
+
+`FindEntry` (`entry.nsh`) reads the Installed apps entry of the account that
+runs the uninstaller, for a folder that is not the all-users install's. It does
+not read another account's registry.
+
+| The account's entry | Entry and shortcuts | Message |
+|---|---|---|
+| Names this folder | Removed | None |
+| Names another folder | Kept: they belong to that install | Yes |
+| None | None to remove | Yes |
+
+- The message says that the files are removed, that the account that installed
+  keeps its entry in Installed apps and in `Path`, and how to clear them. It
+  goes to standard error in a silent run and on the finish page otherwise; the
+  exit code is 0.
+- Two folders are the same when their text matches or when
+  `uninstall-worker.exe` in both is the same file, by volume serial number and
+  file index. Case, 8.3 names, junctions and mapped drives therefore do not
+  matter.
+- There is no message after exit 4, for a folder with `portable.txt`, for an
+  all-users install, or without `/ENTRYNOTE`: a caller that gives `_?=`, as
+  setup does for the install it replaces, gets none.
+- The advice works because setup without `/D=` installs in the folder the
+  account's entry names, even when that folder is gone. In another folder, the
+  old `Path` entry would stay.
 
 ## Resources and bitmaps
 

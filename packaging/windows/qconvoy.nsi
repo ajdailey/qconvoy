@@ -217,16 +217,18 @@ Page custom ServicePage ServicePageLeave
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShow
 !insertmacro MUI_PAGE_FINISH
 
+!include "entry.nsh"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.FinishShow
 ; NSIS's English default ends with "Click Finish to close Setup."
-!define MUI_FINISHPAGE_TEXT "QConvoy has been uninstalled from your computer.$\r$\n$\r$\nClick Finish to close the uninstaller."
+!define MUI_FINISHPAGE_TEXT "QConvoy has been uninstalled from your computer.$EntryNote$\r$\n$\r$\nClick Finish to close the uninstaller."
 !insertmacro MUI_UNPAGE_FINISH
 
 !insertmacro MUI_LANGUAGE "English"
 
 LangString UserEntryName ${LANG_ENGLISH} "QConvoy (current user)"
+LangString EntryNoteText ${LANG_ENGLISH} "The files in $INSTDIR are removed. The account that installed QConvoy there keeps its entry in Installed apps and in Path. To clear them, install QConvoy in the same folder from that account, then uninstall it."
 
 !include "stderr.nsh"
 !insertmacro WRITE_STDERR ""
@@ -1215,6 +1217,7 @@ Function un.onInit
   ${Else}
     SetShellVarContext current
     StrCpy $UninstKey "${USER_UNINSTKEY}"
+    Call un.FindEntry
   ${EndIf}
 FunctionEnd
 
@@ -1356,6 +1359,9 @@ FunctionEnd
 ; uninstall.exe cannot be deleted, the uninstall keeps uninstall.exe,
 ; ${WORKER} and the Installed apps entry so it can run again, reports the
 ; file, and exits ${LEFT_FILES_EXIT}. A file the user added does not count.
+;
+; When this account's entry names another folder (entry.nsh), that entry and the
+; shortcuts stay.
 
 Section "Uninstall"
   Call un.RemoveService
@@ -1379,18 +1385,22 @@ Section "Uninstall"
       StrCpy $LeftFile "${WORKER}"
     ${EndIf}
   ${EndIf}
-  Push "$SMPROGRAMS\${SEND_LINK}"
-  Call un.DeleteWithRetry
-  Push "$SMPROGRAMS\${RECEIVE_LINK}"
-  Call un.DeleteWithRetry
-  Push "$DESKTOP\${SEND_LINK}"
-  Call un.DeleteWithRetry
-  Push "$DESKTOP\${RECEIVE_LINK}"
-  Call un.DeleteWithRetry
+  ; They belong to this account's install in another folder, if it has one.
+  ${If} $OtherEntry != 1
+    Push "$SMPROGRAMS\${SEND_LINK}"
+    Call un.DeleteWithRetry
+    Push "$SMPROGRAMS\${RECEIVE_LINK}"
+    Call un.DeleteWithRetry
+    Push "$DESKTOP\${SEND_LINK}"
+    Call un.DeleteWithRetry
+    Push "$DESKTOP\${RECEIVE_LINK}"
+    Call un.DeleteWithRetry
+  ${EndIf}
 
   StrCpy $0 remove
   Call un.EditPath
   ${If} $LeftFile == ""
+  ${AndIf} $OtherEntry != 1
     DeleteRegKey SHCTX $UninstKey
   ${EndIf}
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
@@ -1403,5 +1413,13 @@ Section "Uninstall"
       MessageBox MB_OK|MB_ICONEXCLAMATION "QConvoy was not removed completely: $0"
     ${EndIf}
     SetErrorLevel ${LEFT_FILES_EXIT}
+    StrCpy $EntryNote ""
+  ${ElseIf} $EntryNote != ""
+    ${If} ${Silent}
+      Push "QConvoy uninstall: $EntryNote"
+      Call un.WriteStderr
+    ${EndIf}
+    ; For the finish page.
+    StrCpy $EntryNote "$\r$\n$\r$\n$EntryNote"
   ${EndIf}
 SectionEnd
