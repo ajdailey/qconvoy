@@ -1,9 +1,9 @@
 //! The engines, clock and update client behind the screenshots. Real files
 //! go through `CoreSend` to a real `CoreReceive` on loopback, one at a time
-//! in table order; each file named in `stall` goes over its own session and
-//! holds at a fixed byte count until canceled, so both windows show the
-//! transfers in progress. The sender's
-//! port and the landing times are fixed so every run draws the same pixels.
+//! in table order; each file named in `stall` goes over its own session, holds
+//! after its first chunks and reports a fixed byte count until canceled, so
+//! both windows show the transfers in progress. The sender's port and the
+//! landing times are fixed so every run draws the same pixels.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -24,7 +24,7 @@ use qconvoy_proto::key::Psk;
 const FROM_PORT: u16 = 50214;
 
 /// Delivers `order` one file at a time through `CoreSend`, and holds each
-/// file in `stall` at its byte count.
+/// file in `stall`, reporting its byte count.
 pub struct Scripted {
     order: Vec<String>,
     stall: HashMap<String, u64>,
@@ -77,10 +77,10 @@ impl SendEngine for Scripted {
 }
 
 impl Scripted {
-    /// Sends the file over its own session until `hold` bytes are sent, then
-    /// keeps the session open until canceled, so the receiver counts it as a
-    /// transfer in progress. The stream reports every 1 MiB, so `hold` is a
-    /// multiple of it.
+    /// Sends the file over its own session until the stream's first report,
+    /// when the receiver counts it as a transfer in progress, then reports
+    /// `hold` bytes and keeps the session open until canceled. Sending `hold`
+    /// bytes takes a debug build most of the scene's wait on a loaded host.
     fn hold(
         &self,
         job: &Delivery<'_>,
@@ -96,15 +96,12 @@ impl Scripted {
         let Ok(id) = qconvoy_core::clock::new_id() else {
             return ItemOutcome::Failed("message id".into());
         };
-        let on_sent = |sent: u64, _resumed: u64| {
-            if sent < hold {
-                return;
-            }
+        let on_sent = |_sent: u64, _resumed: u64| {
             // The batch drops a byte count that follows another report
             // too closely, so the count repeats until canceled.
             let mut first = true;
             while !token.wait(Duration::from_millis(300)) {
-                progress(Progress::Done(sent));
+                progress(Progress::Done(hold));
                 if std::mem::take(&mut first) {
                     self.held.fetch_add(1, Ordering::SeqCst);
                 }

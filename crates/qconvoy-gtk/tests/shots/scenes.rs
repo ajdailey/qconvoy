@@ -35,8 +35,8 @@ const MOCK_KEY: [u8; 32] = [
 /// so the port shown is the same on every run where it is free.
 const FIRST_PORT: u16 = 49152;
 
-/// The files in table order: name, size, and the bytes sent before a file
-/// is held mid-transfer, a multiple of 1 MiB. Held files are sparse.
+/// The files in table order: name, size, and the bytes shown as sent for a
+/// file held mid-transfer. Held files are sparse.
 const FILES: [(&str, u64, Option<u64>); 7] = [
     ("survey-2026-11.csv", 48_213, None),
     ("site-photos.zip", 2_431_577, None),
