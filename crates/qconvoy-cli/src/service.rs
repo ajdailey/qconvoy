@@ -1,5 +1,6 @@
 //! `service install` and `service remove`: the receiver as a Windows service
-//! or a systemd unit, through [`Host`]. `service run` is in `main`.
+//! or a systemd unit, through [`Host`]. `install` over an installed service
+//! changes it, in [`change`]. `service run` is in `main`.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -9,11 +10,12 @@ use qconvoy_core::config::{self, Config, LogSection, ReceiveSection};
 use qconvoy_core::keyfile;
 use qconvoy_core::settings::CONFIG_FILE;
 use qconvoy_proto::key::Psk;
-use qconvoy_sys::service::{Host, Spec};
+use qconvoy_sys::service::{Host, Paths, Spec};
 
 use crate::args::{ServiceAction, ServiceArgs};
 use crate::usage::{self, DEFAULT_PORT, Exit};
 
+mod change;
 mod watch;
 
 /// Why a `service` command stopped: the exit code, the message, and the
@@ -110,10 +112,46 @@ fn install(
 ) -> Result<Vec<String>, Failure> {
     let paths = host.paths().map_err(|e| failed("service install", e))?;
     need_elevated(host, "install")?;
-    if host.installed().map_err(|e| failed("service install", e))? {
+    let installed = host.installed().map_err(|e| failed("service install", e))?;
+    if installed {
+        host.check_exe(exe)
+            .map_err(|e| failed("service install", e))?;
+    }
+    let _lock = host.lock().map_err(|e| failed("service install", e))?;
+    let mut lines: Vec<String> = change::recover(host, &paths, installed)
+        .map_err(|e| failed("service install", e))?
+        .into_iter()
+        .collect();
+    let done = if installed {
+        change::change(args, key_file, exe, host, &paths, watch)
+    } else {
+        install_new(args, key_file, exe, host, &paths, watch)
+    };
+    match done {
+        Ok(more) => {
+            lines.extend(more);
+            Ok(lines)
+        }
+        Err(Failure(exit, text, more)) => {
+            lines.extend(more);
+            Err(Failure(exit, text, lines))
+        }
+    }
+}
+
+fn install_new(
+    args: &ServiceArgs,
+    key_file: Option<&Path>,
+    exe: &Path,
+    host: &dyn Host,
+    paths: &Paths,
+    watch: Watch,
+) -> Result<Vec<String>, Failure> {
+    if key_file.is_none() && !args.generate_key && !args.new_key {
         return Err(Failure(
-            Exit::Failed,
-            "a receive service is installed; run qconvoy service remove first".into(),
+            Exit::Usage,
+            "a new receive service takes one of --key-file <file>, --generate-key or --new-key"
+                .into(),
             Vec::new(),
         ));
     }
@@ -228,7 +266,7 @@ fn install(
     if args.start {
         let since = SystemTime::now();
         let started = host
-            .start()
+            .start(true)
             .map_err(|e| e.to_string())
             .and_then(|()| watch::watch(host, watch.samples, watch.poll));
         if let Err(state) = started {
@@ -261,13 +299,30 @@ fn old_key(path: &Path) -> Option<Result<Psk, String>> {
 }
 
 fn remove(exe: &Path, host: &dyn Host) -> Result<Vec<String>, Failure> {
-    host.paths().map_err(|e| failed("service remove", e))?;
+    let paths = host.paths().map_err(|e| failed("service remove", e))?;
     if !host.installed().map_err(|e| failed("service remove", e))? {
         return Ok(vec!["no receive service is installed".into()]);
     }
     need_elevated(host, "remove")?;
-    host.remove(exe).map_err(|e| failed("service remove", e))
+    host.check_exe(exe)
+        .map_err(|e| failed("service remove", e))?;
+    let _lock = host.lock().map_err(|e| failed("service remove", e))?;
+    // The settings stay, so they are put back; a failure does not keep the
+    // service installed.
+    let mut lines: Vec<String> = match change::recover(host, &paths, false) {
+        Ok(line) => line.into_iter().collect(),
+        Err(why) => vec![why],
+    };
+    match host.remove(exe) {
+        Ok(more) => {
+            lines.extend(more);
+            Ok(lines)
+        }
+        Err(e) => Err(Failure(Exit::Failed, format!("service remove: {e}"), lines)),
+    }
 }
 
+#[cfg(test)]
+mod change_tests;
 #[cfg(test)]
 mod tests;

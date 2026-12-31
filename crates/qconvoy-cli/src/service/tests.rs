@@ -4,14 +4,14 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use qconvoy_core::logfile::utc;
-use qconvoy_sys::service::{Paths, ServiceMain, State};
+use qconvoy_sys::service::{Change, Paths, Pending, ServiceMain, State};
 
 use super::*;
 use crate::testdir::TempDir;
 
 /// What [`Fake`] was asked to install.
 #[derive(Debug, Clone)]
-struct Installed {
+pub(super) struct Installed {
     port: u16,
     landing: PathBuf,
     staging: PathBuf,
@@ -20,34 +20,125 @@ struct Installed {
 }
 
 #[derive(Default)]
-struct Fake {
-    elevated: bool,
-    installed: bool,
+pub(super) struct Fake {
+    pub elevated: bool,
+    pub installed: bool,
+    /// The steps of a change that ran, a failed one included.
+    pub steps: Mutex<Vec<String>>,
+    /// The steps that fail.
+    pub fail: Vec<&'static str>,
+    pub pending: Option<Pending>,
+    /// A folder `start` creates, as a receiver that ran leaves one.
+    pub makes: Option<PathBuf>,
+    /// The configuration `commit` got.
+    pub committed: Mutex<String>,
     /// The log file `paths` names; `/svc/qconvoy.log` when `None`.
-    log: Option<PathBuf>,
+    pub log: Option<PathBuf>,
     /// The states `state` returns in turn, the last one repeated.
-    states: Vec<State>,
+    pub states: Vec<State>,
     /// What `manager_log` returns.
-    manager: Vec<String>,
-    got: Mutex<Option<Installed>>,
-    started: Mutex<bool>,
-    sampled: Mutex<usize>,
-    removed: Mutex<bool>,
+    pub manager: Vec<String>,
+    pub got: Mutex<Option<Installed>>,
+    pub started: Mutex<bool>,
+    pub sampled: Mutex<usize>,
+    pub removed: Mutex<bool>,
     /// Where `local` puts the files of `paths`; `/svc` when `None`.
-    root: Option<PathBuf>,
+    pub root: Option<PathBuf>,
 }
 
 /// No wait between samples.
-const FAST: Watch = Watch {
+pub(super) const FAST: Watch = Watch {
     samples: 4,
     poll: Duration::ZERO,
 };
 
-fn running(pid: u32) -> State {
+pub(super) fn running(pid: u32) -> State {
     State {
         running: true,
+        active: true,
         pid,
         text: "active (running), result success".into(),
+    }
+}
+
+impl Fake {
+    fn step(&self, name: &'static str, detail: &str) -> io::Result<()> {
+        self.steps.lock().unwrap().push(format!("{name}{detail}"));
+        if self.fail.contains(&name) {
+            return Err(io::Error::other(format!("mock {name} failure")));
+        }
+        Ok(())
+    }
+}
+
+impl Change for Fake {
+    fn check_exe(&self, exe: &Path) -> io::Result<()> {
+        if exe.starts_with("/other") {
+            return Err(io::Error::other("the service runs another qconvoy"));
+        }
+        Ok(())
+    }
+
+    fn check_landing(&self, landing: &Path, _staging: &Path) -> io::Result<()> {
+        if landing.ends_with("refused") {
+            return Err(io::Error::other("mock refusal"));
+        }
+        Ok(())
+    }
+
+    fn lock(&self) -> io::Result<Option<std::fs::File>> {
+        Ok(None)
+    }
+
+    fn begin(&self, active: bool) -> io::Result<()> {
+        self.step("begin", &format!(" {active}"))
+    }
+
+    fn folders(&self, landing: &Path, _staging: &Path) -> io::Result<Vec<String>> {
+        self.step("folders", &format!(" {}", landing.display()))?;
+        Ok(vec!["mock folder note".into()])
+    }
+
+    fn hold(&self, _config: &[u8]) -> io::Result<()> {
+        self.step("hold", "")
+    }
+
+    fn stop(&self) -> io::Result<()> {
+        self.step("stop", "")
+    }
+
+    fn write_key(&self, key: &[u8]) -> io::Result<()> {
+        let psk = Psk::parse(std::str::from_utf8(key).unwrap()).unwrap();
+        self.step("write_key", &format!(" {}", psk.fingerprint()))
+    }
+
+    fn register(
+        &self,
+        _exe: &Path,
+        port: Option<(u16, u16)>,
+        landing: Option<&Path>,
+    ) -> io::Result<Vec<String>> {
+        let landing = landing.map(|l| l.display().to_string());
+        self.step("register", &format!(" {port:?} {landing:?}"))?;
+        Ok(Vec::new())
+    }
+
+    fn commit(&self, config: &[u8]) -> io::Result<()> {
+        self.step("commit", "")?;
+        *self.committed.lock().unwrap() = String::from_utf8(config.to_vec()).unwrap();
+        Ok(())
+    }
+
+    fn pending(&self) -> io::Result<Option<Pending>> {
+        Ok(self.pending)
+    }
+
+    fn restore(&self) -> io::Result<()> {
+        self.step("restore", "")
+    }
+
+    fn finish(&self) -> io::Result<()> {
+        self.step("finish", "")
     }
 }
 
@@ -60,6 +151,7 @@ impl Host for Fake {
             export_file: base.join("sender.key"),
             default_landing: base.join("landing"),
             log_file: self.log.clone().unwrap_or_else(|| base.join("qconvoy.log")),
+            saved_dir: base.join("service-change"),
         })
     }
 
@@ -94,7 +186,11 @@ impl Host for Fake {
         Ok(vec!["mock note".into()])
     }
 
-    fn start(&self) -> io::Result<()> {
+    fn start(&self, enable: bool) -> io::Result<()> {
+        self.step("start", &format!(" {enable}"))?;
+        if let Some(dir) = &self.makes {
+            std::fs::create_dir_all(dir)?;
+        }
         *self.started.lock().unwrap() = true;
         Ok(())
     }
@@ -120,7 +216,7 @@ impl Host for Fake {
     }
 }
 
-fn args(generate: bool, start: bool) -> ServiceArgs {
+pub(super) fn args(generate: bool, start: bool) -> ServiceArgs {
     ServiceArgs {
         action: Some(ServiceAction::Install),
         generate_key: generate,
@@ -129,7 +225,7 @@ fn args(generate: bool, start: bool) -> ServiceArgs {
     }
 }
 
-fn exe() -> &'static Path {
+pub(super) fn exe() -> &'static Path {
     Path::new("/opt/qconvoy/qconvoy")
 }
 
@@ -219,6 +315,7 @@ fn an_imported_key_is_copied_and_named_for_senders_and_start_starts() {
 fn start_fails_when_the_service_stops_or_restarts_in_the_window() {
     let stopped = State {
         running: false,
+        active: true,
         pid: 0,
         text: "activating (auto-restart), result exit-code".into(),
     };
@@ -292,6 +389,7 @@ fn the_reason_is_the_receivers_last_error_since_the_start() {
     assert_eq!(watch::reason(&missing, since, &[]), None);
     let start_failed = State {
         running: false,
+        active: false,
         pid: 0,
         text: "failed (exit-code), result exit-code".into(),
     };
@@ -306,19 +404,11 @@ fn the_reason_is_the_receivers_last_error_since_the_start() {
 }
 
 #[test]
-fn install_without_elevation_or_over_a_service_changes_nothing() {
+fn install_without_elevation_or_a_usable_key_changes_nothing() {
     let host = Fake::default();
     let Failure(exit, text, _) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert!(text.contains("needs an elevated prompt"), "{text}");
-    let host = Fake {
-        elevated: true,
-        installed: true,
-        ..Fake::default()
-    };
-    let Failure(_, text, _) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
-    assert!(text.contains("service remove first"), "{text}");
-    assert!(host.got.lock().unwrap().is_none());
     let missing = Path::new("/no/such/mock.key");
     let host = Fake {
         elevated: true,
@@ -327,6 +417,11 @@ fn install_without_elevation_or_over_a_service_changes_nothing() {
     let Failure(exit, _, _) =
         command(&args(false, false), Some(missing), exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Key);
+    let Failure(exit, text, _) =
+        command(&args(false, false), None, exe(), &host, FAST).unwrap_err();
+    assert_eq!(exit, Exit::Usage);
+    assert!(text.contains("takes one of --key-file"), "{text}");
+    assert!(host.got.lock().unwrap().is_none());
 }
 
 #[test]

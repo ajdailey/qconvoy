@@ -19,7 +19,7 @@ and the version information (`win_res.rs`) in `qconvoy.exe`.
 | `send` | File lists, the folder walk and the watched directory; one result line per file, naming its path once (the core's reasons omit it) |
 | `receive` | Binds and starts the receiver; one `received` line per landed file, naming the sender except for a landing finished at start |
 | `keys` | The key for a command, `keygen` |
-| `service` | `service install` and `remove` through `qconvoy_sys::service::Host`: elevation, the key, `qconvoy.toml`, the lines printed |
+| `service` | `service install`, over an installed service too (`service/change.rs`), and `remove` through `qconvoy_sys::service::Host`: elevation, the key, `qconvoy.toml`, the lines printed |
 | `logger` | The `log` backend: stderr and the log file, through `qconvoy_core::logfile` |
 | `output` | Every write to stdout and stderr; clippy `disallowed_methods` keeps `std::io::stdout` and `std::io::stderr` out of other modules |
 | `usage` | Help text and the `service` command pages, the key replacement line, exit codes, the default port |
@@ -88,8 +88,25 @@ the reason for exit 2 is in the service's log.
 - `service::report` must write a failed command's lines to stderr, not stdout:
   PowerShell's `2>&1` merges two streams out of order.
 
-`src/service/tests.rs` runs the commands against a recording `Host` on every
-platform, and on Linux against `Linux` under a temporary root.
+`service install` with a service installed (`service/change.rs`):
+
+- Compares the options given with the installed `qconvoy.toml` and
+  `receive.key` and changes the ones that differ. Every other value of the file
+  stays; comments do not. A file that is missing, that
+  `config::load_for_receiver` refuses, or that names no landing folder or port
+  ends the command with exit 2.
+- Runs the `Change` steps
+  ([qconvoy-sys](../qconvoy-sys/README.md#changing-an-installed-service)),
+  then `service/watch.rs`. A failed step, or a changed service that does not
+  keep running, calls `Change::restore` and starts the old service if it was
+  active.
+- `main` holds a `StopListener` for `service install`, so Ctrl+C or SIGTERM does
+  not end the command between two steps.
+- `install` and `remove` first undo a change that a crash cut short.
+
+`src/service/tests.rs` and `change_tests.rs` run the commands against a
+recording `Host` on every platform, and on Linux against `Linux` under a
+temporary root, with a failure at every command and a crash after every step.
 
 ## Core dumps
 

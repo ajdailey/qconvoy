@@ -64,7 +64,7 @@ pub struct ReceiveArgs {
 }
 
 /// `service` options.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServiceArgs {
     /// `install`, `remove` or `run`; `None` until the command line names one.
     pub action: Option<ServiceAction>,
@@ -249,9 +249,9 @@ fn check_service(s: &ServiceArgs, common: &Common, extra: &[PathBuf]) -> Result<
         Some(ServiceAction::Install) if s.port == Some(0) => {
             Err(UsageError("--port must be 1 to 65535".into()))
         }
-        Some(ServiceAction::Install) if key_sources.iter().filter(|s| **s).count() != 1 => {
+        Some(ServiceAction::Install) if key_sources.iter().filter(|s| **s).count() > 1 => {
             Err(UsageError(
-                "service install takes one of --key-file <file>, --generate-key or --new-key"
+                "service install takes only one of --key-file <file>, --generate-key and --new-key"
                     .into(),
             ))
         }
@@ -333,7 +333,6 @@ mod tests {
             &["fingerprint", "--save"],
             &["service"],
             &["service", "start"],
-            &["service", "install"],
             &["service", "install", "--generate-key", "--key-file", "k"],
             &["service", "install", "--new-key", "--key-file", "k"],
             &["service", "install", "--new-key", "--generate-key"],
@@ -411,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn service_install_takes_its_options_and_a_key_source() {
+    fn service_install_takes_its_options_and_at_most_one_key_source() {
         let cli = run(&[
             "service",
             "install",
@@ -435,6 +434,7 @@ mod tests {
                 start: true,
             })
         );
+        assert!(run(&["service", "install"]).is_ok());
         let Command::Service(s) = run(&["service", "install", "--new-key"]).unwrap().command else {
             panic!("--new-key")
         };

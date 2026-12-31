@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the $TARGET Linux packages from dist/ on an Ubuntu runner of the
 # target's architecture: the portable archive's three programs (run-programs.sh)
-# and its receive service, then the .deb installed with apt (files, links,
+# and its receive service (check-service-change.sh changes it in place), then the .deb installed with apt (files, links,
 # desktop entries, icons, the apt package marker, the programs through
 # /usr/bin, the disabled unit and the receive service on it) and removed, then the
 # .rpm installed with dnf in a Fedora container (rpm -V, the yum marker,
@@ -76,6 +76,8 @@ sudo "$work/qconvoy/qconvoy" service remove
 sudo rm -rf /etc/qconvoy /var/lib/qconvoy "$work/outbox"
 echo "PASS: the archive's qconvoy installed the service with a copy in /usr/local/bin, a file landed, it stopped with status 0, service remove deleted the copy and the unit, and a reinstall kept the key and the allow list"
 
+.github/scripts/check-service-change.sh "$work/qconvoy/qconvoy"
+
 echo "--- $deb"
 dpkg-deb --info "$deb"
 sudo apt-get install -y --no-install-recommends "./$deb"
@@ -105,6 +107,7 @@ done
 .github/scripts/run-programs.sh /usr/bin
 [ -f /usr/lib/systemd/system/qconvoy-receive.service ] || fail "the package installs no unit"
 ! systemctl is-enabled --quiet qconvoy-receive.service 2>/dev/null || fail "the package enabled the unit"
+.github/scripts/check-service-change.sh /usr/bin/qconvoy
 sudo qconvoy service install --generate-key --start --port 7716
 [ ! -e /etc/systemd/system/qconvoy-receive.service ] || fail "service install wrote a unit beside the package's"
 service_round /usr/bin/qconvoy 7716

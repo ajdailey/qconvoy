@@ -68,15 +68,13 @@ components page, after the folder page and skipped for portable.
   service (requires an install for all users)": a service running a
   `qconvoy.exe` the user can replace runs that user's code with the service's
   rights.
-- When the service is registered the section shows selected and greyed, and its
-  page is skipped.
 - The page takes Port (7655), Landing folder
   (`C:\ProgramData\QConvoy\landing`), the key choice and Start the service now
   (checked):
 
   | Key choice | `service install` option |
   |---|---|
-  | Use the existing key, selected when `C:\ProgramData\QConvoy\receive.key` exists and disabled otherwise | `--generate-key`, which keeps it |
+  | Use the existing key, selected when `C:\ProgramData\QConvoy\receive.key` exists and disabled otherwise | `--generate-key`, which keeps it; none for a registered service |
   | Generate a new key | `--generate-key`; over an existing key `--new-key`, which replaces it |
   | Import a key file | `--key-file "<file>"` |
 
@@ -84,6 +82,15 @@ components page, after the folder page and skipped for portable.
   --port <n> --landing "<folder>"` with that option and `--start`. The finish
   page shows its output: the fingerprint, where `sender.key` is, a kept allow
   list, any replaced key's fingerprint.
+- With a service registered from this folder or from the install setup
+  replaces, the section shows selected and greyed, and the page shows the port
+  and landing folder of its `qconvoy.toml`. The section passes only the values
+  that differ, and runs no command when none does. Start the service now is
+  checked and disabled for a running service, and unchecked for a stopped one.
+  Another folder's service skips the page.
+- Setup must not compare or write the settings itself: it reads `qconvoy.toml`
+  only to fill the page, and a value it cannot read shows blank and is kept
+  unless edited.
 - A failure shows the output in a message box, which says when the service is
   installed but not running.
 - Setup has no allow list option. `service install` keeps the list of an
@@ -91,11 +98,12 @@ components page, after the folder page and skipped for portable.
   read that file.
 - `/SERVICE` selects the section for `/MACHINE`, with `/PORT=`, `/LANDING=`,
   `/KEYFILE=` (none keeps an existing `receive.key` or generates one) and
-  Start the service now. Silent exits, each with the reason on standard error:
+  Start the service now. For a registered service it changes the switches given
+  and starts nothing that was stopped. Silent exits, each with the reason on standard error:
   - 2: `/SERVICE` for the current user or portable, a `/PORT=` outside 1 to
     65535, or a `/KEYFILE=` file that does not exist.
   - 6 (`SERVICE_EXIT`): `service install` failed, after the files are
-    installed.
+    installed. A failed change leaves the old service, running if it ran.
 - Setup over an install with a registered service stops it before the
   running-program check and starts it after the files when the stop succeeded.
 - Every uninstaller first runs `qconvoy.exe service remove`, which removes the

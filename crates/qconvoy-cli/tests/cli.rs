@@ -62,7 +62,7 @@ fn each_service_command_prints_its_own_help() {
     }
 }
 
-// Never `service install` here: a test run as root or an elevated
+// Never a usable `service install` here: a test run as root or an elevated
 // administrator would install a real service.
 #[test]
 fn service_run_from_a_console_and_service_misuse_exit_2() {
@@ -70,7 +70,6 @@ fn service_run_from_a_console_and_service_misuse_exit_2() {
     for args in [
         &["service", "run"][..],
         &["service"],
-        &["service", "install"],
         &["service", "install", "--generate-key", "--key-file", "k"],
     ] {
         let out = bare().args(args).output().expect("run qconvoy");

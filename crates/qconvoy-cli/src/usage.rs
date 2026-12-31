@@ -38,7 +38,9 @@ impl From<Exit> for ExitCode {
 /// [`SERVICE_INSTALL_HELP`].
 macro_rules! install_options {
     () => {
-        "  --port <n>              port to listen on (default 7655)
+        "  A new service needs a key option. With a service installed, the command
+  changes the options given and keeps the rest.
+  --port <n>              port to listen on (default 7655)
   --landing <dir>         landing folder (default /var/lib/qconvoy/landing,
                           or C:\\ProgramData\\QConvoy\\landing on Windows)
   --key-file <file>       copy this key to the service
@@ -49,7 +51,8 @@ macro_rules! install_options {
                           prefix; repeat it, or separate entries with commas
                           (default: the service's existing list, or any
                           address when there is none; ::/0 for any address)
-  --start                 start the service and enable it at boot
+  --start                 start the service and enable it at boot; a change
+                          restarts a running service without it
 "
     };
 }
@@ -66,7 +69,7 @@ Usage:
   qconvoy receive [options] --landing <dir>
   qconvoy keygen <key-file>
   qconvoy fingerprint [--key-file <file>]
-  qconvoy service install [options] (--key-file <file> | --generate-key | --new-key)
+  qconvoy service install [options] [--key-file <file> | --generate-key | --new-key]
   qconvoy service remove
   qconvoy --help | --version
 
@@ -75,7 +78,7 @@ send:
   --sessions <n>          files sent at once, 1 to 16 (default 2)
   --retry-for <seconds>   how long one file is retried without progress (default 3600)
   --outbox <dir>          folder for files not yet confirmed
-                          (default <settings>/outbox)
+                          (default <settings>/outbox/<receiver>)
   --watch <dir>           send each file that appears in <dir> and stays
                           unchanged for 2 s, then delete it once it lands;
                           write each file elsewhere, then rename it into <dir>
@@ -110,6 +113,7 @@ Every command:
   --save                  write the send or receive options given to the
                           configuration file; send --save with no files or
                           --watch writes them and exits
+  --                      end of options; the remaining arguments are files
 
 The key comes from --key-file or the configuration file, then from the
 QCONVOY_KEY environment variable, then from a prompt on the terminal. It is
@@ -141,16 +145,23 @@ Installs the receiver as a system service: a systemd unit on Linux, a Windows
 service on Windows. Run it as root, or from an administrator prompt.
 
 Usage:
-  qconvoy service install [options] (--key-file <file> | --generate-key | --new-key)
+  qconvoy service install [options] [--key-file <file> | --generate-key | --new-key]
 
 Options:
 ",
     install_options!(),
     "
-Prints the key's fingerprint and the file to copy to the senders. A run that replaces an existing service key prints the old
-fingerprint. With --start, exits 1 with the service's state and last error
-line when the service is not running about 5 s later; every line then goes
-to stderr, in the order the steps ran.
+Prints the key's fingerprint and the file to copy to the senders. A run that
+replaces an existing service key prints the old fingerprint.
+
+With a service installed, the command prints each changed value, old and new,
+and restarts the service if it runs. If nothing differs, it says so and does
+not restart it. If a change fails, the old settings and key are put back, the
+service runs again if it ran before, and the command exits 1.
+
+For a new service with --start, the command exits 1 when the service is not
+running about 5 s later, and prints its state and last error line. After a
+failure every line goes to stderr, in the order the steps ran.
 "
 );
 

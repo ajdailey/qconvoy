@@ -13,7 +13,9 @@ use std::process::Command;
 use std::ptr;
 use std::time::SystemTime;
 
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SUCCESS, HANDLE,
+};
 use windows_sys::Win32::Security::{
     GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
 };
@@ -22,16 +24,15 @@ use windows_sys::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows_sys::Win32::System::Services::{
-    ControlService, DeleteService, SERVICE_CONTROL_STOP, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
-    SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STOP, SERVICE_STOP_PENDING,
-    SERVICE_STOPPED, StartServiceW,
+    DeleteService, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING,
+    SERVICE_STOP_PENDING, SERVICE_STOPPED, StartServiceW,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 use super::windows_exit::describe;
-use super::windows_scm::{configure, create, service, status, wait_exit, wait_state};
-use super::{Host, Paths, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under};
+use super::windows_scm::{configure, create, service, status, stop_and_wait, wait_state};
+use super::{CONFIG, Host, Paths, SAVED, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under};
 use crate::windows_acl;
 
 /// The service account, a virtual account.
@@ -111,6 +112,60 @@ fn netsh(args: &[&str]) -> io::Result<()> {
     }
 }
 
+pub(super) fn rule_delete() -> io::Result<()> {
+    netsh(&["delete", "rule", &format!("name={RULE}")])
+}
+
+pub(super) fn rule_exists() -> bool {
+    netsh(&["show", "rule", &format!("name={RULE}")]).is_ok()
+}
+
+fn rule_note(port: u16) -> String {
+    format!("firewall rule {RULE} allows TCP port {port} to the service")
+}
+
+/// Sets the existing rule's port.
+pub(super) fn rule_port(port: u16) -> io::Result<String> {
+    netsh(&[
+        "set",
+        "rule",
+        &format!("name={RULE}"),
+        "new",
+        &format!("localport={port}"),
+    ])?;
+    Ok(rule_note(port))
+}
+
+pub(super) fn rule_add(exe: &Path, port: u16) -> io::Result<String> {
+    netsh(&[
+        "add",
+        "rule",
+        &format!("name={RULE}"),
+        "dir=in",
+        "action=allow",
+        "protocol=TCP",
+        &format!("localport={port}"),
+        &format!("program={}", plain(exe)),
+        &format!("service={SERVICE_NAME}"),
+        "profile=any",
+    ])?;
+    Ok(rule_note(port))
+}
+
+/// The program the service is registered with, when it is not `exe`.
+pub(super) fn registered_exe(exe: &Path) -> io::Result<Option<String>> {
+    let image = registry(
+        &format!(r"SYSTEM\CurrentControlSet\Services\{SERVICE_NAME}"),
+        "ImagePath",
+    )?;
+    let mine = plain(&fs::canonicalize(exe)?);
+    let registered = image
+        .strip_prefix('"')
+        .and_then(|r| r.split('"').next())
+        .unwrap_or_default();
+    Ok((!registered.eq_ignore_ascii_case(&mine)).then(|| registered.to_string()))
+}
+
 /// `exe` without the `\\?\` prefix `canonicalize` adds.
 pub(super) fn plain(exe: &Path) -> String {
     let text = exe.display().to_string();
@@ -162,6 +217,12 @@ fn create_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The DACL of the configuration and key: the service `sid` reads them and
+/// changes neither.
+fn read_only(sid: &str) -> String {
+    format!("D:P(A;;FA;;;BA)(A;;FR;;;{sid})")
+}
+
 impl Windows {
     /// Everything after the registration: the folder, files, landing
     /// directories and the firewall rule.
@@ -182,37 +243,39 @@ impl Windows {
             root,
             &format!("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;{MODIFY:#x};;;{sid})"),
         )?;
-        // The service reads its configuration and key and changes neither.
-        let read_only = format!("D:P(A;;FA;;;BA)(A;;FR;;;{sid})");
-        write_file(&root.join("qconvoy.toml"), spec.config, Some(&read_only))?;
-        write_file(&paths.key_file, spec.key, Some(&read_only))?;
-        write_file(&paths.export_file, spec.key, Some("D:P(A;;FA;;;BA)"))?;
+        self.write_config(paths, &sid, spec.config)?;
+        self.write_keys(paths, &sid, spec.key)?;
         let mut notes = Vec::new();
         for dir in [spec.landing, spec.staging] {
-            create_dir(dir)?;
-            if !dir.starts_with(root) {
-                windows_acl::grant(dir, &sid, MODIFY)?;
-                notes.push(format!("{ACCOUNT} can change {}", dir.display()));
-            }
+            notes.extend(self.folder(dir, root, &sid)?);
         }
-        let _ = netsh(&["delete", "rule", &format!("name={RULE}")]);
-        netsh(&[
-            "add",
-            "rule",
-            &format!("name={RULE}"),
-            "dir=in",
-            "action=allow",
-            "protocol=TCP",
-            &format!("localport={}", spec.port),
-            &format!("program={}", plain(exe)),
-            &format!("service={SERVICE_NAME}"),
-            "profile=any",
-        ])?;
-        notes.push(format!(
-            "firewall rule {RULE} allows TCP port {} to the service",
-            spec.port
-        ));
+        let _ = rule_delete();
+        notes.push(rule_add(exe, spec.port)?);
         Ok(notes)
+    }
+
+    pub(super) fn write_config(&self, paths: &Paths, sid: &str, config: &[u8]) -> io::Result<()> {
+        write_file(
+            &paths.settings_dir.join(CONFIG),
+            config,
+            Some(&read_only(sid)),
+        )
+    }
+
+    pub(super) fn write_keys(&self, paths: &Paths, sid: &str, key: &[u8]) -> io::Result<()> {
+        write_file(&paths.key_file, key, Some(&read_only(sid)))?;
+        write_file(&paths.export_file, key, Some("D:P(A;;FA;;;BA)"))
+    }
+
+    /// Creates `dir`; outside the settings folder `root`, lets the service
+    /// account `sid` change it and returns a line that says so.
+    pub(super) fn folder(&self, dir: &Path, root: &Path, sid: &str) -> io::Result<Option<String>> {
+        create_dir(dir)?;
+        if dir.starts_with(root) {
+            return Ok(None);
+        }
+        windows_acl::grant(dir, sid, MODIFY)?;
+        Ok(Some(format!("{ACCOUNT} can change {}", dir.display())))
     }
 }
 
@@ -224,6 +287,7 @@ impl Host for Windows {
             export_file: root.join("sender.key"),
             default_landing: root.join("landing"),
             log_file: root.join("qconvoy.log"),
+            saved_dir: root.join(SAVED),
             settings_dir: root,
         })
     }
@@ -290,17 +354,20 @@ impl Host for Windows {
         if result.is_err() {
             // SAFETY: `svc` is open with DELETE access (SERVICE_ALL_ACCESS).
             unsafe { DeleteService(svc.0) };
-            let _ = netsh(&["delete", "rule", &format!("name={RULE}")]);
+            let _ = rule_delete();
         }
         result
     }
 
-    fn start(&self) -> io::Result<()> {
+    fn start(&self, _enable: bool) -> io::Result<()> {
         let svc = service(SERVICE_START | SERVICE_QUERY_STATUS)?
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no service installed"))?;
         // SAFETY: `svc` is open with SERVICE_START; no arguments.
         if unsafe { StartServiceW(svc.0, 0, ptr::null()) } == 0 {
-            return Err(io::Error::last_os_error());
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() != i32::try_from(ERROR_SERVICE_ALREADY_RUNNING).ok() {
+                return Err(e);
+            }
         }
         let st = wait_state(&svc, SERVICE_RUNNING)?;
         if st.dwCurrentState != SERVICE_RUNNING {
@@ -320,6 +387,7 @@ impl Host for Windows {
         let running = st.dwCurrentState == SERVICE_RUNNING;
         Ok(State {
             running,
+            active: running || st.dwCurrentState == SERVICE_START_PENDING,
             pid: if running { st.dwProcessId } else { 0 },
             text: format!(
                 "{}, {}",
@@ -336,37 +404,22 @@ impl Host for Windows {
     }
 
     fn remove(&self, exe: &Path) -> io::Result<Vec<String>> {
-        let image = registry(
-            &format!(r"SYSTEM\CurrentControlSet\Services\{SERVICE_NAME}"),
-            "ImagePath",
-        )?;
-        let mine = plain(&fs::canonicalize(exe)?);
-        let registered = image
-            .strip_prefix('"')
-            .and_then(|r| r.split('"').next())
-            .unwrap_or_default();
-        if !registered.eq_ignore_ascii_case(&mine) {
+        if let Some(registered) = registered_exe(exe)? {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!("the service runs {registered}; remove it with that qconvoy.exe"),
             ));
         }
-        let svc = service(SERVICE_STOP | SERVICE_QUERY_STATUS | DELETE)?
+        // A service that does not stop goes when its process ends.
+        let _ = stop_and_wait();
+        let svc = service(DELETE)?
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no service installed"))?;
-        let before = status(&svc)?;
-        if before.dwCurrentState != SERVICE_STOPPED {
-            let mut st = SERVICE_STATUS::default();
-            // SAFETY: `svc` is open with SERVICE_STOP; `st` is valid.
-            unsafe { ControlService(svc.0, SERVICE_CONTROL_STOP, &mut st) };
-            wait_state(&svc, SERVICE_STOPPED)?;
-            wait_exit(before.dwProcessId);
-        }
         // SAFETY: `svc` is open with DELETE access.
         if unsafe { DeleteService(svc.0) } == 0 {
             return Err(io::Error::last_os_error());
         }
         let mut notes = vec![format!("removed the {SERVICE_NAME} service")];
-        match netsh(&["delete", "rule", &format!("name={RULE}")]) {
+        match rule_delete() {
             Ok(()) => notes.push(format!("removed the firewall rule {RULE}")),
             Err(e) => notes.push(format!("firewall rule {RULE}: {e}")),
         }

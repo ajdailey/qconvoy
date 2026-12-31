@@ -1,10 +1,11 @@
 //! macOS and other Unix: no service.
 
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::{Host, Paths, ServiceMain, Spec, State, unsupported};
+use super::{Change, Host, Paths, Pending, ServiceMain, Spec, State, unsupported};
 
 pub(super) struct Other;
 
@@ -33,7 +34,7 @@ impl Host for Other {
         Err(unsupported())
     }
 
-    fn start(&self) -> io::Result<()> {
+    fn start(&self, _enable: bool) -> io::Result<()> {
         Err(unsupported())
     }
 
@@ -50,6 +51,65 @@ impl Host for Other {
     }
 
     fn dispatch(&self, _main: ServiceMain) -> io::Result<u8> {
+        Err(unsupported())
+    }
+}
+
+impl Change for Other {
+    fn check_exe(&self, _exe: &Path) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    fn check_landing(&self, _landing: &Path, _staging: &Path) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    fn lock(&self) -> io::Result<Option<File>> {
+        Err(unsupported())
+    }
+
+    fn begin(&self, _active: bool) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    fn folders(&self, _landing: &Path, _staging: &Path) -> io::Result<Vec<String>> {
+        Err(unsupported())
+    }
+
+    fn hold(&self, _config: &[u8]) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    fn stop(&self) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    fn write_key(&self, _key: &[u8]) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    fn register(
+        &self,
+        _exe: &Path,
+        _port: Option<(u16, u16)>,
+        _landing: Option<&Path>,
+    ) -> io::Result<Vec<String>> {
+        Err(unsupported())
+    }
+
+    fn commit(&self, _config: &[u8]) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    fn pending(&self) -> io::Result<Option<Pending>> {
+        Err(unsupported())
+    }
+
+    fn restore(&self) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    fn finish(&self) -> io::Result<()> {
         Err(unsupported())
     }
 }

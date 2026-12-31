@@ -5,7 +5,9 @@
 # type page starts for all users (/MACHINE /ELEVATED), here with /SERVICE,
 # which must open on the folder page with Back disabled, show the service
 # page and leave the QConvoyReceive service running, which its silent
-# uninstall removes. After each install the finish page must
+# uninstall removes. Before that, setup over the service shows the page with
+# the installed values: unedited it changes nothing, and a new port is all it
+# changes. After each install the finish page must
 # have started qconvoy-send.exe from an explorer.exe, with its token elevation
 # equal to the shell's, and the per-machine install must have written both
 # common desktop shortcuts, which its uninstaller removes; QConvoy Send is
@@ -564,6 +566,32 @@ if (-not $service -or $service.Status -ne 'Running') {
   $log = Get-Content -LiteralPath (Join-Path $env:ProgramData 'QConvoy\qconvoy.log') -ErrorAction SilentlyContinue
   throw "the service page left the QConvoyReceive service [$($service.Status)], exit $($info.ExitCode)/$($info.ServiceSpecificExitCode), log:`n$($log -join "`n")"
 }
+# Over the installed service: the page shows its values and changes nothing, then takes a new port.
+$toml = Join-Path $env:ProgramData 'QConvoy\qconvoy.toml'
+$before = [IO.File]::ReadAllText($toml)
+$landing = Join-Path $env:ProgramData 'QConvoy\landing'
+foreach ($port in @('7655', '7726')) {
+  Watch-Starts "service-$port"
+  Start-Process -FilePath $setup -ArgumentList '/MACHINE', '/ELEVATED' | Out-Null
+  $script:servicePages = 0
+  Invoke-Walk 'QConvoy Setup' "service-$port" {
+    param($hwnd)
+    $text = [SetupUi]::Texts($hwnd)
+    if (-not $text.Contains('Keep or change the settings of the installed receive service.')) { return $false }
+    $script:servicePages++
+    foreach ($value in @('7655', $landing)) {
+      if (@($text -split "`n") -notcontains $value) { throw "the service page does not show the installed $value`:`n$text" }
+    }
+    # The port field.
+    if ($port -ne '7655') { return [SetupUi]::SetText($hwnd, 1201, $port) }
+    $false
+  }
+  Test-Launched $installed "service-$port"
+  if ($script:servicePages -ne 1) { throw "setup over the service showed its page $($script:servicePages) times" }
+  if ([IO.File]::ReadAllText($toml) -cne $before.Replace(':7655', ":$port")) { throw "setup over the service with port $port left`n$([IO.File]::ReadAllText($toml))" }
+  (Get-Service QConvoyReceive).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+}
+Write-Output 'PASS: the service page over an installed service showed its port and landing folder, changed nothing unedited, and changed the port alone'
 $process = Start-Process -FilePath (Join-Path $installed 'uninstall.exe') -ArgumentList '/S', "_?=$installed" -PassThru
 $null = $process.Handle
 if (-not $process.WaitForExit(300000)) { throw 'the silent uninstall did not exit within 300 s' }

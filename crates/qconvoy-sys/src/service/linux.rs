@@ -18,14 +18,18 @@ use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{Host, Paths, ServiceMain, Spec, State, UNIT_NAME, beside, unit_path_ok};
+use super::{
+    CONFIG, Host, Paths, SAVED, ServiceMain, Spec, State, UNIT_NAME, beside, unit_path_ok,
+};
 
+mod change;
 mod checks;
+mod system;
 use checks::{check_dirs, parse_show};
+use system::System;
 
 const UNIT: &str = include_str!("../../../../packaging/systemd/qconvoy-receive.service");
 const SYSUSERS: &str = include_str!("../../../../packaging/systemd/qconvoy.sysusers");
@@ -36,6 +40,8 @@ const SETTINGS: &str = "/etc/qconvoy";
 const STATE: &str = "/var/lib/qconvoy";
 const RECORD: &str = "/etc/qconvoy/service-files";
 const ACCOUNT: &str = "qconvoy";
+/// The drop-in that opens a landing directory outside [`STATE`].
+const LANDING_CONF: &str = "/etc/systemd/system/qconvoy-receive.service.d/landing.conf";
 /// The staging directory inside a landing directory outside [`STATE`].
 pub const INSIDE_STAGING: &str = ".qconvoy-staging";
 /// The journal lines [`Host::manager_log`] reads at most.
@@ -69,69 +75,6 @@ pub trait Ops: Sync + Send {
 pub struct Linux {
     root: PathBuf,
     ops: Box<dyn Ops>,
-}
-
-struct System;
-
-impl Ops for System {
-    fn run(&self, program: &str, args: &[&str]) -> io::Result<()> {
-        let status = Command::new(program)
-            .args(args)
-            .status()
-            .map_err(|e| io::Error::new(e.kind(), format!("{program}: {e}")))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(io::Error::other(format!(
-                "{program} {}: {status}",
-                args.join(" ")
-            )))
-        }
-    }
-
-    fn output(&self, program: &str, args: &[&str]) -> io::Result<String> {
-        let out = Command::new(program)
-            .args(args)
-            .output()
-            .map_err(|e| io::Error::new(e.kind(), format!("{program}: {e}")))?;
-        if out.status.success() {
-            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-        } else {
-            Err(io::Error::other(format!(
-                "{program} {}: {}: {}",
-                args.join(" "),
-                out.status,
-                String::from_utf8_lossy(&out.stderr).trim()
-            )))
-        }
-    }
-
-    fn chown(&self, path: &Path, owner: Owner) -> io::Result<()> {
-        let (uid, gid) = match owner {
-            Owner::Root => (0, 0),
-            Owner::RootGroup => (0, lookup(Path::new("/etc/group"), ACCOUNT, 2)?),
-            Owner::Service => (
-                lookup(Path::new("/etc/passwd"), ACCOUNT, 2)?,
-                lookup(Path::new("/etc/group"), ACCOUNT, 2)?,
-            ),
-        };
-        std::os::unix::fs::lchown(path, Some(uid), Some(gid))
-    }
-
-    fn euid(&self) -> u32 {
-        rustix::process::geteuid().as_raw()
-    }
-}
-
-/// Field `field` of the `name` line of a colon-separated database such as
-/// `/etc/passwd`, as a number.
-fn lookup(db: &Path, name: &str, field: usize) -> io::Result<u32> {
-    let text = fs::read_to_string(db)?;
-    text.lines()
-        .map(|l| l.split(':').collect::<Vec<_>>())
-        .find(|f| f.first() == Some(&name))
-        .and_then(|f| f.get(field).and_then(|v| v.parse().ok()))
-        .ok_or_else(|| io::Error::other(format!("no {name} entry in {}", db.display())))
 }
 
 pub(super) fn system() -> &'static Linux {
@@ -207,31 +150,53 @@ impl Linux {
         self.ops.run("systemd-tmpfiles", &["--create", &tmpfiles])?;
         self.dir(Path::new(SETTINGS), 0o750, Owner::RootGroup)?;
         let paths = self.paths()?;
-        self.write_at(
-            &paths.settings_dir.join("qconvoy.toml"),
-            spec.config,
-            0o640,
-            Owner::RootGroup,
-        )?;
-        self.write_at(&paths.key_file, spec.key, 0o600, Owner::Service)?;
-        self.write_at(&paths.export_file, spec.key, 0o600, Owner::Root)?;
+        self.write_config(&paths, spec.config)?;
+        self.write_keys(&paths, spec.key)?;
         for dir in [spec.landing, spec.staging] {
-            if self.at(dir).exists() {
-                notes.push(format!(
-                    "{} exists: the {ACCOUNT} user must be able to write it",
-                    dir.display()
-                ));
-            } else {
-                self.dir(dir, 0o750, Owner::Service)?;
-            }
+            self.landing_dir(dir, &mut notes)?;
         }
-        if !spec.landing.starts_with(STATE) {
-            let text = format!("[Service]\nReadWritePaths={}\n", spec.landing.display());
-            let path = "/etc/systemd/system/qconvoy-receive.service.d/landing.conf";
-            self.write(path, text.as_bytes(), 0o644, Owner::Root, written)?;
-        }
+        self.write_drop_in(spec.landing, written)?;
         self.ops.run("systemctl", &["daemon-reload"])?;
         Ok(notes)
+    }
+
+    fn write_config(&self, paths: &Paths, config: &[u8]) -> io::Result<()> {
+        let path = paths.settings_dir.join(CONFIG);
+        self.write_at(&path, config, 0o640, Owner::RootGroup)
+    }
+
+    fn write_keys(&self, paths: &Paths, key: &[u8]) -> io::Result<()> {
+        self.write_at(&paths.key_file, key, 0o600, Owner::Service)?;
+        self.write_at(&paths.export_file, key, 0o600, Owner::Root)
+    }
+
+    /// Creates `dir` for the service account; one that exists keeps its
+    /// owner and mode, with a note.
+    fn landing_dir(&self, dir: &Path, notes: &mut Vec<String>) -> io::Result<()> {
+        if self.at(dir).exists() {
+            notes.push(format!(
+                "{} exists: the {ACCOUNT} user must be able to write it",
+                dir.display()
+            ));
+            return Ok(());
+        }
+        self.dir(dir, 0o750, Owner::Service)
+    }
+
+    /// Writes [`LANDING_CONF`] for a landing directory outside [`STATE`].
+    fn write_drop_in(&self, landing: &Path, written: &mut Vec<String>) -> io::Result<()> {
+        if landing.starts_with(STATE) {
+            return Ok(());
+        }
+        let text = format!("[Service]\nReadWritePaths={}\n", landing.display());
+        self.write(LANDING_CONF, text.as_bytes(), 0o644, Owner::Root, written)
+    }
+
+    /// Lists the files `remove` deletes in [`RECORD`].
+    fn write_record(&self, written: &[String]) -> io::Result<()> {
+        let mut list = written.join("\n");
+        list.push('\n');
+        self.write_at(Path::new(RECORD), list.as_bytes(), 0o644, Owner::Root)
     }
 
     /// The binary the unit starts: `exe` itself when only root can change it
@@ -357,6 +322,7 @@ impl Host for Linux {
         Ok(Paths {
             key_file: settings.join("receive.key"),
             export_file: settings.join("sender.key"),
+            saved_dir: settings.join(SAVED),
             settings_dir: settings,
             default_landing: Path::new(STATE).join("landing"),
             log_file: PathBuf::from("/var/log/qconvoy/qconvoy.log"),
@@ -388,9 +354,7 @@ impl Host for Linux {
     fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>> {
         let mut written = Vec::new();
         let result = self.install_steps(spec, &mut written).and_then(|notes| {
-            let mut list = written.join("\n");
-            list.push('\n');
-            self.write_at(Path::new(RECORD), list.as_bytes(), 0o644, Owner::Root)?;
+            self.write_record(&written)?;
             Ok(notes)
         });
         if result.is_err() {
@@ -399,7 +363,11 @@ impl Host for Linux {
         result
     }
 
-    fn start(&self) -> io::Result<()> {
+    fn start(&self, enable: bool) -> io::Result<()> {
+        if !enable {
+            return self.ops.run("systemctl", &["start", UNIT_NAME]);
+        }
+        self.note_disabled()?;
         self.ops.run("systemctl", &["enable", "--now", UNIT_NAME])
     }
 

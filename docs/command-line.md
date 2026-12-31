@@ -13,7 +13,7 @@ qconvoy send [options] --save
 qconvoy receive [options] --landing <dir>
 qconvoy keygen <key-file>
 qconvoy fingerprint [--key-file <file>]
-qconvoy service install [--port <n>] [--landing <dir>] [--allow <addr[/len]>]... (--key-file <file> | --generate-key | --new-key) [--start]
+qconvoy service install [--port <n>] [--landing <dir>] [--allow <addr[/len]>]... [--key-file <file> | --generate-key | --new-key] [--start]
 qconvoy service remove
 qconvoy --help | --version
 qconvoy-send [--settings <dir>]
@@ -32,28 +32,27 @@ qconvoy send --peer=receiver.example.test --key-file send.key -- -report.pdf pho
 
 `qconvoy service install` sets up the receiver as a system service that runs
 from startup with no one signed in. Run it as `root` (`sudo`) or from an
-administrator command prompt; otherwise it exits 1 and says so.
+administrator command prompt; otherwise it exits 1 and says so. With a
+service installed, it [changes that service](#change-an-installed-service).
+A new service needs one of the three key options.
 
 - It writes the configuration and the key into the service's folder, owned by
   the service account, and a copy of the key for the senders, `sender.key`.
   It prints the key's fingerprint. The key is never an argument.
 - `--generate-key` keeps the service's existing `receive.key`, or makes a new
-  key when there is none. A reinstall after `service remove` or an uninstall
-  keeps the key the senders hold.
+  key when there is none.
 - `--new-key` makes a new key and replaces any existing `receive.key`.
 - `--key-file` copies the key in that file instead.
 - `--allow` limits the senders to the listed IPv4 and IPv6 addresses and
   prefixes; repeat it, or separate entries with commas. The list is written to
   the service's configuration as `allow`. An empty value, or an entry that is
   not an address or prefix, exits 2 and installs nothing.
-- Without `--allow`, a reinstall keeps the `allow` list of the service's
-  existing `qconvoy.toml` and prints `kept the existing allow list in <file>`.
-  When that file cannot be read, is malformed or holds an unknown setting, the
-  command names it, exits 2 and installs nothing: correct the file, or give
-  `--allow`.
-- To accept any address again, run `qconvoy service remove`, then `qconvoy
-  service install` with `--allow ::/0`. Or delete the `allow` line from
-  `qconvoy.toml` and restart the service.
+- Without `--allow`, installing again after `service remove` or an uninstall
+  keeps the `allow` list of the service's existing `qconvoy.toml` and prints
+  `kept the existing allow list in <file>`. When that file cannot be read, is
+  malformed or holds an unknown setting, the command names it, exits 2 and
+  installs nothing: correct the file, or give `--allow`.
+- `--allow ::/0` accepts any address again.
 - If the configuration file later holds an error, such as an `allow` entry
   that is not an address or prefix or a setting with an unknown name, the
   service does not start until the file is corrected.
@@ -62,6 +61,34 @@ administrator command prompt; otherwise it exits 1 and says so.
 - `--start` starts the service, enables it at boot and watches it for about
   5 seconds. If the service stops or restarts in that time, the command exits
   1 with the service's state and the last error line from its log.
+
+### Change an installed service
+
+With a service installed, `qconvoy service install` changes the options you
+give and keeps every other setting in `qconvoy.toml`. For example, this
+changes the port only:
+
+```sh
+sudo qconvoy service install --port 7700
+```
+
+- The command prints each changed value, old and new. When nothing differs, it
+  says so, exits 0 and does not restart the service.
+- A running service is stopped, changed and started again. A stopped one stays
+  stopped unless you give `--start`.
+- `--generate-key` keeps a usable key. `--new-key` and `--key-file` replace it
+  and print the old fingerprint: copy the new `sender.key` to every sender.
+- After a change of landing folder, the old folder and its files stay. A file
+  that landed there before lands again when a sender sends it again.
+- If a step fails, or the changed service does not run, the command puts the
+  old settings, key and firewall rule back, starts the service again if it was
+  running, names the step and exits 1.
+- A value or a `qconvoy.toml` that is not usable exits 2 and changes nothing.
+- If the command is interrupted, for example by a power loss, run it again. It
+  puts the old settings back first. The service does not start until then.
+- On Windows, only the `qconvoy.exe` that the service runs can change it.
+
+### Folders and accounts
 
 | | Windows | Linux |
 |---|---|---|
@@ -76,6 +103,8 @@ administrator command prompt; otherwise it exits 1 and says so.
 On Linux, a landing folder outside `/var/lib/qconvoy` is opened to the
 service by `/etc/systemd/system/qconvoy-receive.service.d/landing.conf`. A
 program that reads that landing folder must skip `.qconvoy-staging`.
+
+### Remove the service
 
 `qconvoy service remove` stops and removes the service, with its firewall
 rule on Windows, or the unit files and the binary copy that `service install`

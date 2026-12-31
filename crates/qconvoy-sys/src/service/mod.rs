@@ -12,13 +12,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+mod change;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(not(any(windows, target_os = "linux")))]
 mod other;
 mod paths;
+#[cfg(any(windows, target_os = "linux"))]
+mod saved;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_change;
 #[cfg(any(windows, test))]
 mod windows_exit;
 #[cfg(windows)]
@@ -26,6 +31,7 @@ mod windows_run;
 #[cfg(windows)]
 mod windows_scm;
 
+pub use change::{Change, Pending};
 #[cfg(target_os = "linux")]
 pub use linux::{Linux, Ops, Owner};
 pub use paths::{beside, is_under, unit_path_ok};
@@ -34,6 +40,12 @@ pub use paths::{beside, is_under, unit_path_ok};
 pub const SERVICE_NAME: &str = "QConvoyReceive";
 /// The systemd unit name.
 pub const UNIT_NAME: &str = "qconvoy-receive.service";
+/// The configuration file in the settings directory.
+#[cfg(any(windows, target_os = "linux"))]
+const CONFIG: &str = "qconvoy.toml";
+/// [`Paths::saved_dir`] in the settings directory.
+#[cfg(any(windows, target_os = "linux"))]
+const SAVED: &str = "service-change";
 
 /// Where an installed service keeps its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +61,9 @@ pub struct Paths {
     pub default_landing: PathBuf,
     /// The log file the service writes.
     pub log_file: PathBuf,
+    /// Where a change keeps the files it replaces until it is complete,
+    /// readable by administrators only.
+    pub saved_dir: PathBuf,
 }
 
 /// What `service install` registers.
@@ -72,6 +87,8 @@ pub struct Spec<'a> {
 pub struct State {
     /// True when the service process runs.
     pub running: bool,
+    /// True when it runs, or the service manager is about to start it.
+    pub active: bool,
     /// The service process id, 0 when none runs.
     pub pid: u32,
     /// The state in the service manager's terms, for the operator.
@@ -89,7 +106,7 @@ pub trait Status {
 pub type ServiceMain = Box<dyn FnOnce(&dyn Status) -> u8 + Send>;
 
 /// One implementation per platform, chosen once by [`host`].
-pub trait Host: Sync {
+pub trait Host: Change + Sync {
     /// The service's file locations.
     fn paths(&self) -> io::Result<Paths>;
 
@@ -112,8 +129,9 @@ pub trait Host: Sync {
     /// the registration removes it again.
     fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>>;
 
-    /// Starts the installed service and enables it at boot.
-    fn start(&self) -> io::Result<()>;
+    /// Starts the installed service; a running one is not an error. With
+    /// `enable`, also starts it at boot, which a Windows service always does.
+    fn start(&self, enable: bool) -> io::Result<()>;
 
     /// The installed service's state.
     fn state(&self) -> io::Result<State>;
@@ -146,6 +164,27 @@ pub fn host() -> &'static dyn Host {
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         &other::Other
+    }
+}
+
+/// The error of [`Change::lock`] while another command holds the lock.
+#[cfg(any(windows, target_os = "linux"))]
+fn busy() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::ResourceBusy,
+        "another qconvoy service command is running; run this one again when it ends",
+    )
+}
+
+/// An error when the file `held` does not hold `config`.
+#[cfg(any(windows, target_os = "linux"))]
+fn same_config(held: &Path, config: &[u8]) -> io::Result<()> {
+    if std::fs::metadata(held)?.len() == config.len() as u64 && std::fs::read(held)? == config {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "the file changed while the command ran; run it again",
+        ))
     }
 }
 

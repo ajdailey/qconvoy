@@ -17,7 +17,7 @@ The crate has no GUI dependency and is inside the `scripts/check-mvc.sh` check.
 | `file` | Unix, Windows | Opens that refuse links or non-regular files, the no-replace rename, and Windows file identity, link count, sparse files and directory sync ([Source files](#source-files)) |
 | `env` | Linux | `set_alone`: an environment variable set only while the process runs one thread (`/proc/self/task`); `Unsupported` elsewhere |
 | `windows_acl` | Windows | The key-file read check on an open handle, the owner-only DACL of a new key file, and the receive service's DACLs and account SID |
-| `service` | Linux, Windows | `host()`: install, start and remove the receive service; Windows service mode (`dispatch`); `Unsupported` on macOS |
+| `service` | Linux, Windows | `host()`: install, change, start and remove the receive service; Windows service mode (`dispatch`); `Unsupported` on macOS |
 
 The Unix modules use `signal-hook` and `rustix`; the one Unix `unsafe` block is
 `env`'s `set_var`.
@@ -91,7 +91,8 @@ path a unit file can name as one word).
 
 ### Windows
 
-`windows.rs`, `windows_scm.rs`, `windows_run.rs` and `windows_exit.rs`:
+`windows.rs`, `windows_change.rs`, `windows_scm.rs`, `windows_run.rs` and
+`windows_exit.rs`:
 
 - `install` refuses a `qconvoy.exe` that is not under the `ProgramFilesDir`
   registry value. It creates `QConvoyReceive`: auto start, virtual account
@@ -169,6 +170,39 @@ root with systemd absent.
 - Every file `install` writes, the binary copy included, is listed in
   `/etc/qconvoy/service-files`; `remove` runs `systemctl disable --now` and
   deletes those.
+
+### Changing an installed service
+
+The `Change` steps edit the service in place. Neither platform deletes or
+registers it again: the registration names the binary and the settings folder
+only, so its account, start type and permissions stay.
+
+| Step | Changes | A crash after it leaves |
+|---|---|---|
+| `begin` | Creates the saved folder, `service-change` in the settings folder. Windows: turns the restart actions off | The old service, running |
+| `folders` | Creates the new landing and staging folders with the service's access | The old service, running, and the new folders |
+| `hold` | Moves `qconvoy.toml` to the saved folder | The old process, running; the service cannot start again |
+| `stop` | Ordered shutdown, waits for the process | No service running |
+| `write_key` | Moves both key files to the saved folder, writes the new ones | No service running |
+| `register` | Windows: the firewall rule's port. Linux: the landing folder's drop-in and `service-files` | No service running |
+| `commit` | Writes the new `qconvoy.toml` | The new service, stopped |
+| `finish` | Windows: restores the restart actions. Deletes the saved folder | The new service |
+
+- `hold` must come before `write_key` and `commit` after `register`. A receiver
+  without `qconvoy.toml` has no landing folder and exits before it binds, so no
+  start at boot or by the service manager runs the old allow list with the new
+  key or port.
+- `hold` fails when the file does not hold the bytes the caller read.
+- `restore` works from the saved folder alone, puts `qconvoy.toml` back last,
+  and can run again after it failed.
+- `pending` reports a change that a crash cut short. With `qconvoy.toml` in the
+  saved folder only, the caller must `restore`; otherwise it must `finish`.
+- `lock` keeps a second `service` command out: `flock` on `/etc/qconvoy`, or
+  `service.lock` open without sharing on Windows. Both end with the process.
+- Only administrators may read the saved folder: mode 0700 root, or DACL
+  `D:P(A;OICI;FA;;;BA)` set when it is created. On Windows the service account
+  can create entries in the settings folder, so `pending` refuses a saved
+  folder Administrators do not own.
 
 ## Hidden prompt
 

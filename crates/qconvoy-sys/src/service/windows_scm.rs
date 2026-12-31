@@ -8,17 +8,20 @@ use std::path::Path;
 use std::ptr;
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SERVICE_DOES_NOT_EXIST, HANDLE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE, HANDLE,
+};
 use windows_sys::Win32::System::Services::{
-    ChangeServiceConfig2W, CloseServiceHandle, CreateServiceW, OpenSCManagerW, OpenServiceW,
-    QueryServiceStatusEx, SC_ACTION, SC_ACTION_NONE, SC_ACTION_RESTART, SC_HANDLE,
-    SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SC_STATUS_PROCESS_INFO, SERVICE_ALL_ACCESS,
-    SERVICE_AUTO_START, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONFIG_FAILURE_ACTIONS,
-    SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, SERVICE_CONFIG_PRESHUTDOWN_INFO,
-    SERVICE_CONFIG_SERVICE_SID_INFO, SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL,
-    SERVICE_FAILURE_ACTIONS_FLAG, SERVICE_FAILURE_ACTIONSW, SERVICE_PRESHUTDOWN_INFO,
-    SERVICE_RUNNING, SERVICE_SID_INFO, SERVICE_SID_TYPE_UNRESTRICTED, SERVICE_STATUS_PROCESS,
-    SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS,
+    ChangeServiceConfig2W, CloseServiceHandle, ControlService, CreateServiceW, OpenSCManagerW,
+    OpenServiceW, QueryServiceConfig2W, QueryServiceStatusEx, SC_ACTION, SC_ACTION_NONE,
+    SC_ACTION_REBOOT, SC_ACTION_RESTART, SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE,
+    SC_STATUS_PROCESS_INFO, SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CONFIG_DESCRIPTION,
+    SERVICE_CONFIG_FAILURE_ACTIONS, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,
+    SERVICE_CONFIG_PRESHUTDOWN_INFO, SERVICE_CONFIG_SERVICE_SID_INFO, SERVICE_CONTROL_STOP,
+    SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONS_FLAG,
+    SERVICE_FAILURE_ACTIONSW, SERVICE_PRESHUTDOWN_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
+    SERVICE_SID_INFO, SERVICE_SID_TYPE_UNRESTRICTED, SERVICE_START_PENDING, SERVICE_STATUS,
+    SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS,
 };
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
@@ -29,7 +32,7 @@ use super::windows::{ACCOUNT, plain, wide_str};
 
 const DISPLAY: &str = "QConvoy Receive";
 const DESCRIPTION: &str = "Receives files from QConvoy senders into its landing folder.";
-/// How long `start` and `remove` wait for the service to change state.
+/// How long a start or a stop waits for the service to change state.
 const STATE_WAIT: Duration = Duration::from_secs(30);
 /// How long a service process may take to exit after it reports stopped.
 const EXIT_WAIT_MS: u32 = 15_000;
@@ -127,6 +130,111 @@ pub(super) fn wait_exit(pid: u32) {
     }
 }
 
+/// Stops the service and waits for its process to exit. A service that is
+/// stopped or not installed is not an error.
+pub(super) fn stop_and_wait() -> io::Result<()> {
+    let Some(svc) = service(SERVICE_STOP | SERVICE_QUERY_STATUS)? else {
+        return Ok(());
+    };
+    let mut before = status(&svc)?;
+    if before.dwCurrentState == SERVICE_START_PENDING {
+        // A service takes no stop request before it runs.
+        before = wait_state(&svc, SERVICE_RUNNING)?;
+    }
+    if before.dwCurrentState == SERVICE_STOPPED {
+        return Ok(());
+    }
+    let mut st = SERVICE_STATUS::default();
+    // SAFETY: `svc` is open with SERVICE_STOP; `st` is valid.
+    let sent = if unsafe { ControlService(svc.0, SERVICE_CONTROL_STOP, &mut st) } == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    };
+    if wait_state(&svc, SERVICE_STOPPED)?.dwCurrentState != SERVICE_STOPPED {
+        return Err(sent
+            .err()
+            .filter(|e| e.raw_os_error() != i32::try_from(ERROR_SERVICE_NOT_ACTIVE).ok())
+            .unwrap_or_else(|| io::Error::other("the service did not stop in 30 seconds")));
+    }
+    wait_exit(before.dwProcessId);
+    Ok(())
+}
+
+/// [`restarts`] text for a service Windows does not restart.
+pub(super) const NO_RESTARTS: &str = "0";
+
+/// What Windows does when the service fails, as the reset period and a
+/// `type:delay` for each action; `None` when one is a reboot, which takes a
+/// privilege to set.
+pub(super) fn restarts(svc: &Sc) -> io::Result<Option<String>> {
+    // 8 KiB, the most QueryServiceConfig2W returns; u64 elements align it.
+    let mut buffer = vec![0u64; 1024];
+    let mut needed = 0u32;
+    // SAFETY: `buffer` holds 8192 bytes, the length passed.
+    if unsafe {
+        QueryServiceConfig2W(
+            svc.0,
+            SERVICE_CONFIG_FAILURE_ACTIONS,
+            buffer.as_mut_ptr().cast(),
+            8192,
+            &mut needed,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: Windows wrote a SERVICE_FAILURE_ACTIONSW at the start of the
+    // aligned buffer.
+    let info = unsafe { &*buffer.as_ptr().cast::<SERVICE_FAILURE_ACTIONSW>() };
+    let actions = if info.lpsaActions.is_null() {
+        &[]
+    } else {
+        // SAFETY: `lpsaActions` points at `cActions` entries in the buffer.
+        unsafe { std::slice::from_raw_parts(info.lpsaActions, info.cActions as usize) }
+    };
+    if actions.iter().any(|a| a.Type == SC_ACTION_REBOOT) {
+        return Ok(None);
+    }
+    let mut text = info.dwResetPeriod.to_string();
+    for action in actions {
+        text.push_str(&format!(" {}:{}", action.Type, action.Delay));
+    }
+    Ok(Some(text))
+}
+
+/// Sets what [`restarts`] read.
+pub(super) fn set_restarts(svc: &Sc, text: &str) -> io::Result<()> {
+    let bad = |_| io::Error::new(io::ErrorKind::InvalidData, "unreadable restart actions");
+    let mut words = text.split_whitespace();
+    let reset = words.next().unwrap_or_default().parse().map_err(bad)?;
+    let mut actions = Vec::new();
+    for word in words {
+        let (kind, delay) = word.split_once(':').unwrap_or_default();
+        actions.push(SC_ACTION {
+            Type: kind.parse().map_err(bad)?,
+            Delay: delay.parse().map_err(bad)?,
+        });
+    }
+    let count = u32::try_from(actions.len()).unwrap_or_default();
+    // With no action, a pointer that is not null deletes the ones set.
+    actions.push(SC_ACTION {
+        Type: SC_ACTION_NONE,
+        Delay: 0,
+    });
+    config2(
+        svc,
+        SERVICE_CONFIG_FAILURE_ACTIONS,
+        &SERVICE_FAILURE_ACTIONSW {
+            dwResetPeriod: reset,
+            lpRebootMsg: ptr::null_mut(),
+            lpCommand: ptr::null_mut(),
+            cActions: count,
+            lpsaActions: actions.as_mut_ptr(),
+        },
+    )
+}
+
 /// Registers the service, not started, running `exe` with `settings`.
 pub(super) fn create(exe: &Path, settings: &Path) -> io::Result<Sc> {
     let scm = manager(SC_MANAGER_CREATE_SERVICE)?;
@@ -194,30 +302,9 @@ pub(super) fn configure(svc: &Sc) -> io::Result<()> {
     )?;
     // Restart after 5 s twice, as the systemd unit's Restart=on-failure,
     // a nonzero exit included; the count resets after a day.
-    let mut actions = [
-        SC_ACTION {
-            Type: SC_ACTION_RESTART,
-            Delay: 5_000,
-        },
-        SC_ACTION {
-            Type: SC_ACTION_RESTART,
-            Delay: 5_000,
-        },
-        SC_ACTION {
-            Type: SC_ACTION_NONE,
-            Delay: 0,
-        },
-    ];
-    config2(
+    set_restarts(
         svc,
-        SERVICE_CONFIG_FAILURE_ACTIONS,
-        &SERVICE_FAILURE_ACTIONSW {
-            dwResetPeriod: 86_400,
-            lpRebootMsg: ptr::null_mut(),
-            lpCommand: ptr::null_mut(),
-            cActions: 3,
-            lpsaActions: actions.as_mut_ptr(),
-        },
+        &format!("86400 {SC_ACTION_RESTART}:5000 {SC_ACTION_RESTART}:5000 {SC_ACTION_NONE}:0"),
     )?;
     config2(
         svc,

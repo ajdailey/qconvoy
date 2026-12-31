@@ -108,6 +108,9 @@ QConvoy Send and QConvoy Receive need Windows 10 version 1709 or later.
      `sender.key` to every sender.
    - **Import a key file**: installs the key in the file you select.
 
+   With the receive service already installed, the page shows its port and
+   landing folder. Keep them, or edit the ones to change.
+
    ![Windows setup: the Receive Service page with port 7655, the landing folder and a new key](images/guide/installer-service.png)
 
 6. On the last page, optionally select **Create desktop shortcuts** and
@@ -496,12 +499,12 @@ needs administrator rights.
   under Program Files.
 - Linux: run `sudo qconvoy service install --generate-key --start`.
 
-These options change the command:
+These options set up the service:
 
 | Option | Effect |
 |---|---|
-| `--port <n>` | Changes the port |
-| `--landing <dir>` | Changes the landing folder |
+| `--port <n>` | Port to listen on; 7655 by default |
+| `--landing <dir>` | Landing folder |
 | `--allow <addr[/len]>` | Limits the senders to these addresses and prefixes, as **Allow from** does; repeat it, or separate entries with commas. Without it, the command keeps the list in the service's `qconvoy.toml` when one is there |
 | `--generate-key` | Keeps the key in the service's settings folder when one is there, and prints its fingerprint; otherwise generates a key |
 | `--new-key`, in place of `--generate-key` | Generates a key and replaces the existing one; the output names the old fingerprint. Copy the new key to every sender |
@@ -519,9 +522,26 @@ The command prints the key's fingerprint and the file to copy to the senders:
 **Verification:** `sc query QConvoyReceive` (Windows) or `systemctl status
 qconvoy-receive` (Linux) shows the service running.
 
-To accept any address again, remove the service and install it with
-`--allow ::/0`, or delete the `allow` line from the service's `qconvoy.toml`
-and restart the service.
+#### Change the service
+
+Run `qconvoy service install` again with only the options to change, as
+administrator (Windows) or with `sudo` (Linux). The other settings and the key
+stay. For example:
+
+| To change | Command |
+|---|---|
+| The port | `qconvoy service install --port 7700` |
+| The landing folder | `qconvoy service install --landing <dir>` |
+| The allowed senders | `qconvoy service install --allow 192.0.2.10` |
+| To accept any address again | `qconvoy service install --allow ::/0` |
+| The key | `qconvoy service install --new-key`, then copy the new `sender.key` to every sender |
+
+The command prints each old and new value and restarts the service if it was
+running. If the change fails, the old settings and key are put back and the
+service runs again with them.
+
+**Note:** After a change of landing folder, QConvoy does not know which files
+landed in the old one. A file sent again lands again in the new folder.
 
 `qconvoy service remove` stops and removes the service and keeps its settings,
 key and landing folder. The service's options, folders and refusals are in
@@ -721,7 +741,7 @@ qconvoy send [options] --save
 qconvoy receive [options] --landing <dir>
 qconvoy keygen <key-file>
 qconvoy fingerprint [--key-file <file>]
-qconvoy service install [options] (--key-file <file> | --generate-key | --new-key)
+qconvoy service install [options] [--key-file <file> | --generate-key | --new-key]
 qconvoy service remove
 qconvoy-send [--settings <dir>]
 qconvoy-receive [--settings <dir>]
@@ -756,7 +776,7 @@ qconvoy send --peer receiver.example.test --key-file send.key report.pdf photos/
 | `receive --allow <addr[/len]>` | Accept connections only from this IPv4 or IPv6 address or prefix; repeat it, or separate entries with commas. Any address by default; `::/0` allows any address over a saved list |
 | `keygen <key-file>` | Write a new key file, readable by your account only |
 | `fingerprint` | Print the key's fingerprint |
-| `service install` | Install the receive service ([Run the receive service](#run-the-receive-service)): `--port <n>` (7655 by default), `--landing <dir>`, `--allow <addr[/len]>`, `--key-file <file>`, `--generate-key` or `--new-key`, `--start`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 seconds later |
+| `service install` | Install the receive service, or change the installed one ([Run the receive service](#run-the-receive-service)): `--port <n>` (7655 by default), `--landing <dir>`, `--allow <addr[/len]>`, `--key-file <file>`, `--generate-key` or `--new-key`, `--start`. With `--start`, exits 1 with the service's state and last error line when it is not running about 5 seconds later |
 | `service remove` | Stop and remove the receive service; its settings, key and landing folder stay |
 | `--settings <dir>` | Settings folder ([Find the settings folder](#find-the-settings-folder)); the only option of `qconvoy-send` and `qconvoy-receive` |
 | `--config <file>` | Configuration file; `qconvoy.toml` in the settings folder by default |
@@ -783,10 +803,17 @@ qconvoy send --peer receiver.example.test --key-file send.key report.pdf photos/
 
 ### Configuration file
 
-The configuration file's `[send]`, `[receive]` and `[log]` keys match the long
-options, and an option given on the command line wins. A relative path in it
-is taken from the settings folder with `--settings`, otherwise from the
-program's folder. Only `--save` writes the file.
+Each setting has a command-line option, which wins when given:
+
+| Section | Settings and their options |
+|---|---|
+| `[send]` | `peer` (`--peer`), `sessions` (`--sessions`), `retry_for_secs` (`--retry-for`), `key_file` (`--key-file`), `outbox_dir` (`--outbox`), `watch_dir` (`--watch`) |
+| `[receive]` | `address` (`--listen`), `landing_dir` (`--landing`), `staging_dir` (`--staging`), `max_file_size` (`--max-file-size`), `sessions` (`--sessions`), `key_file` (`--key-file`), `allow` (`--allow`) |
+| `[log]` | `file` (`--log`), `debug` (`--debug`) |
+
+A relative path is taken from the settings folder with `--settings`, otherwise
+from the program's folder. Only `--save` writes the file, and `service install`
+the receive service's own file.
 
 ```toml
 [receive]
@@ -808,8 +835,9 @@ An error in `qconvoy.toml` never changes or renames the file:
 | A section or setting has a name QConvoy does not know, such as `alow` | Exits 2 | Ignores it |
 
 The message names the file and the error. Correct the file and start again.
-Until then, `send --save` exits 1 and leaves the file unchanged, and `service
-install` without `--allow` exits 2 and installs nothing.
+Until then, `send --save` exits 1 and leaves the file unchanged. `service
+install` exits 2 and changes nothing; for a new service, `--allow` replaces the
+file.
 
 ## Logs and troubleshooting
 

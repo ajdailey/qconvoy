@@ -39,6 +39,8 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `installer-screenshots.ps1` | Windows | Walks and screenshots the setup's pages ([below](#installer-screenshotsps1)), uploaded as `installer-screenshots-<target>` |
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
 | `check-service.ps1` | Windows | The Receive service component of the setup ([below](#check-serviceps1)) |
+| `check-service-change.ps1`, `check-service-change.sh` | Windows; Linux, from `check-linux-packages.sh` | Changes to an installed receive service ([below](#check-service-changeps1-and-check-service-changesh)) |
+| `service-helpers.ps1` | Windows | None: the functions the service checks share |
 
 ### check-linux-packages.sh
 
@@ -77,9 +79,13 @@ The script walks the setup's pages by window message and saves each with
 `PrintWindow` to `installer-screenshots\`:
 
 - The walks: an all-users install and its uninstaller, a portable install,
-  then `/MACHINE /ELEVATED /SERVICE`.
+  `/MACHINE /ELEVATED /SERVICE`, then `/MACHINE /ELEVATED` twice over that
+  service.
 - The `/SERVICE` walk must open on the folder page, show the fingerprint on the
   finish page and leave `QConvoyReceive` running.
+- Over the service, its page must show the installed port and landing folder.
+  Unedited it must leave `qconvoy.toml` as it was; a new port is all the second
+  walk may change.
 - QConvoy Send started from the finish page must run with the shell's token
   elevation.
 - The uninstaller must remove the desktop shortcuts and leave no temporary
@@ -157,3 +163,20 @@ What they prove:
 - Failures: a file as `/LANDING=` exits 6 and registers nothing; a port in use
   exits 6 with exit code 1 in the message and leaves the service registered,
   not running.
+
+### check-service-change.ps1 and check-service-change.sh
+
+Each installs a service, changes it with `qconvoy service install`, and
+removes it. The Linux script runs once with the portable archive's `qconvoy`
+and once with the package's.
+
+- The port, the allow list, the landing folder and the key change one at a
+  time. Every other setting stays, and a file sent with `sender.key` lands after
+  each change.
+- The same values and a refused landing folder keep the service's process id.
+- A port in use exits 1. `qconvoy.toml`, both keys, their permissions and the
+  firewall rule or drop-in are as before, and the old service accepts a send.
+- A stopped service stays stopped, and `--start` starts it.
+- A saved folder left as by a crash after the stop is restored by the next run.
+- Windows: the restart actions stay, `/SERVICE /PORT=` changes the port only, and
+  a port in use exits 6 with the old service running.

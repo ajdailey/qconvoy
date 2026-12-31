@@ -38,15 +38,15 @@
 ; portable mode, so a per-machine or per-user install refuses a folder holding
 ; either; only /PORTABLE writes portable.txt, and keeps an existing one.
 ;
-;
 ; /SERVICE (all users only) selects the Receive service component: setup runs
 ; "qconvoy service install" with /PORT=<n> (default 7655), /LANDING=<folder>
 ; and /KEYFILE=<file> (none keeps an existing service key or generates one),
-; then starts the service.
+; then starts the service. With a service registered, setup changes the ones
+; given and keeps the rest; with none given it keeps them all.
 ; A silent /SERVICE for the current user or portable exits 2 with a message;
 ; a failed service install exits 6 the same way after the files are in place.
-; A service already registered keeps its settings, and is stopped while the
-; files change and started again. Every uninstaller runs "qconvoy service
+; A registered service that runs is stopped while the files change and started
+; again. Every uninstaller runs "qconvoy service
 ; remove" first.
 ;
 ; A regular install adds its folder to the Path of its scope (HKCU\Environment
@@ -171,7 +171,10 @@ Var SvcLanding
 Var SvcKeyFile ; "" for the existing key, or a generated one when none exists
 Var SvcHasKey ; 1 when ProgramData\QConvoy holds a receive.key at startup
 Var SvcNewKey ; 1 when the page chose a new key over the existing one
-Var SvcStart ; 1 to start the service at the end of setup
+Var SvcStart ; 1 for a service that runs at the end of setup
+Var SvcIsRunning ; 1 when a registered service ran before setup did
+Var SvcOldPort ; the registered service's port and landing folder, "" when unread
+Var SvcOldLanding
 Var SvcExists ; 1 when the service was registered before setup ran
 Var SvcWasRunning ; 1 when setup stopped the service
 Var SvcDesc ; the component's description for $Mode
@@ -1022,7 +1025,13 @@ Function Elevate
     StrCpy $0 "$0 /DESKTOP"
   ${EndIf}
   ${If} $SvcSwitch == 1
-    StrCpy $0 '$0 /SERVICE /PORT=$SvcPort /LANDING="$SvcLanding"'
+    StrCpy $0 "$0 /SERVICE"
+    ${If} $SvcPort != $SvcOldPort
+      StrCpy $0 "$0 /PORT=$SvcPort"
+    ${EndIf}
+    ${If} $SvcLanding != $SvcOldLanding
+      StrCpy $0 '$0 /LANDING="$SvcLanding"'
+    ${EndIf}
     ${If} $SvcKeyFile != ""
       StrCpy $0 '$0 /KEYFILE="$SvcKeyFile"'
     ${EndIf}

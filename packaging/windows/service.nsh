@@ -1,13 +1,24 @@
 ; The Receive service component of qconvoy.nsi: its section, components and
-; service pages, the /SERVICE options, the stop and start around an upgrade,
-; and the uninstaller's "qconvoy service remove". qconvoy.nsi includes it
-; after its main section.
+; service pages, the /SERVICE options, the installed service's values, the
+; stop and start around an upgrade, and the uninstaller's "qconvoy service
+; remove". qconvoy.nsi includes it after its main section.
 
-; Reads /PORT=, /LANDING= and /KEYFILE= from the parameters in $R0, with the
-; defaults for the ones not given, whether the service is registered, and
-; whether an earlier service left its key in ProgramData.
+; Reads whether the service is registered and runs, and /PORT=, /LANDING= and
+; /KEYFILE= from the parameters in $R0. An option not given has the registered
+; service's value, or the default without one.
 Function ServiceOptions
+  StrCpy $SvcExists 0
+  StrCpy $SvcOldPort ""
+  StrCpy $SvcOldLanding ""
+  ReadRegStr $1 HKLM "${SERVICE_KEY}" "ImagePath"
+  ${If} $1 != ""
+    StrCpy $SvcExists 1
+    Call ReadInstalledService
+  ${EndIf}
   StrCpy $SvcPort 7655
+  ${If} $SvcExists == 1
+    StrCpy $SvcPort $SvcOldPort
+  ${EndIf}
   ClearErrors
   ${GetOptions} $R0 "/PORT=" $1
   ${IfNot} ${Errors}
@@ -15,11 +26,14 @@ Function ServiceOptions
   ${EndIf}
   SetShellVarContext all
   StrCpy $SvcLanding "$APPDATA\QConvoy\landing"
-  StrCpy $SvcHasKey 0
+  StrCpy $SvcHasKey $SvcExists
   ${If} ${FileExists} "$APPDATA\QConvoy\receive.key"
     StrCpy $SvcHasKey 1
   ${EndIf}
   SetShellVarContext current
+  ${If} $SvcExists == 1
+    StrCpy $SvcLanding $SvcOldLanding
+  ${EndIf}
   ClearErrors
   ${GetOptions} $R0 "/LANDING=" $1
   ${IfNot} ${Errors}
@@ -33,36 +47,120 @@ Function ServiceOptions
   ${EndIf}
   StrCpy $SvcNewKey 0
   StrCpy $SvcStart 1
-  StrCpy $SvcExists 0
-  ReadRegStr $1 HKLM "${SERVICE_KEY}" "ImagePath"
-  ${If} $1 != ""
-    StrCpy $SvcExists 1
+  ${If} $SvcExists == 1
+    StrCpy $SvcStart $SvcIsRunning
   ${EndIf}
 FunctionEnd
 
-; Sets $R9 to why the service options cannot be used, or to "". Strips a
-; trailing backslash from the landing folder, which would otherwise escape
-; the closing quote of its argument.
-Function CheckServiceOptions
-  StrCpy $R9 ""
-  ; A number reads back unchanged through IntOp.
-  IntOp $1 $SvcPort + 0
-  ${If} "$1" != "$SvcPort"
-  ${OrIf} $SvcPort < 1
-  ${OrIf} $SvcPort > 65535
-    StrCpy $R9 "the port must be a number from 1 to 65535, not $SvcPort."
-    Return
-  ${EndIf}
+; Sets $SvcOldPort and $SvcOldLanding from the registered service's
+; qconvoy.toml, "" for a value that does not read, and $SvcIsRunning. They are
+; what the page shows and what a choice is compared with: setup passes on a
+; changed value only, and "qconvoy service install" reads the file itself.
+Function ReadInstalledService
+  SetShellVarContext all
+  ClearErrors
+  ReadINIStr $1 "$APPDATA\QConvoy\qconvoy.toml" "receive" "address"
+  StrCpy $2 0
   ${Do}
-    StrCpy $1 $SvcLanding 1 -1
-    ${If} $1 != "\"
+    IntOp $2 $2 - 1
+    StrCpy $3 $1 1 $2
+    ${If} $3 == ""
       ${Break}
     ${EndIf}
-    StrCpy $SvcLanding $SvcLanding -1
+    ${If} $3 == ":"
+      IntOp $2 $2 + 1
+      StrCpy $SvcOldPort $1 "" $2
+      ${Break}
+    ${EndIf}
   ${Loop}
-  ${If} $SvcLanding == ""
-    StrCpy $R9 "choose a landing folder."
-    Return
+  ReadINIStr $1 "$APPDATA\QConvoy\qconvoy.toml" "receive" "landing_dir"
+  SetShellVarContext current
+  ; Windows read the UTF-8 file in the ANSI code page: back to its bytes, then
+  ; as UTF-8.
+  System::Alloc 4096
+  Pop $2
+  System::Call "kernel32::WideCharToMultiByte(i 0, i 0, w r1, i -1, p r2, i 4096, p 0, p 0) i .r3"
+  ${If} $3 != 0
+    System::Call "kernel32::MultiByteToWideChar(i 65001, i 0, p r2, i -1, w .r1, i ${NSIS_MAX_STRLEN}) i .r3"
+    ${If} $3 != 0
+      StrCpy $SvcOldLanding $1
+    ${EndIf}
+  ${EndIf}
+  System::Free $2
+  ClearErrors
+
+  StrCpy $SvcIsRunning 0
+  ; SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS
+  System::Call "advapi32::OpenSCManagerW(p 0, p 0, i 1) p .r1"
+  ${If} $1 P<> 0
+    System::Call "advapi32::OpenServiceW(p r1, w '${SERVICE_NAME}', i 4) p .r2"
+    ${If} $2 P<> 0
+      System::Call "*(i, i, i, i, i, i, i) p .r3"
+      System::Call "advapi32::QueryServiceStatus(p r2, p r3) i .r4"
+      System::Call "*$3(i, i .r5, i, i, i, i, i)"
+      System::Free $3
+      ; SERVICE_START_PENDING, SERVICE_RUNNING
+      ${If} $4 != 0
+        ${If} $5 == 2
+        ${OrIf} $5 == 4
+          StrCpy $SvcIsRunning 1
+        ${EndIf}
+      ${EndIf}
+      System::Call "advapi32::CloseServiceHandle(p r2)"
+    ${EndIf}
+    System::Call "advapi32::CloseServiceHandle(p r1)"
+  ${EndIf}
+FunctionEnd
+
+; Sets $0 to 1 when the registered service runs qconvoy.exe from $INSTDIR or
+; from the all-users install setup replaces, else to 0.
+Function ServiceIsOurs
+  ReadRegStr $1 HKLM "${SERVICE_KEY}" "ImagePath"
+  ReadRegStr $2 HKLM "${UNINSTKEY}" "InstallLocation"
+  StrCpy $0 0
+  StrCpy $3 '"$INSTDIR\qconvoy.exe"'
+  StrLen $4 $3
+  StrCpy $4 $1 $4
+  ${If} $4 == $3
+    StrCpy $0 1
+  ${EndIf}
+  StrCpy $3 '"$2\qconvoy.exe"'
+  StrLen $4 $3
+  StrCpy $4 $1 $4
+  ${If} $4 == $3
+    StrCpy $0 1
+  ${EndIf}
+FunctionEnd
+
+; Sets $R9 to why the service options cannot be used, or to "". A registered
+; service's own values pass. Strips a trailing backslash from the landing
+; folder, which would otherwise escape the closing quote of its argument.
+Function CheckServiceOptions
+  StrCpy $R9 ""
+  ${If} $SvcExists != 1
+  ${OrIf} $SvcPort != $SvcOldPort
+    ; A number reads back unchanged through IntOp.
+    IntOp $1 $SvcPort + 0
+    ${If} "$1" != "$SvcPort"
+    ${OrIf} $SvcPort < 1
+    ${OrIf} $SvcPort > 65535
+      StrCpy $R9 "the port must be a number from 1 to 65535, not $SvcPort."
+      Return
+    ${EndIf}
+  ${EndIf}
+  ${If} $SvcExists != 1
+  ${OrIf} $SvcLanding != $SvcOldLanding
+    ${Do}
+      StrCpy $1 $SvcLanding 1 -1
+      ${If} $1 != "\"
+        ${Break}
+      ${EndIf}
+      StrCpy $SvcLanding $SvcLanding -1
+    ${Loop}
+    ${If} $SvcLanding == ""
+      StrCpy $R9 "choose a landing folder."
+      Return
+    ${EndIf}
   ${EndIf}
   ${If} $SvcKeyFile != ""
   ${AndIfNot} ${FileExists} $SvcKeyFile
@@ -70,31 +168,57 @@ Function CheckServiceOptions
   ${EndIf}
 FunctionEnd
 
-; Runs "qconvoy service install" with the page's or the switches' choices. A
-; service registered before setup ran keeps its settings. --generate-key keeps
-; an existing key; --new-key replaces it.
+; Runs "qconvoy service install" with the page's or the switches' choices. With
+; a registered service, only the changed values go on the command line, and
+; without one the command does not run. --generate-key keeps an existing key;
+; --new-key replaces it.
 Section /o "Receive service" SecService
   ${If} $Mode != machine
     Return
   ${EndIf}
+  ; $5: 1 to change a service. It is gone when the old folder's uninstaller ran.
+  StrCpy $5 0
   ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
   ${If} $SvcExists == 1
   ${AndIf} $0 != ""
-    DetailPrint "The receive service is already installed; its settings are kept."
-    Return
+    StrCpy $5 1
   ${EndIf}
-  StrCpy $1 '"$INSTDIR\qconvoy.exe" service install --port $SvcPort --landing "$SvcLanding"'
+  StrCpy $1 ""
+  ${If} $SvcPort != ""
+    ${If} $5 == 0
+    ${OrIf} $SvcPort != $SvcOldPort
+      StrCpy $1 "$1 --port $SvcPort"
+    ${EndIf}
+  ${EndIf}
+  ${If} $SvcLanding != ""
+    ${If} $5 == 0
+    ${OrIf} $SvcLanding != $SvcOldLanding
+      StrCpy $1 '$1 --landing "$SvcLanding"'
+    ${EndIf}
+  ${EndIf}
   ${If} $SvcNewKey == 1
     StrCpy $1 "$1 --new-key"
-  ${ElseIf} $SvcKeyFile == ""
-    StrCpy $1 "$1 --generate-key"
-  ${Else}
+  ${ElseIf} $SvcKeyFile != ""
     StrCpy $1 '$1 --key-file "$SvcKeyFile"'
+  ${ElseIf} $5 == 0
+    StrCpy $1 "$1 --generate-key"
   ${EndIf}
   ${If} $SvcStart == 1
-    StrCpy $1 "$1 --start"
+    ${If} $5 == 0
+    ${OrIf} $SvcIsRunning == 0
+      StrCpy $1 "$1 --start"
+    ${EndIf}
   ${EndIf}
-  DetailPrint "Installing the receive service"
+  ${If} $1 == ""
+    DetailPrint "The receive service is installed; its settings are kept."
+    Return
+  ${EndIf}
+  StrCpy $1 '"$INSTDIR\qconvoy.exe" service install$1'
+  ${If} $5 == 1
+    DetailPrint "Changing the receive service"
+  ${Else}
+    DetailPrint "Installing the receive service"
+  ${EndIf}
   Push $1
   Call RunHidden
   Pop $2
@@ -106,7 +230,9 @@ Section /o "Receive service" SecService
   ${EndIf}
   ; With --start, exit 1 can follow a completed install.
   ReadRegStr $4 HKLM "${SERVICE_KEY}" "ImagePath"
-  ${If} $4 != ""
+  ${If} $5 == 1
+    StrCpy $4 "the receive service was not changed"
+  ${ElseIf} $4 != ""
     StrCpy $4 "the receive service is installed but not running"
     StrCpy $SvcOutput $3
   ${Else}
@@ -150,7 +276,7 @@ Function ComponentsPre
     !insertmacro SelectSection ${SecService}
     !insertmacro SetSectionFlag ${SecService} ${SF_RO}
     SectionSetText ${SecService} "Receive service (installed)"
-    StrCpy $SvcDesc "The receive service is installed; setup keeps its settings and starts it again if it was running."
+    StrCpy $SvcDesc "The receive service is installed. The next page shows its settings, which you can keep or change."
   ${Else}
     !insertmacro ClearSectionFlag ${SecService} ${SF_RO}
     SectionSetText ${SecService} "Receive service"
@@ -158,13 +284,22 @@ Function ComponentsPre
   ${EndIf}
 FunctionEnd
 
+; For a registered service the page shows its values and changes nothing unless
+; one is edited. Another folder's service skips the page.
 Function ServicePage
   ${IfNot} ${SectionIsSelected} ${SecService}
   ${OrIf} $Mode != machine
-  ${OrIf} $SvcExists == 1
     Abort
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Receive Service" "Choose the port, the landing folder and the key of the receive service."
+  ${If} $SvcExists == 1
+    Call ServiceIsOurs
+    ${If} $0 != 1
+      Abort
+    ${EndIf}
+    !insertmacro MUI_HEADER_TEXT "Receive Service" "Keep or change the settings of the installed receive service."
+  ${Else}
+    !insertmacro MUI_HEADER_TEXT "Receive Service" "Choose the port, the landing folder and the key of the receive service."
+  ${EndIf}
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
@@ -210,6 +345,11 @@ Function ServicePage
   ${EndIf}
   ${If} $SvcStart == 1
     ${NSD_Check} $SvcStartBox
+  ${EndIf}
+  ${If} $SvcExists == 1
+  ${AndIf} $SvcIsRunning == 1
+    ; A running service starts again after the files change.
+    EnableWindow $SvcStartBox 0
   ${EndIf}
   nsDialogs::Show
 FunctionEnd

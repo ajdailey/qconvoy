@@ -53,9 +53,9 @@ Run setup with `/S` and these switches:
 | `/MACHINE`, `/USER`, `/PORTABLE` | Install type. `/MACHINE` needs an elevated caller, such as an administrator command prompt, and a folder under Program Files |
 | `/DESKTOP` | Desktop shortcuts; ignored for portable |
 | `/D=<folder>` | Install folder; last on the command line and unquoted |
-| `/SERVICE` | With `/MACHINE`: install and start the receive service |
-| `/PORT=<n>` | The service's port; 7655 by default |
-| `/LANDING=<folder>` | The service's landing folder; `C:\ProgramData\QConvoy\landing` by default |
+| `/SERVICE` | With `/MACHINE`: install and start the receive service, or change the installed one with the switches below. A switch you leave out keeps the installed value |
+| `/PORT=<n>` | The service's port; 7655 by default for a new service |
+| `/LANDING=<folder>` | The service's landing folder; `C:\ProgramData\QConvoy\landing` by default for a new service |
 | `/KEYFILE=<file>` | Import this key for the service. Without it, setup keeps the key in `C:\ProgramData\QConvoy\receive.key`, or generates one when there is none. It also keeps the list of allowed senders (`allow`) in `qconvoy.toml` there |
 
 `/S` alone installs for the current user, or upgrades the all-users install
@@ -96,7 +96,7 @@ reason to standard error, without a UAC prompt:
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` | Install for all users or portable |
 | 4 | Uninstall only: a file stayed held for the 10 s delete retry. The uninstaller and its Installed apps entry stay | Close the program holding the file and run the uninstaller again |
 | 5 | `/MACHINE`, or the uninstall of an all-users install, from a caller that is not elevated | Run from an administrator command prompt |
-| 6 | The service install failed, or the service did not keep running after its start. The files are installed | Read the reason on standard error and correct the service switches |
+| 6 | The service install or change failed, or a new service did not keep running after its start. The files are installed. After a failed change, an installed service keeps its old settings | Read the reason on standard error and correct the service switches |
 | 7 | `qconvoy.exe`, `qconvoy-send.exe` or `qconvoy-receive.exe` runs from the folder. Nothing changed | Close every QConvoy window and command, and run setup again |
 | 8 | Another program holds open a file setup or the uninstaller would change. Nothing changed | Close that program and run setup again |
 
@@ -116,9 +116,9 @@ and refusals.
   service (requires an install for all users)": a service running a
   `qconvoy.exe` the user can replace would run that user's code with the
   service's rights.
-- A setup over an install with the service keeps the service's settings. It
-  stops the service while the files change and starts it again when it was
-  running.
+- A setup over an install with the service keeps the service's settings, unless
+  you edit them on its page or give `/SERVICE` with other switches. It stops
+  the service while the files change and starts it again when it was running.
 - Without administrator rights, QConvoy Receive's **File > Receive at
   Startup** starts the receiver at sign-in instead.
 

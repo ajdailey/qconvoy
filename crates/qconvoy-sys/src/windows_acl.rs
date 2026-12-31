@@ -16,20 +16,20 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_SUCCESS, GENERIC_ALL, GENERIC_READ, HANDLE, LocalFree,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+    ACCESS_MODE, ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
     ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW,
-    GetSecurityInfo, NO_MULTIPLE_TRUSTEE, SDDL_REVISION_1, SE_FILE_OBJECT, SetEntriesInAclW,
-    SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    GetSecurityInfo, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SDDL_REVISION_1, SE_FILE_OBJECT,
+    SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
     GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, GetTokenInformation, INHERIT_ONLY_ACE,
     IsWellKnownSid, LookupAccountNameW, OWNER_SECURITY_INFORMATION,
-    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SID_NAME_USE,
-    SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+    SID_NAME_USE, SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
     WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
 };
-use windows_sys::Win32::Storage::FileSystem::FILE_READ_DATA;
+use windows_sys::Win32::Storage::FileSystem::{CreateDirectoryW, FILE_READ_DATA};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
@@ -147,10 +147,8 @@ pub fn restrict_to_owner(path: &Path) -> io::Result<()> {
     apply(path, OWNER_ONLY)
 }
 
-/// Sets the protected DACL of `path`, and its owner when `sddl` names one,
-/// from the security descriptor string `sddl`. A folder's inheritable ACEs
-/// reach the entries already inside it.
-pub fn apply(path: &Path, sddl: &str) -> io::Result<()> {
+/// The security descriptor of the string form `sddl`, freed when dropped.
+fn descriptor(sddl: &str) -> io::Result<Local> {
     let sddl = wide(OsStr::new(sddl));
     let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
     // SAFETY: `sddl` is NUL-terminated; `sd` is a valid out pointer, freed by `Local`.
@@ -165,7 +163,32 @@ pub fn apply(path: &Path, sddl: &str) -> io::Result<()> {
     {
         return Err(io::Error::last_os_error());
     }
-    let _sd = Local(sd);
+    Ok(Local(sd))
+}
+
+/// Creates the folder `path` with the owner and DACL of `sddl` from the
+/// start; an error when anything has the name.
+pub fn create_dir(path: &Path, sddl: &str) -> io::Result<()> {
+    let sd = descriptor(sddl)?;
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: 0,
+    };
+    let name = wide(path.as_os_str());
+    // SAFETY: `name` is NUL-terminated; the descriptor outlives the call.
+    if unsafe { CreateDirectoryW(name.as_ptr(), &attributes) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Sets the protected DACL of `path`, and its owner when `sddl` names one,
+/// from the security descriptor string `sddl`. A folder's inheritable ACEs
+/// reach the entries already inside it.
+pub fn apply(path: &Path, sddl: &str) -> io::Result<()> {
+    let descriptor = descriptor(sddl)?;
+    let sd: PSECURITY_DESCRIPTOR = descriptor.0;
     let mut present = 0;
     let mut defaulted = 0;
     let mut dacl: *mut ACL = ptr::null_mut();
@@ -204,11 +227,21 @@ pub fn apply(path: &Path, sddl: &str) -> io::Result<()> {
 /// string-form SID `sid`, inherited by the files and folders inside; the
 /// other ACEs stay.
 pub fn grant(path: &Path, sid: &str, access: u32) -> io::Result<()> {
-    let psid = string_sid(sid)?;
+    edit(path, sid, access, GRANT_ACCESS)
+}
+
+/// Removes the ACEs of `sid` from the DACL of the folder `path` and from what
+/// inherited them.
+pub fn revoke(path: &Path, sid: &str) -> io::Result<()> {
+    edit(path, sid, 0, REVOKE_ACCESS)
+}
+
+/// The DACL of `path`, inside the descriptor returned with it.
+fn dacl_of(path: &Path) -> io::Result<(*mut ACL, Local)> {
     let name = wide(path.as_os_str());
-    let mut old: *mut ACL = ptr::null_mut();
+    let mut dacl: *mut ACL = ptr::null_mut();
     let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: `name` is NUL-terminated; `old` points into `sd`, freed by `Local`.
+    // SAFETY: `name` is NUL-terminated; `dacl` points into `sd`, freed by `Local`.
     check(unsafe {
         GetNamedSecurityInfoW(
             name.as_ptr(),
@@ -216,15 +249,49 @@ pub fn grant(path: &Path, sid: &str, access: u32) -> io::Result<()> {
             DACL_SECURITY_INFORMATION,
             ptr::null_mut(),
             ptr::null_mut(),
-            &mut old,
+            &mut dacl,
             ptr::null_mut(),
             &mut sd,
         )
     })?;
-    let _sd = Local(sd);
+    Ok((dacl, Local(sd)))
+}
+
+/// True when an access-allowed ACE of `path` names `sid`.
+pub fn names(path: &Path, sid: &str) -> io::Result<bool> {
+    let psid = string_sid(sid)?;
+    let (dacl, _sd) = dacl_of(path)?;
+    if dacl.is_null() {
+        return Ok(false);
+    }
+    // SAFETY: `dacl` is non-null and points into the live descriptor.
+    let count = unsafe { (*dacl).AceCount };
+    for i in 0..u32::from(count) {
+        let mut ace: *mut c_void = ptr::null_mut();
+        // SAFETY: `i` is below the ACE count of a valid ACL.
+        if unsafe { GetAce(dacl, i, &mut ace) } == 0 || ace.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
+        // SAFETY: every ACE starts with an ACE_HEADER; the type is checked
+        // before the SID, which starts at `SidStart`, is read.
+        if unsafe {
+            (*allowed).Header.AceType == ACCESS_ALLOWED_ACE_TYPE
+                && EqualSid(ptr::addr_of_mut!((*allowed).SidStart).cast(), psid.0) != 0
+        } {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn edit(path: &Path, sid: &str, access: u32, mode: ACCESS_MODE) -> io::Result<()> {
+    let psid = string_sid(sid)?;
+    let (old, _sd) = dacl_of(path)?;
+    let name = wide(path.as_os_str());
     let entry = EXPLICIT_ACCESS_W {
         grfAccessPermissions: access,
-        grfAccessMode: GRANT_ACCESS,
+        grfAccessMode: mode,
         grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
         Trustee: TRUSTEE_W {
             pMultipleTrustee: ptr::null_mut(),

@@ -57,6 +57,8 @@ pub(super) fn parse_show(text: &str) -> State {
     let (active, sub) = (value("ActiveState"), value("SubState"));
     State {
         running: active == "active" && sub == "running",
+        // A failed unit waits in `activating (auto-restart)` for its restart.
+        active: ["active", "activating", "reloading"].contains(&active),
         pid: value("MainPID").parse().unwrap_or(0),
         text: format!("{active} ({sub}), result {}", value("Result")),
     }

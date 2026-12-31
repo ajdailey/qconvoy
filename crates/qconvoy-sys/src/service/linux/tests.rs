@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use super::system::lookup;
 use super::*;
 
 /// A temporary root, removed on drop.
@@ -262,10 +263,14 @@ fn a_landing_the_unit_cannot_name_or_reach_is_refused_and_nothing_stays() {
 fn start_enables_the_unit_and_root_is_elevated() {
     let root = Root::new("start");
     let (linux, fake) = host(&root);
-    linux.start().unwrap();
+    linux.start(true).unwrap();
+    linux.start(false).unwrap();
     assert_eq!(
         *fake.log.lock().unwrap(),
-        vec![format!("systemctl enable --now {UNIT_NAME}")]
+        [
+            format!("systemctl enable --now {UNIT_NAME}"),
+            format!("systemctl start {UNIT_NAME}"),
+        ]
     );
     assert!(linux.elevated().unwrap());
     assert_eq!(
@@ -287,6 +292,7 @@ fn the_state_reads_systemctl_show_and_the_manager_log_reads_the_journal() {
         linux.state().unwrap(),
         State {
             running: false,
+            active: true,
             pid: 0,
             text: "activating (auto-restart), result exit-code".into(),
         }
@@ -295,6 +301,7 @@ fn the_state_reads_systemctl_show_and_the_manager_log_reads_the_journal() {
         parse_show("MainPID=812\nActiveState=active\nSubState=running\nResult=success\n"),
         State {
             running: true,
+            active: true,
             pid: 812,
             text: "active (running), result success".into(),
         }

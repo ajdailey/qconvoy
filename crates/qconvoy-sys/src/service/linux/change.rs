@@ -1,0 +1,210 @@
+//! The steps of a change on the systemd host. The unit names neither the port
+//! nor the key; only a landing directory outside [`STATE`] is registered,
+//! through its drop-in.
+
+use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::Path;
+
+use super::checks::check_dirs;
+use super::{LANDING_CONF, Linux, Owner, RECORD, SETTINGS, STATE};
+use crate::service::saved::{ACTIVE, Saved, delete};
+use crate::service::{CONFIG, Change, Host, Pending, UNIT_NAME, busy, same_config};
+
+/// The mark holding the text of [`RECORD`].
+const FILES: &str = "service-files";
+/// The mark for a unit that was not enabled at boot.
+const DISABLED: &str = "disabled";
+
+/// Renames and syncs both directories.
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)?;
+    for dir in [from.parent(), to.parent()].into_iter().flatten() {
+        File::open(dir)?.sync_all()?;
+    }
+    Ok(())
+}
+
+impl Linux {
+    pub(super) fn saved(&self) -> io::Result<Saved> {
+        Ok(Saved {
+            dir: self.at(&self.paths()?.saved_dir),
+            rename,
+        })
+    }
+
+    /// Records, while a change runs, a unit that is not enabled, which the
+    /// caller is about to enable.
+    pub(super) fn note_disabled(&self) -> io::Result<()> {
+        let saved = self.saved()?;
+        let enabled = || {
+            self.ops
+                .run("systemctl", &["is-enabled", "--quiet", UNIT_NAME])
+        };
+        if saved.exists() && enabled().is_err() {
+            saved.mark(DISABLED, "")?;
+        }
+        Ok(())
+    }
+
+    fn begin_in(&self, saved: &Saved, active: bool) -> io::Result<()> {
+        fs::set_permissions(&saved.dir, Permissions::from_mode(0o700))?;
+        self.ops.chown(&saved.dir, Owner::Root)?;
+        if active {
+            saved.mark(ACTIVE, "")?;
+        }
+        Ok(())
+    }
+}
+
+impl Change for Linux {
+    /// Any `qconvoy` may change the service, as any may remove it: only root
+    /// can run either.
+    fn check_exe(&self, _exe: &Path) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn check_landing(&self, landing: &Path, staging: &Path) -> io::Result<()> {
+        check_dirs(landing, staging)?;
+        for dir in [landing, staging] {
+            if fs::metadata(self.at(dir)).is_ok_and(|m| !m.is_dir()) {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotADirectory,
+                    format!("{} is not a folder", dir.display()),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn lock(&self) -> io::Result<Option<File>> {
+        let dir = match File::open(self.at(Path::new(SETTINGS))) {
+            Ok(dir) => dir,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        match dir.try_lock() {
+            Ok(()) => Ok(Some(dir)),
+            Err(TryLockError::WouldBlock) => Err(busy()),
+            Err(TryLockError::Error(e)) => Err(e),
+        }
+    }
+
+    fn begin(&self, active: bool) -> io::Result<()> {
+        let saved = self.saved()?;
+        DirBuilder::new().mode(0o700).create(&saved.dir)?;
+        let begun = self.begin_in(&saved, active);
+        if begun.is_err() {
+            let _ = saved.delete();
+        }
+        begun
+    }
+
+    fn folders(&self, landing: &Path, staging: &Path) -> io::Result<Vec<String>> {
+        let saved = self.saved()?;
+        let mut notes = Vec::new();
+        for dir in [landing, staging] {
+            saved.note_created(&self.at(dir))?;
+            self.landing_dir(dir, &mut notes)?;
+        }
+        Ok(notes)
+    }
+
+    fn hold(&self, config: &[u8]) -> io::Result<()> {
+        let saved = self.saved()?;
+        saved.take(&self.at(&self.paths()?.settings_dir).join(CONFIG))?;
+        same_config(&saved.dir.join(CONFIG), config)
+    }
+
+    fn stop(&self) -> io::Result<()> {
+        if !self.installed()? {
+            return Ok(());
+        }
+        self.ops.run("systemctl", &["stop", UNIT_NAME])
+    }
+
+    fn write_key(&self, key: &[u8]) -> io::Result<()> {
+        let (paths, saved) = (self.paths()?, self.saved()?);
+        saved.take(&self.at(&paths.key_file))?;
+        saved.take(&self.at(&paths.export_file))?;
+        self.write_keys(&paths, key)
+    }
+
+    fn register(
+        &self,
+        _exe: &Path,
+        _port: Option<(u16, u16)>,
+        landing: Option<&Path>,
+    ) -> io::Result<Vec<String>> {
+        let Some(landing) = landing else {
+            return Ok(Vec::new());
+        };
+        let saved = self.saved()?;
+        let record = fs::read_to_string(self.record())?;
+        saved.mark(FILES, &record)?;
+        saved.take(&self.at(Path::new(LANDING_CONF)))?;
+        let mut written: Vec<String> = record
+            .lines()
+            .filter(|l| *l != LANDING_CONF)
+            .map(str::to_string)
+            .collect();
+        // Recorded first: `remove` deletes a file that is recorded and missing.
+        if !landing.starts_with(STATE) {
+            written.push(LANDING_CONF.to_string());
+        }
+        self.write_record(&written)?;
+        self.write_drop_in(landing, &mut Vec::new())?;
+        self.ops.run("systemctl", &["daemon-reload"])?;
+        Ok(Vec::new())
+    }
+
+    fn commit(&self, config: &[u8]) -> io::Result<()> {
+        self.write_config(&self.paths()?, config)
+    }
+
+    fn pending(&self) -> io::Result<Option<Pending>> {
+        let saved = self.saved()?;
+        if !saved.exists() {
+            return Ok(None);
+        }
+        let config = self.at(&self.paths()?.settings_dir).join(CONFIG);
+        Ok(Some(Pending {
+            held: saved.has(CONFIG) && !config.exists(),
+            active: saved.has(ACTIVE),
+        }))
+    }
+
+    fn restore(&self) -> io::Result<()> {
+        let (paths, saved) = (self.paths()?, self.saved()?);
+        let config = self.at(&paths.settings_dir).join(CONFIG);
+        let held = saved.has(CONFIG);
+        if held {
+            delete(&config)?;
+        }
+        if held || !saved.has(ACTIVE) {
+            self.stop()?;
+        }
+        if let Some(record) = saved.read(FILES)? {
+            saved.put_back(&self.at(Path::new(LANDING_CONF)))?;
+            self.write_at(Path::new(RECORD), record.as_bytes(), 0o644, Owner::Root)?;
+            self.ops.run("systemctl", &["daemon-reload"])?;
+        }
+        if saved.has(DISABLED) {
+            self.ops
+                .run("systemctl", &["disable", "--quiet", UNIT_NAME])?;
+        }
+        saved.put_back(&self.at(&paths.key_file))?;
+        saved.put_back(&self.at(&paths.export_file))?;
+        saved.remove_created()?;
+        saved.put_back(&config)
+    }
+
+    fn finish(&self) -> io::Result<()> {
+        // Removes only an empty folder.
+        if let Some(dir) = Path::new(LANDING_CONF).parent() {
+            let _ = fs::remove_dir(self.at(dir));
+        }
+        self.saved()?.delete()
+    }
+}
