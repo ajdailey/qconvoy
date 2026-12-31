@@ -267,7 +267,7 @@ $shellElevation = [SetupUi]::TokenValue($shellPid, 20)
 Write-Host "shell $shellPid $((Get-Process -Id $shellPid).Name): elevation $shellElevation, type $([SetupUi]::TokenValue($shellPid, 18)); this PowerShell: elevation $([SetupUi]::TokenValue($PID, 20)), type $([SetupUi]::TokenValue($PID, 18))"
 
 # True while a process has a QConvoy program under $Dir loaded; the uninstaller then stops at its
-# "QConvoy is running" prompt. Same test as check-installer.ps1.
+# "QConvoy is running" prompt. Same test as installer-helpers.ps1.
 function Test-Loaded([string] $Dir) {
   foreach ($file in @('qconvoy.exe', 'qconvoy-send.exe', 'qconvoy-receive.exe')) {
     try {

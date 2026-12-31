@@ -133,6 +133,20 @@ The script walks the setup's pages by window message and saves each with
 
 ### check-installer.ps1
 
+It checks the art and the manifest, then dot-sources the other cases in this
+order, each against no installed QConvoy:
+
+| File | Cases |
+|---|---|
+| `installer-helpers.ps1` | None: the functions the cases share |
+| `installer-scopes.ps1` | Each scope, Path, side by side, running and held-file refusals |
+| `installer-uninstall.ps1` | Inherited handles, undeletable files, the uninstaller not in place |
+| `installer-elevated.ps1` | Elevated setup and uninstall beside `rename-copies.ps1` |
+| `installer-outside-program-files.ps1` | All-users installs outside Program Files |
+| `installer-standard-user.ps1` | A standard user |
+| `installer-split-token.ps1` | An administrator account with a split token |
+| `installer-portable.ps1` | Portable installs, their refusals, the portable zip |
+
 - Art and manifest: 7-Zip extracts one `welcome-<scale>.bmp` and one
   `header-<scale>.bmp` per scale from the setup, at the sizes `InstallerArt`
   renders. The setup and each installed `uninstall.exe` and

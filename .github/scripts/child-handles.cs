@@ -1,4 +1,4 @@
-// ChildHandles for check-installer.ps1, compiled with Add-Type.
+// ChildHandles for installer-uninstall.ps1, compiled with Add-Type.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;

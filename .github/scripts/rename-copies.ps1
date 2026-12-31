@@ -1,4 +1,4 @@
-# Run by check-installer.ps1 without administrator rights while an elevated setup or uninstall
+# Run by installer-elevated.ps1 without administrator rights while an elevated setup or uninstall
 # runs. Until $Stop exists, tries to rename each ns*.tmp folder in %TEMP% and Program Files and to
 # write an uninstall-worker.exe into it. Writes to $Log one line per folder and result:
 # "refused <folder>", "renamed <folder>" or "wrote <folder>". The first line is "ready", or

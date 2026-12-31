@@ -1,4 +1,4 @@
-// LimitedUser for check-installer.ps1, compiled with Add-Type.
+// LimitedUser for installer-elevated.ps1, compiled with Add-Type.
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;

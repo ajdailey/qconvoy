@@ -1,4 +1,4 @@
-# Get-TempCopies and Assert-NoTempCopy, dot-sourced by check-installer.ps1 and
+# Get-TempCopies and Assert-NoTempCopy, dot-sourced by installer-helpers.ps1 and
 # installer-screenshots.ps1.
 
 # The NSIS temporary entries (~nsu*, ns*.tmp) in %TEMP% and in Program Files, where an elevated
