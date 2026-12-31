@@ -1,4 +1,4 @@
-// ChildHandles for installer-uninstall.ps1, compiled with Add-Type.
+// ChildHandles for installer-uninstall.ps1 and installer-no-folder.ps1, compiled with Add-Type.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -14,6 +14,9 @@ public class ChildProcess {
 // at its creation debug event, before that process runs any code: the handles it inherited.
 // The program inherits every inheritable handle of this process.
 public static class ChildHandles {
+    // The path of each DLL the program Run last ran loaded, as "\\?\<path>".
+    public static readonly List<string> Dlls = new List<string>();
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct STARTUPINFO {
         public int cb; public string lpReserved, lpDesktop, lpTitle;
@@ -138,6 +141,7 @@ public static class ChildHandles {
     // times exits with no exit debug event.
     public static List<ChildProcess> Run(string cmd, int seconds, out int exit) {
         List<ChildProcess> children = new List<ChildProcess>();
+        Dlls.Clear();
         STARTUPINFO si = new STARTUPINFO();
         si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
         PROCESS_INFORMATION pi;
@@ -199,7 +203,10 @@ public static class ChildHandles {
                 } else if (code == 6) {
                     // LOAD_DLL_DEBUG_EVENT: hFile first; close it.
                     IntPtr file = Marshal.ReadIntPtr(ev, 16);
-                    if (file != IntPtr.Zero) CloseHandle(file);
+                    if (file != IntPtr.Zero) {
+                        if (pid == pi.dwProcessId) Dlls.Add(FilePath(file));
+                        CloseHandle(file);
+                    }
                 } else if (code == 1) {
                     // EXCEPTION_DEBUG_EVENT: a breakpoint (0x80000003, or 0x4000001F under WOW64)
                     // is the debugger's; any other goes to the program.

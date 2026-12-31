@@ -184,9 +184,10 @@ in an elevated run, queue it for deletion at restart.
   call it at the other ends. No plugin call may follow it.
 - PowerShell starts from `$SYSDIR` with no window and no inherited handle; the
   process ID and the folder reach it in environment variables
-  (`QCONVOY_PLUGINS_*`).
-- On x64 Windows, or when PowerShell does not start, NSIS deletes the folder at
-  exit.
+  (`QCONVOY_PLUGINS_PID`, `QCONVOY_DELETE_DIR`).
+- When PowerShell does not start, the `cmd.exe` of `$SYSDIR` deletes the folder
+  (`CMD_DELETE_DIR`).
+- On x64 Windows, or when neither starts, NSIS deletes the folder at exit.
 
 ## Folder refusals
 
@@ -224,11 +225,16 @@ first in `.onInit` or `un.onInit`. In an elevated run it sets `$TEMP` to
 Program Files, so `$PLUGINSDIR`, with the plugin DLLs and `path.ps1`, is
 created there. An unelevated run uses `%TEMP%`.
 
+- `UseSafeTemp` must not call a plugin: the first plugin call loads a DLL from
+  `$TEMP`. It learns whether the run is elevated by calling `IsUserAnAdmin` in
+  `shell32.dll` through `RegDLL`.
 - `%TEMP%` does not serve an elevated run: the user may rename any folder in
   it, whatever that folder's DACL, and put another in its place while no file
   in it is open.
 - An elevated setup or `uninstall.exe` that cannot create a folder in Program
-  Files exits 2 with a message.
+  Files exits 2 with a message, its `$PLUGINSDIR` in `$SYSDIR`. When it cannot
+  create one there either, it exits 2 without a plugin, so a silent run writes
+  no message.
 
 ## Programs in a current-user install
 
@@ -285,7 +291,10 @@ can name a DLL or a module folder that PowerShell loads.
     runs the copy with `/FINISH`, which deletes `uninstall.exe` and the folder
     once every installed file and `uninstall-worker.exe` are gone, then deletes
     the copy's folder. The paths reach PowerShell in environment variables
-    (`QCONVOY_FINISH_*`), never as script text.
+    (`QCONVOY_FINISH_*`, `QCONVOY_DELETE_DIR`), never as script text.
+  - When PowerShell does not start, the `cmd.exe` of `$SYSDIR` does the same.
+    When neither starts, `uninstall.exe` deletes the copy's folder and names
+    itself, the one file left, in a message; the exit code stays 0.
   - `/FINISH` must delete nothing while installed files remain: an unelevated
     `uninstall.exe` runs it while the elevated one it started still works.
 - The uninstaller removes exactly the installed files,

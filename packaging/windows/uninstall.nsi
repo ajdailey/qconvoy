@@ -11,10 +11,11 @@
 ;
 ; After a run without _?= that exited 0, PowerShell runs the copy again with
 ; /FINISH, which deletes uninstall.exe and the folder once this program has
-; exited, then deletes the copy's folder. Otherwise this program deletes that
-; folder before it exits. Neither queues a restart delete. The folder is not
-; $PLUGINSDIR: NSIS deletes that at exit and queues what it cannot delete, the
-; running copy, for deletion at restart.
+; exited, then deletes the copy's folder; cmd.exe does so when PowerShell does
+; not start. Otherwise this program deletes that folder before it exits. None
+; queues a restart delete. The folder is not $PLUGINSDIR: NSIS deletes that at
+; exit and queues what it cannot delete, the running copy, for deletion at
+; restart.
 ;
 ; The copy's folder and both programs' $PLUGINSDIR are in %TEMP%, or in
 ; Program Files in an elevated run (temp.nsh).
@@ -71,10 +72,10 @@ VIAddVersionKey "OriginalFilename" "uninstall.exe"
 !insertmacro END_PLUGINS ""
 
 ; Writes the message on the stack to standard error after a /S run, else shows
-; it in a message box, then exits 2.
-Function Fail
+; it in a message box.
+Function Report
   Exch $0
-  Call DeleteCopy
+  Push $1
   ClearErrors
   ${GetOptions} $R0 "/S" $1
   ${If} ${Errors}
@@ -83,6 +84,14 @@ Function Fail
     Push "QConvoy uninstall: $0"
     Call WriteStderr
   ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Reports the message on the stack, then exits 2.
+Function Fail
+  Call DeleteCopy
+  Call Report
   SetErrorLevel 2
   ${QUIT}
 FunctionEnd
@@ -306,20 +315,31 @@ FunctionEnd
 
 ; Starts PowerShell, which runs the copy with /FINISH, waits for it, then
 ; deletes $CopyDir, retrying every 200 ms for up to 10 s. The paths reach it
-; in environment variables, never as PowerShell text. When PowerShell does not
-; start, the copy runs directly and stays in $CopyDir.
+; in environment variables, never as script text. When PowerShell does not
+; start, cmd.exe does the same. When neither starts, this program deletes
+; $CopyDir, and reports that uninstall.exe, which cannot delete itself, stays.
 Function Finish
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_COPY", w "$CopyDir\${WORKER}")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_ARGS", w "/S /FINISH _?=$EXEDIR")'
-  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_DIR", w "$CopyDir")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_DELETE_DIR", w "$CopyDir")'
   Call ClearEnvironment
-  StrCpy $0 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Start-Process -FilePath $$env:QCONVOY_FINISH_COPY -ArgumentList $$env:QCONVOY_FINISH_ARGS -NoNewWindow -Wait; foreach ($$i in 1..50) { Remove-Item -LiteralPath $$env:QCONVOY_FINISH_DIR -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $$env:QCONVOY_FINISH_DIR)) { break }; Start-Sleep -Milliseconds 200 }"`
+  StrCpy $0 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Start-Process -FilePath $$env:QCONVOY_FINISH_COPY -ArgumentList $$env:QCONVOY_FINISH_ARGS -NoNewWindow -Wait; foreach ($$i in 1..50) { Remove-Item -LiteralPath $$env:QCONVOY_DELETE_DIR -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $$env:QCONVOY_DELETE_DIR)) { break }; Start-Sleep -Milliseconds 200 }"`
   StrCpy $1 0
   Call RunWorker
   ${If} $1 == error
-    StrCpy $0 '"$CopyDir\${WORKER}" /S /FINISH _?=$EXEDIR'
+    ; Delayed expansion: cmd.exe does not parse the values. A space before the
+    ; "&" would become part of the folder after _?=.
+    StrCpy $0 `"$SYSDIR\cmd.exe" /d /e:on /v:on /s /c "start "" /b /wait "!QCONVOY_FINISH_COPY!" !QCONVOY_FINISH_ARGS!& ${CMD_DELETE_DIR}"`
     StrCpy $1 0
     Call RunWorker
+  ${EndIf}
+  ${If} $1 == error
+    Call DeleteCopy
+    ; An uninstall that goes on elevated still has its files.
+    ${IfNot} ${FileExists} "$EXEDIR\${WORKER}"
+      Push "QConvoy is removed, but $EXEPATH could not be deleted (error $2). Delete the folder $EXEDIR."
+      Call Report
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 

@@ -105,6 +105,8 @@ order, each against no installed QConvoy:
 | `installer-scopes.ps1` | Each scope, Path, side by side, running and held-file refusals |
 | `installer-uninstall.ps1` | Inherited handles, undeletable files, the uninstaller not in place |
 | `installer-elevated.ps1` | Elevated setup and uninstall beside `rename-copies.ps1` |
+| `installer-no-folder.ps1` | An elevated setup and `uninstall.exe` that cannot create a folder in Program Files |
+| `installer-powershell.ps1` | `PSModulePath` in the environment; an uninstall when PowerShell, or `cmd.exe` too, cannot start |
 | `installer-outside-program-files.ps1` | All-users installs outside Program Files |
 | `installer-standard-user.ps1` | A standard user |
 | `installer-split-token.ps1` | An administrator account with a split token |
@@ -125,6 +127,9 @@ What they prove:
 | File left, `uninstall.exe` left | With a deny ACE on the file, the uninstaller exits 4, keeps itself and its entry, queues no delete, and finishes once the ACE is gone |
 | Not in place | `uninstall.exe` returns the real exit code: 7 with QConvoy Send running, then 0 with the folder removed |
 | Elevated setup and uninstall | A process of the same user without administrator rights (`rename-copies.ps1`) can neither rename a temporary folder nor write into it; no PowerShell loads a profiler named by `COR_PROFILER_PATH` |
+| No folder | With a deny ACE on Program Files (`folder-access.cs`), setup and `uninstall.exe` exit 2 with their message and load plugin DLLs from System32 alone; with one on System32 too, they load none |
+| PowerShell modules | No PowerShell of setup or the uninstall loads a module from the folder `PSModulePath` names |
+| PowerShell blocked | The uninstall removes everything through `cmd.exe`; with `cmd.exe` blocked too, it deletes its copy and names the `uninstall.exe` that stays |
 | Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them |
 | Standard user | Installs for itself unelevated; `/USER` with another user's profile variables exits 3 and `/MACHINE` exits 5 |
 | Portable | `/PORTABLE` writes no registry entry or shortcut, and an install over it keeps `portable.txt` and `qconvoy.toml` |
