@@ -235,8 +235,9 @@ as one.
 
 - `scripts/icons.sh` renders `qconvoy.ico` and `qconvoy-receive.ico` (16 to
   256 px) and `qconvoy.icns` and `qconvoy-receive.icns` (16 to 1024 px) into
-  `packaging/icons/` with ImageMagick 6 and Pillow; the build reads the
-  committed files and needs neither.
+  `packaging/icons/` with ImageMagick 6 and Pillow, and fails when the
+  ring or its tail is not drawn; the build reads the committed files and needs
+  neither.
 - The build scripts of `qconvoy-cli` and `qconvoy-gui` embed `qconvoy.ico` in
   `qconvoy.exe` and `qconvoy-send.exe` and `qconvoy-receive.ico` in
   `qconvoy-receive.exe`.
