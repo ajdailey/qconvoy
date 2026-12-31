@@ -278,6 +278,7 @@ pub(super) fn change(
         }
         let mut lines = plan.lines;
         lines.push("the receive service already has these settings; nothing was changed".into());
+        lines.extend(host.port_note(old.port));
         return Ok(lines);
     }
     let run = Run {
@@ -299,6 +300,7 @@ pub(super) fn change(
         }
         .into(),
     );
+    lines.extend(host.port_note(plan.port.map_or(old.port, |(_, new)| new)));
     if let Err(e) = host.finish() {
         lines.push(format!(
             "could not delete the old settings and key in {}: {e}; delete the folder",

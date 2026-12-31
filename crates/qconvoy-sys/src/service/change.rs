@@ -70,6 +70,11 @@ pub trait Change {
         landing: Option<&Path>,
     ) -> io::Result<Vec<String>>;
 
+    /// A line for the operator when the firewall rule of the installation
+    /// allows other ports than `port`, the installed one. `None` without such a
+    /// rule, or when it cannot be read.
+    fn port_note(&self, port: u16) -> Option<String>;
+
     /// Writes the new `qconvoy.toml`: the service can start again.
     fn commit(&self, config: &[u8]) -> io::Result<()>;
 

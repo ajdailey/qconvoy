@@ -31,6 +31,10 @@ mod windows_folder;
 #[cfg(windows)]
 mod windows_lock;
 #[cfg(windows)]
+mod windows_registry;
+#[cfg(any(windows, test))]
+mod windows_rule;
+#[cfg(windows)]
 mod windows_run;
 #[cfg(windows)]
 mod windows_scm;

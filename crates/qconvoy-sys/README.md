@@ -91,8 +91,9 @@ path a unit file can name as one word).
 
 ### Windows
 
-`windows.rs`, `windows_folder.rs`, `windows_change.rs`, `windows_scm.rs`,
-`windows_run.rs` and `windows_exit.rs`:
+`windows.rs`, `windows_folder.rs`, `windows_lock.rs`, `windows_change.rs`,
+`windows_scm.rs`, `windows_run.rs`, `windows_exit.rs`, `windows_registry.rs` and
+`windows_rule.rs`:
 
 - `install` refuses a `qconvoy.exe` that is not under the `ProgramFilesDir`
   registry value. It creates `QConvoyReceive`: auto start, virtual account
@@ -129,6 +130,9 @@ path a unit file can name as one word).
 - `netsh advfirewall firewall`, run from the system folder, adds the inbound
   rule `QConvoyReceive`: TCP, the port, `program=` the binary and `service=`
   the service.
+- `port_note` reads the rule from the registry, because the output of `netsh`
+  is localized. It returns `None` when the rule covers the port, is missing or
+  cannot be read.
 - `remove` reads the service's `ImagePath` and refuses when it names another
   `qconvoy.exe`. It stops the service, waits up to 30 s for Stopped and 15 s
   for the process to exit, then deletes the service and the rule.

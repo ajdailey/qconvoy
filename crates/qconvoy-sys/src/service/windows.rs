@@ -13,16 +13,11 @@ use std::process::Command;
 use std::ptr;
 use std::time::SystemTime;
 
-use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SUCCESS, HANDLE,
-};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SERVICE_ALREADY_RUNNING, HANDLE};
 use windows_sys::Win32::Security::{
     GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
 };
 use windows_sys::Win32::Storage::FileSystem::DELETE;
-use windows_sys::Win32::System::Registry::{
-    HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
-};
 use windows_sys::Win32::System::Services::{
     DeleteService, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING,
     SERVICE_STOP_PENDING, SERVICE_STOPPED, StartServiceW,
@@ -33,6 +28,8 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 use super::saved::new_name;
 use super::windows_exit::describe;
 use super::windows_folder;
+use super::windows_registry;
+use super::windows_rule;
 use super::windows_scm::{configure, create, service, status, stop_and_wait, wait_state};
 use super::{CONFIG, Host, Paths, SAVED, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under};
 use crate::windows_acl;
@@ -41,6 +38,11 @@ use crate::windows_acl;
 pub(super) const ACCOUNT: &str = r"NT SERVICE\QConvoyReceive";
 /// The inbound firewall rule's name.
 const RULE: &str = "QConvoyReceive";
+/// The rules of the local firewall policy under `HKLM`.
+pub(super) const RULES: &str =
+    r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules";
+/// The most characters of a rule that are read.
+const MAX_RULE: usize = 4096;
 /// Read, write, execute and delete: the `M` of `icacls`.
 const MODIFY: u32 = 0x0013_01BF;
 
@@ -53,34 +55,8 @@ pub(super) fn wide_str(text: &str) -> Vec<u16> {
         .collect()
 }
 
-/// A `REG_SZ` or `REG_EXPAND_SZ` value under `HKLM\key`, expanded.
-fn registry(key: &str, value: &str) -> io::Result<String> {
-    let (k, v) = (wide_str(key), wide_str(value));
-    let mut buffer = vec![0u16; 1024];
-    let mut bytes = 2048u32;
-    // SAFETY: `buffer` holds `bytes` bytes; the names are NUL-terminated.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            k.as_ptr(),
-            v.as_ptr(),
-            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
-            ptr::null_mut(),
-            buffer.as_mut_ptr().cast(),
-            &mut bytes,
-        )
-    };
-    if status != ERROR_SUCCESS {
-        return Err(io::Error::from_raw_os_error(status as i32));
-    }
-    let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-    Ok(String::from_utf16_lossy(
-        buffer.get(..len).unwrap_or_default(),
-    ))
-}
-
 fn program_data() -> io::Result<PathBuf> {
-    registry(
+    windows_registry::value(
         r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList",
         "ProgramData",
     )
@@ -126,6 +102,17 @@ fn rule_note(port: u16) -> String {
     format!("firewall rule {RULE} allows TCP port {port} to the service")
 }
 
+/// [`windows_rule::note`] for the rules in the registry; `None` when they
+/// cannot be read. The output of `netsh show` is localized.
+pub(super) fn rule_mismatch(port: u16) -> Option<String> {
+    let mut rules = Vec::new();
+    windows_registry::values(RULES, MAX_RULE, |text| {
+        rules.extend(windows_rule::ports(text, RULE));
+    })
+    .ok()?;
+    windows_rule::note(&rules, RULE, port)
+}
+
 /// Sets the existing rule's port.
 pub(super) fn rule_port(port: u16) -> io::Result<String> {
     netsh(&[
@@ -156,7 +143,7 @@ pub(super) fn rule_add(exe: &Path, port: u16) -> io::Result<String> {
 
 /// The program the service is registered with, when it is not `exe`.
 pub(super) fn registered_exe(exe: &Path) -> io::Result<Option<String>> {
-    let image = registry(
+    let image = windows_registry::value(
         &format!(r"SYSTEM\CurrentControlSet\Services\{SERVICE_NAME}"),
         "ImagePath",
     )?;
@@ -311,7 +298,7 @@ impl Host for Windows {
 
     fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>> {
         let exe = fs::canonicalize(spec.exe)?;
-        let program_files = registry(
+        let program_files = windows_registry::value(
             r"SOFTWARE\Microsoft\Windows\CurrentVersion",
             "ProgramFilesDir",
         )?;

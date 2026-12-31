@@ -104,6 +104,10 @@ impl Change for Other {
         Err(unsupported())
     }
 
+    fn port_note(&self, _port: u16) -> Option<String> {
+        None
+    }
+
     fn commit(&self, _config: &[u8]) -> io::Result<()> {
         Err(unsupported())
     }

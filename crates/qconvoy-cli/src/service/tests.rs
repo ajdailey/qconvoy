@@ -30,6 +30,8 @@ pub(super) struct Fake {
     /// The steps that fail.
     pub fail: Vec<&'static str>,
     pub pending: Option<Pending>,
+    /// The port that gives a [`Change::port_note`].
+    pub other_port: Option<u16>,
     /// `lock` fails.
     pub busy: bool,
     /// `lock` refuses the settings folder.
@@ -155,6 +157,10 @@ impl Change for Fake {
         let landing = landing.map(|l| l.display().to_string());
         self.step("register", &format!(" {port:?} {landing:?}"))?;
         Ok(Vec::new())
+    }
+
+    fn port_note(&self, port: u16) -> Option<String> {
+        (port == self.other_port?).then(|| format!("mock rule note {port}"))
     }
 
     fn commit(&self, config: &[u8]) -> io::Result<()> {

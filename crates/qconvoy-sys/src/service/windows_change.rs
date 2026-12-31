@@ -17,7 +17,7 @@ use windows_sys::Win32::System::Services::{
 
 use super::saved::{ACTIVE, Saved, delete, delete_new};
 use super::windows::{
-    ACCOUNT, Windows, registered_exe, rule_add, rule_delete, rule_exists, rule_port,
+    ACCOUNT, Windows, registered_exe, rule_add, rule_delete, rule_exists, rule_mismatch, rule_port,
 };
 use super::windows_folder::{self, Changers};
 use super::windows_lock;
@@ -222,6 +222,10 @@ impl Change for Windows {
             rule_add(&fs::canonicalize(exe)?, new)?
         };
         Ok(vec![note])
+    }
+
+    fn port_note(&self, port: u16) -> Option<String> {
+        rule_mismatch(port)
     }
 
     fn commit(&self, config: &[u8]) -> io::Result<()> {

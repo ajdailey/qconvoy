@@ -2,7 +2,7 @@
 # install" over the running service changes the port only, the allow list only, the landing
 # folder, then the key: every other setting in qconvoy.toml stays, the firewall rule follows the
 # port, the restart actions stay, and a file sent afterward lands. The same values, or none, keep
-# the service's process. A port in use exits 1 with the old settings, key, rule and service back,
+# the service's process, and a rule for another port is named. A port in use exits 1 with the old settings, key, rule and service back,
 # and a file as the landing folder exits 2 before anything stops. A stopped service stays stopped
 # without --start. A change cut short is undone by the next run. Setup with /SERVICE changes the
 # switches given (/PORT=, /ALLOW=, /LANDING=, /KEYFILE=) and keeps the rest, and exits 6 with the
@@ -115,6 +115,16 @@ foreach ($same in @(@(), @('--port', '7721', '--landing', $landing, '--generate-
 if ((Get-ServicePid) -ne $servicePid) { throw 'service install with the same values restarted the service' }
 Assert-Same $before 'service install with the same values'
 Write-Output "PASS: service install with the same values kept process $servicePid"
+
+foreach ($case in @(@('7799', $true), @('7700-7730', $false), @('80,7721', $false), @('7721', $false))) {
+  netsh.exe advfirewall firewall set rule name=QConvoyReceive new localport=$($case[0]) | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "netsh could not set the rule to $($case[0])" }
+  $text = Invoke-Change 0 @()
+  $noted = $text -like '*uses TCP port 7721, but the firewall rule QConvoyReceive allows 7799*set rule name=QConvoyReceive new localport=7721*'
+  if ($noted -ne $case[1] -or $text.Contains('firewall') -ne $case[1]) { throw "with the rule for $($case[0]), service install wrote $text" }
+}
+Assert-Same $before 'service install with another port in the rule'
+Write-Output 'PASS: service install names a firewall rule that does not cover the port of qconvoy.toml'
 
 $file = Join-Path $work 'not-a-folder'
 Set-Content -LiteralPath $file -Value 'mock'

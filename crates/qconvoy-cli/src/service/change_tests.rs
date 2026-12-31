@@ -218,6 +218,30 @@ fn the_key_options_replace_or_keep_the_key_and_no_output_holds_one() {
 }
 
 #[test]
+fn a_firewall_rule_for_another_port_is_named_after_every_change() {
+    let (_dir, host) = installed("chg-rule", vec![running(8)]);
+    let host = Fake {
+        other_port: Some(7700),
+        ..host
+    };
+    let lines = command(&plain(), None, exe(), &host, FAST).unwrap();
+    assert_eq!(lines.last().unwrap(), "mock rule note 7700");
+    let allow = ServiceArgs {
+        allow: Some(AllowList::parse("192.0.2.9").unwrap()),
+        ..plain()
+    };
+    let lines = command(&allow, None, exe(), &host, FAST).unwrap();
+    assert_eq!(lines.last().unwrap(), "mock rule note 7700");
+    // A change of port sets the rule; the note is for the new port.
+    let port = ServiceArgs {
+        port: Some(7800),
+        ..plain()
+    };
+    let lines = command(&port, None, exe(), &host, FAST).unwrap();
+    assert!(!lines.concat().contains("mock rule note"), "{lines:?}");
+}
+
+#[test]
 fn the_same_values_change_nothing_and_do_not_restart() {
     let (_dir, host) = installed("chg-same", vec![running(4)]);
     let same = ServiceArgs {

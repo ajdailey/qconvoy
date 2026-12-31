@@ -196,6 +196,8 @@ and once with the package's.
   firewall rule or drop-in are as before, and the old service accepts a send.
 - A stopped service stays stopped, and `--start` starts it.
 - A saved folder left as by a crash after the stop is restored by the next run.
+- Windows: `service install` names a firewall rule that does not allow the port
+  in `qconvoy.toml`, and gives no note for a range or a list that does.
 - Windows: the restart actions stay. `/SERVICE` with `/PORT=`, `/ALLOW=`,
   `/LANDING=` or `/KEYFILE=` changes that setting only, and a port in use or a bad
   address exits 6 with the old service running.

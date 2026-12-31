@@ -174,6 +174,11 @@ impl Change for Linux {
         Ok(Vec::new())
     }
 
+    /// The installation adds no firewall rule.
+    fn port_note(&self, _port: u16) -> Option<String> {
+        None
+    }
+
     fn commit(&self, config: &[u8]) -> io::Result<()> {
         self.write_config(&self.paths()?, config)
     }
