@@ -57,3 +57,52 @@ function Assert-Receives([int] $Port, [string] $Landing) {
   if ($LASTEXITCODE -ne 0) { throw "send to port $Port exited $LASTEXITCODE`: $text" }
   if (-not (Test-Path -LiteralPath (Join-Path $Landing $name))) { throw "$name did not land in $Landing" }
 }
+
+function Get-ServicePid { (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").ProcessId }
+
+# Everything a failed change puts back, as text.
+function Get-Installed {
+  $files = foreach ($file in @('qconvoy.toml', 'receive.key', 'sender.key')) {
+    $path = Join-Path $data $file
+    "$file $((Get-FileHash -LiteralPath $path).Hash) $((Get-Acl -LiteralPath $path).Sddl)"
+  }
+  $filter = Get-Rule | Get-NetFirewallPortFilter
+  (@($files) + "rule $($filter.Protocol) $($filter.LocalPort)" + (sc.exe qfailure QConvoyReceive) + (sc.exe qc QConvoyReceive)) -join "`n"
+}
+
+function Assert-Same([string] $Before, [string] $When) {
+  $now = Get-Installed
+  if ($now -cne $Before) { throw "$When changed the installed service from`n$Before`nto`n$now" }
+}
+
+# Holds $File open as a program that does not share writing or deleting does; retries for up to
+# 30 s while another program has it open.
+function Open-Held([string] $File) {
+  $deadline = (Get-Date).AddSeconds(30)
+  while ($true) {
+    try { return [IO.File]::Open($File, 'Open', 'Read', 'Read') } catch {
+      if ((Get-Date) -gt $deadline) { throw }
+      Start-Sleep -Milliseconds 20
+    }
+  }
+}
+
+# Runs setup into $Moved over the install in $dir and holds that install's LICENSE from the start of
+# its uninstaller, so setup's own check passes and the uninstaller refuses. Returns what
+# Invoke-Setup does.
+function Invoke-MoveHeld([string] $Moved) {
+  $process = Start-Process -FilePath $setup -ArgumentList '/S', '/MACHINE', "/D=$Moved" -RedirectStandardError $err -PassThru
+  $null = $process.Handle
+  $old = Join-Path $dir 'uninstall.exe'
+  while (-not (Get-Process uninstall -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $old })) {
+    if ($process.HasExited) { throw "setup /D=$Moved exited $($process.ExitCode) without $old`: $(Get-Content -LiteralPath $err -Raw)" }
+    Start-Sleep -Milliseconds 20
+  }
+  $held = Open-Held (Join-Path $dir 'LICENSE')
+  try {
+    if (-not $process.WaitForExit(300000)) { throw "setup /D=$Moved did not exit within 300 s" }
+  } finally {
+    $held.Dispose()
+  }
+  [pscustomobject]@{ Code = $process.ExitCode; Err = (Get-Content -LiteralPath $err -Raw) }
+}

@@ -3,8 +3,8 @@
 # and names it, and "qconvoy service remove" removes the service; neither changes what is there.
 # The record that an unfinished install leaves is undone by the next command, its folders included.
 # The service that release 0.1.0 installed runs on after this setup and after each change, with its
-# settings and key, and its folder and files get the permissions of a new install. Downloads the
-# release.
+# settings and key, and its folder and files get the permissions of a new install. Setup reports the
+# service that the uninstaller of 0.1.0 removed before it refused. Downloads the release.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
@@ -244,5 +244,23 @@ Assert-Receives 7743 $landing
 Assert-Fresh "setup /PORT= over $old"
 Invoke-Uninstall
 Assert-NoService 'the uninstaller'
-Remove-Item -Recurse -Force -LiteralPath $data, $work
+Remove-Item -Recurse -Force -LiteralPath $data
 Write-Output "PASS: setup /SERVICE /PORT= upgraded the service of $old and changed its port in one run"
+
+# The uninstaller of 0.1.0 removes the service before it checks the files.
+$landing = Join-Path $work 'Third Folder'
+Install-Old $landing
+$key = Get-Fingerprint 'receive.key'
+$moved = Join-Path $env:ProgramFiles 'QConvoy Moved'
+$result = Invoke-MoveHeld $moved
+if ($result.Code -ne 8 -or "$($result.Err)" -notlike "*QConvoy in $dir was not removed (exit 8)*the receive service was removed with the old install*port 7741 and landing folder $landing.*") { throw "setup over an uninstaller of $old that refuses exited $($result.Code): $($result.Err)" }
+if (Test-Path $moved) { throw "setup over an uninstaller of $old that refuses wrote $moved" }
+Assert-NoService "the refused uninstaller of $old"
+if ((& $qconvoy --version | Out-String).Trim() -ne "qconvoy $old") { throw "setup over an uninstaller of $old that refuses changed the install" }
+$result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/PORT=7741', "/LANDING=`"$landing`"")
+if ($result.Code -ne 0) { throw "setup /SERVICE after the refusal exited $($result.Code): $($result.Err)" }
+if ((Get-Fingerprint 'receive.key') -ne $key) { throw 'setup /SERVICE after the refusal changed the key' }
+Assert-Receives 7741 $landing
+Invoke-Uninstall
+Remove-Item -Recurse -Force -LiteralPath $data, $work
+Write-Output "PASS: when the uninstaller of $old refused, setup installed nothing, exited 8 and named the removed service, and the next setup installed it with its key"

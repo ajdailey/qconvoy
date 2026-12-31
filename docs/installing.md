@@ -142,11 +142,12 @@ reason to standard error, without a UAC prompt:
 | 2 | Uninstall only: `uninstall-worker.exe` is missing from the folder | Run setup again into the folder, then the uninstaller |
 | 2 | Setup or the uninstaller could not continue without administrator rights | Run it without administrator rights, from the account that uses QConvoy |
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` | Install for all users or portable |
-| 4 | Uninstall only: a file stayed held for the 10 s delete retry. The uninstaller and its Installed apps entry stay | Close the program holding the file and run the uninstaller again |
+| 2 | Setup could not remove QConvoy from the other folder that it is installed in. Nothing was installed in the new folder | Uninstall QConvoy, then run setup again |
+| 4 | A file stayed held for the 10 s delete retry of the uninstaller, or of the uninstaller that setup runs for an install in another folder. The uninstaller and its Installed apps entry stay | Close the program holding the file and run the uninstaller or setup again |
 | 5 | `/MACHINE`, or the uninstall of an all-users install, from a caller that is not elevated | Run from an administrator command prompt |
 | 6 | The service install or change failed, for example because of a wrong address in `/ALLOW=`, or a new service did not keep running after its start. The files are installed. After a failed change, an installed service keeps its old settings | Read the reason on standard error and correct the service switches |
-| 7 | `qconvoy.exe`, `qconvoy-send.exe` or `qconvoy-receive.exe` runs from the folder. Nothing changed | Close every QConvoy window and command, and run setup again |
-| 8 | Another program holds open a file setup or the uninstaller would change. Nothing changed | Close that program and run setup again |
+| 7 | `qconvoy.exe`, `qconvoy-send.exe` or `qconvoy-receive.exe` runs from the folder. Nothing changed, and the receive service keeps running if it was | Close every QConvoy window and command, and run setup again |
+| 8 | Another program holds open a file setup or the uninstaller would change. Nothing changed, and the receive service keeps running if it was | Close that program and run setup again |
 
 ## Receive service during setup
 
@@ -167,7 +168,9 @@ and refusals.
 - A setup over an install with the service keeps the service's settings, unless
   you edit them on its page, give `/SERVICE` with other switches or give
   `/ALLOW=`. The page has no field for the allowed addresses. It stops
-  the service while the files change and starts it again when it was running.
+  the service while the files change and starts it again when it was running,
+  also when setup stops with an error or you cancel it. If the service cannot
+  start again, setup says so.
 - Without administrator rights, QConvoy Receive's **File > Receive at
   Startup** starts the receiver at sign-in instead.
 

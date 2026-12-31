@@ -50,8 +50,10 @@
 ; or an argument setup does not know, before anything is changed or elevated;
 ; a failed service install exits 6 the same way after the files are in place.
 ; A registered service that runs is stopped while the files change and started
-; again. Every uninstaller runs "qconvoy service
-; remove" first.
+; again, also when setup refuses or the user cancels. Every uninstaller stops
+; the service of its folder, and runs "qconvoy service remove" once its checks
+; pass (service-control.nsh). When the uninstaller of an install that setup
+; replaces fails, setup installs nothing and exits 4, 7 or 8 as it did, else 2.
 ;
 ; A regular install adds its folder to the Path of its scope (HKCU\Environment
 ; for the current user, the system Path for all users) and the uninstaller
@@ -186,7 +188,8 @@ Var SvcIsRunning ; 1 when a registered service ran before setup did
 Var SvcOldPort ; the registered service's port and landing folder, "" when unread
 Var SvcOldLanding
 Var SvcExists ; 1 when the service was registered before setup ran
-Var SvcWasRunning ; 1 when setup stopped the service
+Var SvcWasRunning ; 1 from StopService, which found the service running, until StartService
+Var FilesChanged ; 1 once setup writes files
 Var SvcDesc ; the component's description for $Mode
 Var SvcOutput ; what "qconvoy service install" printed, for the finish page
 Var OldSpelling ; how the Installed apps entry or Path spells $INSTDIR when not by its long name, else ""
@@ -259,7 +262,10 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
+; After an Abort in a section, the one in NSIS's box for a file it cannot write
+; included. With pages, NSIS calls it when the user closes the window.
 Function .onInstFailed
+  Call RestoreService
   ${If} ${Silent}
     Call EndPlugins
   ${EndIf}
@@ -356,10 +362,12 @@ Function ${UN}CloseRunning
     ${If} ${Silent}
       Push "${WHO}: QConvoy is running from $0. Close QConvoy and run ${AGAIN} again."
       Call ${UN}WriteStderr
+      Call ${UN}StartService
       SetErrorLevel 7
       ${QUIT}
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "QConvoy is running from $0. Close every QConvoy window and command and click Retry, or click Cancel to leave QConvoy as it is." IDRETRY retry
+    Call ${UN}StartService
     SetErrorLevel 1
     ${QUIT}
     retry:
@@ -439,10 +447,12 @@ Function ${UN}CloseHeld
     ${If} ${Silent}
       Push "${WHO}: another program has $R1 open in $R0. Close that program and run ${AGAIN} again."
       Call ${UN}WriteStderr
+      Call ${UN}StartService
       SetErrorLevel 8
       ${QUIT}
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Another program has $R1 open in $R0. Close that program and click Retry, or click Cancel to leave QConvoy as it is." IDRETRY retry
+    Call ${UN}StartService
     SetErrorLevel 1
     ${QUIT}
     retry:
@@ -1110,11 +1120,15 @@ Section "-QConvoy"
   ${LoopWhile} $Rechecked == 1
   ${If} $0 != ""
     DetailPrint "Removing QConvoy from $0"
-    ExecWait '"$0\uninstall.exe" /S _?=$0'
+    ; Stays "error" when the uninstaller does not start.
+    StrCpy $1 error
+    ExecWait '"$0\uninstall.exe" /S _?=$0' $1
+    Call QuitWhenNotRemoved
     Delete "$0\uninstall.exe"
     RMDir "$0"
   ${EndIf}
 
+  StrCpy $FilesChanged 1
   !insertmacro QCONVOY_INSTALL_FILES
 
   ${If} $Mode == portable
@@ -1165,17 +1179,12 @@ Section "-QConvoy"
   StrCpy $0 add
   Call EditPath
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
-  ${If} $SvcWasRunning == 1
-    Push '"$SYSDIR\sc.exe" start ${SERVICE_NAME}'
-    Call RunHidden
-    Pop $1
-    Pop $2
-    DetailPrint "Started the receive service again (sc.exe exit $1)"
-  ${EndIf}
+  Call StartService
 SectionEnd
 
 !include "current-user.nsh"
 !include "switches.nsh"
+!include "service-control.nsh"
 !include "service.nsh"
 
 ; /FINISH: deletes uninstall.exe and the folder once every installed file and
@@ -1378,7 +1387,11 @@ FunctionEnd
 ; shortcuts stay.
 
 Section "Uninstall"
-  Call un.RemoveService
+  Call un.ServiceIsHere
+  Pop $0
+  ${If} $0 == 1
+    Call un.StopService
+  ${EndIf}
   ${Do}
     StrCpy $Rechecked 0
     Push $INSTDIR
@@ -1386,6 +1399,14 @@ Section "Uninstall"
     Push $INSTDIR
     Call un.CloseHeld
   ${LoopWhile} $Rechecked == 1
+  Call un.RemoveService
+  ${If} $0 != 0
+  ${AndIf} $SvcWasRunning == 1
+    ; The service stays registered, so it runs again and keeps its program.
+    Call un.StartService
+    Push $INSTDIR
+    Call un.CloseRunning
+  ${EndIf}
   !insertmacro QCONVOY_UNINSTALL_FILES un.DeleteInstalled
   StrCpy $R1 ""
   !insertmacro QCONVOY_EACH_FILE un.LeftFile

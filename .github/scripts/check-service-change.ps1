@@ -29,23 +29,6 @@ function Invoke-Change([int] $Code, [string[]] $Arguments) {
   $text
 }
 
-function Get-ServicePid { (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").ProcessId }
-
-# Everything a failed change puts back, as text.
-function Get-Installed {
-  $files = foreach ($file in @('qconvoy.toml', 'receive.key', 'sender.key')) {
-    $path = Join-Path $data $file
-    "$file $((Get-FileHash -LiteralPath $path).Hash) $((Get-Acl -LiteralPath $path).Sddl)"
-  }
-  $filter = Get-Rule | Get-NetFirewallPortFilter
-  (@($files) + "rule $($filter.Protocol) $($filter.LocalPort)" + (sc.exe qfailure QConvoyReceive) + (sc.exe qc QConvoyReceive)) -join "`n"
-}
-
-function Assert-Same([string] $Before, [string] $When) {
-  $now = Get-Installed
-  if ($now -cne $Before) { throw "$When changed the installed service from`n$Before`nto`n$now" }
-}
-
 # Holds $Port while $Action runs.
 function Use-Port([int] $Port, [scriptblock] $Action) {
   $busy = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $Port)

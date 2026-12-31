@@ -1,7 +1,7 @@
 ; The Receive service component of qconvoy.nsi: its section, components and
-; service pages, the check of its choices, the installed service's values, the
-; stop and start around an upgrade, and the uninstaller's "qconvoy service
-; remove". qconvoy.nsi includes it after its main section.
+; service pages, the check of its choices, the installed service's values and
+; the uninstaller's "qconvoy service remove". qconvoy.nsi includes it after its
+; main section.
 
 ; Sets $SvcOldPort and $SvcOldLanding from the registered service's
 ; qconvoy.toml, "" for a value that does not read, and $SvcIsRunning. They are
@@ -41,25 +41,11 @@ Function ReadInstalledService
   ClearErrors
 
   StrCpy $SvcIsRunning 0
-  ; SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS
-  System::Call "advapi32::OpenSCManagerW(p 0, p 0, i 1) p .r1"
-  ${If} $1 P<> 0
-    System::Call "advapi32::OpenServiceW(p r1, w '${SERVICE_NAME}', i 4) p .r2"
-    ${If} $2 P<> 0
-      System::Call "*(i, i, i, i, i, i, i) p .r3"
-      System::Call "advapi32::QueryServiceStatus(p r2, p r3) i .r4"
-      System::Call "*$3(i, i .r5, i, i, i, i, i)"
-      System::Free $3
-      ; SERVICE_START_PENDING, SERVICE_RUNNING
-      ${If} $4 != 0
-        ${If} $5 == 2
-        ${OrIf} $5 == 4
-          StrCpy $SvcIsRunning 1
-        ${EndIf}
-      ${EndIf}
-      System::Call "advapi32::CloseServiceHandle(p r2)"
-    ${EndIf}
-    System::Call "advapi32::CloseServiceHandle(p r1)"
+  Push query
+  Call ServiceRequest
+  ${If} $SvcState == ${SERVICE_START_PENDING}
+  ${OrIf} $SvcState == ${SERVICE_RUNNING}
+    StrCpy $SvcIsRunning 1
   ${EndIf}
 FunctionEnd
 
@@ -378,32 +364,12 @@ Function ServicePageLeave
   ${EndIf}
 FunctionEnd
 
-; Stops the registered service, setting $SvcWasRunning when it ran, and
-; waits up to 30 s for qconvoy.exe in $INSTDIR to unload.
-Function StopService
-  Push '"$SYSDIR\sc.exe" stop ${SERVICE_NAME}'
-  Call RunHidden
-  Pop $1
-  Pop $2
-  ${If} $1 == 0
-    StrCpy $SvcWasRunning 1
-    DetailPrint "Stopped the receive service while the files change"
-  ${EndIf}
-  ${ForEach} $2 1 60 + 1
-    Push $INSTDIR
-    Call IsRunning
-    Pop $1
-    ${If} $1 == 0
-      ${Break}
-    ${EndIf}
-    Sleep 500
-  ${Next}
-FunctionEnd
-
 ; Runs "qconvoy service remove", which removes the service only when this
 ; folder's qconvoy.exe registered it. A failure of an all-users uninstall is
-; logged, and in a silent run written to standard error; the uninstall goes on.
+; logged, and in a silent run written to standard error. Sets $0 to its exit
+; code, or to 0 without a qconvoy.exe.
 Function un.RemoveService
+  StrCpy $0 0
   ${IfNot} ${FileExists} "$INSTDIR\qconvoy.exe"
     Return
   ${EndIf}

@@ -116,10 +116,20 @@ components page, after the folder page and skipped for portable.
   - 6 (`SERVICE_EXIT`): `service install` failed, after the files are
     installed. A failed change leaves the old service, running if it ran.
 - Setup over an install with a registered service stops it before the
-  running-program check and starts it after the files when the stop succeeded.
-- Every uninstaller first runs `qconvoy.exe service remove`, which removes the
-  service only when this folder's `qconvoy.exe` registered it. A failure is
-  reported and the uninstall goes on.
+  running-program check (`StopService`, `service-control.nsh`) and starts it
+  after the files (`StartService`) when it ran or was starting.
+- The uninstaller stops the service only when this folder's `qconvoy.exe`
+  registered it (`ServiceIsHere`), and runs `qconvoy.exe service remove` after
+  its checks. A failure is reported. A service that ran then starts again, and
+  the uninstaller refuses with exit 7; otherwise the uninstall goes on.
+- Call `StartService` before every `${QUIT}` between `StopService` and the end of
+  the section: a run that refuses or is canceled leaves the service registered,
+  and running if it ran.
+  - An `Abort`, such as the one in NSIS's box for a file it cannot write, reaches
+    `.onInstFailed`, which does the same once the user closes the window. A `qconvoy.exe` that is not complete,
+    so that its `--version` fails, is not started, and setup says so.
+  - A start that fails is reported on standard error or in a message box, and
+    the exit code stays.
 
 ## Switches
 
@@ -152,6 +162,11 @@ a silent run and else in a message box.
 
 - An existing install sets the default folder and the default choice. A
   regular install in another folder of the same scope is uninstalled first.
+  - When that uninstaller does not exit 0, setup installs nothing and exits 4, 7
+    or 8 as it did, or 2 (`QuitWhenNotRemoved`).
+  - The uninstaller of 0.1.0 removes the service before its checks, so the
+    service is gone when it refuses. Setup then names the port and landing
+    folder to install it with again.
 - Each scope reads only its own key (`UNINSTKEY`, `USER_UNINSTKEY`), and so
   does the uninstaller. The two key names and DisplayNames must differ:
   Windows merges two Installed apps entries that match into one, which runs
@@ -188,7 +203,8 @@ an install it replaces, and the uninstaller its own folder:
 | `CloseHeld`, in every scope | `HeldFile` opens each file setup writes or the uninstaller deletes, with full sharing; `ERROR_SHARING_VIOLATION` means held | 8: `QConvoy setup: another program has <file> open in <folder>. Close that program and run setup again.` |
 
 - Interactively each asks the user to close the program, with Retry and
-  Cancel; Cancel exits 1 and changes nothing. The uninstaller writes the
+  Cancel; Cancel exits 1 and changes nothing. The receive service is stopped
+  while the box is open. The uninstaller writes the
   same lines starting `QConvoy uninstall:`.
 - A silent run checks again every 250 ms, 20 times in one run, before it exits
   7 or 8 (`recheck.nsh`): Windows Explorer can hold a program just installed for
@@ -222,7 +238,7 @@ the one entry, and the uninstaller removes only entries naming the folder.
 ## Starting programs
 
 `RunHidden` (`run.nsh`) runs every program setup and the uninstaller start
-(`qconvoy.exe`, `sc.exe`): `CreateProcessW` with no window, standard output and
+(`qconvoy.exe`): `CreateProcessW` with no window, standard output and
 error to a file in `$PLUGINSDIR`, a 5-minute deadline, and the exit code and
 output returned. The `EndPlugins` PowerShell ([below](#plugin-folder)) and the
 one that finishes an uninstall ([Uninstall](#uninstall)) start without it.

@@ -40,8 +40,10 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
 | `check-service.ps1` | Windows | The Receive service component of the setup ([below](#check-serviceps1)) |
 | `check-service-change.ps1`, `check-service-change.sh` | Windows; Linux, from `check-linux-packages.sh` | Changes to an installed receive service ([below](#check-service-changeps1-and-check-service-changesh)) |
-| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user, the undo of an unfinished install, and the service of release 0.1.0 upgraded and changed |
+| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user, the undo of an unfinished install, and the service of release 0.1.0 upgraded and changed, and named when that release's uninstaller removed it and then refused |
+| `check-service-refused.ps1` | Windows | The receive service after a setup or an uninstall that refuses or is canceled ([below](#check-service-refusedps1)) |
 | `check-service-update.sh` | Linux, from `check-linux-packages.sh` | Updates of an earlier release's receive service ([below](#check-service-updatesh)) |
+| `setup-pages.ps1` | Windows | None: finds and presses the buttons of setup's pages, for `installer-split-token.ps1` and `check-service-refused.ps1` |
 | `service-helpers.ps1`, `service-helpers.sh` | Windows; Linux | None: the functions the service checks share |
 
 ### check-linux-packages.sh
@@ -208,6 +210,22 @@ and once with the package's.
 - Windows: the restart actions stay. `/SERVICE` with `/PORT=`, `/ALLOW=`,
   `/LANDING=` or `/KEYFILE=` changes that setting only, and a port in use or a bad
   address exits 6 with the old service running.
+
+### check-service-refused.ps1
+
+After each case the settings, keys, firewall rule, start type, installed files
+and state of the service must be as before, and a service that ran must land a
+file.
+
+- Setup and the uninstaller exit 7 and 8, and 1 after Cancel in each message
+  box, with a running and with a stopped service.
+- A service that does not start again is reported, and the exit code stays 8.
+- Abort in NSIS's box for a file it cannot write: the service runs again. With a
+  `qconvoy.exe` cut in half meanwhile, it stays stopped and a box says so.
+- Setup into another folder, over an uninstaller that refuses or has no worker,
+  exits 8 or 2 and installs nothing.
+- A service that `service remove` may not delete: the uninstaller exits 7.
+- A current-user setup and uninstall keep the service's process id.
 
 ### check-service-update.sh
 

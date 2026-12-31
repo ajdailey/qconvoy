@@ -425,7 +425,8 @@ jobs:
   # program's version information, every setup page as a PNG, then silent
   # installs, upgrades and uninstalls in both scopes, a portable install, the
   # portable zip, and the receive service (check-service.ps1,
-  # check-service-change.ps1, check-service-folder.ps1).
+  # check-service-change.ps1, check-service-folder.ps1,
+  # check-service-refused.ps1).
   bundle:
     name: Bundle (${{ matrix.target }})
     needs: package
@@ -503,6 +504,11 @@ jobs:
         shell: pwsh
         timeout-minutes: 15
         run: .github/scripts/check-service-folder.ps1
+      - name: Receive service after a refusal
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 15
+        run: .github/scripts/check-service-refused.ps1
 
   # A v* tag: check the tag against the workspace version, package again from
   # the same binaries, rebuild the Linux and Windows binaries from source and
