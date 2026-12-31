@@ -296,10 +296,16 @@ must not start a program there with administrator rights (`limited.nsh`).
 ## PowerShell environment
 
 `ClearEnvironment` (`environment.nsh`) runs before each PowerShell start of
-setup, the uninstaller and `uninstall.exe`. It removes every `COR_*`,
-`CORECLR_*` and `COMPLUS_*` variable and sets `PSModulePath` to the Windows
-folder's modules. An elevated run inherits the user's environment, where these
-can name a DLL or a module folder that PowerShell loads.
+setup, the uninstaller and `uninstall.exe`. An elevated run inherits the user's
+environment, where these variables can name a DLL, an assembly or a module
+folder that PowerShell loads, or a file it writes:
+
+| Variable | Set to |
+|---|---|
+| `COR_*`, `CORECLR_*`, `COMPLUS_*`, `APPDOMAIN_MANAGER_*` | Removed |
+| `SystemRoot`, `windir`, `SystemDrive`, `ProgramData` | The folders Windows reports |
+| `PSModulePath` | The Windows folder's modules |
+| `PSModuleAnalysisCachePath` | The machine's value; removed without one |
 
 ## Uninstall
 

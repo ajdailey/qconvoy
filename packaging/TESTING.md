@@ -110,6 +110,7 @@ order, each against no installed QConvoy:
 | `installer-elevated.ps1` | Elevated setup and uninstall beside `rename-copies.ps1` |
 | `installer-no-folder.ps1` | An elevated setup and `uninstall.exe` that cannot create a folder in Program Files |
 | `installer-powershell.ps1` | `PSModulePath` in the environment; an uninstall when PowerShell, or `cmd.exe` too, cannot start |
+| `installer-environment.ps1` | The environment PowerShell gets |
 | `installer-outside-program-files.ps1` | All-users installs outside Program Files |
 | `installer-standard-user.ps1` | A standard user |
 | `installer-split-token.ps1` | An administrator account with a split token |
@@ -135,6 +136,7 @@ What they prove:
 | Elevated setup and uninstall | A process of the same user without administrator rights (`rename-copies.ps1`) can neither rename a temporary folder nor write into it; no PowerShell loads a profiler named by `COR_PROFILER_PATH` |
 | No folder | With a deny ACE on Program Files (`folder-access.cs`), setup and `uninstall.exe` exit 2 with their message and load plugin DLLs from System32 alone; with one on System32 too, they load none |
 | PowerShell modules | No PowerShell of setup or the uninstall loads a module from the folder `PSModulePath` names |
+| PowerShell environment | PowerShell of setup and the uninstall gets the system's Windows folders and module variables and no .NET runtime variable; a program that writes its environment to a file runs in its place |
 | PowerShell blocked | The uninstall removes everything through `cmd.exe`; with `cmd.exe` blocked too, it deletes its copy and names the `uninstall.exe` that stays |
 | Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them. The elevated setup that the type page starts gets `/ALLOW=` whole |
 | Standard user | Installs for itself unelevated; `/USER` with another user's profile variables exits 3 and `/MACHINE` exits 5 |

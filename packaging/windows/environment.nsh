@@ -2,14 +2,37 @@
 ; uninstall.nsi. Call one before each PowerShell start.
 ;
 ; An elevated run has the user's environment, which an unelevated program of
-; the same user can write (HKCU\Environment). COR_*, CORECLR_* and COMPLUS_*
-; variables can make the .NET runtime load a DLL, such as a profiler, into
-; PowerShell. PSModulePath names the folders PowerShell loads modules from;
-; unset, it starts with one in the user's Documents.
+; the same user can write (HKCU\Environment). What these variables name can
+; decide the DLLs, assemblies and modules PowerShell loads and the files it
+; writes:
+;
+;   COR_*, CORECLR_*, COMPLUS_*  .NET runtime settings, such as a profiler
+;   APPDOMAIN_MANAGER_*          the .NET application domain manager
+;   PSModulePath                 module folders; unset, it starts with one in
+;                                the user's Documents
+;   PSModuleAnalysisCachePath    a file PowerShell writes; unset, one under
+;                                LOCALAPPDATA. Do not set it to NUL: with no
+;                                cache each PowerShell start examines every
+;                                module, which takes 10 s or more.
+;   SystemRoot, windir, SystemDrive, ProgramData
+;                                the start of paths, such as the DLL paths of
+;                                COM classes in the registry
+
+!macro CLEAR_PREFIX PREFIX
+  ${If} $5 == 0
+    StrLen $5 "${PREFIX}"
+    StrCpy $4 $3 $5
+    ${If} $4 != "${PREFIX}"
+      StrCpy $5 0
+    ${EndIf}
+  ${EndIf}
+!macroend
 
 !macro CLEAR_ENVIRONMENT UN
-; Removes every COR_*, CORECLR_* and COMPLUS_* variable from this process's
-; environment and sets PSModulePath to the Windows folder's modules alone.
+; In this process's environment removes every COR_*, CORECLR_*, COMPLUS_* and
+; APPDOMAIN_MANAGER_* variable, sets the Windows folders to the system's,
+; PSModulePath to the Windows folder's modules alone, and
+; PSModuleAnalysisCachePath to the machine's value, or removes it without one.
 Function ${UN}ClearEnvironment
   Push $0
   Push $1
@@ -31,15 +54,16 @@ Function ${UN}ClearEnvironment
       IntOp $2 $2 + 1
       IntOp $2 $2 * 2
       IntPtrOp $1 $1 + $2
-      StrCpy $4 $3 4
-      ${If} $4 != "COR_"
-        StrCpy $4 $3 8
-        ${If} $4 != "CORECLR_"
-        ${AndIf} $4 != "COMPLUS_"
-          ${Continue}
-        ${EndIf}
+      ; $5: the length of the prefix the name starts with, else 0.
+      StrCpy $5 0
+      !insertmacro CLEAR_PREFIX "COR_"
+      !insertmacro CLEAR_PREFIX "CORECLR_"
+      !insertmacro CLEAR_PREFIX "COMPLUS_"
+      !insertmacro CLEAR_PREFIX "APPDOMAIN_MANAGER_"
+      ${If} $5 == 0
+        ${Continue}
       ${EndIf}
-      ${ForEach} $5 4 62 + 1
+      ${ForEach} $5 $5 62 + 1
         StrCpy $4 $3 1 $5
         ${If} $4 == "="
           StrCpy $3 $3 $5
@@ -50,7 +74,27 @@ Function ${UN}ClearEnvironment
     ${Loop}
     System::Call 'kernel32::FreeEnvironmentStringsW(p r0)'
   ${EndIf}
+  ; $WINDIR and $SYSDIR come from Windows, not from the environment.
+  System::Call 'kernel32::SetEnvironmentVariableW(w "SystemRoot", w "$WINDIR")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "windir", w "$WINDIR")'
+  StrCpy $3 $WINDIR 2
+  System::Call 'kernel32::SetEnvironmentVariableW(w "SystemDrive", w r3)'
+  ; "%SystemDrive%\ProgramData". SHGetFolderPath would expand it with the
+  ; SystemDrive this process started with.
+  ReadRegStr $3 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList" "ProgramData"
+  ${If} $3 != ""
+    ExpandEnvStrings $3 $3
+    System::Call 'kernel32::SetEnvironmentVariableW(w "ProgramData", w r3)'
+  ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariableW(w "PSModulePath", w "$SYSDIR\WindowsPowerShell\v1.0\Modules")'
+  ; The variables of all users, which only administrators can set.
+  ReadRegStr $3 HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "PSModuleAnalysisCachePath"
+  ${If} $3 == ""
+    System::Call 'kernel32::SetEnvironmentVariableW(w "PSModuleAnalysisCachePath", p 0)'
+  ${Else}
+    ExpandEnvStrings $3 $3
+    System::Call 'kernel32::SetEnvironmentVariableW(w "PSModuleAnalysisCachePath", w r3)'
+  ${EndIf}
   Pop $5
   Pop $4
   Pop $3
