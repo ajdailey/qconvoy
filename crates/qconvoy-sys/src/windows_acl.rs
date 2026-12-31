@@ -17,9 +17,9 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Security::Authorization::{
     ACCESS_MODE, ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-    ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW,
-    GetSecurityInfo, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SDDL_REVISION_1, SE_FILE_OBJECT,
-    SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetSecurityInfo, NO_MULTIPLE_TRUSTEE,
+    REVOKE_ACCESS, SDDL_REVISION_1, SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW,
+    SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
@@ -278,58 +278,37 @@ pub fn apply(path: &Path, sddl: &str) -> io::Result<()> {
     })
 }
 
-/// Adds to the DACL of the folder `path` an ACE granting `access` to the
+/// Adds to the DACL of the open `folder` an ACE granting `access` to the
 /// string-form SID `sid`, inherited by the files and folders inside; the
-/// other ACEs stay.
-pub fn grant(path: &Path, sid: &str, access: u32) -> io::Result<()> {
-    edit(path, sid, access, GRANT_ACCESS)
+/// other ACEs stay. The handle needs `READ_CONTROL` and `WRITE_DAC`.
+pub fn grant(folder: &File, sid: &str, access: u32) -> io::Result<()> {
+    edit(folder, sid, access, GRANT_ACCESS)
 }
 
-/// Removes the ACEs of `sid` from the DACL of the folder `path` and from what
-/// inherited them.
-pub fn revoke(path: &Path, sid: &str) -> io::Result<()> {
-    edit(path, sid, 0, REVOKE_ACCESS)
+/// Removes the ACEs of `sid` from the DACL of the open `folder` and from what
+/// inherited them. The handle needs `READ_CONTROL` and `WRITE_DAC`.
+pub fn revoke(folder: &File, sid: &str) -> io::Result<()> {
+    edit(folder, sid, 0, REVOKE_ACCESS)
 }
 
-/// The DACL of `path`, inside the descriptor returned with it.
-fn dacl_of(path: &Path) -> io::Result<(*mut ACL, Local)> {
-    let name = wide(path.as_os_str());
-    let mut dacl: *mut ACL = ptr::null_mut();
-    let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: `name` is NUL-terminated; `dacl` points into `sd`, freed by `Local`.
-    check(unsafe {
-        GetNamedSecurityInfoW(
-            name.as_ptr(),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut dacl,
-            ptr::null_mut(),
-            &mut sd,
-        )
-    })?;
-    Ok((dacl, Local(sd)))
-}
-
-/// True when an access-allowed ACE of `path` names `sid`.
-pub fn names(path: &Path, sid: &str) -> io::Result<bool> {
+/// True when an access-allowed ACE of the open `file` names `sid`. The handle
+/// needs `READ_CONTROL`.
+pub fn names(file: &File, sid: &str) -> io::Result<bool> {
     let psid = string_sid(sid)?;
-    let (dacl, _sd) = dacl_of(path)?;
-    if dacl.is_null() {
+    let security = Security::of(file)?;
+    if security.dacl.is_null() {
         return Ok(false);
     }
     // SAFETY: `psid` holds a valid SID, and the SID of an access-allowed ACE
     // is valid inside the live descriptor.
-    Ok(aces(dacl)?
+    Ok(aces(security.dacl)?
         .iter()
         .any(|a| a.kind == ACCESS_ALLOWED_ACE_TYPE && unsafe { EqualSid(a.sid, psid.0) != 0 }))
 }
 
-fn edit(path: &Path, sid: &str, access: u32, mode: ACCESS_MODE) -> io::Result<()> {
+fn edit(folder: &File, sid: &str, access: u32, mode: ACCESS_MODE) -> io::Result<()> {
     let psid = string_sid(sid)?;
-    let (old, _sd) = dacl_of(path)?;
-    let name = wide(path.as_os_str());
+    let security = Security::of(folder)?;
     let entry = EXPLICIT_ACCESS_W {
         grfAccessPermissions: access,
         grfAccessMode: mode,
@@ -343,14 +322,15 @@ fn edit(path: &Path, sid: &str, access: u32, mode: ACCESS_MODE) -> io::Result<()
         },
     };
     let mut new: *mut ACL = ptr::null_mut();
-    // SAFETY: one valid entry whose SID outlives the call; `old` is null or
-    // points into the live descriptor; `new` is freed by `Local`.
-    check(unsafe { SetEntriesInAclW(1, &entry, old, &mut new) })?;
+    // SAFETY: one valid entry whose SID outlives the call; the old DACL is null
+    // or points into the live descriptor; `new` is freed by `Local`.
+    check(unsafe { SetEntriesInAclW(1, &entry, security.dacl, &mut new) })?;
     let _new = Local(new.cast());
-    // SAFETY: `name` is NUL-terminated; `new` is a valid ACL.
+    // SAFETY: the handle belongs to `folder`, open for the call; `new` is a
+    // valid ACL.
     check(unsafe {
-        SetNamedSecurityInfoW(
-            name.as_ptr(),
+        SetSecurityInfo(
+            folder.as_raw_handle(),
             SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION,
             ptr::null_mut(),

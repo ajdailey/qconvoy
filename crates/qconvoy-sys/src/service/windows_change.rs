@@ -11,21 +11,23 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
 };
+use windows_sys::Win32::Storage::FileSystem::DELETE;
 use windows_sys::Win32::System::Services::{
     SERVICE_CHANGE_CONFIG, SERVICE_QUERY_CONFIG, SERVICE_START,
 };
 
 use super::saved::{ACTIVE, GRANTED, INSTALLING, Saved, delete, delete_new};
 use super::windows::{
-    ACCOUNT, Windows, registered_exe, rule_add, rule_delete, rule_exists, rule_mismatch, rule_port,
-    unregister,
+    ACCOUNT, EDIT, READ, Windows, registered_exe, rule_add, rule_delete, rule_exists,
+    rule_mismatch, rule_port, unregister,
 };
 use super::windows_folder::{self, Changers};
 use super::windows_lock;
+use super::windows_path;
 use super::windows_scm::{NO_RESTARTS, restarts, service, set_restarts, stop_and_wait};
 use super::{CONFIG, Change, Host, Lock, Pending, Update, same_config};
 use crate::file::sync_dir;
-use crate::windows_acl;
+use crate::windows_acl::{self, RECEIVE_SERVICE_SID};
 
 /// The mark holding the restart actions the change turned off.
 const RESTARTS: &str = "restarts";
@@ -80,22 +82,24 @@ const ACTIONS: u32 = SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG | SERVICE_STAR
 const SAVED_SDDL: &str = "O:BAD:P(A;OICI;FA;;;BA)";
 
 /// Takes the service account's access to the folders that were there back, and
-/// deletes the empty ones that the installation or change created.
-fn folders_back(saved: &Saved) -> io::Result<()> {
+/// deletes the empty ones that the installation or change created. `root` is the
+/// settings folder.
+fn folders_back(saved: &Saved, root: &Path) -> io::Result<()> {
     if let Some(granted) = saved.read(GRANTED)? {
-        let sid = windows_acl::account_sid(ACCOUNT)?;
         for dir in granted.lines().map(Path::new) {
-            match windows_folder::hold(dir) {
-                Ok(Some(_held)) => windows_acl::revoke(dir, &sid)?,
+            match windows_path::open(dir, root, EDIT, false) {
+                Ok(Some(folder)) => windows_acl::revoke(&folder, RECEIVE_SERVICE_SID)?,
                 Ok(None) => {}
-                // Something else took its place since then.
+                // Something else took its place, or a link leads there now.
                 Err(e) if e.kind() == io::ErrorKind::InvalidInput => {}
                 Err(e) => return Err(e),
             }
         }
     }
     for dir in saved.created()? {
-        let _ = fs::remove_dir(dir);
+        if let Ok(Some(folder)) = windows_path::open(&dir, root, READ | DELETE, false) {
+            let _ = windows_path::delete_empty(&folder);
+        }
     }
     Ok(())
 }
@@ -124,7 +128,7 @@ impl Windows {
             }
             Err(e) => {
                 // The caller deletes the registration and the rule.
-                if folders_back(&saved).is_ok() {
+                if folders_back(&saved, &self.paths()?.settings_dir).is_ok() {
                     let _ = saved.delete();
                 }
                 Err(e)
@@ -172,18 +176,9 @@ impl Change for Windows {
     }
 
     fn check_landing(&self, landing: &Path, staging: &Path) -> io::Result<()> {
+        let root = self.paths()?.settings_dir;
         for dir in [landing, staging] {
-            match fs::symlink_metadata(dir) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(io::Error::new(e.kind(), format!("{}: {e}", dir.display()))),
-                Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
-                Ok(_) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::NotADirectory,
-                        format!("{} is not a folder", dir.display()),
-                    ));
-                }
-            }
+            windows_path::open(dir, &root, READ, false)?;
         }
         Ok(())
     }
@@ -227,8 +222,12 @@ impl Change for Windows {
         let sid = windows_acl::account_sid(ACCOUNT)?;
         let mut notes = Vec::new();
         for dir in [landing, staging] {
+            let there = windows_path::open(dir, &root, READ, false)?;
             saved.note_created(dir)?;
-            if dir.exists() && !dir.starts_with(&root) && !windows_acl::names(dir, &sid)? {
+            if let Some(folder) = there
+                && !dir.starts_with(&root)
+                && !windows_acl::names(&folder, &sid)?
+            {
                 saved.add(GRANTED, dir)?;
             }
             notes.extend(self.folder(dir, &root, &sid)?);
@@ -332,7 +331,7 @@ impl Change for Windows {
         }
         saved.put_back(&paths.key_file)?;
         saved.put_back(&paths.export_file)?;
-        folders_back(&saved)?;
+        folders_back(&saved, &self.paths()?.settings_dir)?;
         saved.put_back(&config)
     }
 
@@ -348,7 +347,7 @@ impl Change for Windows {
                 unregister()?;
                 let _ = rule_delete();
             }
-            folders_back(&saved)?;
+            folders_back(&saved, &self.paths()?.settings_dir)?;
         }
         self.restarts_back(&saved)?;
         retry(|| saved.delete())

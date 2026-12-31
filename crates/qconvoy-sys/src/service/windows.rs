@@ -17,7 +17,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SERVICE_ALREADY_RUNNING,
 use windows_sys::Win32::Security::{
     GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
 };
-use windows_sys::Win32::Storage::FileSystem::DELETE;
+use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_READ, WRITE_DAC};
 use windows_sys::Win32::System::Services::{
     DeleteService, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING,
     SERVICE_STOP_PENDING, SERVICE_STOPPED, StartServiceW,
@@ -28,6 +28,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 use super::saved::new_name;
 use super::windows_exit::describe;
 use super::windows_folder;
+use super::windows_path;
 use super::windows_registry;
 use super::windows_rule;
 use super::windows_scm::{configure, create, service, status, stop_and_wait, wait_state};
@@ -47,6 +48,10 @@ pub(super) const RULES: &str =
 const MAX_RULE: usize = 4096;
 /// Read, write, execute and delete: the `M` of `icacls`.
 const MODIFY: u32 = 0x0013_01BF;
+/// Access to a landing or staging folder that is read, and to one whose DACL
+/// changes. Both keep it in place.
+pub(super) const READ: u32 = FILE_GENERIC_READ;
+pub(super) const EDIT: u32 = FILE_GENERIC_READ | WRITE_DAC;
 
 pub(super) struct Windows;
 
@@ -229,16 +234,16 @@ impl Windows {
         write_file(&paths.export_file, key, "D:P(A;;FA;;;BA)")
     }
 
-    /// Creates `dir`, refusing a link or junction in its place; outside the settings folder `root`, lets the service
+    /// Creates `dir`. Outside the settings folder `root`, lets the service
     /// account `sid` change it and returns a line that says so.
     pub(super) fn folder(&self, dir: &Path, root: &Path, sid: &str) -> io::Result<Option<String>> {
-        fs::create_dir_all(dir)?;
-        // Held while its DACL changes by name.
-        let _dir = windows_folder::hold(dir)?.ok_or(io::ErrorKind::NotFound)?;
-        if dir.starts_with(root) {
+        let inside = dir.starts_with(root);
+        let access = if inside { READ } else { EDIT };
+        let folder = windows_path::open(dir, root, access, true)?.ok_or(io::ErrorKind::NotFound)?;
+        if inside {
             return Ok(None);
         }
-        windows_acl::grant(dir, sid, MODIFY)?;
+        windows_acl::grant(&folder, sid, MODIFY)?;
         Ok(Some(format!("{ACCOUNT} can change {}", dir.display())))
     }
 }
@@ -326,6 +331,7 @@ impl Host for Windows {
                 ),
             ));
         }
+        self.check_landing(spec.landing, spec.staging)?;
         let paths = self.paths()?;
         let svc = create(&exe, &paths.settings_dir)?;
         let result = configure(&svc).and_then(|()| self.files(spec, &exe, &paths));

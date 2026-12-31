@@ -2,6 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+use windows_sys::Win32::Storage::FileSystem::FILE_GENERIC_READ;
+
 use super::*;
 use crate::service::windows::{settings_sddl, write_file};
 
@@ -43,6 +45,15 @@ fn service_dacl() -> String {
 fn shown(path: &Path) -> String {
     let out = Command::new("icacls").arg(path).output().unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// True when the DACL of `path` names the service.
+fn names(path: &Path) -> bool {
+    let file = OpenOptions::new()
+        .access_mode(READ_CONTROL)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path);
+    windows_acl::names(&file.unwrap(), RECEIVE_SERVICE_SID).unwrap()
 }
 
 fn text<T>(result: io::Result<T>) -> String {
@@ -191,32 +202,46 @@ fn a_new_settings_folder_and_its_files_have_their_dacl_from_the_start() {
     let file = File::open(&path).unwrap();
     assert!(!windows_acl::readable_by_others(&file).unwrap());
     // Nothing is inherited from the folder, whose service ACE is.
-    assert!(!windows_acl::names(&path, RECEIVE_SERVICE_SID).unwrap());
+    assert!(!names(&path));
     fs::create_dir(root.join("landing")).unwrap();
-    assert!(windows_acl::names(&root.join("landing"), RECEIVE_SERVICE_SID).unwrap());
+    assert!(names(&root.join("landing")));
 }
 
+/// Setting the DACL of a folder changes what is in it, and nothing that a
+/// junction in it leads to.
 #[test]
-fn a_landing_folder_is_granted_while_held_and_a_junction_is_refused() {
-    let dir = Dir::new("grant");
-    let (landing, link) = (dir.0.join("landing"), dir.0.join("link"));
-    fs::create_dir(&landing).unwrap();
-    let held = hold(&landing).unwrap().unwrap();
-    windows_acl::grant(&landing, RECEIVE_SERVICE_SID, 0x0013_01BF).unwrap();
-    assert!(windows_acl::names(&landing, RECEIVE_SERVICE_SID).unwrap());
-    windows_acl::revoke(&landing, RECEIVE_SERVICE_SID).unwrap();
-    assert!(!windows_acl::names(&landing, RECEIVE_SERVICE_SID).unwrap());
-    assert!(fs::rename(&landing, &link).is_err());
-    drop(held);
-    let made = Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .args([&link, &landing])
-        .output();
-    assert!(made.unwrap().status.success());
+fn a_junction_inside_a_folder_passes_no_permission_on() {
+    let dir = Dir::new("inside");
+    if !admin_dir(&dir.0.join("admins"), "D:P(A;OICI;FA;;;BA)") {
+        return;
+    }
+    // It inherits, so it would take more.
+    let target = dir.0.join("admins").join("target");
+    fs::create_dir_all(target.join("sub")).unwrap();
+    fs::write(target.join("mock.txt"), "mock").unwrap();
+    let paths = [target.clone(), target.join("sub"), target.join("mock.txt")];
+    let before = paths.each_ref().map(|path| shown(path));
+
+    let landing = dir.0.join("landing");
+    fs::create_dir_all(landing.join("plain")).unwrap();
+    let root = dir.0.join("root");
+    drop(settings(&root, &settings_sddl(RECEIVE_SERVICE_SID)).unwrap());
+    fs::create_dir(root.join("plain")).unwrap();
+    for folder in [&landing, &root] {
+        for link in [folder.join("link"), folder.join("plain").join("link")] {
+            let made = Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .args([&link, &target])
+                .output();
+            assert!(made.unwrap().status.success());
+        }
+    }
     let host = crate::service::windows::Windows;
-    let e = host.folder(&link, &dir.0.join("root"), RECEIVE_SERVICE_SID);
-    assert!(text(e).ends_with("is a link or junction"));
-    assert!(!windows_acl::names(&landing, RECEIVE_SERVICE_SID).unwrap());
-    fs::write(dir.0.join("file"), "mock").unwrap();
-    assert!(text(hold(&dir.0.join("file"))).ends_with("is not a folder"));
+    host.folder(&landing, &root, RECEIVE_SERVICE_SID).unwrap();
+    windows_acl::apply(&root, "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FR;;;WD)").unwrap();
+    drop(settings(&root, &settings_sddl(RECEIVE_SERVICE_SID)).unwrap());
+    for folder in [&landing, &root] {
+        assert!(names(&folder.join("plain")), "{}", folder.display());
+    }
+    assert_eq!(paths.each_ref().map(|path| shown(path)), before);
 }
