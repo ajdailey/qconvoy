@@ -1,8 +1,10 @@
-use std::os::unix::fs::MetadataExt;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, symlink};
 use std::sync::{Arc, Mutex};
 
 use super::system::lookup;
 use super::*;
+use crate::service::Change;
 
 /// A temporary root, removed on drop.
 struct Root(PathBuf);
@@ -29,6 +31,9 @@ struct Fake {
     log: Arc<Mutex<Vec<String>>>,
     root: PathBuf,
     out: String,
+    /// After the change of owner of the first path, the second becomes a link
+    /// to the third.
+    swap: Arc<Mutex<Option<(PathBuf, PathBuf, PathBuf)>>>,
 }
 
 impl Ops for Fake {
@@ -45,12 +50,17 @@ impl Ops for Fake {
         Ok(self.out.clone())
     }
 
-    fn chown(&self, path: &Path, owner: Owner) -> io::Result<()> {
-        let rel = path.strip_prefix(&self.root).unwrap();
+    fn chown(&self, file: &File, owner: Owner) -> io::Result<()> {
+        let path = fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+        let path = Path::new("/").join(path.strip_prefix(&self.root).unwrap());
         self.log
             .lock()
             .unwrap()
-            .push(format!("chown /{} {owner:?}", rel.display()));
+            .push(format!("chown {} {owner:?}", path.display()));
+        let mut armed = self.swap.lock().unwrap();
+        if let Some((_, from, target)) = armed.take_if(|(at, _, _)| *at == path) {
+            swap(&from, &target);
+        }
         Ok(())
     }
 
@@ -345,23 +355,135 @@ fn the_passwd_lookup_reads_the_named_line() {
     assert!(lookup(&db, "nobody", 2).is_err());
 }
 
-#[test]
-fn a_directory_is_opened_and_a_link_in_its_place_is_refused() {
-    let root = Root::new("open-dir");
-    let (dir, link) = (root.0.join("dir"), root.0.join("link"));
-    fs::create_dir(&dir).unwrap();
-    std::os::unix::fs::symlink(&dir, &link).unwrap();
-    let shown = Path::new("/mock/landing");
-    assert!(open_dir(&dir, shown).unwrap().metadata().unwrap().is_dir());
-    let e = open_dir(&link, shown).unwrap_err();
-    assert_eq!(e.to_string(), "/mock/landing is a symbolic link");
-    fs::write(root.0.join("file"), b"mock").unwrap();
-    assert!(open_dir(&root.0.join("file"), shown).is_err());
+/// Makes `path` the service account's: the test cannot change the owner, and a
+/// directory its group can change is treated the same.
+fn service_dir(path: &Path) {
+    fs::create_dir_all(path).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o770)).unwrap();
+}
 
-    // The service directories: neither the link nor its target changes.
+fn swap(from: &Path, target: &Path) {
+    fs::rename(from, from.with_extension("moved")).unwrap();
+    symlink(target, from).unwrap();
+}
+
+/// The names under `dir`, and its mode.
+fn listing(dir: &Path) -> (Vec<PathBuf>, u32) {
+    let names = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    (names, mode(dir))
+}
+
+#[test]
+fn a_parent_swapped_for_a_link_leads_no_install_or_undo_elsewhere() {
+    let root = Root::new("swap");
+    let exe = root.0.join("qconvoy");
+    fs::write(&exe, b"mock binary").unwrap();
+    let (state, other) = (root.0.join("var/lib/qconvoy"), root.0.join("other"));
+    service_dir(&state);
+    // The names an undo would delete by path.
+    for name in ["in", "in.staging"] {
+        fs::create_dir_all(other.join(name)).unwrap();
+    }
+    let before = listing(&other);
+    let landing = Path::new("/var/lib/qconvoy/a/in");
+    let (linux, fake) = host(&root);
+    let staging = linux.staging(landing).unwrap();
+
+    // Swapped after the landing directory is made, before the staging one is.
+    let armed = || {
+        fs::remove_dir(other.join("in.staging")).unwrap();
+        *fake.swap.lock().unwrap() = Some((landing.into(), state.join("a"), other.clone()));
+    };
+    let reset = || {
+        fs::remove_file(state.join("a")).unwrap();
+        fs::remove_dir_all(state.join("a.moved")).unwrap();
+        assert!(!other.join("in.staging").exists(), "made through the link");
+        fs::create_dir(other.join("in.staging")).unwrap();
+        assert_eq!(listing(&other), before);
+    };
+    armed();
+    let e = linux.install(&spec(&exe, landing, &staging)).unwrap_err();
+    assert!(
+        e.to_string()
+            .starts_with("/var/lib/qconvoy/a is a symbolic link"),
+        "{e}"
+    );
+    reset();
+
+    let plain = Path::new("/var/lib/qconvoy/landing");
+    let beside = linux.staging(plain).unwrap();
+    linux.install(&spec(&exe, plain, &beside)).unwrap();
+    linux.begin(false).unwrap();
+    armed();
+    assert!(linux.folders(landing, &staging).is_err());
+    fs::create_dir(other.join("in.staging")).unwrap();
+    linux.restore().unwrap();
+    linux.finish().unwrap();
+    assert_eq!(listing(&other), before, "after the undo");
+    fs::remove_dir(other.join("in.staging")).unwrap();
+    reset();
+
+    // Without a swap the undo deletes what the change made.
+    linux.begin(false).unwrap();
+    linux.folders(landing, &staging).unwrap();
+    assert_eq!(mode(&state.join("a/in.staging")), 0o750);
+    linux.restore().unwrap();
+    linux.finish().unwrap();
+    assert!(!state.join("a").exists());
+
+    // `remove` deletes nothing under a landing directory.
+    linux.dir(landing, 0o750, Owner::Service, true).unwrap();
+    swap(&state.join("a"), &other);
+    linux.remove(&exe).unwrap();
+    assert_eq!(listing(&other), before, "after remove");
+}
+
+#[test]
+fn a_link_is_followed_only_where_only_root_can_make_one() {
+    let root = Root::new("links");
     let (linux, _) = host(&root);
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-    let e = linux.dir(Path::new("/link"), 0o750, Owner::Service);
-    assert!(e.unwrap_err().to_string().ends_with("is a symbolic link"));
-    assert_eq!(mode(&dir), 0o700);
+    let make = |path: &str| linux.dir(Path::new(path), 0o750, Owner::Service, true);
+    for dir in ["big/disk", "srv"] {
+        let dir = root.0.join(dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fs::set_permissions(root.0.join("big"), fs::Permissions::from_mode(0o755)).unwrap();
+    symlink("../big/up", root.0.join("srv/data")).unwrap();
+    symlink("disk", root.0.join("big/up")).unwrap();
+    make("/srv/data/new/in").unwrap();
+    assert_eq!(mode(&root.0.join("big/disk/new")) & 0o700, 0o700);
+    assert_eq!(mode(&root.0.join("big/disk/new/in")), 0o750);
+    linux.remove_empty(Path::new("/srv/data/new/in")).unwrap();
+    assert!(!root.0.join("big/disk/new/in").exists());
+
+    // A link that leads nowhere, or in a circle, makes nothing.
+    symlink("../big/none", root.0.join("srv/lost")).unwrap();
+    symlink("ring", root.0.join("srv/ring")).unwrap();
+    assert!(make("/srv/lost/in").is_err());
+    assert!(!root.0.join("big/none").exists());
+    assert!(make("/srv/ring/in").is_err());
+
+    // The last name is never a link, and a directory that is there stays.
+    let e = make("/srv/data").unwrap_err();
+    assert_eq!(e.to_string(), "/srv/data is a symbolic link");
+    let disk = root.0.join("big/disk");
+    fs::set_permissions(&disk, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        make("/big/disk").unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    fs::write(root.0.join("srv/file"), b"mock").unwrap();
+    assert!(make("/srv/file/in").is_err());
+    assert_eq!(mode(&disk), 0o700);
+
+    fs::set_permissions(root.0.join("srv"), fs::Permissions::from_mode(0o775)).unwrap();
+    let e = make("/srv/data/other").unwrap_err().to_string();
+    assert!(
+        e.starts_with("/srv/data is a symbolic link in a directory"),
+        "{e}"
+    );
+    assert!(!disk.join("other").exists());
 }

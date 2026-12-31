@@ -29,9 +29,10 @@ use super::{
 
 mod change;
 mod checks;
+mod folders;
 mod system;
 mod update;
-use checks::{check_dirs, open_dir, parse_show};
+use checks::{check_dirs, parse_show};
 use system::System;
 
 const UNIT: &str = include_str!("../../../../packaging/systemd/qconvoy-receive.service");
@@ -72,8 +73,8 @@ pub trait Ops: Sync + Send {
     /// Runs `program` with `args` and returns its standard output; a
     /// nonzero exit is an error.
     fn output(&self, program: &str, args: &[&str]) -> io::Result<String>;
-    /// Sets the owner and group of `path`, not following a link.
-    fn chown(&self, path: &Path, owner: Owner) -> io::Result<()>;
+    /// Sets the owner and group of the open `file`.
+    fn chown(&self, file: &File, owner: Owner) -> io::Result<()>;
     /// The user who owns `path`, following a link.
     fn owner(&self, path: &Path) -> io::Result<u32>;
     /// Opens the running program, `exe`.
@@ -154,7 +155,7 @@ impl Linux {
         };
         self.ops.run("systemd-sysusers", &[&sysusers])?;
         self.ops.run("systemd-tmpfiles", &["--create", &tmpfiles])?;
-        self.dir(Path::new(SETTINGS), 0o750, Owner::RootGroup)?;
+        self.dir(Path::new(SETTINGS), 0o750, Owner::RootGroup, false)?;
         let paths = self.paths()?;
         self.write_config(&paths, spec.config)?;
         self.write_keys(&paths, spec.key)?;
@@ -186,7 +187,7 @@ impl Linux {
             ));
             return Ok(());
         }
-        self.dir(dir, 0o750, Owner::Service)
+        self.dir(dir, 0o750, Owner::Service, true)
     }
 
     /// Writes [`LANDING_CONF`] for a landing directory outside [`STATE`].
@@ -239,22 +240,6 @@ impl Linux {
             .create(self.at(dir))
     }
 
-    /// Creates `dir` (its parents 0755) with `mode` and `owner`.
-    fn dir(&self, dir: &Path, mode: u32, owner: Owner) -> io::Result<()> {
-        if let Some(parent) = dir.parent() {
-            self.dir_plain(parent)?;
-        }
-        let at = self.at(dir);
-        match DirBuilder::new().mode(mode).create(&at) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            other => other?,
-        }
-        // Through the handle: the service account can replace a directory
-        // under `STATE`, and a change of mode by name follows a link.
-        open_dir(&at, dir)?.set_permissions(fs::Permissions::from_mode(mode))?;
-        self.ops.chown(&at, owner)
-    }
-
     /// [`Self::write_at`] after creating the parents, then records `path`
     /// for `remove`.
     fn write(
@@ -300,7 +285,7 @@ impl Linux {
         let done = f
             .set_permissions(fs::Permissions::from_mode(mode))
             .and_then(|()| f.write_all(bytes))
-            .and_then(|()| self.ops.chown(tmp, owner))
+            .and_then(|()| self.ops.chown(&f, owner))
             .and_then(|()| f.sync_all())
             .and_then(|()| fs::rename(tmp, at));
         if done.is_err() {

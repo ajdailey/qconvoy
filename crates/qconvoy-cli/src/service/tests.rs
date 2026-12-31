@@ -586,7 +586,7 @@ impl qconvoy_sys::service::Ops for RootOps {
         std::fs::File::open(exe)
     }
 
-    fn chown(&self, _path: &Path, _owner: qconvoy_sys::service::Owner) -> io::Result<()> {
+    fn chown(&self, _file: &std::fs::File, _owner: qconvoy_sys::service::Owner) -> io::Result<()> {
         Ok(())
     }
 

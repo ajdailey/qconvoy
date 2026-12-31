@@ -289,7 +289,9 @@ impl Change for Windows {
                 }
             }
         }
-        saved.remove_created()?;
+        for dir in saved.created()? {
+            let _ = fs::remove_dir(dir);
+        }
         saved.put_back(&config)
     }
 

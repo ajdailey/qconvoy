@@ -43,7 +43,7 @@ impl Ops for System {
         }
     }
 
-    fn chown(&self, path: &Path, owner: Owner) -> io::Result<()> {
+    fn chown(&self, file: &File, owner: Owner) -> io::Result<()> {
         let (uid, gid) = match owner {
             Owner::Root => (0, 0),
             Owner::RootGroup => (0, lookup(Path::new("/etc/group"), ACCOUNT, 2)?),
@@ -52,7 +52,7 @@ impl Ops for System {
                 lookup(Path::new("/etc/group"), ACCOUNT, 2)?,
             ),
         };
-        std::os::unix::fs::lchown(path, Some(uid), Some(gid))
+        std::os::unix::fs::fchown(file, Some(uid), Some(gid))
     }
 
     fn owner(&self, path: &Path) -> io::Result<u32> {

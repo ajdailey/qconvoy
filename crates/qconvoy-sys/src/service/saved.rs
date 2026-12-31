@@ -163,14 +163,11 @@ impl Saved {
         Ok(())
     }
 
-    /// Removes the directories [`Self::note_created`] recorded; one that is
-    /// not empty stays.
-    pub fn remove_created(&self) -> io::Result<()> {
+    /// The directories [`Self::note_created`] recorded, innermost first. The
+    /// undo deletes the empty ones.
+    pub fn created(&self) -> io::Result<Vec<PathBuf>> {
         let text = self.read(CREATED)?.unwrap_or_default();
-        for dir in text.lines().rev() {
-            let _ = fs::remove_dir(dir);
-        }
-        Ok(())
+        Ok(text.lines().rev().map(PathBuf::from).collect())
     }
 
     /// Deletes the folder and what is in it.

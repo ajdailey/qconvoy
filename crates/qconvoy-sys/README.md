@@ -177,6 +177,11 @@ root with systemd absent.
   | `sender.key` | 0600 root |
   | landing and staging directories it does not find | 0750 qconvoy |
 
+- `folders.rs` creates these directories, and deletes the ones an undone change
+  created, level by level through open handles, because the service account can
+  replace a name in `/var/lib/qconvoy` or in its landing directory. A link in
+  the path is followed only when it is in a directory that root owns and no
+  group or other user can write. A link as the last name is refused.
 - A landing directory outside `/var/lib/qconvoy` gets a drop-in
   `ReadWritePaths=<landing>`; `install` ends with `systemctl daemon-reload`.
 - `staging` returns `<landing>.staging` for a landing directory under

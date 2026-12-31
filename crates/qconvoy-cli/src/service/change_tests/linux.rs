@@ -101,7 +101,7 @@ impl Ops for Manager {
         File::open(exe)
     }
 
-    fn chown(&self, _path: &Path, _owner: Owner) -> io::Result<()> {
+    fn chown(&self, _file: &File, _owner: Owner) -> io::Result<()> {
         self.call()
     }
 

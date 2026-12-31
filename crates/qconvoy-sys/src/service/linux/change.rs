@@ -53,8 +53,9 @@ impl Linux {
     }
 
     fn begin_in(&self, saved: &Saved, active: bool) -> io::Result<()> {
-        fs::set_permissions(&saved.dir, Permissions::from_mode(0o700))?;
-        self.ops.chown(&saved.dir, Owner::Root)?;
+        let dir = File::open(&saved.dir)?;
+        dir.set_permissions(Permissions::from_mode(0o700))?;
+        self.ops.chown(&dir, Owner::Root)?;
         if active {
             saved.mark(ACTIVE, "")?;
         }
@@ -230,7 +231,11 @@ impl Change for Linux {
         }
         saved.put_back(&self.at(&paths.key_file))?;
         saved.put_back(&self.at(&paths.export_file))?;
-        saved.remove_created()?;
+        for dir in saved.created()? {
+            if let Ok(dir) = dir.strip_prefix(&self.root) {
+                let _ = self.remove_empty(&Path::new("/").join(dir));
+            }
+        }
         saved.put_back(&config)
     }
 
