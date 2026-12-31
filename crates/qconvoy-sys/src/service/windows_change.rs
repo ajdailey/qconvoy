@@ -2,18 +2,14 @@
 //! and the settings folder, so a change leaves the service control manager
 //! entry alone and edits the firewall rule's port.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, GENERIC_WRITE,
-};
-use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT,
+    ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
 };
 use windows_sys::Win32::System::Services::{
     SERVICE_CHANGE_CONFIG, SERVICE_QUERY_CONFIG, SERVICE_START,
@@ -23,8 +19,9 @@ use super::saved::{ACTIVE, Saved, delete, delete_new};
 use super::windows::{
     ACCOUNT, Windows, registered_exe, rule_add, rule_delete, rule_exists, rule_port,
 };
+use super::windows_folder::{self, Changers};
 use super::windows_scm::{NO_RESTARTS, restarts, service, set_restarts, stop_and_wait};
-use super::{CONFIG, Change, Host, Pending, Update, busy, same_config};
+use super::{CONFIG, Change, Host, Pending, Update, same_config};
 use crate::file::sync_dir;
 use crate::windows_acl;
 
@@ -35,14 +32,12 @@ const PORT: &str = "port";
 const NO_RULE: &str = "none";
 /// The mark listing the folders the change granted the service account.
 const GRANTED: &str = "granted";
-/// The file [`Change::lock`] holds open.
-const LOCK: &str = "service.lock";
 /// How long a file another process holds is retried.
 const HELD: Duration = Duration::from_secs(5);
 
 /// Runs `action` again for up to [`HELD`] while another process, such as a
 /// virus scanner, holds the file.
-pub(super) fn retry(action: impl Fn() -> io::Result<()>) -> io::Result<()> {
+pub(super) fn retry<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let start = Instant::now();
     loop {
         let result = action();
@@ -138,27 +133,15 @@ impl Change for Windows {
         Ok(Update::default())
     }
 
-    /// Windows deletes the file when the handle closes, a crash included.
-    fn lock(&self) -> io::Result<Option<File>> {
-        let root = self.paths()?.settings_dir;
-        if !root.exists() {
-            return Ok(None);
-        }
-        let opened = OpenOptions::new()
-            .write(true)
-            .access_mode(GENERIC_WRITE | DELETE)
-            .create(true)
-            .truncate(false)
-            .share_mode(0)
-            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(root.join(LOCK));
-        match opened {
-            Ok(file) => Ok(Some(file)),
-            Err(e) if e.raw_os_error() == i32::try_from(ERROR_SHARING_VIOLATION).ok() => {
-                Err(busy())
-            }
-            Err(e) => Err(e),
-        }
+    /// A new installation reads what an earlier one left, so no other account
+    /// may have been able to write it.
+    fn lock(&self) -> io::Result<Option<Vec<File>>> {
+        let changers = if self.installed()? {
+            Changers::Anyone
+        } else {
+            Changers::Service
+        };
+        windows_folder::lock(&self.paths()?.settings_dir, changers)
     }
 
     fn begin(&self, active: bool) -> io::Result<()> {
@@ -240,22 +223,14 @@ impl Change for Windows {
     }
 
     /// The service account can create entries in the settings folder, so a
-    /// saved folder it made is refused.
+    /// saved folder it made or moved there is refused. It cannot replace one
+    /// that passes.
     fn pending(&self) -> io::Result<Option<Pending>> {
         let saved = self.saved()?;
         if !saved.exists() {
             return Ok(None);
         }
-        let link = fs::symlink_metadata(&saved.dir)?.file_type().is_symlink();
-        if link || !windows_acl::owned_by_admins(&saved.dir)? {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!(
-                    "{} is not owned by Administrators; delete it",
-                    saved.dir.display()
-                ),
-            ));
-        }
+        windows_folder::trusted(&saved.dir, Changers::Nobody)?;
         let config = self.paths()?.settings_dir.join(CONFIG);
         Ok(Some(Pending {
             held: saved.has(CONFIG) && !config.exists(),
@@ -289,8 +264,14 @@ impl Change for Windows {
         saved.put_back(&paths.export_file)?;
         if let Some(granted) = granted {
             let sid = windows_acl::account_sid(ACCOUNT)?;
-            for dir in granted.lines().map(Path::new).filter(|d| d.exists()) {
-                windows_acl::revoke(dir, &sid)?;
+            for dir in granted.lines().map(Path::new) {
+                match windows_folder::hold(dir) {
+                    Ok(Some(_held)) => windows_acl::revoke(dir, &sid)?,
+                    Ok(None) => {}
+                    // Something else took its place since then.
+                    Err(e) if e.kind() == io::ErrorKind::InvalidInput => {}
+                    Err(e) => return Err(e),
+                }
             }
         }
         saved.remove_created()?;

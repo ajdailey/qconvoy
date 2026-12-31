@@ -22,7 +22,7 @@ use crate::args::ServiceArgs;
 use crate::options::with_default_port;
 use crate::usage::{self, Exit, VERSION};
 
-fn unusable(what: impl std::fmt::Display) -> Failure {
+pub(super) fn unusable(what: impl std::fmt::Display) -> Failure {
     Failure(
         Exit::Usage,
         format!("service install: {what}; nothing was changed"),

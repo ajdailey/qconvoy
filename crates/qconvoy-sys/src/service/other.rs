@@ -68,7 +68,7 @@ impl Change for Other {
         Err(unsupported())
     }
 
-    fn lock(&self) -> io::Result<Option<File>> {
+    fn lock(&self) -> io::Result<Option<Vec<File>>> {
         Err(unsupported())
     }
 

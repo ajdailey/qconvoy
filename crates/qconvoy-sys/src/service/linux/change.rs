@@ -83,14 +83,14 @@ impl Change for Linux {
         self.compare(exe, landing)
     }
 
-    fn lock(&self) -> io::Result<Option<File>> {
+    fn lock(&self) -> io::Result<Option<Vec<File>>> {
         let dir = match File::open(self.at(Path::new(SETTINGS))) {
             Ok(dir) => dir,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
         match dir.try_lock() {
-            Ok(()) => Ok(Some(dir)),
+            Ok(()) => Ok(Some(vec![dir])),
             Err(TryLockError::WouldBlock) => Err(busy()),
             Err(TryLockError::Error(e)) => Err(e),
         }

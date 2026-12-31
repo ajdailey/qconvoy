@@ -16,7 +16,7 @@ The crate has no GUI dependency and is inside the `scripts/check-mvc.sh` check.
 | `dump` | Linux, other Unix, Windows | `core_dumps().disable()`: no core or crash dump of this process |
 | `file` | Unix, Windows | Opens that refuse links or non-regular files, the no-replace rename, and Windows file identity, link count, sparse files and directory sync ([Source files](#source-files)) |
 | `env` | Linux | `set_alone`: an environment variable set only while the process runs one thread (`/proc/self/task`); `Unsupported` elsewhere |
-| `windows_acl` | Windows | The key-file read check on an open handle, the owner-only DACL of a new key file, and the receive service's DACLs and account SID |
+| `windows_acl` | Windows | The key-file read check and the owner and change checks of a folder on an open handle, the owner-only DACL of a new key file, and the receive service's DACLs and account SID |
 | `service` | Linux, Windows | `host()`: install, change, start and remove the receive service; Windows service mode (`dispatch`); `Unsupported` on macOS |
 
 The Unix modules use `signal-hook` and `rustix`; the one Unix `unsafe` block is
@@ -91,8 +91,8 @@ path a unit file can name as one word).
 
 ### Windows
 
-`windows.rs`, `windows_change.rs`, `windows_scm.rs`, `windows_run.rs` and
-`windows_exit.rs`:
+`windows.rs`, `windows_folder.rs`, `windows_change.rs`, `windows_scm.rs`,
+`windows_run.rs` and `windows_exit.rs`:
 
 - `install` refuses a `qconvoy.exe` that is not under the `ProgramFilesDir`
   registry value. It creates `QConvoyReceive`: auto start, virtual account
@@ -100,13 +100,26 @@ path a unit file can name as one word).
   "<ProgramData>\QConvoy"`, an unrestricted service SID, a 20 s preshutdown
   time, and a restart after 5 s on the first two failures, nonzero exits
   included. A later step that fails deletes the service and the rule.
-- `install` sets the DACLs below. Each file's DACL is set on the empty file
-  before its contents are written, then the file is renamed into place. A
-  link or junction in place of any of them is refused.
+- `windows_folder::hold` opens a folder without following a link and without
+  delete sharing. Until the handle closes, no process can rename or delete the
+  folder or one above it, so later calls can use its path. `lock` and `install`
+  hold the service folder; a landing or staging folder is held while its DACL
+  changes.
+- `windows_folder::trusted` also checks the owner and the DACL through that
+  handle. `lock` calls it before any other access to the service folder.
+
+  | Folder | Refused when |
+  |---|---|
+  | Service folder | It is a link, a junction or another reparse point, or Administrators or SYSTEM does not own it |
+  | Service folder, no service installed | Also when an account other than Administrators, SYSTEM and the service can change it |
+  | Saved folder of a change | As the service folder, or when an account other than Administrators and SYSTEM can change it |
+
+- `install` creates the folder and files below with their final DACL in one
+  call. A file is written under `<name>.new` and renamed into place.
 
   | Object | Owner and DACL |
   |---|---|
-  | Service folder | Owner Administrators, `D:P(A;OICI;FA;;;BA)(A;OICI;<modify>;;;<service SID>)`; an existing folder not owned by Administrators or SYSTEM is refused, since its owner could change the DACL back |
+  | Service folder | Owner Administrators, `D:P(A;OICI;FA;;;BA)(A;OICI;<modify>;;;<service SID>)`; an existing one that `trusted` accepts gets both |
   | `qconvoy.toml`, `receive.key` | `D:P(A;;FA;;;BA)(A;;FR;;;<service SID>)`, read-only for the service |
   | `sender.key` | `D:P(A;;FA;;;BA)` |
   | Landing or staging folder outside the service folder | Keeps its DACL and gains an inherited modify ACE for the service |
@@ -224,10 +237,12 @@ it. On Windows setup replaces the program, and `update` returns nothing.
   installation or a change can leave. Call it before `pending`.
 - `lock` keeps a second `service` command out: `flock` on `/etc/qconvoy`, or
   `service.lock` open without sharing on Windows. Both end with the process.
+  Call it before any other access to the settings folder. After `None`, no
+  folder, read nothing from the folder.
 - Only administrators may read the saved folder: mode 0700 root, or DACL
   `D:P(A;OICI;FA;;;BA)` set when it is created. On Windows the service account
-  can create entries in the settings folder, so `pending` refuses a saved
-  folder Administrators do not own.
+  can create entries in the settings folder, so `pending` checks the saved
+  folder with `trusted`.
 
 ## Hidden prompt
 

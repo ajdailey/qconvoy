@@ -27,6 +27,8 @@ mod windows_change;
 #[cfg(any(windows, test))]
 mod windows_exit;
 #[cfg(windows)]
+mod windows_folder;
+#[cfg(windows)]
 mod windows_run;
 #[cfg(windows)]
 mod windows_scm;

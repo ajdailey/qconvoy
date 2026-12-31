@@ -30,9 +30,13 @@ pub trait Change {
     /// `qconvoy.toml`.
     fn update(&self, exe: &Path, landing: Option<&Path>) -> io::Result<Update>;
 
-    /// Keeps other `service` commands out while the file is open; an error
-    /// when one runs. `None` before a settings folder exists.
-    fn lock(&self) -> io::Result<Option<File>>;
+    /// Opens the settings folder and keeps other `service` commands out while
+    /// the files are open; an error when one runs. Runs before any other
+    /// access to the folder. `None` when there is no folder: the caller must
+    /// then read nothing from it, since another process can create it.
+    /// `PermissionDenied` when an account other than an administrator can
+    /// have prepared the folder.
+    fn lock(&self) -> io::Result<Option<Vec<File>>>;
 
     /// Creates the saved folder, readable by administrators only, and
     /// records whether the service manager runs the service. Until

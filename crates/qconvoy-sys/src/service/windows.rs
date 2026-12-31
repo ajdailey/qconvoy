@@ -5,7 +5,7 @@
 #![allow(unsafe_code, reason = "Win32 service, token and registry calls")]
 
 use std::ffi::OsStr;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -32,6 +32,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 
 use super::saved::new_name;
 use super::windows_exit::describe;
+use super::windows_folder;
 use super::windows_scm::{configure, create, service, status, stop_and_wait, wait_state};
 use super::{CONFIG, Host, Paths, SAVED, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under};
 use crate::windows_acl;
@@ -175,16 +176,13 @@ pub(super) fn plain(exe: &Path) -> String {
         .unwrap_or(text)
 }
 
-/// Replaces `path` with `bytes`; `sddl`, when given, is the new file's DACL,
-/// set before anything is written.
-fn write_file(path: &Path, bytes: &[u8], sddl: Option<&str>) -> io::Result<()> {
+/// Replaces `path` with `bytes`; the new file has the DACL of `sddl` from the
+/// start.
+pub(super) fn write_file(path: &Path, bytes: &[u8], sddl: &str) -> io::Result<()> {
     let tmp = new_name(path);
     let _ = fs::remove_file(&tmp);
-    let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    let done = sddl
-        .map_or(Ok(()), |s| windows_acl::apply(&tmp, s))
-        .and_then(|()| f.write_all(bytes))
-        .and_then(|()| f.sync_all());
+    let mut f = windows_acl::create_file(&tmp, sddl)?;
+    let done = f.write_all(bytes).and_then(|()| f.sync_all());
     drop(f);
     let done = done.and_then(|()| fs::rename(&tmp, path));
     if done.is_err() {
@@ -204,22 +202,16 @@ fn state_name(state: u32) -> String {
     }
 }
 
-/// Creates `dir` and its parents; refuses a link or junction in its place.
-fn create_dir(dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
-    if fs::symlink_metadata(dir)?.file_type().is_symlink() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} is a link or junction", dir.display()),
-        ));
-    }
-    Ok(())
-}
-
 /// The DACL of the configuration and key: the service `sid` reads them and
 /// changes neither.
 fn read_only(sid: &str) -> String {
     format!("D:P(A;;FA;;;BA)(A;;FR;;;{sid})")
+}
+
+/// The owner and DACL of the settings folder: the service `sid` can change
+/// what is in it.
+pub(super) fn settings_sddl(sid: &str) -> String {
+    format!("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;{MODIFY:#x};;;{sid})")
 }
 
 impl Windows {
@@ -228,20 +220,7 @@ impl Windows {
     fn files(&self, spec: &Spec<'_>, exe: &Path, paths: &Paths) -> io::Result<Vec<String>> {
         let sid = windows_acl::account_sid(ACCOUNT)?;
         let root = &paths.settings_dir;
-        if root.exists() && !windows_acl::owned_by_admins(root)? {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!(
-                    "{} exists and is not owned by Administrators or SYSTEM; delete it and run service install again",
-                    root.display()
-                ),
-            ));
-        }
-        create_dir(root)?;
-        windows_acl::apply(
-            root,
-            &format!("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;{MODIFY:#x};;;{sid})"),
-        )?;
+        let _root = windows_folder::settings(root, &settings_sddl(&sid))?;
         self.write_config(paths, &sid, spec.config)?;
         self.write_keys(paths, &sid, spec.key)?;
         let mut notes = Vec::new();
@@ -254,22 +233,20 @@ impl Windows {
     }
 
     pub(super) fn write_config(&self, paths: &Paths, sid: &str, config: &[u8]) -> io::Result<()> {
-        write_file(
-            &paths.settings_dir.join(CONFIG),
-            config,
-            Some(&read_only(sid)),
-        )
+        write_file(&paths.settings_dir.join(CONFIG), config, &read_only(sid))
     }
 
     pub(super) fn write_keys(&self, paths: &Paths, sid: &str, key: &[u8]) -> io::Result<()> {
-        write_file(&paths.key_file, key, Some(&read_only(sid)))?;
-        write_file(&paths.export_file, key, Some("D:P(A;;FA;;;BA)"))
+        write_file(&paths.key_file, key, &read_only(sid))?;
+        write_file(&paths.export_file, key, "D:P(A;;FA;;;BA)")
     }
 
-    /// Creates `dir`; outside the settings folder `root`, lets the service
+    /// Creates `dir`, refusing a link or junction in its place; outside the settings folder `root`, lets the service
     /// account `sid` change it and returns a line that says so.
     pub(super) fn folder(&self, dir: &Path, root: &Path, sid: &str) -> io::Result<Option<String>> {
-        create_dir(dir)?;
+        fs::create_dir_all(dir)?;
+        // Held while its DACL changes by name.
+        let _dir = windows_folder::hold(dir)?.ok_or(io::ErrorKind::NotFound)?;
         if dir.starts_with(root) {
             return Ok(None);
         }

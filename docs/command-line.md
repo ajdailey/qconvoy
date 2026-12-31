@@ -123,6 +123,20 @@ wrote on Linux. The configuration, key and landing folder stay. Without a
 service it says so and exits 0. On Windows it removes only a service that its
 own `qconvoy.exe` runs.
 
+### A refused service folder on Windows
+
+`service install` exits 1 and changes nothing when it cannot trust
+`C:\ProgramData\QConvoy`. The message gives the reason:
+
+| Message | Action |
+|---|---|
+| `is a link or junction` | Delete the link and run the command again |
+| `is not owned by Administrators or SYSTEM` | Move or delete the folder and run the command again |
+| `can be changed by accounts other than Administrators and SYSTEM` | Move or delete the folder and run the command again |
+
+Do not copy the old `receive.key` back: another account may know it.
+`service remove` still removes the service and leaves the folder as it is.
+
 A stop from the Windows service manager, or SIGTERM from systemd, finishes
 saving the file in progress before the service exits.
 

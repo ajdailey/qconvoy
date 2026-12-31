@@ -32,6 +32,10 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::Storage::FileSystem::{CreateDirectoryW, FILE_READ_DATA};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
+mod trust;
+
+pub use trust::{changeable_by_others, create_file, owned_by_admins};
+
 const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
 const READ_RIGHTS: u32 = FILE_READ_DATA | GENERIC_READ | GENERIC_ALL;
 /// Protected DACL, one ACE: full access for the file's owner (`OW`, the
@@ -69,6 +73,83 @@ fn check(status: u32) -> io::Result<()> {
     }
 }
 
+/// The owner and DACL of an open file, both inside `_sd`.
+struct Security {
+    owner: PSID,
+    dacl: *mut ACL,
+    _sd: Local,
+}
+
+impl Security {
+    /// The handle needs `READ_CONTROL`.
+    fn of(file: &File) -> io::Result<Security> {
+        let mut owner: PSID = ptr::null_mut();
+        let mut dacl: *mut ACL = ptr::null_mut();
+        let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+        // SAFETY: the handle belongs to `file`, open for the call; the out
+        // pointers are valid. `owner` and `dacl` point into `sd`, which
+        // `Local` frees with this value.
+        check(unsafe {
+            GetSecurityInfo(
+                file.as_raw_handle(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner,
+                ptr::null_mut(),
+                &mut dacl,
+                ptr::null_mut(),
+                &mut sd,
+            )
+        })?;
+        Ok(Security {
+            owner,
+            dacl,
+            _sd: Local(sd),
+        })
+    }
+}
+
+/// One ACE of a DACL. `sid` is a valid SID only for an access-allowed or
+/// access-denied ACE.
+struct Ace {
+    kind: u8,
+    flags: u32,
+    mask: u32,
+    sid: PSID,
+}
+
+/// The ACEs of `dacl`, which is not null and points into a descriptor that
+/// outlives the result.
+fn aces(dacl: *mut ACL) -> io::Result<Vec<Ace>> {
+    // SAFETY: the caller passes a valid ACL.
+    let count = unsafe { (*dacl).AceCount };
+    let mut found = Vec::new();
+    for i in 0..u32::from(count) {
+        let mut ace: *mut c_void = ptr::null_mut();
+        // SAFETY: `i` is below the ACE count of a valid ACL.
+        if unsafe { GetAce(dacl, i, &mut ace) } == 0 || ace.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let ace = ace.cast::<ACCESS_ALLOWED_ACE>();
+        // SAFETY: every ACE starts with an ACE_HEADER and an access mask; the
+        // address of `SidStart` is taken without a read.
+        let (header, mask, sid) = unsafe {
+            (
+                (*ace).Header,
+                (*ace).Mask,
+                ptr::addr_of_mut!((*ace).SidStart),
+            )
+        };
+        found.push(Ace {
+            kind: header.AceType,
+            flags: u32::from(header.AceFlags),
+            mask,
+            sid: sid.cast(),
+        });
+    }
+    Ok(found)
+}
+
 /// True when the DACL of the open `file` lets anyone but its owner, this
 /// process's account, SYSTEM, the Administrators group and the receive
 /// service's account ([`RECEIVE_SERVICE_SID`]) read it. Only
@@ -76,25 +157,7 @@ fn check(status: u32) -> io::Result<()> {
 /// grants everyone access. The handle needs `READ_CONTROL`, which a handle
 /// opened for reading has.
 pub fn readable_by_others(file: &File) -> io::Result<bool> {
-    let mut owner: PSID = ptr::null_mut();
-    let mut dacl: *mut ACL = ptr::null_mut();
-    let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: the handle belongs to `file`, open for the call; the out
-    // pointers are valid. `owner` and `dacl` point into `sd`, which `Local`
-    // frees after their last use.
-    check(unsafe {
-        GetSecurityInfo(
-            file.as_raw_handle(),
-            SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-            &mut owner,
-            ptr::null_mut(),
-            &mut dacl,
-            ptr::null_mut(),
-            &mut sd,
-        )
-    })?;
-    let _sd = Local(sd);
+    let Security { owner, dacl, _sd } = Security::of(file)?;
     if dacl.is_null() {
         return Ok(true);
     }
@@ -102,27 +165,19 @@ pub fn readable_by_others(file: &File) -> io::Result<bool> {
     let user = process_user().ok();
     let me: PSID = user.as_deref().map_or(ptr::null_mut(), sid_in);
     let service = string_sid(RECEIVE_SERVICE_SID)?;
-    // SAFETY: `dacl` is non-null and points into the live descriptor.
-    let count = unsafe { (*dacl).AceCount };
-    for i in 0..u32::from(count) {
-        let mut ace: *mut c_void = ptr::null_mut();
-        // SAFETY: `i` is below the ACE count of a valid ACL.
-        if unsafe { GetAce(dacl, i, &mut ace) } == 0 || ace.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
-        // SAFETY: every ACE starts with an ACE_HEADER; the type is checked
-        // before the ACE is read as ACCESS_ALLOWED_ACE, whose SID starts at
-        // `SidStart`.
-        let (header, mask) = unsafe { ((*allowed).Header, (*allowed).Mask) };
-        if header.AceType != ACCESS_ALLOWED_ACE_TYPE
-            || u32::from(header.AceFlags) & INHERIT_ONLY_ACE != 0
+    for Ace {
+        kind,
+        flags,
+        mask,
+        sid,
+    } in aces(dacl)?
+    {
+        if kind != ACCESS_ALLOWED_ACE_TYPE
+            || flags & INHERIT_ONLY_ACE != 0
             || mask & READ_RIGHTS == 0
         {
             continue;
         }
-        // SAFETY: as above.
-        let sid: PSID = unsafe { ptr::addr_of_mut!((*allowed).SidStart) }.cast();
         // SAFETY: `sid` and `owner` are valid SIDs inside the live
         // descriptor; `me` is null or a valid SID inside `user`; `service`
         // holds a valid SID.
@@ -264,25 +319,11 @@ pub fn names(path: &Path, sid: &str) -> io::Result<bool> {
     if dacl.is_null() {
         return Ok(false);
     }
-    // SAFETY: `dacl` is non-null and points into the live descriptor.
-    let count = unsafe { (*dacl).AceCount };
-    for i in 0..u32::from(count) {
-        let mut ace: *mut c_void = ptr::null_mut();
-        // SAFETY: `i` is below the ACE count of a valid ACL.
-        if unsafe { GetAce(dacl, i, &mut ace) } == 0 || ace.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
-        // SAFETY: every ACE starts with an ACE_HEADER; the type is checked
-        // before the SID, which starts at `SidStart`, is read.
-        if unsafe {
-            (*allowed).Header.AceType == ACCESS_ALLOWED_ACE_TYPE
-                && EqualSid(ptr::addr_of_mut!((*allowed).SidStart).cast(), psid.0) != 0
-        } {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    // SAFETY: `psid` holds a valid SID, and the SID of an access-allowed ACE
+    // is valid inside the live descriptor.
+    Ok(aces(dacl)?
+        .iter()
+        .any(|a| a.kind == ACCESS_ALLOWED_ACE_TYPE && unsafe { EqualSid(a.sid, psid.0) != 0 }))
 }
 
 fn edit(path: &Path, sid: &str, access: u32, mode: ACCESS_MODE) -> io::Result<()> {
@@ -318,33 +359,6 @@ fn edit(path: &Path, sid: &str, access: u32, mode: ACCESS_MODE) -> io::Result<()
             ptr::null(),
         )
     })
-}
-
-/// True when the owner of `path` is the Administrators group or SYSTEM.
-pub fn owned_by_admins(path: &Path) -> io::Result<bool> {
-    let name = wide(path.as_os_str());
-    let mut owner: PSID = ptr::null_mut();
-    let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: `name` is NUL-terminated; `owner` points into `sd`, freed by `Local`.
-    check(unsafe {
-        GetNamedSecurityInfoW(
-            name.as_ptr(),
-            SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION,
-            &mut owner,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut sd,
-        )
-    })?;
-    let _sd = Local(sd);
-    // SAFETY: `owner` is a valid SID inside the live descriptor.
-    Ok(!owner.is_null()
-        && unsafe {
-            IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0
-                || IsWellKnownSid(owner, WinLocalSystemSid) != 0
-        })
 }
 
 /// The string-form SID of the account `name`, such as

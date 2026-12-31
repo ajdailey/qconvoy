@@ -88,6 +88,10 @@ the reason for exit 2 is in the service's log.
 - `service::report` must write a failed command's lines to stderr, not stdout:
   PowerShell's `2>&1` merges two streams out of order.
 
+`install` and `remove` call `Host::lock` before any access to the settings
+folder. When it refuses the folder, `install` ends with exit 1, and `remove`
+removes the service, leaves the folder as it is and prints why.
+
 `service install` with a service installed (`service/change.rs`):
 
 - Compares the options given with the installed `qconvoy.toml` and

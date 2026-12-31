@@ -2,9 +2,11 @@
 //! or a systemd unit, through [`Host`]. `install` over an installed service
 //! changes it, in [`change`]. `service run` is in `main`.
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use qconvoy_core::allow::AllowList;
 use qconvoy_core::clock::random_key;
 use qconvoy_core::config::{self, Config, LogSection, ReceiveSection};
 use qconvoy_core::keyfile;
@@ -131,15 +133,21 @@ fn install(
         host.check_exe(exe)
             .map_err(|e| failed("service install", e))?;
     }
-    let _lock = host.lock().map_err(|e| failed("service install", e))?;
-    let mut lines: Vec<String> = change::recover(host, &paths, installed)
-        .map_err(|e| failed("service install", e))?
-        .into_iter()
-        .collect();
-    let done = if installed {
-        change::change(args, key_file, exe, host, &paths, watch)
-    } else {
-        install_new(args, key_file, exe, host, &paths, watch)
+    let lock = host.lock().map_err(|e| failed("service install", e))?;
+    let folder = lock.is_some();
+    let mut lines = Vec::new();
+    if folder {
+        let line =
+            change::recover(host, &paths, installed).map_err(|e| failed("service install", e))?;
+        lines.extend(line);
+    }
+    let done = match (installed, folder) {
+        (true, true) => change::change(args, key_file, exe, host, &paths, watch),
+        (true, false) => Err(change::unusable(format!(
+            "the service's folder {} is missing; run qconvoy service remove and install the service again",
+            paths.settings_dir.display()
+        ))),
+        (false, _) => install_new(args, key_file, exe, host, &paths, folder, watch),
     };
     match done {
         Ok(more) => {
@@ -153,12 +161,14 @@ fn install(
     }
 }
 
+/// `folder` is true when an earlier installation left the settings folder.
 fn install_new(
     args: &ServiceArgs,
     key_file: Option<&Path>,
     exe: &Path,
     host: &dyn Host,
     paths: &Paths,
+    folder: bool,
     watch: Watch,
 ) -> Result<Vec<String>, Failure> {
     if key_file.is_none() && !args.generate_key && !args.new_key {
@@ -170,7 +180,9 @@ fn install_new(
         ));
     }
     // Read before `host.install` replaces it.
-    let old = old_key(&host.local(&paths.key_file));
+    let old = folder
+        .then(|| old_key(&host.local(&paths.key_file)))
+        .flatten();
     let old_fingerprint = old.as_ref().map(|key| match key {
         Ok(psk) => Ok(psk.fingerprint().to_string()),
         Err(e) => Err(e.clone()),
@@ -195,6 +207,7 @@ fn install_new(
     // refuse stops the install: its list would be lost.
     let (allow, kept_allow) = match &args.allow {
         Some(allow) => (allow.clone(), false),
+        None if !folder => (AllowList::default(), false),
         None => {
             let old = config::load_for_receiver(&host.local(&config_file)).map_err(|why| {
                 Failure(
@@ -320,10 +333,19 @@ fn remove(exe: &Path, host: &dyn Host) -> Result<Vec<String>, Failure> {
     need_elevated(host, "remove")?;
     host.check_exe(exe)
         .map_err(|e| failed("service remove", e))?;
-    let _lock = host.lock().map_err(|e| failed("service remove", e))?;
+    let lock = match host.lock() {
+        // The removal itself does not open the folder.
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => Err(e.to_string()),
+        other => Ok(other.map_err(|e| failed("service remove", e))?),
+    };
     // The settings stay, so they are put back; a failure does not keep the
     // service installed.
-    let mut lines: Vec<String> = match change::recover(host, &paths, false) {
+    let recovered = match &lock {
+        Ok(Some(_)) => change::recover(host, &paths, false),
+        Ok(None) => Ok(None),
+        Err(why) => Err(format!("left the service's folder as it is: {why}")),
+    };
+    let mut lines: Vec<String> = match recovered {
         Ok(line) => line.into_iter().collect(),
         Err(why) => vec![why],
     };
