@@ -8,7 +8,7 @@ use std::rc::Rc;
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSButton, NSColor, NSControl, NSMenuItem, NSScrollView, NSTabView, NSTabViewItem, NSTextField,
+    NSButton, NSControl, NSMenuItem, NSScrollView, NSTabView, NSTabViewItem, NSTextField,
     NSTextView, NSView,
 };
 use objc2_foundation::NSString;
@@ -196,7 +196,7 @@ impl Widgets {
         let remove = command(frame, CommandId::RemoveSelected, Icon::Remove);
         let delete = command(frame, CommandId::DeleteRows, Icon::Clear);
         let hint = widgets::cut_label(catalog::DROP_HINT);
-        hint.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        hint.setTextColor(Some(&sys::placeholder::hint_color()));
         let files_page = page(&[&scroll, &add_files, &add_folder, &remove, &delete, &hint]);
 
         let (text_scroll, text) = text_view(true);

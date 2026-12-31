@@ -1,5 +1,6 @@
-//! Every placeholder of both programs, drawn, reads at 4.5:1 or more on its
-//! field across theme switches and stays apart from entered text. A placeholder wider than its field is cut at the end.
+//! Every placeholder and hint label of both programs, drawn, reads at 4.5:1 or
+//! more on what is behind it across theme switches and stays apart from
+//! ordinary text. A placeholder wider than its field is cut at the end.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -16,10 +17,10 @@ use qconvoy_mac::sys;
 use super::harness::*;
 use super::plumbing_cases::find;
 
-/// The least contrast of a placeholder on its field.
+/// The least contrast of a hint with what is behind it.
 const MIN: f64 = 4.5;
 
-/// The least contrast between entered text and a placeholder. AppKit's own
+/// The least contrast between ordinary text and a hint. AppKit's own
 /// `secondaryLabelColor` reads 1.4:1 with Increase Contrast.
 const APART: f64 = 1.5;
 
@@ -65,7 +66,8 @@ fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// The pixels of `window` inside `field`'s bezel, each color with its count.
+/// The pixels of `window` 4 pt inside `field`'s edges, so inside a bezel, each
+/// color with its count.
 fn pixels(window: &NSWindow, field: &NSTextField) -> HashMap<[u8; 4], usize> {
     let content = window.contentView().expect("a content view");
     let bounds = content.bounds();
@@ -86,7 +88,6 @@ fn pixels(window: &NSWindow, field: &NSTextField) -> HashMap<[u8; 4], usize> {
     } else {
         bounds.size.height - r.origin.y - r.size.height
     };
-    // Inside the bezel: 4 pt in from each edge.
     let px = |v: f64| (v * scale) as isize;
     let (x0, x1) = (px(r.origin.x + 4.0), px(r.origin.x + r.size.width - 4.0));
     let (y0, y1) = (px(top + 4.0), px(top + r.size.height - 4.0));
@@ -129,54 +130,86 @@ fn common(counts: &HashMap<[u8; 4], usize>, but: Option<[u8; 4]>, under: [f64; 3
     }
 }
 
-/// Empties `field` for the check, draws its placeholder as full blocks, whose
-/// pixels are the ink without a glyph's anti-aliasing, and checks its contrast
-/// with the field and with entered text.
+/// Draws `field`'s hint through `draw` with no text, then as full blocks,
+/// whose pixels are the ink without a glyph's anti-aliasing, and checks the ink
+/// against the pixels behind it, against `color` and against `text`, the color
+/// of ordinary text there. The window's bitmap leaves the window background
+/// transparent.
+fn reads(
+    window: &NSWindow,
+    field: &NSTextField,
+    draw: impl Fn(Option<&str>),
+    color: &NSColor,
+    text: &NSColor,
+    what: &str,
+) {
+    let appearance = field.effectiveAppearance();
+    let base = resolved(&appearance, &NSColor::windowBackgroundColor());
+    let base = [base[0], base[1], base[2]];
+    draw(None);
+    let fill = common(&pixels(window, field), None, base);
+    draw(Some(&"\u{2588}".repeat(4)));
+    let ink = common(&pixels(window, field), Some(fill.key), base).color;
+    // The color the program set, perhaps before the theme switch.
+    let own = over(resolved(&appearance, color), fill.color);
+    let off = ratio(own, ink);
+    assert!(off < 1.05, "{what}: drawn {off:.2}:1 off its color");
+    let text = over(resolved(&appearance, text), fill.color);
+    let (reads, apart) = (ratio(ink, fill.color), ratio(ink, text));
+    let behind = fill.color.map(|v| (v * 255.0).round());
+    println!("  {what}: {reads:.2}:1 on {behind:?}, {apart:.2}:1 to ordinary text");
+    assert!(reads >= MIN, "{what} reads {reads:.2}:1");
+    assert!(apart >= APART, "{what}: {apart:.2}:1 to ordinary text");
+}
+
+/// [`reads`] for `field`'s placeholder, with the field empty for the check.
 fn check(window: &NSWindow, field: &NSTextField, what: &str) {
     let shown = sys::placeholder::text(field).expect("a placeholder");
     let color = sys::placeholder::color(field).expect("a placeholder color");
+    let text = field.textColor().expect("a text color");
     let entered = field.stringValue();
     field.setStringValue(&NSString::from_str(""));
-    let base = resolved(
-        &field.effectiveAppearance(),
-        &NSColor::windowBackgroundColor(),
+    reads(
+        window,
+        field,
+        |t| sys::placeholder::set(field, t),
+        &color,
+        &text,
+        &format!("{what} placeholder {shown:?}"),
     );
-    let base = [base[0], base[1], base[2]];
-    sys::placeholder::set(field, None);
-    let fill = common(&pixels(window, field), None, base);
-    sys::placeholder::set(field, Some(&"\u{2588}".repeat(4)));
-    let ink = common(&pixels(window, field), Some(fill.key), base).color;
     sys::placeholder::set(field, Some(&shown));
     field.setStringValue(&entered);
-    // The color the program set, perhaps before the theme switch.
-    let own = over(resolved(&field.effectiveAppearance(), &color), fill.color);
-    let off = ratio(own, ink);
-    assert!(
-        off < 1.05,
-        "{what} {shown:?}: drawn {off:.2}:1 off its color"
-    );
-    let typed = field.textColor().expect("a text color");
-    let typed = over(resolved(&field.effectiveAppearance(), &typed), fill.color);
-    let (reads, apart) = (ratio(ink, fill.color), ratio(ink, typed));
-    println!("  {what} placeholder {shown:?}: {reads:.2}:1, {apart:.2}:1 to entered text");
-    assert!(reads >= MIN, "{what} {shown:?} reads {reads:.2}:1");
-    assert!(
-        apart >= APART,
-        "{what} {shown:?}: {apart:.2}:1 to entered text"
-    );
 }
 
-/// Checks each placeholder of both windows and of the two filter dialogs.
+/// [`reads`] for a hint label.
+fn check_label(window: &NSWindow, label: &NSTextField, what: &str) {
+    assert!(!label.isHiddenOrHasHiddenAncestor(), "{what} label shows");
+    let shown = label.stringValue();
+    let color = label.textColor().expect("a text color");
+    reads(
+        window,
+        label,
+        |t| label.setStringValue(&NSString::from_str(t.unwrap_or(""))),
+        &color,
+        &NSColor::labelColor(),
+        &format!("{what} label {:?}", shown.to_string()),
+    );
+    label.setStringValue(&shown);
+}
+
+/// Checks each placeholder and hint label of both windows, and the placeholder
+/// of the two filter dialogs.
 fn check_all(f: &Fixture, s: &SendFixture, what: &str) {
     let (r, w) = (&f.app.frame.window, &f.app.w);
     for field in [&*w.port, &*w.allow, &*w.staging] {
         check(r, field, &format!("Receive, {what},"));
     }
-    check(
-        &s.app.frame.window,
-        &s.app.w.port,
-        &format!("Send, {what},"),
-    );
+    for label in [&*w.cap, &*w.no_open] {
+        check_label(r, label, &format!("Receive, {what},"));
+    }
+    let (window, w) = (&s.app.frame.window, &s.app.w);
+    check(window, &w.port, &format!("Send, {what},"));
+    check_label(window, &w.hint, &format!("Send, {what},"));
     for id in [CommandId::KeyboardShortcuts, CommandId::CommandPalette] {
         (s.app.frame.run)(id);
         let dialog = sheet(&s.app.frame.window).unwrap_or_else(|| panic!("{id:?} opens"));
@@ -192,7 +225,7 @@ fn check_all(f: &Fixture, s: &SendFixture, what: &str) {
     }
 }
 
-pub fn every_placeholder_reads_at_4_5_to_1() {
+pub fn every_hint_reads_at_4_5_to_1() {
     let f = fixture("recv-cue");
     let s = send_fixture("send-cue");
     let landing = f.dir.path().join("in");
@@ -209,7 +242,7 @@ pub fn every_placeholder_reads_at_4_5_to_1() {
     });
     let strong = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast();
     println!("  Increase Contrast is {strong}");
-    // The same windows throughout, so each placeholder follows the switch.
+    // The same windows throughout, so each hint follows the switch.
     for id in [
         CommandId::ThemeLight,
         CommandId::ThemeDark,
