@@ -158,9 +158,21 @@ fn read_config(path: &Path) -> Result<(Config, toml::Table), String> {
     };
     let malformed = |why: &str| format!("{} is malformed ({why})", path.display());
     let text = std::str::from_utf8(&bytes).map_err(|_| malformed("not UTF-8"))?;
-    let config = toml::from_str(text).map_err(|e| malformed(e.message()))?;
-    let table = toml::from_str(text).map_err(|e| malformed(e.message()))?;
+    let config = toml::from_str(text).map_err(|e| malformed(&with_line(text, &e)))?;
+    let table = toml::from_str(text).map_err(|e| malformed(&with_line(text, &e)))?;
     Ok((config, table))
+}
+
+/// The message of `e`, after the number of the line of `text` it is about.
+fn with_line(text: &str, e: &toml::de::Error) -> String {
+    let before = e.span().and_then(|at| text.as_bytes().get(..at.start));
+    match before {
+        Some(before) => {
+            let line = before.split(|&b| b == b'\n').count();
+            format!("line {line}: {}", e.message())
+        }
+        None => e.message().to_string(),
+    }
 }
 
 /// Every section and setting of [`Config`].

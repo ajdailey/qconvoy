@@ -7,7 +7,8 @@
 # over loopback with sender.key lands. Setup over the install restarts the stopped service.
 # Stop ends the process with exit code 0 and the log's last line. With an unknown setting in
 # qconvoy.toml the service stops with error 1610 after two restarts, its log names the setting
-# and the event log blames no missing file. The uninstaller removes the
+# and the event log blames no missing file. With a malformed qconvoy.toml, which names no log,
+# qconvoy.log names the file and the line. The uninstaller removes the
 # service and the rule and keeps the settings; a reinstall with /SERVICE keeps the key and the
 # allow list, sender.key matches the key, and a kept qconvoy.toml with an unknown setting exits 6. service install --new-key replaces the key and names the old
 # fingerprint. /KEYFILE= over the kept key writes that key to receive.key and
@@ -167,6 +168,23 @@ if ($stop.Message -like '*cannot find*') { throw "event $($stop.Id) names a miss
 Start-Service QConvoyReceive
 if ((Get-Service QConvoyReceive).Status -ne 'Running') { throw 'the service does not run on the corrected qconvoy.toml' }
 Write-Output "PASS: an unknown setting stopped the service after two restarts, qconvoy.log named it and the file is unchanged; event $($stop.Id): $($stop.Message)"
+
+Stop-Service QConvoyReceive
+[IO.File]::WriteAllText($toml, "$($kept.TrimEnd())`nmock`n")
+$line = $kept.TrimEnd().Split("`n").Count + 1
+$lines = @(Get-Content -LiteralPath (Join-Path $data 'qconvoy.log')).Count
+sc.exe start QConvoyReceive | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "sc.exe start over a malformed qconvoy.toml exited $LASTEXITCODE" }
+$deadline = (Get-Date).AddSeconds(60)
+while (-not ($reason = Get-Content -LiteralPath (Join-Path $data 'qconvoy.log') | Select-Object -Skip $lines | Select-String -SimpleMatch "$toml is malformed (line ${line}: ")) {
+  if ((Get-Date) -gt $deadline) { throw "60 s after a start with a malformed qconvoy.toml the log does not name line $line" }
+  Start-Sleep -Milliseconds 500
+}
+(Get-Service QConvoyReceive).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+[IO.File]::WriteAllText($toml, $kept)
+Start-Service QConvoyReceive
+if ((Get-Service QConvoyReceive).Status -ne 'Running') { throw 'the service does not run after the malformed qconvoy.toml was corrected' }
+Write-Output "PASS: a malformed qconvoy.toml stopped the service and qconvoy.log named it: $($reason[0])"
 
 $keptKey = (& $qconvoy fingerprint --key-file (Join-Path $data 'receive.key') | Out-String).Trim()
 Invoke-Uninstall

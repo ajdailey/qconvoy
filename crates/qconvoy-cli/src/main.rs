@@ -150,6 +150,8 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit
         .config
         .clone()
         .unwrap_or_else(|| settings.config_file());
+    let service_log = service_log(&cli.command);
+    let service_log = service_log.as_deref();
     let loaded = if receives(&cli.command) {
         match config::load_for_receiver(&config_path) {
             Ok(config) => config::Loaded {
@@ -158,18 +160,22 @@ fn run_command(cli: &Cli, dumps: &std::io::Result<()>, ready: &dyn Fn()) -> Exit
                 bad_allow: None,
             },
             Err(why) => {
-                // The service has no stderr: its log file, when the file
-                // still names one, is where an operator reads the reason.
+                // A service has no stderr: an operator reads the reason in
+                // the log the file still names, or in the service's own.
                 let file = config::load(&config_path).config;
-                return refuse_config(&cli.common, &file, &settings, &why);
+                return refuse_config(&cli.common, &file, &settings, service_log, &why);
             }
         }
     } else {
         config::load(&config_path)
     };
-    if let Err(e) = start_logging(&cli.common, &loaded.config, &settings) {
-        output::err_line(&format!("qconvoy: log: {e}"));
-        return Exit::Usage;
+    let target = log_target(&cli.common, &loaded.config, &settings, service_log);
+    if let Err(e) = logger::init(&target, debug(&cli.common, &loaded.config)) {
+        let why = match (service_log, &target) {
+            (Some(_), LogFile::Named(path)) => format!("log {}: {e}", path.display()),
+            _ => format!("log: {e}"),
+        };
+        return refuse_config(&cli.common, &loaded.config, &settings, service_log, &why);
     }
     install_panic_hook();
     if let Err(e) = dumps {
@@ -221,10 +227,33 @@ fn receives(command: &Command) -> bool {
     matches!(command, Command::Receive(_) | Command::Service(_))
 }
 
-/// Logs `why` through the logger `common` and `file` name, or to stderr when
-/// that does not start, and returns the usage exit.
-fn refuse_config(common: &Common, file: &Config, settings: &Settings, why: &str) -> Exit {
-    if start_logging(common, file, settings).is_ok() {
+/// The log file `service run` uses when the configuration names none that
+/// opens; `None` for every other command.
+fn service_log(command: &Command) -> Option<PathBuf> {
+    match command {
+        Command::Service(_) => Some(qconvoy_sys::service::host().paths().ok()?.log_file),
+        _ => None,
+    }
+}
+
+/// Logs `why` through the logger `common` and `file` name, then through
+/// `service_log`, or to stderr when neither starts, and returns the usage
+/// exit.
+fn refuse_config(
+    common: &Common,
+    file: &Config,
+    settings: &Settings,
+    service_log: Option<&Path>,
+    why: &str,
+) -> Exit {
+    let debug = debug(common, file);
+    let named = log_target(common, file, settings, service_log);
+    let own = service_log.map(|path| LogFile::Named(path.to_path_buf()));
+    if [Some(named), own]
+        .iter()
+        .flatten()
+        .any(|target| logger::init(target, debug).is_ok())
+    {
         error!("{why}");
         log::logger().flush();
     } else {
@@ -240,15 +269,25 @@ struct Ctx<'a> {
     settings: Settings,
 }
 
-fn start_logging(common: &Common, file: &Config, settings: &Settings) -> std::io::Result<()> {
-    let debug = common.debug || file.log.debug == Some(true);
-    let target = match (&common.log, &file.log.file) {
-        (Some(p), _) => LogFile::Named(p.clone()),
-        (None, Some(p)) => LogFile::Named(settings.resolve_path(p)),
-        (None, None) if debug => LogFile::Debug(settings.log_dir()),
-        (None, None) => LogFile::None,
-    };
-    logger::init(&target, debug).map(|_| ())
+fn debug(common: &Common, file: &Config) -> bool {
+    common.debug || file.log.debug == Some(true)
+}
+
+/// The log file `common` or `file` names, else the debug log with DEBUG on,
+/// else `service_log`.
+fn log_target(
+    common: &Common,
+    file: &Config,
+    settings: &Settings,
+    service_log: Option<&Path>,
+) -> LogFile {
+    match (&common.log, &file.log.file, service_log) {
+        (Some(p), _, _) => LogFile::Named(p.clone()),
+        (None, Some(p), _) => LogFile::Named(settings.resolve_path(p)),
+        (None, None, _) if debug(common, file) => LogFile::Debug(settings.log_dir()),
+        (None, None, Some(p)) => LogFile::Named(p.to_path_buf()),
+        (None, None, None) => LogFile::None,
+    }
 }
 
 /// Logs a panic, with its thread and location, through the logger.
@@ -399,5 +438,33 @@ mod tests {
         assert!(receives(&Command::Receive(ReceiveArgs::default())));
         assert!(receives(&Command::Service(run)));
         assert!(!receives(&Command::Fingerprint));
+    }
+    // The one unit test that sets the process's logger.
+    #[test]
+    fn a_service_logs_a_refused_configuration_to_its_own_file() {
+        let dir = testdir::TempDir::new("svc-log");
+        let own = dir.path().join("qconvoy.log");
+        let settings = settings::resolve(Some(dir.path()), Path::new("/app")).unwrap();
+        let common = Common::default();
+        let none = Config::default();
+        assert_eq!(
+            log_target(&common, &none, &settings, None),
+            LogFile::None,
+            "receive"
+        );
+        assert_eq!(
+            log_target(&common, &none, &settings, Some(&own)),
+            LogFile::Named(own.clone())
+        );
+        let mut named = Config::default();
+        // A folder does not open as a log file.
+        named.log.file = Some(dir.path().to_path_buf());
+        let exit = refuse_config(&common, &named, &settings, Some(&own), "mock reason");
+        assert_eq!(exit, Exit::Usage);
+        let text = std::fs::read_to_string(&own).unwrap();
+        assert!(
+            text.contains(" ERROR [") && text.ends_with(": mock reason\n"),
+            "{text}"
+        );
     }
 }

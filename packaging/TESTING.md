@@ -147,6 +147,8 @@ What they prove:
   two restarts, its log names the setting, the file is unchanged and the
   newest event does not name a missing file. The service runs again on the
   corrected file.
+- Malformed `qconvoy.toml`: the service stops, and `qconvoy.log` names the file
+  and the line.
 - Uninstall removes the service and the rule and keeps the settings. A
   reinstall keeps the key and the `allow` list; a kept `qconvoy.toml` with an
   unknown setting exits 6 and registers nothing.

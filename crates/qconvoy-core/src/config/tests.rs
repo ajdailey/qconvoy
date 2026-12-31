@@ -172,8 +172,15 @@ fn a_receiver_load_refuses_every_malformed_file_and_keeps_it() {
     let path = dir.path().join("qconvoy.toml");
     assert_eq!(load_for_receiver(&path), Ok(Config::default()));
     for (content, why) in [
-        (b"[receive\n".to_vec(), "is malformed"),
-        (b"[receive]\nsessions = \"four\"\n".to_vec(), "is malformed"),
+        (b"[receive\n".to_vec(), "is malformed (line 1: "),
+        (
+            b"[receive]\nsessions = \"four\"\n".to_vec(),
+            "is malformed (line 2: ",
+        ),
+        (
+            b"[receive]\r\n\r\nsessions = 4\r\naddress = \r\n".to_vec(),
+            "is malformed (line 4: ",
+        ),
         (
             b"[receive]\nallow = [\"192.0.2.300\"]\n".to_vec(),
             "allow 192.0.2.300: not an IP address",

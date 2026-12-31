@@ -61,6 +61,10 @@ landing at another.
 `Run::wait` as a stop request, so the service stops through the ordered
 shutdown. From a console, and on Linux and macOS, `service run` exits 2.
 
+A Windows service has no stderr. When `qconvoy.toml` is malformed, names no log
+or names one that does not open, `service run` logs to `Paths::log_file`, so
+the reason for exit 2 is in the service's log.
+
 `service install`:
 
 - Writes `0.0.0.0:<port>`, the landing directory, the staging directory
