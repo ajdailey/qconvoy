@@ -26,6 +26,7 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `qconvoy.nsi` | The setup and its uninstaller, `uninstall-worker.exe` |
 | `uninstall.nsi` | `uninstall.exe`, which runs a copy of `uninstall-worker.exe` and returns its exit code |
 | `service.nsh` | The Receive service component |
+| `switches.nsh` | The reading and checking of setup's service switches |
 | `run.nsh` | The hidden command runner |
 | `plugins.nsh` | The arm64 plugin folder clean-up |
 | `environment.nsh` | The environment its PowerShell gets |

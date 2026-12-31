@@ -1185,6 +1185,7 @@ Section "-QConvoy"
   ${EndIf}
 SectionEnd
 
+!include "switches.nsh"
 !include "service.nsh"
 
 ; /FINISH: deletes uninstall.exe and the folder once every installed file and
