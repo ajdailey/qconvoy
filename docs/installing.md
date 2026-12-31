@@ -74,7 +74,8 @@ Run setup with `/S` and these switches:
 | `/SERVICE` | With `/MACHINE`: install and start the receive service, or change the installed one with the switches below. A switch you leave out keeps the installed value |
 | `/PORT=<n>` | The service's port; 7655 by default for a new service |
 | `/LANDING=<folder>` | The service's landing folder; `C:\ProgramData\QConvoy\landing` by default for a new service |
-| `/KEYFILE=<file>` | Import this key for the service. Without it, setup keeps the key in `C:\ProgramData\QConvoy\receive.key`, or generates one when there is none. It also keeps the list of allowed senders (`allow`) in `qconvoy.toml` there |
+| `/KEYFILE=<file>` | Import this key for the service. Without it, setup keeps the key in `C:\ProgramData\QConvoy\receive.key`, or generates one when there is none |
+| `/ALLOW=<addresses>` | With `/SERVICE`: accept connections only from these addresses and prefixes, separated by commas. Without it, setup keeps the list (`allow`) in `C:\ProgramData\QConvoy\qconvoy.toml`, and a new service without one accepts any address that has the key |
 
 `/S` alone installs for the current user, or upgrades the all-users install
 when the caller is elevated and one exists. Silent setup never starts a
@@ -84,7 +85,7 @@ Example, an all-users install with the receive service, from an
 administrator command prompt:
 
 ```bat
-qconvoy-0.1.1-windows-x86_64-setup.exe /S /MACHINE /SERVICE /PORT=7655 /LANDING=D:\inbound
+qconvoy-0.1.1-windows-x86_64-setup.exe /S /MACHINE /SERVICE /PORT=7655 /LANDING=D:\inbound /ALLOW=192.0.2.10,198.51.100.0/24
 ```
 
 ### Silent uninstall
@@ -108,13 +109,13 @@ reason to standard error, without a UAC prompt:
 | Exit | Cause | Action |
 |---|---|---|
 | 2 | The folder is not usable: an all-users folder outside Program Files, or an existing all-users install outside it | Correct the folder |
-| 2 | A bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, or a `/KEYFILE=` file that does not exist | Correct the switches |
+| 2 | A bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, a `/KEYFILE=` file that does not exist, or an `/ALLOW=` that is empty or without `/SERVICE` | Correct the switches |
 | 2 | Uninstall only: `uninstall-worker.exe` is missing from the folder | Run setup again into the folder, then the uninstaller |
 | 2 | Uninstall only: the uninstaller could not continue without administrator rights | Run the uninstaller from the account that installed QConvoy, without administrator rights |
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` | Install for all users or portable |
 | 4 | Uninstall only: a file stayed held for the 10 s delete retry. The uninstaller and its Installed apps entry stay | Close the program holding the file and run the uninstaller again |
 | 5 | `/MACHINE`, or the uninstall of an all-users install, from a caller that is not elevated | Run from an administrator command prompt |
-| 6 | The service install or change failed, or a new service did not keep running after its start. The files are installed. After a failed change, an installed service keeps its old settings | Read the reason on standard error and correct the service switches |
+| 6 | The service install or change failed, for example because of a wrong address in `/ALLOW=`, or a new service did not keep running after its start. The files are installed. After a failed change, an installed service keeps its old settings | Read the reason on standard error and correct the service switches |
 | 7 | `qconvoy.exe`, `qconvoy-send.exe` or `qconvoy-receive.exe` runs from the folder. Nothing changed | Close every QConvoy window and command, and run setup again |
 | 8 | Another program holds open a file setup or the uninstaller would change. Nothing changed | Close that program and run setup again |
 
@@ -135,7 +136,8 @@ and refusals.
   `qconvoy.exe` the user can replace would run that user's code with the
   service's rights.
 - A setup over an install with the service keeps the service's settings, unless
-  you edit them on its page or give `/SERVICE` with other switches. It stops
+  you edit them on its page, give `/SERVICE` with other switches or give
+  `/ALLOW=`. The page has no field for the allowed addresses. It stops
   the service while the files change and starts it again when it was running.
 - Without administrator rights, QConvoy Receive's **File > Receive at
   Startup** starts the receiver at sign-in instead.

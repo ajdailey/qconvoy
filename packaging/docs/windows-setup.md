@@ -93,15 +93,30 @@ components page, after the folder page and skipped for portable.
   unless edited.
 - A failure shows the output in a message box, which says when the service is
   installed but not running.
-- Setup has no allow list option. `service install` keeps the list of an
-  existing `C:\ProgramData\QConvoy\qconvoy.toml`, and fails when it cannot
-  read that file.
+- The page has no allow list field. `/ALLOW=` becomes `--allow "<value>"`, for a
+  registered service too; without it `service install` keeps the list of an
+  existing `C:\ProgramData\QConvoy\qconvoy.toml`, and fails when it cannot read
+  that file.
+  - `ReadAllow` takes the value from `CommandLineToArgvW`: NSIS's `GetOptions`
+    ends a value at the `/` of a prefix. Repeated switches are joined. In
+    `/LANDING="D:\in\" /ALLOW=...` the `\"` joins both switches into one
+    argument, which exits 2 instead of dropping the list.
+  - Setup must not parse the addresses: `qconvoy` refuses a bad one before it
+    writes anything.
+  - `Elevate` passes the switch on without `/SERVICE` too, since the components
+    page can still select the service.
+- `CheckSwitches` runs before the first page and before `Elevate`. It refuses a
+  value that holds a double quote, which could add an argument, and a command
+  line over 880 characters: NSIS cuts a string at 1023, and a cut prefix can
+  admit more addresses.
 - `/SERVICE` selects the section for `/MACHINE`, with `/PORT=`, `/LANDING=`,
-  `/KEYFILE=` (none keeps an existing `receive.key` or generates one) and
-  Start the service now. For a registered service it changes the switches given
+  `/KEYFILE=` (none keeps an existing `receive.key` or generates one),
+  `/ALLOW=` and Start the service now. For a registered service it changes the switches given
   and starts nothing that was stopped. Silent exits, each with the reason on standard error:
   - 2: `/SERVICE` for the current user or portable, a `/PORT=` outside 1 to
-    65535, or a `/KEYFILE=` file that does not exist.
+    65535, a `/KEYFILE=` file that does not exist, an `/ALLOW=` that is empty
+    or without `/SERVICE`, or a `CheckSwitches` refusal, which an interactive
+    setup shows in a message box.
   - 6 (`SERVICE_EXIT`): `service install` failed, after the files are
     installed. A failed change leaves the old service, running if it ran.
 - Setup over an install with a registered service stops it before the

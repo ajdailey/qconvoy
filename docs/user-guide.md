@@ -111,6 +111,9 @@ QConvoy Send and QConvoy Receive need Windows 10 version 1709 or later.
    With the receive service already installed, the page shows its port and
    landing folder. Keep them, or edit the ones to change.
 
+   A new service accepts connections from any address that has the key. To
+   limit the addresses, see [Change the service](#change-the-service).
+
    ![Windows setup: the Receive Service page with port 7655, the landing folder and a new key](images/guide/installer-service.png)
 
 6. On the last page, optionally select **Create desktop shortcuts** and

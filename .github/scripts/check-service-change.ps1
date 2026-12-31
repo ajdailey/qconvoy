@@ -5,7 +5,8 @@
 # the service's process. A port in use exits 1 with the old settings, key, rule and service back,
 # and a file as the landing folder exits 2 before anything stops. A stopped service stays stopped
 # without --start. A change cut short is undone by the next run. Setup with /SERVICE changes the
-# switches given and keeps the rest, and exits 6 with the old service running when the change fails.
+# switches given (/PORT=, /ALLOW=, /LANDING=, /KEYFILE=) and keeps the rest, and exits 6 with the
+# old service running when the change fails.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
@@ -169,6 +170,35 @@ Use-Port 7725 {
 Assert-Same $before 'setup with a port in use'
 Assert-Receives 7724 $landing
 Write-Output 'PASS: setup /SERVICE /PORT= changed only the port, no other switch changed nothing, and a port in use exited 6 with the old service running'
+
+$before = [IO.File]::ReadAllText($toml)
+$list = 'allow = ["127.0.0.1", "192.0.2.0/24"]'
+$result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/ALLOW=127.0.0.1,192.0.2.0/24')
+if ($result.Code -ne 0) { throw "setup /ALLOW= over the service exited $($result.Code): $($result.Err)" }
+$now = [IO.File]::ReadAllText($toml)
+if ($now -cne ($before -replace '(?m)^allow = \[.*\]', $list)) { throw "setup /ALLOW= changed another setting:`n$now" }
+Assert-Receives 7724 $landing
+$before = Get-Installed
+foreach ($case in @(@('/ALLOW=mock.example.test', 6, 'was not changed (exit 2): '), @('/ALLOW=', 2, 'needs an address or a prefix'))) {
+  $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', $case[0])
+  if ($result.Code -ne $case[1] -or -not "$($result.Err)".Contains($case[2])) { throw "setup $($case[0]) over the service exited $($result.Code): $($result.Err)" }
+  Assert-Same $before "setup $($case[0])"
+  Assert-Receives 7724 $landing
+}
+$landing = Join-Path $work 'Fourth Folder'
+$result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/LANDING=`"$landing`"")
+if ($result.Code -ne 0) { throw "setup /LANDING= over the service exited $($result.Code): $($result.Err)" }
+if ((Get-Fingerprint 'receive.key') -ne $key) { throw 'setup /LANDING= changed the key' }
+Assert-Receives 7724 $landing
+$mockKey = Join-Path $work 'mock.key'
+& $qconvoy keygen $mockKey | Out-Null
+$result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/KEYFILE=`"$mockKey`"")
+if ($result.Code -ne 0) { throw "setup /KEYFILE= over the service exited $($result.Code): $($result.Err)" }
+$newKey = (& $qconvoy fingerprint --key-file $mockKey | Out-String).Trim()
+if ((Get-Fingerprint 'receive.key') -ne $newKey -or (Get-Fingerprint 'sender.key') -ne $newKey) { throw 'setup /KEYFILE= over the service did not install the key' }
+Assert-Receives 7724 $landing
+if (-not [IO.File]::ReadAllText($toml).Contains($list)) { throw "setup without /ALLOW= changed the allow list:`n$([IO.File]::ReadAllText($toml))" }
+Write-Output 'PASS: setup /ALLOW=, /LANDING= and /KEYFILE= each changed that setting of the service and kept the rest, and an unusable /ALLOW= changed nothing'
 
 Invoke-Uninstall
 Assert-NoService 'the uninstaller after the changes'

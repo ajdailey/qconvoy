@@ -1,7 +1,8 @@
 # Dot-sourced by check-installer.ps1. An administrator account with a split token runs elevated:
 # setup and uninstall of an install for that user start every program in its folder without
 # administrator rights, the uninstaller's exit code and message reach the elevated caller, and an
-# all-users install and uninstall keep them. The runner's own account has no split token, so the
+# all-users install and uninstall keep them. The elevated setup that the type page starts gets the
+# switches of the first one, /ALLOW= included. The runner's own account has no split token, so the
 # other cases cover an elevated run without one.
 
 # Replaces a program in the install folder. Appends "<name> admin=<True|False>" to log.txt.
@@ -121,6 +122,97 @@ $process = Start-Process -FilePath (Get-Command pwsh).Source -Verb RunAs -PassTh
 $process.WaitForExit()
 '@
 
+# Runs without administrator rights: opens setup with service switches and chooses all users on
+# the type page, which starts the elevated setup. Writes relay.txt beside itself.
+$relayScript = @'
+$ErrorActionPreference = 'Stop'
+$out = Join-Path $PSScriptRoot 'relay.txt'
+try {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class TypePage {
+  delegate bool EnumProc(IntPtr hwnd, IntPtr data);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd, EnumProc proc, IntPtr data);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int max);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+
+  [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
+
+  // Setup's window, which keeps its handle while its caption changes with the page.
+  public static IntPtr Find() { return FindWindowW("#32770", "QConvoy Setup"); }
+
+  // The visible texts of the page, "" while Next is disabled.
+  public static string Texts(IntPtr setup) {
+    if (!IsWindowEnabled(GetDlgItem(setup, 1))) { return ""; }
+    StringBuilder page = new StringBuilder();
+    EnumChildWindows(setup, delegate(IntPtr hwnd, IntPtr data) {
+      if (IsWindowVisible(hwnd)) { page.Append(TextOf(hwnd)).Append('|'); }
+      return true;
+    }, IntPtr.Zero);
+    return page.ToString();
+  }
+
+  // Presses Next, after choosing all users on the type page; true on that page.
+  public static bool Next(IntPtr setup) {
+    IntPtr all = IntPtr.Zero;
+    EnumChildWindows(setup, delegate(IntPtr hwnd, IntPtr data) {
+      if (IsWindowVisible(hwnd) && TextOf(hwnd).StartsWith("For &all users")) { all = hwnd; }
+      return true;
+    }, IntPtr.Zero);
+    // BM_CLICK, then WM_COMMAND of the Next button.
+    if (all != IntPtr.Zero) { SendMessageW(all, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
+    PostMessageW(setup, 0x0111, new IntPtr(1), IntPtr.Zero);
+    return all != IntPtr.Zero;
+  }
+
+  static string TextOf(IntPtr hwnd) {
+    StringBuilder text = new StringBuilder(4096);
+    GetWindowTextW(hwnd, text, text.Capacity);
+    return text.ToString();
+  }
+}
+"@
+  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $userHome = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+  $env:USERPROFILE = $userHome
+  $env:APPDATA = Join-Path $userHome 'AppData\Roaming'
+  $env:LOCALAPPDATA = Join-Path $userHome 'AppData\Local'
+  $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+  $env:TMP = $env:TEMP
+  $process = Start-Process -FilePath (Join-Path $PSScriptRoot 'setup.exe') -ArgumentList '/PORT=7728', '/LANDING="@LANDING@"', '/ALLOW=192.0.2.0/24,2001:db8::/32' -PassThru
+  # A page is complete when its texts stay the same for 1.5 s, as in installer-screenshots.ps1.
+  $hwnd = [IntPtr]::Zero
+  $pressed = ''
+  $last = ''
+  $since = Get-Date
+  $deadline = $since.AddSeconds(120)
+  while ($true) {
+    if ((Get-Date) -gt $deadline) { throw "setup showed no type page within 120 s; last page: $last" }
+    Start-Sleep -Milliseconds 200
+    if ($hwnd -eq [IntPtr]::Zero) { $hwnd = [TypePage]::Find(); continue }
+    $page = [TypePage]::Texts($hwnd)
+    if ($page -cne $last) {
+      $last = $page
+      $since = Get-Date
+    } elseif ($page -cne '' -and $page -cne $pressed -and ((Get-Date) - $since).TotalMilliseconds -ge 1500) {
+      $pressed = $page
+      if ([TypePage]::Next($hwnd)) { break }
+    }
+  }
+  if (-not $process.WaitForExit(120000)) { throw 'setup did not end after all users was chosen' }
+  Set-Content -LiteralPath $out -Value 'chosen'
+} catch {
+  Set-Content -LiteralPath $out -Value "$_"
+}
+'@
+
 $account = 'qconvoysplit'
 # net user asks for confirmation of a password over 14 characters.
 $password = 'Qa1!' + [Guid]::NewGuid().ToString('N').Substring(0, 10)
@@ -167,6 +259,32 @@ try {
   if ($result.tempLeft) { $problems += "%TEMP% of the account holds $($result.tempLeft)" }
   if ($problems.Count -gt 0) { throw ($problems -join '. ') }
   Assert-NoTempCopy $temp 'setup and uninstall with a split token'
+
+  $landing = Join-Path $split 'Mock Landing'
+  Set-Content -LiteralPath (Join-Path $split 'relay.ps1') -Value $relayScript.Replace('@LANDING@', $landing)
+  $folders = @(Get-ChildItem -LiteralPath $env:ProgramFiles -Directory -Force -Name)
+  $process = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $split 'relay.ps1') -Credential $credential -LoadUserProfile -WorkingDirectory $split -PassThru
+  if (-not $process.WaitForExit(300000)) { throw 'the type page script did not exit within 300 s' }
+  $text = "$(Get-Content -LiteralPath (Join-Path $split 'relay.txt') -Raw -ErrorAction SilentlyContinue)".Trim()
+  $deadline = (Get-Date).AddSeconds(60)
+  while (-not ($elevated = @(Get-CimInstance Win32_Process -Filter "Name='setup.exe'" | Where-Object { $_.CommandLine -like '*/ELEVATED*' }))) {
+    if ($text -ne 'chosen' -or (Get-Date) -gt $deadline) { throw "the type page started no elevated setup: $text" }
+    Start-Sleep -Milliseconds 500
+  }
+  $line = $elevated[0].CommandLine
+  $elevated | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Wait-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
+  Get-ChildItem -LiteralPath $env:ProgramFiles -Directory -Force | Where-Object { $folders -notcontains $_.Name } | ForEach-Object { Remove-Folder $_.FullName }
+  $switches = $line.Substring($line.IndexOf('/MACHINE'))
+  Write-Output "the type page started setup $switches"
+  if (-not $switches.Contains(' /ALLOW="192.0.2.0/24,2001:db8::/32"')) { throw 'the elevated setup did not get /ALLOW=' }
+  # The same switches, silent and with the service.
+  $code = Invoke-Setup @('/S', '/SERVICE', $switches, '/PORT=7728', "/LANDING=`"$landing`"")
+  if ($code -ne 0) { throw "setup /S /SERVICE $switches exited $code" }
+  $toml = [IO.File]::ReadAllText((Join-Path $env:ProgramData 'QConvoy\qconvoy.toml'))
+  if (-not $toml.Contains('allow = ["192.0.2.0/24", "2001:db8::/32"]')) { throw "setup $switches wrote`n$toml" }
+  Invoke-Uninstall (Join-Path $env:ProgramFiles 'QConvoy') 'the relayed'
+  Remove-Item -Recurse -Force -LiteralPath (Join-Path $env:ProgramData 'QConvoy')
+  Write-Output 'PASS: the elevated setup that the type page starts got /ALLOW= whole, and the service got its list'
 } finally {
   & net.exe user $account /delete | Out-Null
   Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -and (Split-Path -Leaf $_.LocalPath) -like "$account*" } |

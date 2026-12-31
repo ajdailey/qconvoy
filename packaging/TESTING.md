@@ -132,7 +132,7 @@ What they prove:
 | No folder | With a deny ACE on Program Files (`folder-access.cs`), setup and `uninstall.exe` exit 2 with their message and load plugin DLLs from System32 alone; with one on System32 too, they load none |
 | PowerShell modules | No PowerShell of setup or the uninstall loads a module from the folder `PSModulePath` names |
 | PowerShell blocked | The uninstall removes everything through `cmd.exe`; with `cmd.exe` blocked too, it deletes its copy and names the `uninstall.exe` that stays |
-| Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them |
+| Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them. The elevated setup that the type page starts gets `/ALLOW=` whole |
 | Standard user | Installs for itself unelevated; `/USER` with another user's profile variables exits 3 and `/MACHINE` exits 5 |
 | Portable | `/PORTABLE` writes no registry entry or shortcut, and an install over it keeps `portable.txt` and `qconvoy.toml` |
 | Refusals | Exit 2 for a regular install into a portable folder, and for a portable copy under Program Files or into a regular install |
@@ -148,7 +148,8 @@ What they prove:
 
 ### check-service.ps1
 
-- Refusals: `/USER /SERVICE` exits 2 and installs nothing; the portable zip's
+- Refusals: `/USER /SERVICE` exits 2 and installs nothing; so does a switch that
+  is empty, too long or holds a quotation mark. The portable zip's
   `qconvoy.exe` refuses `service install`.
 - Install: `QConvoyReceive` runs as `NT SERVICE\QConvoyReceive`, `receive.key`
   is readable by Administrators and the service only, the firewall rule is
@@ -167,6 +168,8 @@ What they prove:
   unknown setting exits 6 and registers nothing.
 - Keys: a missing `/KEYFILE=` exits 2; one over the kept key replaces
   `receive.key` and `sender.key`.
+- `/ALLOW=`: a new service gets the list, prefixes and a repeated or quoted
+  switch included; an address `qconvoy` refuses exits 6 and registers nothing.
 - Failures: a file as `/LANDING=` exits 6 and registers nothing; a port in use
   exits 6 with exit code 1 in the message and leaves the service registered,
   not running.
@@ -185,8 +188,9 @@ and once with the package's.
   firewall rule or drop-in are as before, and the old service accepts a send.
 - A stopped service stays stopped, and `--start` starts it.
 - A saved folder left as by a crash after the stop is restored by the next run.
-- Windows: the restart actions stay, `/SERVICE /PORT=` changes the port only, and
-  a port in use exits 6 with the old service running.
+- Windows: the restart actions stay. `/SERVICE` with `/PORT=`, `/ALLOW=`,
+  `/LANDING=` or `/KEYFILE=` changes that setting only, and a port in use or a bad
+  address exits 6 with the old service running.
 
 ### check-service-update.sh
 

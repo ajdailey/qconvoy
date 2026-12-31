@@ -39,11 +39,13 @@
 ; either; only /PORTABLE writes portable.txt, and keeps an existing one.
 ;
 ; /SERVICE (all users only) selects the Receive service component: setup runs
-; "qconvoy service install" with /PORT=<n> (default 7655), /LANDING=<folder>
-; and /KEYFILE=<file> (none keeps an existing service key or generates one),
-; then starts the service. With a service registered, setup changes the ones
-; given and keeps the rest; with none given it keeps them all.
-; A silent /SERVICE for the current user or portable exits 2 with a message;
+; "qconvoy service install" with /PORT=<n> (default 7655), /LANDING=<folder>,
+; /KEYFILE=<file> (none keeps an existing service key or generates one) and
+; /ALLOW=<addresses> (none keeps an existing list), then starts the service.
+; With a service registered, setup changes the ones given and keeps the rest;
+; with none given it keeps them all. qconvoy checks the addresses.
+; A silent /SERVICE for the current user or portable, and an /ALLOW= that is
+; empty or that no service would get, exit 2 with a message;
 ; a failed service install exits 6 the same way after the files are in place.
 ; A registered service that runs is stopped while the files change and started
 ; again. Every uninstaller runs "qconvoy service
@@ -92,6 +94,8 @@ SetCompressor /SOLID lzma
 !define RECEIVE_LINK "QConvoy Receive.lnk"
 ; The exit code of a silent all-users install refused outside $PROGRAMFILES64.
 !define OUTSIDE_PROGRAM_FILES_EXIT 2
+; The longest command line setup takes (CheckSwitches).
+!define MAX_COMMAND_LINE 880
 ; The exit code of a silent setup whose service install failed.
 !define SERVICE_EXIT 6
 ; The exit code of an uninstall that could not delete an installed file.
@@ -168,6 +172,8 @@ Var OutsidePF ; 1 when CheckDir refused an all-users folder outside $PROGRAMFILE
 Var SvcSwitch ; 1 when /SERVICE was given
 Var SvcPort
 Var SvcLanding
+Var SvcAllow ; the addresses of /ALLOW=, joined by commas; "" without one
+Var SvcAllowError ; why /ALLOW= cannot be used, or ""
 Var SvcKeyFile ; "" for the existing key, or a generated one when none exists
 Var SvcHasKey ; 1 when ProgramData\QConvoy holds a receive.key at startup
 Var SvcNewKey ; 1 when the page chose a new key over the existing one
@@ -819,6 +825,18 @@ Function .onInit
     ${QUIT}
   ${EndIf}
 
+  Call CheckSwitches
+  ${If} $R9 != ""
+    ${If} ${Silent}
+      Push "QConvoy setup: $R9"
+      Call WriteStderr
+    ${Else}
+      MessageBox MB_OK|MB_ICONSTOP "QConvoy setup: $R9"
+    ${EndIf}
+    SetErrorLevel 2
+    ${QUIT}
+  ${EndIf}
+
   Call ApplyModeDir
   Call ApplyServiceSwitch
   ${If} ${Silent}
@@ -1017,17 +1035,23 @@ Function CreateDesktopShortcuts
 FunctionEnd
 
 ; Starts this setup elevated for all users with the choices made so far as
-; switches. Sets $0 to 1 when it started, 0 when Windows refused or the user
-; declined the UAC prompt.
+; switches, which CheckSwitches found free of quotes and short enough. Sets $0
+; to 1 when it started, 0 when Windows refused or the user declined the UAC
+; prompt.
 Function Elevate
   StrCpy $0 "/MACHINE /ELEVATED"
+  ; Without /SERVICE too: the components page can still select the service.
+  ; Before every value that can end in a backslash (ReadAllow).
+  ${If} $SvcAllow != ""
+    StrCpy $0 '$0 /ALLOW="$SvcAllow"'
+  ${EndIf}
   ${If} $DesktopSwitch == 1
     StrCpy $0 "$0 /DESKTOP"
   ${EndIf}
   ${If} $SvcSwitch == 1
     StrCpy $0 "$0 /SERVICE"
     ${If} $SvcPort != $SvcOldPort
-      StrCpy $0 "$0 /PORT=$SvcPort"
+      StrCpy $0 '$0 /PORT="$SvcPort"'
     ${EndIf}
     ${If} $SvcLanding != $SvcOldLanding
       StrCpy $0 '$0 /LANDING="$SvcLanding"'
