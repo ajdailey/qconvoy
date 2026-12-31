@@ -190,6 +190,10 @@ an install it replaces, and the uninstaller its own folder:
 - Interactively each asks the user to close the program, with Retry and
   Cancel; Cancel exits 1 and changes nothing. The uninstaller writes the
   same lines starting `QConvoy uninstall:`.
+- A silent run checks again every 250 ms, 20 times in one run, before it exits
+  7 or 8 (`recheck.nsh`): Windows Explorer can hold a program just installed for
+  a moment. After a wait the section repeats every check, so a QConvoy started
+  meanwhile is found.
 - Do not drop the held-file check: NSIS skips a `File` it cannot write, so a
   silent setup would exit 0 and leave the old file.
 

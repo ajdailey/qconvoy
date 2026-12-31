@@ -28,6 +28,7 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `service.nsh` | The Receive service component |
 | `switches.nsh` | Setup's switches: their list, the reader that refuses an unknown one, and the checks of the service switches |
 | `run.nsh` | The hidden command runner |
+| `recheck.nsh` | How long a silent run waits for a held file |
 | `path.nsh` | The `Path` editor |
 | `longpath.nsh` | The long name of a folder, and whether an Installed apps entry names the install folder |
 | `entry.nsh` | Which install the account's Installed apps entry names |

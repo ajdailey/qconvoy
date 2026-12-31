@@ -289,6 +289,8 @@ FunctionEnd
 !insertmacro INSTALL_FOLDER ""
 !insertmacro INSTALL_FOLDER "un."
 
+!include "recheck.nsh"
+
 ; Pushes 1 when a process has loaded qconvoy.exe, qconvoy-send.exe or
 ; qconvoy-receive.exe from the folder on the stack, else 0. Windows refuses
 ; write access to a loaded image with ERROR_SHARING_VIOLATION whatever the
@@ -332,9 +334,9 @@ FunctionEnd
 !insertmacro IS_RUNNING "un."
 
 ; Returns once no QConvoy program runs from the folder on the stack. Until
-; then a silent run writes the reason to standard error and exits 7, and an
-; interactive one asks the user to close QConvoy: Retry checks again, Cancel
-; exits 1.
+; then a silent run checks again (recheck.nsh), then writes the reason to
+; standard error and exits 7, and an interactive one asks the user to close
+; QConvoy: Retry checks again, Cancel exits 1.
 !macro CLOSE_RUNNING UN WHO AGAIN
 Function ${UN}CloseRunning
   Exch $0
@@ -345,6 +347,11 @@ Function ${UN}CloseRunning
     Pop $1
     ${If} $1 == 0
       ${Break}
+    ${EndIf}
+    Call ${UN}Recheck
+    Pop $1
+    ${If} $1 == 1
+      ${Continue}
     ${EndIf}
     ${If} ${Silent}
       Push "${WHO}: QConvoy is running from $0. Close QConvoy and run ${AGAIN} again."
@@ -408,9 +415,10 @@ FunctionEnd
 !insertmacro FIND_HELD "un."
 
 ; Returns once no other program holds open a file in the folder on the stack
-; that the run would change. Until then a silent run writes the reason to
-; standard error and exits 8, and an interactive one asks the user to close
-; that program: Retry checks again, Cancel exits 1.
+; that the run would change. Until then a silent run checks again
+; (recheck.nsh), then writes the reason to standard error and exits 8, and an
+; interactive one asks the user to close that program: Retry checks again,
+; Cancel exits 1.
 !macro CLOSE_HELD UN WHO AGAIN
 Function ${UN}CloseHeld
   Exch $R0
@@ -420,6 +428,14 @@ Function ${UN}CloseHeld
     ${If} $R1 == ""
       ${Break}
     ${EndIf}
+    Push $R1
+    Call ${UN}Recheck
+    Pop $R1
+    ${If} $R1 == 1
+      Pop $R1
+      ${Continue}
+    ${EndIf}
+    Pop $R1
     ${If} ${Silent}
       Push "${WHO}: another program has $R1 open in $R0. Close that program and run ${AGAIN} again."
       Call ${UN}WriteStderr
@@ -1077,17 +1093,22 @@ Section "-QConvoy"
   ${AndIf} $SvcExists == 1
     Call StopService
   ${EndIf}
-  Push $INSTDIR
-  Call CloseRunning
-  ${If} $0 != ""
-    Push $0
+  ${Do}
+    StrCpy $Rechecked 0
+    Push $INSTDIR
     Call CloseRunning
-  ${EndIf}
-  Push $INSTDIR
-  Call CloseHeld
-  ${If} $0 != ""
-    Push $0
+    ${If} $0 != ""
+      Push $0
+      Call CloseRunning
+    ${EndIf}
+    Push $INSTDIR
     Call CloseHeld
+    ${If} $0 != ""
+      Push $0
+      Call CloseHeld
+    ${EndIf}
+  ${LoopWhile} $Rechecked == 1
+  ${If} $0 != ""
     DetailPrint "Removing QConvoy from $0"
     ExecWait '"$0\uninstall.exe" /S _?=$0'
     Delete "$0\uninstall.exe"
@@ -1358,10 +1379,13 @@ FunctionEnd
 
 Section "Uninstall"
   Call un.RemoveService
-  Push $INSTDIR
-  Call un.CloseRunning
-  Push $INSTDIR
-  Call un.CloseHeld
+  ${Do}
+    StrCpy $Rechecked 0
+    Push $INSTDIR
+    Call un.CloseRunning
+    Push $INSTDIR
+    Call un.CloseHeld
+  ${LoopWhile} $Rechecked == 1
   !insertmacro QCONVOY_UNINSTALL_FILES un.DeleteInstalled
   StrCpy $R1 ""
   !insertmacro QCONVOY_EACH_FILE un.LeftFile

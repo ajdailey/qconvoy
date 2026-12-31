@@ -192,14 +192,18 @@ function Get-InstallState([string] $Dir, [string[]] $Paths) {
 }
 
 # Runs silent setup with $Switch and the uninstaller in $Dir in place; throws unless each exits
-# $Code, writes "<QConvoy setup|QConvoy uninstall>: $Reason" to standard error and leaves
-# Get-InstallState $Dir $Paths as it was.
+# $Code after checking again for 5 s, writes "<QConvoy setup|QConvoy uninstall>: $Reason" to
+# standard error and leaves Get-InstallState $Dir $Paths as it was.
 function Assert-Refused([string] $Scope, [string] $Dir, [string] $Switch, [string[]] $Paths, [int] $Code, [string] $Reason, [string] $When) {
   $before = Get-InstallState $Dir $Paths
   $err = Join-Path $work 'refused.err'
   foreach ($run in @(@($setup, @('/S', $Switch), 'QConvoy setup'), @((Join-Path $Dir 'uninstall.exe'), @('/S', "_?=$Dir"), 'QConvoy uninstall'))) {
     $temp = @(Get-TempCopies)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Wait $run[0] $run[1] $err
+    $seconds = $clock.Elapsed.TotalSeconds
+    Write-Host "$Scope $($run[2]) $When ended after $([Math]::Round($seconds, 1)) s"
+    if ($seconds -lt 5) { throw "$Scope $($run[2]) $When ended after $seconds s, before it had checked for 5 s" }
     $text = Get-Content -LiteralPath $err -Raw
     if ($process.ExitCode -ne $Code) { throw "$Scope $($run[2]) $($run[1]) $When exited $($process.ExitCode), expected $Code`: $text" }
     if (-not $text -or -not $text.Contains("$($run[2]): $Reason")) { throw "$Scope $($run[2]) $When wrote [$text] to standard error" }

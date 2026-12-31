@@ -109,6 +109,7 @@ order, each against no installed QConvoy:
 | `installer-scopes.ps1` | Each scope, Path, side by side, running and held-file refusals |
 | `installer-path.ps1` | User `Path` values, one that is no text, the environment broadcast |
 | `installer-uninstall.ps1` | Inherited handles, undeletable files, the uninstaller not in place |
+| `installer-recheck.ps1` | A file held for a moment |
 | `installer-short-names.ps1` | Folders given by their 8.3 name |
 | `installer-elevated.ps1` | Elevated setup and uninstall beside `rename-copies.ps1` |
 | `installer-no-folder.ps1` | An elevated setup and `uninstall.exe` that cannot create a folder in Program Files |
@@ -131,7 +132,7 @@ What they prove:
 | Each scope | The files, entry, shortcuts and package marker of `/MACHINE` and `/USER`; an install over it keeps the settings; `/DESKTOP` writes to that scope's desktop only |
 | Path | Install adds one entry and uninstall restores the value and its type exactly, for a `Path` past NSIS's 1024 characters too; every other entry stays, unexpanded; a value that is no text stays, with a message |
 | Environment broadcast | Another program gets `WM_SETTINGCHANGE`; 20 windows that do not answer do not hold setup for 5 s each |
-| Running QConvoy, held file | Setup and `uninstall.exe` exit 7 and 8 with the message and change nothing |
+| Running QConvoy, held file | Setup and `uninstall.exe` exit 7 and 8 with the message, no sooner than after 5 s, and change nothing. With a file held for about 2 s they succeed; a QConvoy started while they wait is found |
 | Uninstall | Exit 0 removes the files, shortcuts and entry and keeps the settings |
 | Temporary copy | No run, a refusal included, leaves a temporary folder or a delete queued for restart (`temp-copies.ps1`) |
 | 8.3 names | In both scopes, an uninstall started by the folder's 8.3 name, or with it after `_?=`, removes the entry, the `Path` entry and the shortcuts; setup writes the long name for a `/D=` that is or is below an 8.3 name, and handles an entry with an 8.3 name, as 0.1.0 wrote it, as the same install. With a split token such an uninstall gives up administrator rights as for the long name, and a standard user's of an all-users install exits 5. Skipped with a line in the log where the volume makes no 8.3 names |
