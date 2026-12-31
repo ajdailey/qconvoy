@@ -42,6 +42,11 @@ function Read-Log {
   if (Test-Path -LiteralPath $log) { (@(Get-Content -LiteralPath $log) -join '; '); Remove-Item -LiteralPath $log } else { '' }
 }
 
+# $Dir by its 8.3 name, or as it is where the volume makes none.
+function Get-ShortName([string] $Dir) {
+  (New-Object -ComObject Scripting.FileSystemObject).GetFolder($Dir).ShortPath
+}
+
 # True once $Dir is gone, within 60 s.
 function Test-Gone([string] $Dir) {
   $deadline = (Get-Date).AddSeconds(60)
@@ -99,14 +104,18 @@ try {
   $result.secondSetup = Invoke-Program $setup @('/S', '/USER', "/D=$dir")
   $result.secondLog = Read-Log
   $result.secondEntry = (Get-ItemProperty $userKey -ErrorAction SilentlyContinue).InstallLocation -eq $dir
-  $result.secondUninstall = Invoke-Program (Join-Path $dir 'uninstall.exe') @('/S')
+  Copy-Item -LiteralPath $mock -Destination (Join-Path $dir 'qconvoy.exe') -Force
+  $result.secondShort = Get-ShortName $dir
+  $result.secondUninstall = Invoke-Program (Join-Path $result.secondShort 'uninstall.exe') @('/S')
+  $result.secondUninstallLog = Read-Log
   $result.secondGone = Test-Gone $dir
   Remove-Item -Recurse -Force -LiteralPath $first
 
   $machineDir = Join-Path $env:ProgramFiles 'QConvoy'
   $result.machineSetup = Invoke-Program $setup @('/S', '/MACHINE')
   Copy-Item -LiteralPath $mock -Destination (Join-Path $machineDir 'qconvoy.exe') -Force
-  $result.machineUninstall = Invoke-Program (Join-Path $machineDir 'uninstall.exe') @('/S')
+  $result.machineShort = Get-ShortName $machineDir
+  $result.machineUninstall = Invoke-Program (Join-Path $result.machineShort 'uninstall.exe') @('/S')
   $result.machineLog = Read-Log
   $result.machineGone = Test-Gone $machineDir
 
@@ -286,6 +295,7 @@ try {
   if ("$($result.heldUninstall)" -notlike '8 QConvoy uninstall: another program has LICENSE open*') { $problems += "the uninstall with LICENSE held gave [$($result.heldUninstall)], expected exit 8 and its message" }
   if ($result.uninstallLog -ne 'qconvoy.exe admin=False') { $problems += "the current-user uninstall logged [$($result.uninstallLog)], expected qconvoy.exe without administrator rights" }
   if ($result.secondLog -ne 'uninstall.exe admin=False') { $problems += "setup replacing a current-user install logged [$($result.secondLog)], expected uninstall.exe without administrator rights" }
+  if ($result.secondUninstallLog -ne 'qconvoy.exe admin=False') { $problems += "the current-user uninstall by the short name logged [$($result.secondUninstallLog)], expected qconvoy.exe without administrator rights" }
   if ($result.machineLog -ne 'qconvoy.exe admin=True') { $problems += "the all-users uninstall logged [$($result.machineLog)], expected qconvoy.exe with administrator rights" }
   foreach ($name in @('uninstallGone', 'secondGone', 'machineGone', 'secondEntry')) {
     if (-not $result.$name) { $problems += "$name is false" }

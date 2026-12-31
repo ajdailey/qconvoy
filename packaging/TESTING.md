@@ -109,6 +109,7 @@ order, each against no installed QConvoy:
 | `installer-scopes.ps1` | Each scope, Path, side by side, running and held-file refusals |
 | `installer-path.ps1` | User `Path` values, one that is no text, the environment broadcast |
 | `installer-uninstall.ps1` | Inherited handles, undeletable files, the uninstaller not in place |
+| `installer-short-names.ps1` | Folders given by their 8.3 name |
 | `installer-elevated.ps1` | Elevated setup and uninstall beside `rename-copies.ps1` |
 | `installer-no-folder.ps1` | An elevated setup and `uninstall.exe` that cannot create a folder in Program Files |
 | `installer-powershell.ps1` | `PSModulePath` in the environment; an uninstall when PowerShell, or `cmd.exe` too, cannot start |
@@ -133,6 +134,7 @@ What they prove:
 | Running QConvoy, held file | Setup and `uninstall.exe` exit 7 and 8 with the message and change nothing |
 | Uninstall | Exit 0 removes the files, shortcuts and entry and keeps the settings |
 | Temporary copy | No run, a refusal included, leaves a temporary folder or a delete queued for restart (`temp-copies.ps1`) |
+| 8.3 names | In both scopes, an uninstall started by the folder's 8.3 name, or with it after `_?=`, removes the entry, the `Path` entry and the shortcuts; setup writes the long name for a `/D=` that is or is below an 8.3 name, and handles an entry with an 8.3 name, as 0.1.0 wrote it, as the same install. With a split token such an uninstall gives up administrator rights as for the long name, and a standard user's of an all-users install exits 5. Skipped with a line in the log where the volume makes no 8.3 names |
 | Side by side | Both scopes give two entries, and each uninstaller removes only its own |
 | Inherited handles | A program setup or `uninstall.exe` starts holds no handle but its output file (`child-handles.cs`, under the debugger API) |
 | File left, `uninstall.exe` left | With a deny ACE on the file, the uninstaller exits 4, keeps itself and its entry, queues no delete, and finishes once the ACE is gone |

@@ -42,18 +42,23 @@ Function NeedsLimited
   Call HasSplitToken
   ${If} $1 == 1
     ; The user chooses the folder's spelling: resolve "..", "/" and 8.3
-    ; names before comparing it.
-    StrCpy $2 $0
-    System::Call 'kernel32::GetFullPathNameW(w r0, i ${NSIS_MAX_STRLEN}, w .r2, p 0)'
-    System::Call 'kernel32::GetLongPathNameW(w r2, w .r3, i ${NSIS_MAX_STRLEN}) i .r4'
-    ${If} $4 != 0
-      StrCpy $2 $3
-    ${EndIf}
+    ; names before comparing it. $2 is "" when that fails, which matches
+    ; neither folder below.
+    Push $R7
+    StrCpy $R7 $0
+    Call NormalizePath
+    StrCpy $2 $R7
     StrLen $3 "$PROGRAMFILES64\"
     StrCpy $4 $2 $3
     ReadRegStr $3 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\QConvoy" "InstallLocation"
+    StrCpy $R7 $3
+    Call NormalizePath
+    StrCpy $3 $R7
+    Pop $R7
     ${If} $4 == "$PROGRAMFILES64\"
-    ${OrIf} $2 == $3
+      StrCpy $1 0
+    ${ElseIf} $2 != ""
+    ${AndIf} $2 == $3
       StrCpy $1 0
     ${EndIf}
   ${EndIf}

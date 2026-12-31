@@ -189,6 +189,7 @@ Var SvcExists ; 1 when the service was registered before setup ran
 Var SvcWasRunning ; 1 when setup stopped the service
 Var SvcDesc ; the component's description for $Mode
 Var SvcOutput ; what "qconvoy service install" printed, for the finish page
+Var OldSpelling ; how the Installed apps entry or Path spells $INSTDIR when not by its long name, else ""
 Var LeftFile ; the first installed file the uninstall could not delete, else ""
 Var SvcPortField
 Var SvcLandingField
@@ -282,6 +283,11 @@ FunctionEnd
 
 !include "run.nsh"
 !include "path.nsh"
+!include "longpath.nsh"
+!insertmacro NORMALIZE_PATH ""
+!insertmacro NORMALIZE_PATH "un."
+!insertmacro INSTALL_FOLDER ""
+!insertmacro INSTALL_FOLDER "un."
 
 ; Pushes 1 when a process has loaded qconvoy.exe, qconvoy-send.exe or
 ; qconvoy-receive.exe from the folder on the stack, else 0. Windows refuses
@@ -527,29 +533,6 @@ Function IsUnder
   ${Else}
     Push 0
   ${EndIf}
-FunctionEnd
-
-; Sets $R7 to its full long path: GetFullPathName resolves . and .., then
-; GetLongPathName expands 8.3 names. A folder that does not exist yet keeps
-; the GetFullPathName result, so a short name in it stays. Sets $R7 to ""
-; when GetFullPathName fails. Junctions and links stay unresolved.
-Function NormalizePath
-  Push $0
-  Push $1
-  System::Call 'kernel32::GetFullPathNameW(w R7, i ${NSIS_MAX_STRLEN}, w .r0, p 0) i .r1'
-  ${If} $1 > 0
-  ${AndIf} $1 < ${NSIS_MAX_STRLEN}
-    StrCpy $R7 $0
-    System::Call 'kernel32::GetLongPathNameW(w R7, w .r0, i ${NSIS_MAX_STRLEN}) i .r1'
-    ${If} $1 > 0
-    ${AndIf} $1 < ${NSIS_MAX_STRLEN}
-      StrCpy $R7 $0
-    ${EndIf}
-  ${Else}
-    StrCpy $R7 ""
-  ${EndIf}
-  Pop $1
-  Pop $0
 FunctionEnd
 
 ; Pushes 1 when $R7 is a folder under "$PROGRAMFILES64\", else 0: the root
@@ -1077,13 +1060,15 @@ Section "-QConvoy"
   ; A regular install elsewhere in the same scope is removed first, so the
   ; registry names one folder. Neither folder changes while QConvoy runs from
   ; it or another program holds a file in it open.
+  Call ResolveInstDir
   StrCpy $0 ""
   ${If} $Mode == machine
     ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
   ${ElseIf} $Mode == user
     ReadRegStr $0 HKCU "${USER_UNINSTKEY}" "InstallLocation"
   ${EndIf}
-  ${If} $0 == $INSTDIR
+  Call IsInstDir
+  ${If} $1 == 1
   ${OrIfNot} ${FileExists} "$0\uninstall.exe"
     StrCpy $0 ""
   ${EndIf}
@@ -1120,6 +1105,11 @@ Section "-QConvoy"
     Return
   ${EndIf}
 
+  ; A new folder has a long name only now.
+  Call ResolveInstDir
+  ReadRegStr $0 SHCTX $UninstKey "InstallLocation"
+  Call IsInstDir
+
 !ifdef WORKER_FILE
   File "/oname=${WORKER}" "${WORKER_FILE}"
 !else
@@ -1150,6 +1140,7 @@ Section "-QConvoy"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   SetDetailsPrint lastused
   WriteRegDWORD SHCTX $UninstKey "EstimatedSize" $0
+  Call RemoveOldSpelling
   StrCpy $0 add
   Call EditPath
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
@@ -1172,6 +1163,7 @@ SectionEnd
 ; folder when it runs unelevated; a silent one exits 5 instead.
 Function un.onInit
   Call un.UseSafeTemp
+  Call un.ResolveInstDir
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/FINISH" $1
@@ -1191,7 +1183,8 @@ Function un.onInit
     ${QUIT}
   ${EndIf}
   ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
-  ${If} $0 == $INSTDIR
+  Call un.IsInstDir
+  ${If} $1 == 1
     StrCpy $UninstKey "${UNINSTKEY}"
     UserInfo::GetAccountType
     Pop $1
@@ -1399,6 +1392,7 @@ Section "Uninstall"
 
   StrCpy $0 remove
   Call un.EditPath
+  Call un.RemoveOldSpelling
   ${If} $LeftFile == ""
   ${AndIf} $OtherEntry != 1
     DeleteRegKey SHCTX $UninstKey

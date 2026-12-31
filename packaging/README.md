@@ -29,6 +29,7 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `switches.nsh` | Setup's switches: their list, the reader that refuses an unknown one, and the checks of the service switches |
 | `run.nsh` | The hidden command runner |
 | `path.nsh` | The `Path` editor |
+| `longpath.nsh` | The long name of a folder, and whether an Installed apps entry names the install folder |
 | `entry.nsh` | Which install the account's Installed apps entry names |
 | `plugins.nsh` | The arm64 plugin folder clean-up |
 | `current-user.nsh` | The second start of an elevated setup for the current user or portable |

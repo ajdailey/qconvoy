@@ -1,10 +1,12 @@
 # Dot-sourced by check-installer.ps1. A standard local user installs for itself at medium
 # integrity, is refused /MACHINE with exit 5 and, with its caller's profile variables, a per-user
-# install with exit 3.
+# install with exit 3. Its uninstall of an all-users install, started by the 8.3 name of that
+# folder, is refused with exit 5.
 
 # A standard user runs standard.ps1 from a folder it can write: setup /S /USER with its caller's
 # profile variables, then with its own, whose token it reads while setup runs; setup /S
-# /MACHINE with standard error captured; the uninstaller. It writes result.json beside itself.
+# /MACHINE with standard error captured; the uninstaller; the uninstaller of the all-users install
+# in the folder @MACHINE@ by its 8.3 name, where it has one. It writes result.json beside itself.
 $standardScript = @'
 $ErrorActionPreference = 'Stop'
 $result = [ordered]@{}
@@ -90,6 +92,13 @@ public static class TokenInfo {
   $result.left = @(Get-ChildItem -LiteralPath $installed -Recurse -Force -Name -ErrorAction SilentlyContinue)
   $result.entryAfter = Test-Path $uninstallKey
   Remove-Item -Recurse -Force $installed -ErrorAction SilentlyContinue
+  $result.shortName = (New-Object -ComObject Scripting.FileSystemObject).GetFolder('@MACHINE@').ShortPath
+  $err = Join-Path $PSScriptRoot 'short.err'
+  $process = Start-Process -FilePath (Join-Path $result.shortName 'uninstall.exe') -ArgumentList '/S' -RedirectStandardError $err -PassThru
+  $null = $process.Handle
+  $process.WaitForExit()
+  $result.shortExit = $process.ExitCode
+  $result.shortError = (Get-Content -LiteralPath $err -Raw)
 } catch {
   $result.error = "$_"
 }
@@ -97,18 +106,23 @@ $result | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 're
 '@
 
 $account = 'qconvoystd'
+$standardMachine = Join-Path $env:ProgramFiles 'QConvoy Mock All Users'
 # net user asks for confirmation of a password over 14 characters.
 $password = 'Qa1!' + [Guid]::NewGuid().ToString('N').Substring(0, 10)
 $shared = Join-Path $env:SystemDrive 'qconvoy-standard'
 if (Test-Path $shared) { Remove-Item -Recurse -Force $shared }
 New-Item -ItemType Directory -Path $shared | Out-Null
 Copy-Item -LiteralPath $setup -Destination (Join-Path $shared 'setup.exe')
-Set-Content -LiteralPath (Join-Path $shared 'standard.ps1') -Value $standardScript
+Set-Content -LiteralPath (Join-Path $shared 'standard.ps1') -Value $standardScript.Replace('@MACHINE@', $standardMachine)
 # S-1-5-32-545 is BUILTIN\Users.
 & icacls.exe $shared /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE" }
 & net.exe user $account $password /add /expires:never | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "net user /add exited $LASTEXITCODE" }
+$code = Invoke-Setup @('/S', '/MACHINE', "/D=$standardMachine")
+if ($code -ne 0) { throw "setup /S /MACHINE /D=$standardMachine exited $code" }
+$paths = @("HKLM:\$uninstallKey")
+$before = Get-InstallState $standardMachine $paths
 try {
   $credential = New-Object System.Management.Automation.PSCredential($account, (ConvertTo-SecureString $password -AsPlainText -Force))
   $process = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $shared 'standard.ps1') -Credential $credential -LoadUserProfile -WorkingDirectory $shared -PassThru
@@ -132,10 +146,14 @@ try {
   if ($result.uninstallExit -ne 0) { throw "standard user uninstall /S _?= exited $($result.uninstallExit)" }
   if ((@($result.left) -join ',') -ne 'uninstall.exe') { throw "standard user uninstall left [$(@($result.left) -join ', ')]" }
   if ($result.entryAfter) { throw 'standard user uninstall left the Installed apps entry' }
+  if ($result.shortExit -ne 5 -or "$($result.shortError)" -notlike '*removing QConvoy for all users needs an elevated caller*') { throw "standard user uninstall of $($result.shortName) exited $($result.shortExit) with [$($result.shortError)], expected 5 and its message" }
+  if ((Get-InstallState $standardMachine $paths) -ne $before) { throw "standard user uninstall of $($result.shortName) changed the all-users install" }
 } finally {
   & net.exe user $account /delete | Out-Null
   Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -and (Split-Path -Leaf $_.LocalPath) -like "$account*" } |
     Remove-CimInstance -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $shared -ErrorAction SilentlyContinue
 }
+Invoke-Uninstall $standardMachine 'all-users beside a standard user'
+Write-Output "PASS: a standard user's uninstall of the all-users install, started as $($result.shortName), exited 5 with its message and changed nothing"
 Write-Output 'PASS: a standard user installed for itself at medium integrity without elevation and uninstalled, and setup /S /USER with no LOCALAPPDATA exited 3 and /S /MACHINE exited 5 with their messages'

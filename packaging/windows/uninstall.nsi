@@ -43,6 +43,7 @@ SetCompressor /SOLID lzma
 
 ; The folder in $TEMP, from UseSafeTemp on, holding the copy of WORKER, else "".
 Var CopyDir
+Var Dir ; this program's folder by its long name, or $EXEDIR when the lookup fails
 
 Name "QConvoy"
 OutFile "${OUTFILE}"
@@ -65,6 +66,8 @@ VIAddVersionKey "OriginalFilename" "uninstall.exe"
 !insertmacro CLEAR_ENVIRONMENT ""
 !include "temp.nsh"
 !insertmacro USE_SAFE_TEMP ""
+!include "longpath.nsh"
+!insertmacro NORMALIZE_PATH ""
 !include "limited.nsh"
 !insertmacro NEEDS_LIMITED
 !include "start.nsh"
@@ -175,7 +178,7 @@ FunctionEnd
 ; $CopyDir, and reports that uninstall.exe, which cannot delete itself, stays.
 Function Finish
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_COPY", w "$CopyDir\${WORKER}")'
-  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_ARGS", w "/S /FINISH _?=$EXEDIR")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_ARGS", w "/S /FINISH _?=$Dir")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_DELETE_DIR", w "$CopyDir")'
   Call ClearEnvironment
   StrCpy $0 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Start-Process -FilePath $$env:QCONVOY_FINISH_COPY -ArgumentList $$env:QCONVOY_FINISH_ARGS -NoNewWindow -Wait; foreach ($$i in 1..50) { Remove-Item -LiteralPath $$env:QCONVOY_DELETE_DIR -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $$env:QCONVOY_DELETE_DIR)) { break }; Start-Sleep -Milliseconds 200 }"`
@@ -191,8 +194,8 @@ Function Finish
   ${If} $1 == error
     Call DeleteCopy
     ; An uninstall that goes on elevated still has its files.
-    ${IfNot} ${FileExists} "$EXEDIR\${WORKER}"
-      Push "QConvoy is removed, but $EXEPATH could not be deleted (error $2). Delete the folder $EXEDIR."
+    ${IfNot} ${FileExists} "$Dir\${WORKER}"
+      Push "QConvoy is removed, but $EXEPATH could not be deleted (error $2). Delete the folder $Dir."
       Call Report
     ${EndIf}
   ${EndIf}
@@ -202,7 +205,7 @@ FunctionEnd
 ; this program again without them, with the same arguments, and exits with its
 ; exit code. Before that it runs nothing from the folder.
 Function RunAgainLimited
-  StrCpy $0 $EXEDIR
+  StrCpy $0 $Dir
   Call NeedsLimited
   ${If} $1 != 1
     Return
@@ -228,9 +231,15 @@ FunctionEnd
 Function .onInit
   Call UseSafeTemp
   StrCpy $Token 0
+  StrCpy $R7 $EXEDIR
+  Call NormalizePath
+  StrCpy $Dir $R7
+  ${If} $Dir == ""
+    StrCpy $Dir $EXEDIR
+  ${EndIf}
   ${GetParameters} $R0
   Call RunAgainLimited
-  StrCpy $R1 "$EXEDIR\${WORKER}"
+  StrCpy $R1 "$Dir\${WORKER}"
   ${IfNot} ${FileExists} $R1
     Push "$R1 is missing."
     Call Fail
@@ -259,7 +268,7 @@ Function .onInit
   StrCpy $0 '"$CopyDir\${WORKER}" $R0'
   ${If} $R2 == 1
     ; /ENTRYNOTE: not setup's call, so entry.nsh may say what stays.
-    StrCpy $0 '$0 /ENTRYNOTE _?=$EXEDIR'
+    StrCpy $0 '$0 /ENTRYNOTE _?=$Dir'
   ${EndIf}
   StrCpy $1 1
   Call StartProgram

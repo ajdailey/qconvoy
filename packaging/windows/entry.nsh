@@ -32,8 +32,9 @@ Function un.WorkerId
   Pop $2
 FunctionEnd
 
-; Sets $OtherEntry, and $EntryNote when the install in $INSTDIR is another
-; account's: uninstall.exe passed /ENTRYNOTE, so its caller did not give _?= as
+; Sets $OtherEntry, $OldSpelling when this account's entry spells $INSTDIR in
+; another way, and $EntryNote when the install in $INSTDIR is another account's:
+; uninstall.exe passed /ENTRYNOTE, so its caller did not give _?= as
 ; setup does, and no entry this account can see names $INSTDIR. Call it before
 ; ${WORKER} is deleted.
 Function un.FindEntry
@@ -47,8 +48,15 @@ Function un.FindEntry
   StrCpy $2 $1
   ReadRegStr $0 HKCU "${USER_UNINSTKEY}" "InstallLocation"
   Call un.WorkerId
-  ${If} $0 != $INSTDIR
-  ${AndIf} $1 != $2
+  ${If} $0 == $INSTDIR
+    StrCpy $OldSpelling ""
+  ${ElseIf} $1 == $2
+    StrCpy $OldSpelling ""
+    ${If} $1 != ""
+      StrCpy $OldSpelling $0
+    ${EndIf}
+  ${Else}
+    StrCpy $OldSpelling ""
     ${If} $0 != ""
       StrCpy $OtherEntry 1
     ${EndIf}

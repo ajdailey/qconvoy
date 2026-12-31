@@ -160,6 +160,20 @@ a silent run and else in a message box.
   variables name another user's profile. The type page then refuses For me only
   with a message; silent setup exits 3 with the reason on standard error, with
   `/D` too.
+- Setup and the uninstaller replace `$INSTDIR` with its long name
+  (`ResolveInstDir`, `longpath.nsh`) before they read, compare or delete
+  anything, and `uninstall.exe` does so for its own folder. A lookup that fails
+  keeps the name given.
+  - Setup resolves again after it wrote the files: a new folder below an 8.3
+    name has a long name only then.
+  - An `InstallLocation` that names the folder in another spelling, as setup
+    0.1.0 wrote it for a `/D=` with an 8.3 name, is the same install: setup
+    does not uninstall it first, and setup and the uninstaller also remove that
+    spelling from `Path`.
+  - Whether an install is the all-users one is decided by the resolved names
+    alone (`IsInstDir`, `NeedsLimited`), never by comparing files: a user can
+    make a hard link to an installed file. A name that cannot be resolved is not
+    under Program Files.
 - An upgrade overwrites the installed files. Settings in `%APPDATA%\QConvoy`,
   and `portable.txt` and `qconvoy.toml` in a portable folder, stay.
 
