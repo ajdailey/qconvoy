@@ -23,6 +23,7 @@ identity, write-through renames and the directory flush.
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::lookup` | The records an `OFFER` is resolved against, read in the reverse order of the landing thread's writes |
 | `receiver::claim` | The claim of an offered id before its offer is resolved, and the second read under it |
+| `receiver::space` | The free space on the staging file system less the bytes accepted transfers still have to write, and the reservation of each |
 | `receiver::handshakes` | The handshake caps, the cause of a failed handshake, the WARN rate limits |
 | `receiver::describe` | The cause in a not-admitted or failed-handshake line: a phrase, then the reason name in parentheses |
 | `receiver::stoplog` | The INFO line for each session a stop ends |
@@ -288,9 +289,23 @@ The sizes are in [Bounds](#bounds).
 `wire::Conn::new` sets the socket options that `PROTOCOL.md` recommends, the 60 s
 write timeout and the tick read timeout.
 
-At `OFFER` a file larger than the free space on the staging file system is
-answered `NAK` `INSUFFICIENT_SPACE`. A failed query is logged and allows any
-size; a full disk then fails as `STAGING_FAILED`.
+At `OFFER` the bytes a transfer still has to write (on a resume, those past
+the confirmed prefix) must fit the free space on the staging file system less
+the bytes every accepted transfer still has to write. Otherwise the answer is
+`NAK` `INSUFFICIENT_SPACE`, which the sender retries.
+
+- `Space::reserve` checks and reserves in one step. It holds no lock across
+  the free-space query and subtracts what other offers reserved since.
+- `Staging` holds the reservation, lowers it with each chunk written and
+  releases it when the file closes. The session closes the file on every end
+  of a transfer, a panic included, so an interrupted transfer reserves
+  nothing.
+- An offer of an id transferring on another session takes over its space.
+- A resumed offer cuts the staging file to its confirmed prefix, with the id
+  claimed, before the free space is measured. A refusal keeps the prefix.
+- A failed query is logged and allows any size; a full disk then fails as
+  `STAGING_FAILED`.
+- Each receiver counts only its own transfers.
 
 ## Held files on Windows
 
@@ -322,7 +337,7 @@ setting (`platform::connect_hint`). Linux and Windows give no hint.
 | WARN lines | admission and handshake failures together at most `FAILURE_WARNS` (10) a minute; `closed at accept` at most one a minute ([Failure WARN lines](#failure-warn-lines)) |
 | Thread handles | `Workers` holds one per task running, plus those ended since the last task's thread started |
 | Sessions | `ReceiverSettings::sessions` (default 16) authenticated sessions, in any state; one past it gets `ERROR` `TOO_MANY_SESSIONS` |
-| Staged bytes | the free space at each `OFFER`, and `max_file_size` per file when set |
+| Staged bytes | the free space at each `OFFER` less the bytes running transfers still have to write, and `max_file_size` per file when set |
 | Catch-up hashing | 8 MiB per call into one 256 KiB buffer |
 | Sender reads | one chunk per frame; prefix hash through a 1 MiB buffer |
 | Sender retries | `retry_for` without progress, backoff from 1 s doubling to 60 s ([Sender retry window](#sender-retry-window)) |
@@ -386,7 +401,9 @@ still lands the file.
 and `QCONVOY_STRESS_ITERATIONS` sets the rounds: 3 in the gate, 40 in
 `scripts/slow-tests.sh`.
 
-Unit tests sit beside each module. `receiver::lookup` and `receiver::claim`
+Unit tests sit beside each module. `receiver::transfer_space_tests` runs whole
+sessions against an injected free space, with the frame-by-frame sender of
+`tests/common`. `receiver::lookup` and `receiver::claim`
 carry test hooks that pause between their reads, for the races with a landing
 that ends or starts meanwhile.
 

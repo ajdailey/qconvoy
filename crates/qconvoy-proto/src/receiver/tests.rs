@@ -236,9 +236,9 @@ fn refused_offers_are_naked_and_stay_idle() {
 }
 
 // The caller claims the id only when the offer begins a transfer, so
-// `offer_begins` must agree with `resolve_offer` on every kind of answer.
+// `offer_remaining` must agree with `resolve_offer` on every kind of answer.
 #[test]
-fn offer_begins_agrees_with_resolve_offer_and_changes_nothing() {
+fn offer_remaining_agrees_with_resolve_offer_and_changes_nothing() {
     let landed = LandedRecord {
         size: 100,
         landed_name: "a.txt".to_string(),
@@ -274,12 +274,12 @@ fn offer_begins_agrees_with_resolve_offer_and_changes_nothing() {
     for r in cases {
         let mut m = started();
         m.on_plaintext(&offer(100));
-        let begins = m.offer_begins(&r);
+        let remaining = m.offer_remaining(&r);
         assert_eq!(m.state(), ReceiverState::Idle);
         let actions = m.resolve_offer(&r);
         let began = actions.iter().any(|a| matches!(a, Action::Begin(_)));
-        assert_eq!(begins, began, "{r:?}");
-        assert!(!m.offer_begins(&records()), "no offer pending");
+        assert_eq!(remaining, began.then_some(100), "{r:?}");
+        assert_eq!(m.offer_remaining(&records()), None, "no offer pending");
     }
 }
 
@@ -296,6 +296,7 @@ fn a_staged_id_resumes_from_the_confirmed_count() {
         free_bytes: 32_768,
         ..records()
     };
+    assert_eq!(m.offer_remaining(&r), Some(32_768));
     assert_eq!(m.resolve_offer(&r), [begin(size, 2), accept(2)]);
     m.on_plaintext(&chunk(32_768));
     assert_eq!(m.state(), ReceiverState::AwaitingDigest);

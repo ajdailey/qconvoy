@@ -876,6 +876,7 @@ repository describes, not through **Report an Issue**.
 |---|---|
 | **Details** reads `refused: the receiver holds a different key (AUTH_FAILED)` | The key files differ. Compare **Key fingerprint** on both sides and copy the receiver's key again |
 | **Details** reads `refused: this computer's clock and the receiver's differ by more than 10 minutes (CLOCK_SKEW)` | The two clocks differ by more than 10 minutes. Set both from a time server and send again |
+| A send reports `the receiver does not have enough disk space (INSUFFICIENT_SPACE)` | The receiver sets aside the space that files still arriving need. The sender tries again for one hour. Free space on the receiver's disk, or send the file again after the other files land |
 | A row stays Connecting and the status message names a file | Another program holds the file open. Close that program; QConvoy Send retries |
 | A row reads Outcome unknown | Remove the row, add the same file again and select **File > Send**. The receiver lands the file once; if it had already landed, **Details** reads `Landed as <name> (earlier)` |
 | A sender cannot connect and the receiver's log reads `not admitted: the address is not in the allow list` | Add the address the log names to **Allow from**, or to `--allow` |

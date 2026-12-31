@@ -1,8 +1,9 @@
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -176,9 +177,10 @@ fn read_b(
     seen: &RefCell<Vec<OfferRecords>>,
     between: &dyn Fn(),
 ) -> OfferRecords {
-    let begins = |r: &OfferRecords| {
+    let space = Space::with(Box::new(|| Ok(u64::MAX)));
+    let remaining = |r: &OfferRecords| {
         seen.borrow_mut().push(r.clone());
-        m.offer_begins(r)
+        m.offer_remaining(r)
     };
     read(
         &rig.records,
@@ -186,10 +188,12 @@ fn read_b(
         B,
         rig.id,
         size,
-        &begins,
+        &space,
+        &remaining,
         &|| false,
         between,
     )
+    .0
 }
 
 // A re-offer whose lookup sees the id transferring on session A, while A's
@@ -302,7 +306,74 @@ fn an_offer_that_begins_claims_the_id_from_a_transferring_session() {
     assert_eq!(lock(&held).owner, B);
     assert!(lock(&held).staging.is_none(), "A's staging file closed");
     assert_eq!(found.elsewhere, Elsewhere::None);
-    assert!(m.offer_begins(&found));
+    assert_eq!(m.offer_remaining(&found), Some(SIZE));
     drop(held);
+    rig.landed();
+}
+
+// The unconfirmed tail is cut only by the slot's owner, with no transfer
+// open and no landing: another session's bytes stay.
+#[test]
+fn a_tail_is_cut_only_by_an_owner_with_no_open_transfer() {
+    let rig = Rig::transferring(2);
+    let len = || {
+        std::fs::metadata(rig.records.staging_file(rig.id))
+            .unwrap()
+            .len()
+    };
+    cut_tail(&rig.records, &rig.slot, B, rig.id, 0);
+    cut_tail(&rig.records, &rig.slot, A, rig.id, 0);
+    assert_eq!(len(), SIZE, "A's transfer is open");
+    lock(&rig.slot).staging = None;
+    cut_tail(&rig.records, &rig.slot, B, rig.id, 0);
+    lock(&rig.slot).landing = true;
+    cut_tail(&rig.records, &rig.slot, A, rig.id, 0);
+    assert_eq!(len(), SIZE, "not the owner, or landing");
+    lock(&rig.slot).landing = false;
+    cut_tail(&rig.records, &rig.slot, A, rig.id, CHUNK_SIZE);
+    assert_eq!(len(), CHUNK_SIZE);
+    cut_tail(&rig.records, &rig.slot, A, rig.id, SIZE);
+    assert_eq!(len(), CHUNK_SIZE, "a cut never extends the file");
+    rig.landed();
+}
+
+// Another id reserves space between the cut of the tail and this offer's
+// reservation: the offer counts it and is refused.
+#[test]
+fn space_another_id_takes_after_the_cut_is_counted() {
+    let rig = Rig::transferring(1);
+    lock(&rig.slot).staging = None;
+    assert!(rig.registry.release(rig.id, A));
+    let m = rig.offered(SIZE);
+    let (queries, own) = (AtomicUsize::new(0), Arc::new(OnceLock::<Arc<Space>>::new()));
+    let (o, file) = (Arc::clone(&own), rig.records.staging_file(rig.id));
+    let taken = Arc::new(Mutex::new(None));
+    let t = Arc::clone(&taken);
+    let space = Arc::new(Space::with(Box::new(move || {
+        if queries.fetch_add(1, Ordering::SeqCst) == 1 {
+            assert_eq!(std::fs::metadata(&file)?.len(), 0, "cut before the query");
+            let space = o.get().unwrap();
+            *t.lock().unwrap() = space.reserve(&space.measure(), 1).ok();
+        }
+        Ok(SIZE)
+    })));
+    assert!(own.set(Arc::clone(&space)).is_ok());
+    let (found, reserved) = offer_records(
+        &rig.records,
+        &rig.registry,
+        B,
+        rig.id,
+        SIZE,
+        &space,
+        &|r| m.offer_remaining(r),
+        &|| false,
+    );
+    assert!(taken.lock().unwrap().is_some());
+    assert!(reserved.is_none());
+    assert_eq!(found.free_bytes, SIZE - 1);
+    assert_eq!(m.offer_remaining(&found), None);
+    assert_eq!(space.promised(), 1);
+    assert!(!rig.registry.holds(rig.id));
+    assert!(rig.records.resume(rig.id).is_some());
     rig.landed();
 }

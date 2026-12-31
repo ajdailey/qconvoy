@@ -21,7 +21,8 @@ use qconvoy_proto::receiver::{
 use super::Ctx;
 use super::describe::describe_reason;
 use super::handshakes::{Ticket, failure, preamble_cause};
-use super::registry::{SessionNo, Slot, lock};
+use super::registry::{Held, SessionNo};
+use super::space::Reservation;
 use crate::cancel::CancelToken;
 use crate::landing::LandJob;
 use crate::staging::{CATCH_UP_SLICE, Staging, prefix_intact};
@@ -34,7 +35,7 @@ struct Active {
     id: MessageId,
     size: u64,
     base_name: String,
-    slot: Slot,
+    slot: Held,
 }
 
 struct Driver<'a> {
@@ -48,6 +49,8 @@ struct Driver<'a> {
     accepted: Instant,
     last_input: Instant,
     active: Option<Active>,
+    /// Space of the accepted offer, from its lookup until `Begin`.
+    space: Option<Reservation>,
     landing: Option<Receiver<Outcome>>,
     admitted: bool,
     landed: u64,
@@ -99,6 +102,7 @@ pub(super) fn run(
         accepted,
         last_input: Instant::now(),
         active: None,
+        space: None,
         landing: None,
         admitted: false,
         landed: 0,
@@ -274,17 +278,20 @@ impl Driver<'_> {
         }
     }
 
-    fn look_up(&self, id: MessageId, size: u64) -> OfferRecords {
+    fn look_up(&mut self, id: MessageId, size: u64) -> OfferRecords {
         let ctx = self.ctx;
-        super::claim::offer_records(
+        let (found, space) = super::claim::offer_records(
             &ctx.records,
             &ctx.registry,
             self.no,
             id,
             size,
-            &|r| self.session.offer_begins(r),
+            &ctx.space,
+            &|r| self.session.offer_remaining(r),
             &|| self.landed_full(),
-        )
+        );
+        self.space = space;
+        found
     }
 
     /// Discards the staged data of `id` unless another session or a landing
@@ -314,17 +321,22 @@ impl Driver<'_> {
 
     fn begin(&mut self, t: &Transfer) -> Vec<ReceiverOutput> {
         self.staging_failed = false;
+        let space = self.space.take();
+        // Dropped before the claim: its hold can be on the same slot.
+        self.active = None;
         // The lookup claimed the id; a resume record discarded since then
         // took the slot with it, and this claim replaces it.
         let Some(slot) = self.ctx.registry.claim(t.id, self.no) else {
             return self.fail_staging(t.id, &std::io::Error::other("id is landing"));
         };
+        let slot = Held::new(slot, self.no);
         let begun = {
-            let mut state = lock(&slot);
+            let mut state = slot.lock();
             // A session that displaced this one since the claim owns the
             // slot; `check_displaced` ends this one.
             if state.owner == self.no && !state.landing {
-                Staging::begin(&self.ctx.records, t, self.workers).map(|s| state.staging = Some(s))
+                Staging::begin(&self.ctx.records, t, self.workers)
+                    .map(|s| state.staging = Some(s.reserving(space)))
             } else {
                 Ok(())
             }
@@ -356,7 +368,7 @@ impl Driver<'_> {
             return Vec::new();
         };
         let result = {
-            let mut state = lock(&active.slot);
+            let mut state = active.slot.lock();
             if state.owner != self.no {
                 None
             } else {
@@ -377,7 +389,7 @@ impl Driver<'_> {
                 .landing_finished(Err(LandingFailure::StagingFailed));
         };
         let staging = {
-            let mut state = lock(&active.slot);
+            let mut state = active.slot.lock();
             if state.owner != self.no {
                 None
             } else {
@@ -439,11 +451,11 @@ impl Driver<'_> {
     /// a `HASH_MISMATCH` then finds no slot.
     fn end_landing(
         &mut self,
-        slot: &Slot,
+        slot: &Held,
         id: MessageId,
         failure: LandingFailure,
     ) -> Vec<ReceiverOutput> {
-        lock(slot).landing = false;
+        slot.lock().landing = false;
         let discard = match failure {
             LandingFailure::HashMismatch => true,
             LandingFailure::StagingFailed => !prefix_intact(&self.ctx.records, id),
@@ -477,7 +489,7 @@ impl Driver<'_> {
         let displaced = self
             .active
             .as_ref()
-            .is_some_and(|a| lock(&a.slot).owner != self.no);
+            .is_some_and(|a| a.slot.lock().owner != self.no);
         if displaced {
             debug!("{}: displaced by another session", self.peer);
             let out = self.session.displaced();
@@ -488,7 +500,7 @@ impl Driver<'_> {
     fn catch_up(&mut self) {
         let Some(active) = &self.active else { return };
         let result = {
-            let mut state = lock(&active.slot);
+            let mut state = active.slot.lock();
             let owned = state.owner == self.no;
             match state.staging.as_mut() {
                 Some(s) if owned => s.check_sync().and_then(|()| s.catch_up(CATCH_UP_SLICE)),
@@ -511,7 +523,7 @@ impl Driver<'_> {
             return;
         }
         let owned = {
-            let mut state = lock(&active.slot);
+            let mut state = active.slot.lock();
             let owned = state.owner == self.no;
             if owned {
                 state.staging = None;
@@ -530,7 +542,7 @@ impl Driver<'_> {
     fn drop_active(&mut self, id: MessageId) {
         if self.active.as_ref().is_some_and(|a| a.id == id) {
             if let Some(a) = &self.active {
-                let mut state = lock(&a.slot);
+                let mut state = a.slot.lock();
                 if state.owner == self.no {
                     state.staging = None;
                 }
@@ -538,14 +550,4 @@ impl Driver<'_> {
             self.active = None;
         }
     }
-}
-
-/// Bytes available to this process on the staging file system. A failed
-/// query is logged and allows any size, so the transfer fails as
-/// `STAGING_FAILED` only if the disk is full.
-pub(super) fn free_bytes(staging: &std::path::Path) -> u64 {
-    fs4::available_space(staging).unwrap_or_else(|e| {
-        warn!("free space of {}: {e}", staging.display());
-        u64::MAX
-    })
 }

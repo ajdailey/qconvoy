@@ -121,8 +121,9 @@ fn scan(dir: &Path) -> io::Result<HashMap<PathBuf, Stamp>> {
 
 /// Sends each file that appears in `dir` and is unchanged for one
 /// [`WATCH_INTERVAL`], then removes it once it lands
-/// ([`SenderSettings::remove_landed`]). A file that fails, or is still there
-/// after it landed, is skipped until it changes. Runs on a worker until
+/// ([`SenderSettings::remove_landed`]). A file that fails for another reason
+/// than disk space, or is still there after it landed, is skipped until it
+/// changes. Runs on a worker until
 /// `token` is canceled.
 pub fn watch(
     mut settings: SenderSettings,
@@ -184,7 +185,8 @@ pub fn watch(
 }
 
 /// Records a file to skip until it changes: one that failed, or one still at
-/// its path after it landed, which the sender did not remove.
+/// its path after it landed, which the sender did not remove. A file refused
+/// for disk space can fit once other transfers end, so it is offered again.
 fn settle(
     chosen: &Item,
     stamp: Option<Stamp>,
@@ -194,7 +196,7 @@ fn settle(
     let path = chosen.path.as_path();
     let keep = match outcome {
         ItemOutcome::Landed { .. } => source::identify(path).is_ok_and(|f| f == chosen.file),
-        ItemOutcome::Failed(_) => true,
+        ItemOutcome::Failed(why) => !why.contains("(INSUFFICIENT_SPACE)"),
         ItemOutcome::Unknown(_) | ItemOutcome::Canceled => false,
     };
     if keep && let Some(s) = stamp {
@@ -205,6 +207,9 @@ fn settle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::TempDir;
+    use qconvoy_core::sender::describe_code;
+    use qconvoy_proto::reason::Reason;
 
     #[test]
     fn a_result_line_names_the_path_once() {
@@ -222,6 +227,26 @@ mod tests {
         ];
         for (outcome, line) in cases {
             assert_eq!(outcome_line(path, &outcome), line);
+        }
+    }
+
+    // A file refused for disk space stays eligible for the next scan.
+    #[test]
+    fn a_failed_file_is_skipped_unless_the_receiver_lacked_space() {
+        let dir = TempDir::new("settle");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, b"a").unwrap();
+        let item = sender::named_item(path.clone(), &path).unwrap();
+        let stamp = scan(dir.path()).unwrap().get(&path).copied();
+        assert!(stamp.is_some());
+        let refused = |r: Reason| {
+            let why = describe_code(r.into());
+            ItemOutcome::Failed(format!("gave up after 3600.0s without progress: {why}"))
+        };
+        for (reason, skipped) in [(Reason::InsufficientSpace, false), (Reason::TooLarge, true)] {
+            let mut skip = HashMap::new();
+            settle(&item, stamp, &refused(reason), &mut skip);
+            assert_eq!(skip.contains_key(&path), skipped, "{reason}");
         }
     }
 

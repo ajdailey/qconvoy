@@ -10,6 +10,7 @@
 //! The slot lock is held across staging I/O: `Staging::begin`, each chunk
 //! write, the wait for the previous sync when the next is due every 2048
 //! chunks, the close of a staging file, which waits for its sync in flight,
+//! the cut of its unconfirmed tail before an offer's space is reserved,
 //! one catch-up hashing slice (8 MiB), and the removal of a staging file and
 //! its resume record in [`Registry::discard`]. This is a recorded exception
 //! to "no lock across I/O": the lock orders the writing session against a
@@ -18,7 +19,8 @@
 //! at most one such operation.
 //!
 //! Lock order: the registry map, then a slot. The map lock is never held
-//! across I/O, and no code takes it while holding a slot lock.
+//! across I/O, and no code takes it while holding a slot lock. The totals of
+//! [`super::space`] are locked last and never across I/O.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -47,6 +49,34 @@ pub type Slot = Arc<Mutex<SlotState>>;
 /// Locks a slot, recovering from a poisoned lock.
 pub fn lock(slot: &Slot) -> MutexGuard<'_, SlotState> {
     slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A session's hold on a slot. Dropping it closes the session's staging file,
+/// which releases its reserved space, also when the session thread panics.
+pub struct Held {
+    slot: Slot,
+    me: SessionNo,
+}
+
+impl Held {
+    /// `slot`, claimed by `me`.
+    pub fn new(slot: Slot, me: SessionNo) -> Held {
+        Held { slot, me }
+    }
+
+    /// Locks the slot.
+    pub fn lock(&self) -> MutexGuard<'_, SlotState> {
+        lock(&self.slot)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut state = self.lock();
+        if state.owner == self.me && !state.landing {
+            state.staging = None;
+        }
+    }
 }
 
 /// The slots of every id in flight.
@@ -78,6 +108,13 @@ impl Registry {
     /// The slot of `id`, if any.
     pub fn get(&self, id: MessageId) -> Option<Slot> {
         self.map().get(&id).cloned()
+    }
+
+    /// Bytes the open transfer of `id` still has to write, 0 without one.
+    pub fn unwritten(&self, id: MessageId) -> u64 {
+        self.get(id)
+            .and_then(|slot| lock(&slot).staging.as_ref().map(Staging::unwritten))
+            .unwrap_or(0)
     }
 
     /// Makes `me` the owner of `id`, closing the previous owner's staging

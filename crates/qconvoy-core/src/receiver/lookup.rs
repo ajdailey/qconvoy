@@ -19,7 +19,7 @@ use crate::staging::prefix_intact;
 
 /// The records of `id`, offered with `size` to session `me`. `full` reports
 /// whether the landed-record cap is reached; it is called only for an id not
-/// landed.
+/// landed. `free_bytes` is `u64::MAX`; [`super::claim`] sets it.
 pub(super) fn offer_records(
     records: &Records,
     registry: &Registry,
@@ -81,7 +81,7 @@ fn read(
         landed,
         staged,
         elsewhere,
-        free_bytes: super::session::free_bytes(records.staging_dir()),
+        free_bytes: u64::MAX,
         landed_full,
     }
 }

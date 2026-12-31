@@ -90,7 +90,8 @@ pub struct OfferRecords {
     pub staged: Option<StagedRecord>,
     /// Other sessions holding the id.
     pub elsewhere: Elsewhere,
-    /// Bytes free for the remaining data on the staging and landing file systems.
+    /// Bytes free for the remaining data on the staging and landing file
+    /// systems, less the bytes other accepted transfers still have to write.
     pub free_bytes: u64,
     /// True when the receiver holds as many landed records as it keeps; an id
     /// not landed is then refused `LANDED_RECORDS_FULL`.

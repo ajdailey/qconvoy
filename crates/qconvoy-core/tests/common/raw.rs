@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use qconvoy_core::wire::{Conn, Input};
 use qconvoy_proto::admission::{AdmissionKey, FirstFlight};
-use qconvoy_proto::frame::Offer;
+use qconvoy_proto::frame::{Disposition, Offer};
 use qconvoy_proto::id::MessageId;
 use qconvoy_proto::key::Psk;
 use qconvoy_proto::preamble::{Preamble, SUPPORTED};
@@ -105,6 +105,30 @@ impl Raw {
 
     /// Offers and waits for `ACCEPT`; returns the first chunk.
     pub fn offer(&mut self, id: MessageId, size: u64, name: &str) -> u64 {
+        self.try_offer(id, size, name).unwrap()
+    }
+
+    /// Offers and waits for the reply: the first chunk, or the outcome of a
+    /// refusal.
+    pub fn try_offer(
+        &mut self,
+        id: MessageId,
+        size: u64,
+        name: &str,
+    ) -> Result<u64, qconvoy_proto::sender::Outcome> {
+        self.send_offer(id, size, name);
+        let end = Instant::now() + Duration::from_secs(10);
+        while self.accepted.is_none() && self.outcome.is_none() {
+            assert!(Instant::now() < end && self.ended.is_none(), "no reply");
+            self.poll();
+        }
+        self.accepted
+            .take()
+            .ok_or_else(|| self.outcome.take().unwrap())
+    }
+
+    /// Sends `OFFER` without waiting for the reply.
+    pub fn send_offer(&mut self, id: MessageId, size: u64, name: &str) {
         let wire = self
             .s
             .offer(Offer {
@@ -115,12 +139,12 @@ impl Raw {
             })
             .unwrap();
         self.conn.write(&wire).unwrap();
-        let end = Instant::now() + Duration::from_secs(10);
-        while self.accepted.is_none() {
-            assert!(Instant::now() < end && self.ended.is_none(), "no ACCEPT");
-            self.poll();
-        }
-        self.accepted.take().unwrap()
+    }
+
+    /// Sends `ABORT`.
+    pub fn abort(&mut self, disposition: Disposition) {
+        let wire = self.s.abort(disposition).unwrap();
+        self.conn.write(&wire).unwrap();
     }
 
     /// Sends chunk bytes read from `file` for chunks `from..to`.

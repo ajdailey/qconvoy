@@ -148,11 +148,11 @@ impl ReceiverSession {
         self.sealed(t, machine, actions)
     }
 
-    /// See [`ReceiverMachine::offer_begins`]; false outside the sealed phase.
-    pub fn offer_begins(&self, records: &OfferRecords) -> bool {
+    /// See [`ReceiverMachine::offer_remaining`]; `None` outside the sealed phase.
+    pub fn offer_remaining(&self, records: &OfferRecords) -> Option<u64> {
         match &self.phase {
-            Phase::Sealed(_, machine) => machine.offer_begins(records),
-            _ => false,
+            Phase::Sealed(_, machine) => machine.offer_remaining(records),
+            _ => None,
         }
     }
 

@@ -20,6 +20,10 @@
     )
 )]
 
+// The test helpers of `tests/common` name this crate.
+#[cfg(test)]
+extern crate self as qconvoy_core;
+
 pub mod allow;
 pub mod cancel;
 pub mod clock;

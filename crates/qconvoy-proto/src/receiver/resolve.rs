@@ -18,22 +18,26 @@ enum Decision {
     Begin {
         landed_name: String,
         first_chunk: u64,
+        /// Bytes from `first_chunk` to the end of the file.
+        remaining: u64,
         /// The resume record does not fit the offer and is discarded.
         discard: bool,
     },
 }
 
 impl ReceiverMachine {
-    /// True when [`Self::resolve_offer`] with `records` would begin a
-    /// transfer. Changes nothing. A caller whose sessions share ids claims
-    /// the id when this is true and reads the records again under the claim
-    /// before it resolves the offer.
-    pub fn offer_begins(&self, records: &OfferRecords) -> bool {
-        match &self.st {
-            St::Offered(offer) => {
-                matches!(self.decide(offer, records), Decision::Begin { .. })
-            }
-            _ => false,
+    /// The bytes still to be written by the transfer [`Self::resolve_offer`]
+    /// with `records` would begin, `None` when it would begin none. Changes
+    /// nothing. A caller whose sessions share ids claims the id when this is
+    /// `Some`, reads the records again under the claim, and reserves the
+    /// bytes before it resolves the offer.
+    pub fn offer_remaining(&self, records: &OfferRecords) -> Option<u64> {
+        let St::Offered(offer) = &self.st else {
+            return None;
+        };
+        match self.decide(offer, records) {
+            Decision::Begin { remaining, .. } => Some(remaining),
+            _ => None,
         }
     }
 
@@ -69,6 +73,7 @@ impl ReceiverMachine {
                 landed_name,
                 first_chunk,
                 discard,
+                remaining: _,
             } => (landed_name, first_chunk, discard),
         };
         let mut actions = Vec::new();
@@ -131,6 +136,7 @@ impl ReceiverMachine {
         Decision::Begin {
             landed_name,
             first_chunk,
+            remaining,
             discard: records.staged.is_some() && resume.is_none(),
         }
     }

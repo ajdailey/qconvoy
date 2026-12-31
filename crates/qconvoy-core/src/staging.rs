@@ -15,6 +15,7 @@ use qconvoy_proto::receiver::Transfer;
 
 use crate::clock::now_ms;
 use crate::platform::platform;
+use crate::receiver::space::Reservation;
 use crate::records::{Records, ResumeEntry};
 use crate::source::FileId;
 use crate::workers::Workers;
@@ -63,6 +64,8 @@ pub struct Staging {
     hasher: blake3::Hasher,
     hashed: u64,
     syncer: sync::Syncer,
+    /// Released when the staging file closes.
+    space: Option<Reservation>,
 }
 
 impl Staging {
@@ -95,7 +98,19 @@ impl Staging {
             hasher: blake3::Hasher::new(),
             hashed: 0,
             syncer,
+            space: None,
         })
+    }
+
+    /// Holds `space` until the file closes, lowered by each chunk written.
+    pub(crate) fn reserving(mut self, space: Option<Reservation>) -> Staging {
+        self.space = space;
+        self
+    }
+
+    /// Bytes of the reservation not written yet.
+    pub(crate) fn unwritten(&self) -> u64 {
+        self.space.as_ref().map_or(0, Reservation::left)
     }
 
     /// Writes chunk `index`, which must be the next one, and requests a sync
@@ -108,6 +123,9 @@ impl Staging {
         }
         self.syncer.check()?;
         self.file.write_all(data)?;
+        if let Some(space) = &mut self.space {
+            space.wrote(len_u64(data.len()));
+        }
         if self.hashed == index.saturating_mul(CHUNK_SIZE) {
             self.hasher.update(data);
             self.hashed = self.hashed.saturating_add(len_u64(data.len()));
@@ -192,6 +210,26 @@ pub fn prefix_intact(records: &Records, id: MessageId) -> bool {
         .open_no_follow(&records.staging_file(id))
         .and_then(|f| f.metadata())
         .is_ok_and(|m| m.is_file() && m.len() >= need)
+}
+
+/// Bytes of the staging file of `id` past `len`, by file length; 0 when it
+/// cannot be read.
+pub(crate) fn len_past(records: &Records, id: MessageId, len: u64) -> u64 {
+    platform()
+        .open_no_follow(&records.staging_file(id))
+        .and_then(|f| f.metadata())
+        .map_or(0, |m| m.len().saturating_sub(len))
+}
+
+/// Cuts the staging file of `id` to `len`; a shorter file stays as it is.
+/// The caller holds the slot of `id` and no transfer has the file open.
+pub(crate) fn cut(records: &Records, id: MessageId, len: u64) -> io::Result<()> {
+    if len_past(records, id, len) > 0 {
+        platform()
+            .open_staging(&records.staging_file(id))?
+            .set_len(len)?;
+    }
+    Ok(())
 }
 
 /// A buffer length as `u64`; `usize` is at most 64 bits on every target.

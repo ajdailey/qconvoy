@@ -30,12 +30,17 @@ mod handshakes;
 mod lookup;
 pub(crate) mod registry;
 mod session;
+pub(crate) mod space;
 mod stoplog;
+
+#[cfg(test)]
+mod transfer_space_tests;
 
 pub use admission::{MAX_PENDING, MAX_REPLAY};
 pub use handshakes::{FAILURE_WARNS, MAX_HANDSHAKES, MAX_HANDSHAKES_PER_SOURCE};
 use handshakes::{WarnRate, shown};
 use registry::Registry;
+use space::Space;
 
 /// Landed records kept before a new id is refused `LANDED_RECORDS_FULL`.
 pub const MAX_LANDED_RECORDS: usize = 1_000_000;
@@ -102,6 +107,7 @@ pub(crate) struct Ctx {
     pub config: ReceiverConfig,
     pub records: Records,
     pub registry: Arc<Registry>,
+    pub space: Space,
     pub max_sessions: usize,
     pub max_landed: usize,
     /// Checked at accept, before admission.
@@ -276,6 +282,7 @@ impl Receiver {
             },
             records,
             registry,
+            space: Space::of(staging.clone()),
             max_sessions: settings.sessions.max(1),
             max_landed: settings.max_landed_records,
             allow: settings.allow.clone(),

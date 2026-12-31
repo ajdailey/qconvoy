@@ -44,16 +44,19 @@ the Answer column:
 | Output | Caller work | Answer |
 |---|---|---|
 | `ReceiverOutput::Authenticated` | Reserve a session slot | `admit(slot_free)` |
-| `Action::LookUp` | Read the id's landed record, resume record and other-session state; measure free space | `resolve_offer(&OfferRecords)` |
+| `Action::LookUp` | Read the id's landed record, resume record and other-session state; measure free space, less the bytes other accepted transfers still have to write | `resolve_offer(&OfferRecords)` |
 | `Action::Land` | Compare the incremental BLAKE3 hash with the `DIGEST` hash, sync, place, record the id | `landing_finished(Ok(name))` or a `LandingFailure` |
 
 Caller requirements:
 
 - The records of one id can change between `Action::LookUp` and
   `Action::Begin` when sessions share ids: another session's landing can
-  start or end. When `offer_begins(&records)` is true, claim the id, read the
-  records again under the claim and resolve with those; otherwise an offer
+  start or end. When `offer_remaining(&records)` is `Some`, claim the id, read
+  the records again under the claim and resolve with those; otherwise an offer
   resolved from the first read displaces a landing or lands the id twice.
+- `offer_remaining` returns the bytes the transfer still has to write. Reserve
+  them in one step with the free-space check before resolving; otherwise two
+  offers at once both take the last space.
 - `Action::Displace` precedes the `ACCEPT` it allows. The caller must call
   `displaced()` on the other session and stop its staging writes before it
   writes that `ACCEPT`; otherwise both sessions write the same staging file.
