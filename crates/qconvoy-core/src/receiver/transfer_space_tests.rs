@@ -65,7 +65,8 @@ impl Rig {
         let settings = ReceiverSettings::new("127.0.0.1:0".parse().unwrap(), landing);
         let mut rx = Receiver::bind(&settings, psk(), Arc::new(|_| {})).unwrap();
         let staging = settings.staging_dir.clone();
-        Arc::get_mut(&mut rx.ctx).unwrap().space = Space::with(Box::new(move || free(&staging)));
+        Arc::get_mut(&mut rx.ctx).unwrap().space =
+            Space::files_only(Box::new(move || free(&staging)));
         let (ctx, addr) = (Arc::clone(&rx.ctx), rx.local_addr().unwrap());
         let workers = Workers::new();
         rx.start(&workers).unwrap();
@@ -311,7 +312,7 @@ fn a_panic_on_the_session_thread_releases_its_space() {
     let records = Records::open(dir.path(), 10).unwrap();
     let (registry, space, workers) = (
         Arc::new(Registry::default()),
-        Arc::new(Space::with(Box::new(|| Ok(SIZE)))),
+        Arc::new(Space::files_only(Box::new(|| Ok(SIZE)))),
         Workers::new(),
     );
     let id = new_id().unwrap();

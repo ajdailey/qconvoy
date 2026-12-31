@@ -467,7 +467,7 @@ it as non-retryable; in `ERROR` it ends the session.
 |---|---|
 | `AUTH_FAILED` | the admission tag does not verify or repeats a kept tag, or message 3 fails to decrypt |
 | `CLOCK_SKEW` | the admission tag verifies and its time is more than 10 minutes from the receiver's clock |
-| `INSUFFICIENT_SPACE` | the staging or landing file system cannot hold the remaining bytes of this transfer and of the transfers already accepted, checked at `OFFER` |
+| `INSUFFICIENT_SPACE` | the staging or landing file system cannot hold the remaining bytes of this transfer and of the transfers already accepted together with the receiver's records of them, checked at `OFFER` |
 | `ID_CONFLICT` | the id is landed with a different size |
 | `IN_PROGRESS` | the id is in `LANDING` on another session, or its landing is placed and not yet recorded ([Landing and acknowledgement](#landing-and-acknowledgement)) |
 | `HASH_MISMATCH` | the staged bytes do not hash to the hash in `DIGEST` |

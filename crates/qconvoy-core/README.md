@@ -23,7 +23,7 @@ identity, write-through renames and the directory flush.
 | `receiver::session` | One connection: drives `ReceiverSession` and carries out its actions |
 | `receiver::lookup` | The records an `OFFER` is resolved against, read in the reverse order of the landing thread's writes |
 | `receiver::claim` | The claim of an offered id before its offer is resolved, and the second read under it |
-| `receiver::space` | The free space on the staging file system less the bytes accepted transfers still have to write, and the reservation of each |
+| `receiver::space` | The free space on the staging file system less the bytes and records accepted transfers still have to write, and the reservation of each |
 | `receiver::handshakes` | The handshake caps, the cause of a failed handshake, the WARN rate limits |
 | `receiver::describe` | The cause in a not-admitted or failed-handshake line: a phrase, then the reason name in parentheses |
 | `receiver::stoplog` | The INFO line for each session a stop ends |
@@ -290,9 +290,10 @@ The sizes are in [Bounds](#bounds).
 write timeout and the tick read timeout.
 
 At `OFFER` the bytes a transfer still has to write (on a resume, those past
-the confirmed prefix) must fit the free space on the staging file system less
-the bytes every accepted transfer still has to write. Otherwise the answer is
-`NAK` `INSUFFICIENT_SPACE`, which the sender retries.
+the confirmed prefix) and 32 KiB for its records must fit the free space on the
+staging file system less the same for every accepted transfer. Otherwise the
+answer is `NAK` `INSUFFICIENT_SPACE`, which the sender retries. A transfer with
+no bytes left to write is always accepted.
 
 - `Space::reserve` checks and reserves in one step. It holds no lock across
   the free-space query and subtracts what other offers reserved since.
@@ -337,7 +338,7 @@ setting (`platform::connect_hint`). Linux and Windows give no hint.
 | WARN lines | admission and handshake failures together at most `FAILURE_WARNS` (10) a minute; `closed at accept` at most one a minute ([Failure WARN lines](#failure-warn-lines)) |
 | Thread handles | `Workers` holds one per task running, plus those ended since the last task's thread started |
 | Sessions | `ReceiverSettings::sessions` (default 16) authenticated sessions, in any state; one past it gets `ERROR` `TOO_MANY_SESSIONS` |
-| Staged bytes | the free space at each `OFFER` less the bytes running transfers still have to write, and `max_file_size` per file when set |
+| Staged bytes | the free space at each `OFFER` less the bytes and records running transfers still have to write, and `max_file_size` per file when set |
 | Catch-up hashing | 8 MiB per call into one 256 KiB buffer |
 | Sender reads | one chunk per frame; prefix hash through a 1 MiB buffer |
 | Sender retries | `retry_for` without progress, backoff from 1 s doubling to 60 s ([Sender retry window](#sender-retry-window)) |

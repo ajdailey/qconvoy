@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::*;
 
 fn fixed(free: u64) -> Space {
-    Space::with(Box::new(move || Ok(free)))
+    Space::files_only(Box::new(move || Ok(free)))
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn an_unknown_free_space_accepts_any_size_and_still_counts_it() {
     let free = Arc::new(AtomicU64::new(0));
     let f = Arc::clone(&free);
     // 0 stands for a failed query.
-    let space = Space::with(Box::new(move || match f.load(Ordering::SeqCst) {
+    let space = Space::files_only(Box::new(move || match f.load(Ordering::SeqCst) {
         0 => Err(io::Error::other("no answer")),
         n => Ok(n),
     }));
@@ -92,4 +92,102 @@ fn an_unknown_free_space_accepts_any_size_and_still_counts_it() {
     assert_eq!(space.measure().left(0), 0);
     drop((a, b));
     assert_eq!(space.measure().left(0), 100);
+}
+
+#[test]
+fn an_offer_as_large_as_the_free_space_is_refused_and_a_small_file_fits_a_small_disk() {
+    const MIB: u64 = 1024 * 1024;
+    for free in [
+        0,
+        1,
+        RECORDS,
+        RECORDS + 1,
+        64 * 1024,
+        MIB,
+        24 * MIB,
+        1 << 40,
+    ] {
+        let space = Space::with(Box::new(move || Ok(free)));
+        let most = free.saturating_sub(RECORDS);
+        assert_eq!(space.measure().left(0), most);
+        let over = space.reserve(&space.measure(), free.max(1));
+        assert_eq!(over.err(), Some(most), "{free} free");
+        assert!(space.reserve(&space.measure(), most).is_ok(), "{free} free");
+    }
+}
+
+#[test]
+fn each_transfer_held_keeps_room_for_its_records() {
+    let space = Space::with(Box::new(|| Ok(4 * RECORDS)));
+    let at_once = space.measure();
+    let mut a = space.reserve(&at_once, RECORDS).ok().unwrap();
+    assert_eq!(space.measure().left(0), RECORDS);
+    assert_eq!(space.measure().left(RECORDS), 3 * RECORDS, "its own offer");
+    assert_eq!(
+        space.reserve(&at_once, RECORDS + 1).err(),
+        Some(RECORDS),
+        "measured before the first"
+    );
+    a.wrote(RECORDS);
+    assert_eq!(space.measure().left(0), 2 * RECORDS, "the records stay");
+    drop(a);
+    assert_eq!(space.measure().left(0), 3 * RECORDS);
+}
+
+// A disk in 4 KiB blocks that also takes the records of each transfer. The
+// transfers accepted never find it full.
+#[test]
+fn accepted_transfers_and_their_records_never_fill_a_model_disk() {
+    const BLOCK: u64 = 4096;
+    const CHUNK: u64 = 1024 * 1024;
+    // The last block of the file is counted with the file.
+    const BESIDE: u64 = RECORDS - BLOCK;
+    for disk in [CHUNK, 16 * CHUNK, 100 * CHUNK] {
+        let used = Arc::new(AtomicU64::new(0));
+        let u = Arc::clone(&used);
+        let space = Space::with(Box::new(move || Ok(disk - u.load(Ordering::SeqCst))));
+        let mut next = 0x9E37_79B9_u64;
+        let mut random = |below: u64| {
+            next ^= next << 13;
+            next ^= next >> 7;
+            next ^= next << 17;
+            next % below
+        };
+        let mut running: Vec<(Reservation, u64)> = Vec::new();
+        let (mut refused, mut landed) = (0, 0);
+        for _ in 0..20_000 {
+            if running.len() < 16 && random(2) == 0 {
+                // All that is left, or any size up to a quarter of the disk.
+                let size = match random(4) {
+                    0 => space.measure().left(0).max(1),
+                    _ => random(disk / 4) + 1,
+                };
+                match space.reserve(&space.measure(), size) {
+                    Ok(held) => {
+                        used.fetch_add(BESIDE, Ordering::SeqCst);
+                        running.push((held, 0));
+                    }
+                    Err(_) => refused += 1,
+                }
+            } else if !running.is_empty() {
+                let at = random(running.len() as u64) as usize;
+                let (held, taken) = &mut running[at];
+                let chunk = held.left().min(CHUNK);
+                held.wrote(chunk);
+                let blocks = chunk.div_ceil(BLOCK) * BLOCK;
+                *taken += blocks;
+                used.fetch_add(blocks, Ordering::SeqCst);
+                if held.left() == 0 {
+                    let (_, taken) = running.swap_remove(at);
+                    let now = used.load(Ordering::SeqCst);
+                    assert!(now <= disk, "{now} of {disk} used");
+                    used.fetch_sub(taken + BESIDE, Ordering::SeqCst);
+                    landed += 1;
+                }
+            }
+            let now = used.load(Ordering::SeqCst);
+            assert!(now <= disk, "{now} of {disk} used");
+        }
+        assert!(refused > 100 && landed > 100, "{refused} {landed}");
+    }
 }

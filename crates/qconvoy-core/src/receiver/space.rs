@@ -1,5 +1,5 @@
-//! Free space on the staging file system, less the bytes accepted transfers
-//! still have to write.
+//! Free space on the staging file system, less what accepted transfers still
+//! have to write: the rest of each file, and [`RECORDS`] for each transfer.
 //!
 //! [`Space::measure`] reads the totals, then queries the disk with no lock
 //! held. [`Space::reserve`] compares and reserves in one step under the lock,
@@ -16,19 +16,31 @@ use log::warn;
 /// Queries the bytes available to this process.
 type Query = Box<dyn Fn() -> io::Result<u64> + Send + Sync>;
 
+/// What a transfer writes besides the file, in blocks of 4 KiB: the resume
+/// record and the landing record, each replaced through a second file, an entry
+/// in the landed log, the unused end of the file's last block, and two blocks
+/// for growth of the folders.
+const RECORDS: u64 = 8 * 4096;
+
 /// `u128`, so sums of peer-supplied `u64` sizes do not reach the limit.
 #[derive(Debug, Default, Clone, Copy)]
 struct Totals {
     /// Bytes the reservations held now still have to write.
     promised: u128,
+    /// Reservations held now.
+    held: u64,
     /// Bytes reserved since start, released ones included.
     granted: u128,
+    /// Reservations made since start.
+    grants: u64,
 }
 
 /// The free space of one receiver and the bytes reserved from it.
 pub struct Space {
     query: Query,
     totals: Arc<Mutex<Totals>>,
+    /// [`RECORDS`], or 0 in tests that count file bytes only.
+    records: u64,
 }
 
 /// Free space at one moment, with the totals read just before it.
@@ -37,19 +49,26 @@ pub struct Measured {
     /// `None` when the query failed; any size then fits.
     free: Option<u64>,
     totals: Totals,
+    records: u64,
 }
 
 impl Measured {
-    /// Bytes an offer can still take, `u64::MAX` when the free space is
+    /// Bytes of a file an offer can still take, `u64::MAX` when the free space is
     /// unknown. `own` is what the offered id's transfer on another session
     /// still has to write; beginning the offer ends that transfer.
     pub fn left(&self, own: u64) -> u64 {
-        self.left_of(self.totals.promised.saturating_sub(own.into()))
+        self.left_of(
+            self.totals.promised.saturating_sub(own.into()),
+            self.totals.held.saturating_sub(u64::from(own > 0)),
+        )
     }
 
-    fn left_of(&self, promised: u128) -> u64 {
+    /// `held` other transfers have `promised` bytes to write.
+    fn left_of(&self, promised: u128, held: u64) -> u64 {
+        let records = u128::from(self.records).saturating_mul(u128::from(held).saturating_add(1));
+        let taken = promised.saturating_add(records);
         self.free.map_or(u64::MAX, |free| {
-            u64::try_from(u128::from(free).saturating_sub(promised)).unwrap_or(u64::MAX)
+            u64::try_from(u128::from(free).saturating_sub(taken)).unwrap_or(u64::MAX)
         })
     }
 }
@@ -68,6 +87,16 @@ impl Space {
         Space {
             query,
             totals: Arc::default(),
+            records: RECORDS,
+        }
+    }
+
+    /// [`Self::with`], counting the bytes of files only.
+    #[cfg(test)]
+    pub fn files_only(query: Query) -> Space {
+        Space {
+            records: 0,
+            ..Space::with(query)
         }
     }
 
@@ -78,19 +107,32 @@ impl Space {
         let free = (self.query)()
             .inspect_err(|e| warn!("free space of {e}"))
             .ok();
-        Measured { free, totals }
+        Measured {
+            free,
+            totals,
+            records: self.records,
+        }
     }
 
-    /// Reserves `bytes`, or returns the bytes left when they do not fit.
+    /// Reserves `bytes` and the records of the transfer, or returns the bytes
+    /// left, fewer than `bytes`, when they do not fit. No bytes always fit: the
+    /// file is empty or staged whole.
     pub fn reserve(&self, measured: &Measured, bytes: u64) -> Result<Reservation, u64> {
         let mut now = lock(&self.totals);
-        let since = now.granted.saturating_sub(measured.totals.granted);
-        let left = measured.left_of(measured.totals.promised.saturating_add(since));
+        let then = &measured.totals;
+        let since = now.granted.saturating_sub(then.granted);
+        let grants = now.grants.saturating_sub(then.grants);
+        let left = measured.left_of(
+            then.promised.saturating_add(since),
+            then.held.saturating_add(grants),
+        );
         if bytes > left {
             return Err(left);
         }
         now.promised = now.promised.saturating_add(bytes.into());
+        now.held = now.held.saturating_add(1);
         now.granted = now.granted.saturating_add(bytes.into());
+        now.grants = now.grants.saturating_add(1);
         drop(now);
         Ok(Reservation {
             totals: Arc::clone(&self.totals),
@@ -129,6 +171,8 @@ impl Reservation {
 impl Drop for Reservation {
     fn drop(&mut self) {
         self.wrote(self.left);
+        let mut now = lock(&self.totals);
+        now.held = now.held.saturating_sub(1);
     }
 }
 

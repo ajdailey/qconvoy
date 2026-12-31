@@ -349,7 +349,7 @@ fn space_another_id_takes_after_the_cut_is_counted() {
     let (o, file) = (Arc::clone(&own), rig.records.staging_file(rig.id));
     let taken = Arc::new(Mutex::new(None));
     let t = Arc::clone(&taken);
-    let space = Arc::new(Space::with(Box::new(move || {
+    let space = Arc::new(Space::files_only(Box::new(move || {
         if queries.fetch_add(1, Ordering::SeqCst) == 1 {
             assert_eq!(std::fs::metadata(&file)?.len(), 0, "cut before the query");
             let space = o.get().unwrap();
