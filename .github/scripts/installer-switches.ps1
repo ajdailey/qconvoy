@@ -42,6 +42,10 @@ foreach ($case in @(
     @("/D=$env:ProgramFiles\QConvoy /ALLOW=192.0.2.0/24", "/D= must be the last switch, and its folder cannot hold a `"/`": $env:ProgramFiles\QConvoy /ALLOW=192.0.2.0/24"),
     @("/D=$env:ProgramFiles\QConvoy/DESKTOP", '/D= must be the last switch'),
     @('/D=C:/mock/folder', '/D= must be the last switch'),
+    @("/D=`"$env:ProgramFiles\QConvoy Mock`"", "leave out the quotation marks after /D=, also for a folder with a space: `"$env:ProgramFiles\QConvoy Mock`""),
+    @("/D='C:\mock'", 'leave out the quotation marks after /D='),
+    @('/D=C:\mock" folder', 'leave out the quotation marks after /D='),
+    @('/D="C:\mock" /ALLOW=192.0.2.0/24', 'leave out the quotation marks after /D=, also for a folder with a space: "C:\mock" /ALLOW=192.0.2.0/24'),
     @('/LANDING="C:\mock /D=C:\mock"', 'a quotation mark is not closed'))) {
   $process = Start-Wait $setup @('/S', '/MACHINE', '/SERVICE', $case[0]) $switchErr
   $text = "$(Get-Content -LiteralPath $switchErr -Raw)"
@@ -50,7 +54,7 @@ foreach ($case in @(
   $folders = @(Get-ChildItem -LiteralPath $env:ProgramFiles, 'C:\' -Directory | Where-Object { $_.Name -match '^(QConvoy.*(ALLOW|DESKTOP)|mock)' })
   if ($folders) { throw "setup $($case[0]) wrote $folders" }
 }
-Write-Output 'PASS: an unknown switch, a stray word, a value split at a space, a missing value, a value on a switch that takes none, a misplaced /D= and a switch after /D= each exited 2, named it and installed nothing'
+Write-Output 'PASS: an unknown switch, a stray word, a value split at a space, a missing value, a value on a switch that takes none, a misplaced /D=, a switch after /D= and a /D= folder in quotation marks each exited 2, named it and installed nothing'
 
 Add-Type -TypeDefinition @'
 using System;

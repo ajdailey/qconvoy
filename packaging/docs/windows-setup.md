@@ -139,8 +139,10 @@ a silent run and else in a message box.
   code runs. A `/D=` still there, in lower case or in quotation marks, is
   refused.
 - A `/` in what NSIS took is refused: `/D=<folder> /ALLOW=<addresses>` would
-  otherwise install without the list. `ReadSwitches` finds that text by length,
-  as what `$CMDLINE` lacks of `GetCommandLineW`.
+  otherwise install without the list. So is a quotation mark: NSIS ignores a
+  folder that starts with one, and setup would use the default folder.
+  `CheckFolderSwitch` finds that text by length, as what `$CMDLINE` lacks of
+  `GetCommandLineW`.
 - Setup refuses a command line over 880 characters: NSIS cuts a string at 1023,
   and a cut `/ALLOW=` prefix can admit more addresses.
 - The uninstaller must not refuse a switch. Setups of other versions run it

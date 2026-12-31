@@ -123,7 +123,7 @@ What they prove:
 | Case | Proves |
 |---|---|
 | Art and manifest | One bitmap per scale at the sizes `InstallerArt` renders; the setup and both uninstaller files request `asInvoker` |
-| Switches | An unknown switch, a stray word, a missing value, a value on a switch that takes none, a misplaced `/D=` and a switch after `/D=` exit 2 with the name and install nothing, in a message box without `/S`; every spelling of a known one works |
+| Switches | An unknown switch, a stray word, a missing value, a value on a switch that takes none, a misplaced `/D=`, a switch after `/D=` and a `/D=` folder in quotation marks exit 2 with the name and install nothing, in a message box without `/S`; every spelling of a known one works |
 | Release 0.1.0 | Its setup and this one replace each other's install in both scopes, running the other's uninstaller, and the Installed apps command uninstalls |
 | Each scope | The files, entry, shortcuts and package marker of `/MACHINE` and `/USER`; an install over it keeps the settings; `/DESKTOP` writes to that scope's desktop only |
 | Path | Install adds one entry and uninstall restores the value and its type exactly, for a `Path` past NSIS's 1024 characters too |

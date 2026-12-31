@@ -82,10 +82,12 @@ none, such as `/SERVICE=0`. It then installs nothing. To install without the
 receive service, leave out `/SERVICE`.
 
 `/D=` must be the last switch: setup reads the rest of the line as the
-folder. Setup refuses a folder with a `/` in it, so write it with `\`.
+folder. Setup refuses a folder with a `/` or in quotation marks. Write it with
+`\` and without quotation marks, also when it holds a space:
+`/D=C:\Program Files\QConvoy`.
 
 Put a value that holds a space in double quotation marks, for example
-`/LANDING="D:\mock folder"`. Only `/D=` takes no quotation marks.
+`/LANDING="D:\mock folder"`.
 
 `/S` alone installs for the current user, or upgrades the all-users install
 when the caller is elevated and one exists. Silent setup never starts a
@@ -132,7 +134,7 @@ reason to standard error, without a UAC prompt:
 |---|---|---|
 | 2 | An all-users folder outside Program Files, or an existing all-users install outside it | Correct the folder |
 | 2 | A current-user or portable folder that the account cannot write without administrator rights | Choose a folder the account can write |
-| 2 | An unknown switch, a switch without its value, a value on a switch that takes none, a switch after `/D=`, or a value with a space and no quotation marks. Nothing changed | Correct the switch the message names |
+| 2 | An unknown switch, a switch without its value, a value on a switch that takes none, a switch after `/D=`, a `/D=` folder in quotation marks, or a value with a space and no quotation marks. Nothing changed | Correct the switch the message names |
 | 2 | A bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, a `/KEYFILE=` file that does not exist, or an `/ALLOW=` that is empty or without `/SERVICE` | Correct the switches |
 | 2 | Uninstall only: `uninstall-worker.exe` is missing from the folder | Run setup again into the folder, then the uninstaller |
 | 2 | Setup or the uninstaller could not continue without administrator rights | Run it without administrator rights, from the account that uses QConvoy |

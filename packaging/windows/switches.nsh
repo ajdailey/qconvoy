@@ -95,21 +95,6 @@ Function ReadSwitches
     StrCpy $R9 "the command line is longer than ${MAX_COMMAND_LINE} characters."
     Return
   ${EndIf}
-  StrLen $2 $CMDLINE
-  ${If} $1 > $2
-    System::Call 'kernel32::GetCommandLineW() w .r3'
-    IntOp $2 $2 + 4
-    StrCpy $3 $3 "" $2
-    StrCpy $2 0
-    ${Do}
-      StrCpy $4 $3 1 $2
-      ${If} $4 == "/"
-        StrCpy $R9 '/D= must be the last switch, and its folder cannot hold a "/": $3'
-        Return
-      ${EndIf}
-      IntOp $2 $2 + 1
-    ${LoopUntil} $4 == ""
-  ${EndIf}
   Call SwitchText
   ${Do}
     Call NextArgument
@@ -121,6 +106,43 @@ Function ReadSwitches
       ${Break}
     ${EndIf}
   ${LoopUntil} $R0 == ""
+  ${If} $R9 == ""
+    Call CheckFolderSwitch
+  ${EndIf}
+FunctionEnd
+
+; Sets $R9 when the text NSIS took for /D= holds a "/" or a quotation mark. NSIS
+; ignores a folder that starts with a quotation mark, and drops a later one.
+Function CheckFolderSwitch
+  System::Call 'kernel32::GetCommandLineW() w .r3'
+  StrLen $2 $CMDLINE
+  IntOp $2 $2 + 4
+  StrCpy $3 $3 "" $2
+  ; $5 and $6: the marks LogicLib does not take as text. A folder can hold them,
+  ; but not start with one.
+  StrCpy $5 "'"
+  StrCpy $6 "`"
+  StrCpy $2 0
+  ${Do}
+    StrCpy $4 $3 1 $2
+    ${If} $4 == ""
+      Return
+    ${ElseIf} $4 == "/"
+      StrCpy $R9 '/D= must be the last switch, and its folder cannot hold a "/": $3'
+      Return
+    ${EndIf}
+    ${If} $2 == 0
+      ${If} $4 == $5
+      ${OrIf} $4 == $6
+        StrCpy $4 '"'
+      ${EndIf}
+    ${EndIf}
+    ${If} $4 == '"'
+      StrCpy $R9 "leave out the quotation marks after /D=, also for a folder with a space: $3"
+      Return
+    ${EndIf}
+    IntOp $2 $2 + 1
+  ${Loop}
 FunctionEnd
 
 ; Sets $1 to the command line after the program, and $R0 to what NSIS left of
@@ -207,7 +229,7 @@ Function ReadSwitch
       ${If} $6 != "/"
         StrCpy $R9 '$R1 is not a switch. Put a value that holds a space in double quotation marks: /LANDING="D:\mock folder".'
       ${ElseIf} $7 == "/D="
-        StrCpy $R9 "write /D=<folder> last on the command line, in capitals and without quotation marks."
+        StrCpy $R9 "write /D=<folder> last on the command line, in capitals and without quotation marks, also for a folder with a space."
       ${Else}
         ; The name, without a value.
         StrCpy $6 0
