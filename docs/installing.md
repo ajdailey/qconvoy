@@ -1,7 +1,8 @@
 # Installing
 
-Installed files, silent Windows setup and its exit statuses, the receive
-service during setup, the package repository, Homebrew and package versions.
+Installed files, updating the receive service of an archive copy, silent
+Windows setup and its exit statuses, the receive service during setup, the
+package repository, Homebrew and package versions.
 The install steps for each platform are in the user guide's
 [Install QConvoy](user-guide.md#install-qconvoy).
 
@@ -23,6 +24,23 @@ The install steps for each platform are in the user guide's
   settings: `%APPDATA%\QConvoy` (Windows), `~/.config/qconvoy` (Linux),
   `~/Library/Application Support/QConvoy` (macOS). `brew uninstall --zap`
   deletes them.
+
+### Update the receive service of an archive copy
+
+On Linux without a `.deb` or `.rpm`, the receive service runs its own copy of
+`qconvoy`, which a newer archive does not replace. To update it:
+
+1. Extract the newer `-portable.tar.gz` archive.
+2. In its `qconvoy` folder, run:
+
+   ```sh
+   sudo ./qconvoy service install
+   ```
+
+The command prints the old and new version, updates the service's unit file,
+keeps the settings and key, and restarts the service if it was running. If a
+step fails, the old program and settings are put back. An older `qconvoy`
+replaces a newer copy in the same way.
 
 ## Windows setup
 

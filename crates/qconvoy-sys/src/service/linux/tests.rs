@@ -53,6 +53,10 @@ impl Ops for Fake {
         Ok(())
     }
 
+    fn open_exe(&self, exe: &Path) -> io::Result<File> {
+        File::open(exe)
+    }
+
     fn euid(&self) -> u32 {
         0
     }

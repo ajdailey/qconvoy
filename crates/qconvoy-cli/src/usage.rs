@@ -10,6 +10,13 @@ use crate::args::ServiceAction;
 /// common ephemeral range.
 pub const DEFAULT_PORT: u16 = 7655;
 
+/// The version of this build, as `--version` prints it: the packages'
+/// version, set by scripts/build.sh, or the crate version.
+pub const VERSION: &str = match option_env!("QCONVOY_BUILD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Process exit codes, listed in [`HELP`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Exit {
@@ -158,6 +165,9 @@ With a service installed, the command prints each changed value, old and new,
 and restarts the service if it runs. If nothing differs, it says so and does
 not restart it. If a change fails, the old settings and key are put back, the
 service runs again if it ran before, and the command exits 1.
+
+On Linux without a .deb or .rpm, the service runs a copy of qconvoy. Run this
+command with a newer qconvoy to update that copy.
 
 For a new service with --start, the command exits 1 when the service is not
 running about 5 s later, and prints its state and last error line. After a

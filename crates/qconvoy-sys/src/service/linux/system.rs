@@ -1,6 +1,6 @@
 //! The real commands and ownership changes.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::process::Command;
@@ -52,6 +52,11 @@ impl Ops for System {
             ),
         };
         std::os::unix::fs::lchown(path, Some(uid), Some(gid))
+    }
+
+    /// The running image, whatever `exe` names by now.
+    fn open_exe(&self, _exe: &Path) -> io::Result<File> {
+        File::open("/proc/self/exe")
     }
 
     fn euid(&self) -> u32 {

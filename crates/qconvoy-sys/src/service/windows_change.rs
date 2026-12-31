@@ -24,7 +24,7 @@ use super::windows::{
     ACCOUNT, Windows, registered_exe, rule_add, rule_delete, rule_exists, rule_port,
 };
 use super::windows_scm::{NO_RESTARTS, restarts, service, set_restarts, stop_and_wait};
-use super::{CONFIG, Change, Host, Pending, busy, same_config};
+use super::{CONFIG, Change, Host, Pending, Update, busy, same_config};
 use crate::windows_acl;
 
 /// The mark holding the restart actions the change turned off.
@@ -126,6 +126,12 @@ impl Change for Windows {
         Ok(())
     }
 
+    /// Nothing differs: [`Self::check_exe`] passed, so the service runs this
+    /// program, which setup replaces.
+    fn update(&self, _exe: &Path, _landing: Option<&Path>) -> io::Result<Update> {
+        Ok(Update::default())
+    }
+
     /// Windows deletes the file when the handle closes, a crash included.
     fn lock(&self) -> io::Result<Option<File>> {
         let root = self.paths()?.settings_dir;
@@ -182,6 +188,10 @@ impl Change for Windows {
 
     fn stop(&self) -> io::Result<()> {
         stop_and_wait()
+    }
+
+    fn write_program(&self, _update: &Update) -> io::Result<()> {
+        Ok(())
     }
 
     fn write_key(&self, key: &[u8]) -> io::Result<()> {

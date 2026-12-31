@@ -80,13 +80,19 @@ sudo qconvoy service install --port 7700
   and print the old fingerprint: copy the new `sender.key` to every sender.
 - After a change of landing folder, the old folder and its files stay. A file
   that landed there before lands again when a sender sends it again.
+- On Linux without a `.deb` or `.rpm`, the command also updates the service's
+  copy of `qconvoy`, `/usr/local/bin/qconvoy`, and its unit file when they
+  differ from the `qconvoy` you run, and prints the old and new version. Keep
+  your own unit settings in a drop-in, which stays.
 - If a step fails, or the changed service does not run, the command puts the
-  old settings, key and firewall rule back, starts the service again if it was
+  old program, settings, key and firewall rule back, starts the service again if it was
   running, names the step and exits 1.
 - A value or a `qconvoy.toml` that is not usable exits 2 and changes nothing.
 - If the command is interrupted, for example by a power loss, run it again. It
   puts the old settings back first. The service does not start until then.
-- On Windows, only the `qconvoy.exe` that the service runs can change it.
+- On Windows, only the `qconvoy.exe` that the service runs can change it. On
+  Linux with a `.deb` or `.rpm`, only the package's `qconvoy` can: upgrade the
+  package to update it.
 
 ### Folders and accounts
 

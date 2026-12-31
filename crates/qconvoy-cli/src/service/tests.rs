@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use qconvoy_core::logfile::utc;
-use qconvoy_sys::service::{Change, Paths, Pending, ServiceMain, State};
+use qconvoy_sys::service::{Change, Paths, Pending, ServiceMain, State, Update};
 
 use super::*;
 use crate::testdir::TempDir;
@@ -28,6 +28,10 @@ pub(super) struct Fake {
     /// The steps that fail.
     pub fail: Vec<&'static str>,
     pub pending: Option<Pending>,
+    /// What `update` returns; `None` when it refuses.
+    pub update: Option<Update>,
+    /// The landing directory `update` got.
+    pub compared: Mutex<Option<String>>,
     /// A folder `start` creates, as a receiver that ran leaves one.
     pub makes: Option<PathBuf>,
     /// The configuration `commit` got.
@@ -86,6 +90,14 @@ impl Change for Fake {
         Ok(())
     }
 
+    fn update(&self, _exe: &Path, landing: Option<&Path>) -> io::Result<Update> {
+        let landing = landing.map(|l| l.display().to_string());
+        *self.compared.lock().unwrap() = landing;
+        self.update
+            .clone()
+            .ok_or_else(|| io::Error::other("the service runs a mock package"))
+    }
+
     fn lock(&self) -> io::Result<Option<std::fs::File>> {
         Ok(None)
     }
@@ -105,6 +117,13 @@ impl Change for Fake {
 
     fn stop(&self) -> io::Result<()> {
         self.step("stop", "")
+    }
+
+    fn write_program(&self, update: &Update) -> io::Result<()> {
+        if update.is_empty() {
+            return Ok(());
+        }
+        self.step("write_program", "")
     }
 
     fn write_key(&self, key: &[u8]) -> io::Result<()> {
@@ -524,6 +543,10 @@ impl qconvoy_sys::service::Ops for RootOps {
 
     fn output(&self, _program: &str, _args: &[&str]) -> io::Result<String> {
         Ok(String::new())
+    }
+
+    fn open_exe(&self, exe: &Path) -> io::Result<std::fs::File> {
+        std::fs::File::open(exe)
     }
 
     fn chown(&self, _path: &Path, _owner: qconvoy_sys::service::Owner) -> io::Result<()> {

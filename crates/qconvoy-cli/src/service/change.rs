@@ -1,5 +1,6 @@
 //! `service install` with a service installed: changes the options given,
-//! keeps the rest, and puts the old service back when a step fails.
+//! keeps the rest, updates the program where setup or a package does not, and
+//! puts the old service back when a step fails.
 //!
 //! The steps and their order are in [`qconvoy_sys::service::Change`].
 
@@ -14,12 +15,12 @@ use qconvoy_core::durable::read_capped;
 use qconvoy_core::keyfile;
 use qconvoy_core::settings::CONFIG_FILE;
 use qconvoy_proto::key::Psk;
-use qconvoy_sys::service::{Host, Paths, State};
+use qconvoy_sys::service::{Host, Paths, Program, State, Update};
 
 use super::{Failure, Watch, failed, old_key, watch};
 use crate::args::ServiceArgs;
 use crate::options::with_default_port;
-use crate::usage::{self, Exit};
+use crate::usage::{self, Exit, VERSION};
 
 fn unusable(what: impl std::fmt::Display) -> Failure {
     Failure(
@@ -87,7 +88,9 @@ struct Plan {
     landing: Option<(PathBuf, PathBuf)>,
     key: Option<Psk>,
     /// The new `qconvoy.toml`; `None` when every value stays.
-    config: Option<String>,
+    config: Option<Vec<u8>>,
+    /// The program and the files that start it.
+    update: Update,
     /// What changes, old and new, for the operator.
     lines: Vec<String>,
 }
@@ -161,9 +164,27 @@ impl Plan {
             receive.key_file = Some(paths.key_file.clone());
         }
         if plan.key.is_some() || config != old.config {
-            plan.config = Some(config::to_text(&config).map_err(|e| failed("configuration", e))?);
+            let text = config::to_text(&config).map_err(|e| failed("configuration", e))?;
+            plan.config = Some(text.into_bytes());
         }
         Ok(plan)
+    }
+
+    /// Adds what of `exe` the service does not run yet. An update takes the
+    /// steps of a change, with the same `qconvoy.toml` when no value changes.
+    fn update_program(&mut self, exe: &Path, host: &dyn Host, old: &Installed) -> io::Result<()> {
+        let landing = self.landing.is_none().then_some(old.landing.as_path());
+        self.update = host.update(exe, landing)?;
+        if let Some(program) = &self.update.program {
+            self.lines.insert(0, updated(program));
+        }
+        for (file, _) in &self.update.files {
+            self.lines.push(format!("updated {}", file.display()));
+        }
+        if !self.update.is_empty() && self.config.is_none() {
+            self.config = Some(old.bytes.clone());
+        }
+        Ok(())
     }
 
     /// `--generate-key` keeps a usable key, as a new install does.
@@ -219,6 +240,23 @@ impl Plan {
     }
 }
 
+/// The line for a replaced program.
+fn updated(program: &Program) -> String {
+    let old = program
+        .old_version
+        .as_deref()
+        .unwrap_or("an unknown version");
+    let path = program.old.display();
+    if program.old != program.new {
+        let new = program.new.display();
+        return format!("the service now runs {new} ({VERSION}) instead of {path} ({old})");
+    }
+    if old == VERSION {
+        return format!("updated {path} to another build of {VERSION}");
+    }
+    format!("updated {path} from {old} to {VERSION}")
+}
+
 /// Changes the installed service. See the module documentation.
 pub(super) fn change(
     args: &ServiceArgs,
@@ -229,7 +267,9 @@ pub(super) fn change(
     watch: Watch,
 ) -> Result<Vec<String>, Failure> {
     let old = Installed::read(host, paths)?;
-    let plan = Plan::new(args, key_arg, host, paths, &old)?;
+    let mut plan = Plan::new(args, key_arg, host, paths, &old)?;
+    plan.update_program(exe, host, &old)
+        .map_err(|e| failed("service install", format!("{e}; nothing was changed")))?;
     let start = args.start && !old.state.active;
     if plan.config.is_none() && !start {
         if args.start {
@@ -294,7 +334,7 @@ impl Run<'_> {
         // Before the undo, whose start writes to the same log.
         let manager = self.host.manager_log(since).unwrap_or_default();
         let reason = watch::reason(&self.host.local(&self.old.log), since, &manager);
-        let mut text = format!("service install: {why}; {}", self.undo());
+        let mut text = format!("service install: {why}; {}", self.undo(&plan.update));
         if let Some(dir) = new.filter(|dir| !missing(dir)) {
             // It can hold a file the changed service landed.
             text.push_str(&format!("; {} stays", dir.display()));
@@ -321,6 +361,7 @@ impl Run<'_> {
         if let Some(config) = &plan.config {
             step("set aside qconvoy.toml", host.hold(&self.old.bytes))?;
             step("stop the service", host.stop())?;
+            step("update the program", host.write_program(&plan.update))?;
             if let Some(key) = &plan.key {
                 step(
                     "write the key",
@@ -332,7 +373,7 @@ impl Run<'_> {
                 "register the change",
                 host.register(self.exe, plan.port, landing),
             )?);
-            step("write qconvoy.toml", host.commit(config.as_bytes()))?;
+            step("write qconvoy.toml", host.commit(config))?;
         }
         if self.old.state.active || self.start {
             host.start(self.start)
@@ -344,7 +385,7 @@ impl Run<'_> {
     }
 
     /// Puts the old service back and says what state is left.
-    fn undo(&self) -> String {
+    fn undo(&self, update: &Update) -> String {
         let host = self.host;
         let state = || match host.state() {
             Ok(state) => state.text,
@@ -363,7 +404,11 @@ impl Run<'_> {
                 state()
             );
         }
-        let mut text = "the old settings are back".to_string();
+        let mut text = if update.is_empty() {
+            "the old settings are back".to_string()
+        } else {
+            "the old program and settings are back".to_string()
+        };
         let old = &self.old.state;
         if old.active {
             let started = match host.state() {

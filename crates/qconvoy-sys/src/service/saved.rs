@@ -1,5 +1,6 @@
 //! The folder a change keeps the replaced files in, and what to undo.
 
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -33,9 +34,8 @@ impl Saved {
         self.dir.join(name)
     }
 
-    /// Where `place` is kept, and the mark that it did not exist.
-    fn slot(&self, place: &Path) -> (PathBuf, PathBuf) {
-        let name = place.file_name().unwrap_or_default();
+    /// Where a file is kept as `name`, and the mark that it did not exist.
+    fn slot(&self, name: &OsStr) -> (PathBuf, PathBuf) {
         let mut none = name.to_os_string();
         none.push(".none");
         (self.dir.join(name), self.dir.join(none))
@@ -86,7 +86,12 @@ impl Saved {
     /// Moves the file `place` here, with its owner and permissions, or
     /// records that there is none.
     pub fn take(&self, place: &Path) -> io::Result<()> {
-        let (kept, none) = self.slot(place);
+        self.take_as(place.file_name().unwrap_or_default(), place)
+    }
+
+    /// [`Self::take`], kept as `name`.
+    pub fn take_as(&self, name: &OsStr, place: &Path) -> io::Result<()> {
+        let (kept, none) = self.slot(name);
         if present(place) {
             (self.rename)(place, &kept)
         } else {
@@ -96,7 +101,12 @@ impl Saved {
 
     /// Undoes [`Self::take`]; nothing to do when it did not run.
     pub fn put_back(&self, place: &Path) -> io::Result<()> {
-        let (kept, none) = self.slot(place);
+        self.put_back_as(place.file_name().unwrap_or_default(), place)
+    }
+
+    /// Undoes [`Self::take_as`] with the same `name`.
+    pub fn put_back_as(&self, name: &OsStr, place: &Path) -> io::Result<()> {
+        let (kept, none) = self.slot(name);
         if present(&kept) {
             (self.rename)(&kept, place)
         } else if present(&none) {

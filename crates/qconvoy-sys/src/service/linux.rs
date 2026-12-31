@@ -6,7 +6,8 @@
 //! put under `/usr/lib` when present, and otherwise writes them under `/etc`
 //! with `ExecStart` naming the binary. It lists each file it writes, the
 //! binary copy included, in `/etc/qconvoy/service-files`; `remove` deletes
-//! those and keeps the settings, key and landing directory.
+//! those and keeps the settings, key and landing directory. A change replaces
+//! the ones that differ from this version, in `update.rs`.
 //!
 //! A landing directory outside `/var/lib/qconvoy` gets a drop-in naming it in
 //! `ReadWritePaths=`, and the service stages in `.qconvoy-staging` inside it.
@@ -14,7 +15,7 @@
 //! separately, so a rename from a staging directory beside the landing
 //! directory fails with `EXDEV`.
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
@@ -28,6 +29,7 @@ use super::{
 mod change;
 mod checks;
 mod system;
+mod update;
 use checks::{check_dirs, parse_show};
 use system::System;
 
@@ -38,6 +40,10 @@ const PACKAGE_EXEC: &str = "/usr/bin/qconvoy";
 const COPY: &str = "/usr/local/bin/qconvoy";
 const SETTINGS: &str = "/etc/qconvoy";
 const STATE: &str = "/var/lib/qconvoy";
+/// The files `install` writes under `/etc` without a package.
+const UNIT_FILE: &str = "/etc/systemd/system/qconvoy-receive.service";
+const SYSUSERS_FILE: &str = "/etc/sysusers.d/qconvoy.conf";
+const TMPFILES_FILE: &str = "/etc/tmpfiles.d/qconvoy.conf";
 const RECORD: &str = "/etc/qconvoy/service-files";
 const ACCOUNT: &str = "qconvoy";
 /// The drop-in that opens a landing directory outside [`STATE`].
@@ -67,6 +73,8 @@ pub trait Ops: Sync + Send {
     fn output(&self, program: &str, args: &[&str]) -> io::Result<String>;
     /// Sets the owner and group of `path`, not following a link.
     fn chown(&self, path: &Path, owner: Owner) -> io::Result<()>;
+    /// Opens the running program, `exe`.
+    fn open_exe(&self, exe: &Path) -> io::Result<File>;
     /// The effective user id.
     fn euid(&self) -> u32;
 }
@@ -121,19 +129,14 @@ impl Linux {
         };
         if unit.is_none() {
             let exec = self.exec_path(spec.exe, written)?;
-            let text = UNIT.replacen(
-                &format!("ExecStart={PACKAGE_EXEC} "),
-                &format!("ExecStart={exec} "),
-                1,
-            );
-            let path = "/etc/systemd/system/qconvoy-receive.service";
-            self.write(path, text.as_bytes(), 0o644, Owner::Root, written)?;
-            notes.push(format!("wrote {path}, ExecStart {exec}"));
+            let text = unit_text(&exec);
+            self.write(UNIT_FILE, text.as_bytes(), 0o644, Owner::Root, written)?;
+            notes.push(format!("wrote {UNIT_FILE}, ExecStart {exec}"));
         }
         let sysusers = match sysusers {
             Some(p) => p,
             None => {
-                let p = "/etc/sysusers.d/qconvoy.conf";
+                let p = SYSUSERS_FILE;
                 self.write(p, SYSUSERS.as_bytes(), 0o644, Owner::Root, written)?;
                 p.to_string()
             }
@@ -141,7 +144,7 @@ impl Linux {
         let tmpfiles = match tmpfiles {
             Some(p) => p,
             None => {
-                let p = "/etc/tmpfiles.d/qconvoy.conf";
+                let p = TMPFILES_FILE;
                 self.write(p, TMPFILES.as_bytes(), 0o644, Owner::Root, written)?;
                 p.to_string()
             }
@@ -188,8 +191,13 @@ impl Linux {
         if landing.starts_with(STATE) {
             return Ok(());
         }
-        let text = format!("[Service]\nReadWritePaths={}\n", landing.display());
-        self.write(LANDING_CONF, text.as_bytes(), 0o644, Owner::Root, written)
+        self.write(
+            LANDING_CONF,
+            landing_conf(landing).as_bytes(),
+            0o644,
+            Owner::Root,
+            written,
+        )
     }
 
     /// Lists the files `remove` deletes in [`RECORD`].
@@ -215,7 +223,7 @@ impl Linux {
                 ),
             ));
         }
-        let bytes = fs::read(exe)?;
+        let bytes = self.running(exe)?;
         self.write(COPY, &bytes, 0o755, Owner::Root, written)?;
         Ok(COPY.to_string())
     }
@@ -266,28 +274,42 @@ impl Linux {
         Ok(())
     }
 
-    /// Replaces `path` with `bytes`: a new file with `mode` and `owner`,
-    /// synced, renamed over it.
+    /// [`Self::replace`] through `<path>.new`.
     fn write_at(&self, path: &Path, bytes: &[u8], mode: u32, owner: Owner) -> io::Result<()> {
         let at = self.at(path);
         let mut name = at.file_name().unwrap_or_default().to_os_string();
         name.push(".new");
-        let tmp = at.with_file_name(name);
-        let _ = fs::remove_file(&tmp);
+        self.replace(&at, &at.with_file_name(name), bytes, mode, owner)
+    }
+
+    /// Replaces `at` with `bytes`: the new file `tmp` in the same folder, with
+    /// `mode` and `owner`, synced, renamed over it. Durable on return.
+    fn replace(
+        &self,
+        at: &Path,
+        tmp: &Path,
+        bytes: &[u8],
+        mode: u32,
+        owner: Owner,
+    ) -> io::Result<()> {
+        let _ = fs::remove_file(tmp);
         let mut f = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(mode)
-            .open(&tmp)?;
+            .open(tmp)?;
+        // `open` applies the caller's umask, which can hide a file from the
+        // service account.
         let done = f
-            .write_all(bytes)
+            .set_permissions(fs::Permissions::from_mode(mode))
+            .and_then(|()| f.write_all(bytes))
+            .and_then(|()| self.ops.chown(tmp, owner))
             .and_then(|()| f.sync_all())
-            .and_then(|()| self.ops.chown(&tmp, owner))
-            .and_then(|()| fs::rename(&tmp, &at));
+            .and_then(|()| fs::rename(tmp, at));
         if done.is_err() {
-            let _ = fs::remove_file(&tmp);
+            let _ = fs::remove_file(tmp);
         }
-        done
+        done.and_then(|()| sync_parent(at))
     }
 
     fn record(&self) -> PathBuf {
@@ -300,6 +322,28 @@ impl Linux {
         }
         let _ = fs::remove_dir(self.at(Path::new("/etc/systemd/system/qconvoy-receive.service.d")));
     }
+}
+
+/// Syncs the folder `path` is in, so a rename or deletion there is durable.
+fn sync_parent(path: &Path) -> io::Result<()> {
+    match path.parent() {
+        Some(dir) => File::open(dir)?.sync_all(),
+        None => Ok(()),
+    }
+}
+
+/// The unit `install` writes, starting `exec`.
+fn unit_text(exec: &str) -> String {
+    UNIT.replacen(
+        &format!("ExecStart={PACKAGE_EXEC} "),
+        &format!("ExecStart={exec} "),
+        1,
+    )
+}
+
+/// The text of [`LANDING_CONF`] for `landing`.
+fn landing_conf(landing: &Path) -> String {
+    format!("[Service]\nReadWritePaths={}\n", landing.display())
 }
 
 /// True when a user other than root owns `exe` or one of the folders above

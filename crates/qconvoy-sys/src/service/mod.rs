@@ -31,7 +31,7 @@ mod windows_run;
 #[cfg(windows)]
 mod windows_scm;
 
-pub use change::{Change, Pending};
+pub use change::{Change, Pending, Program, Update};
 #[cfg(target_os = "linux")]
 pub use linux::{Linux, Ops, Owner};
 pub use paths::{beside, is_under, unit_path_ok};

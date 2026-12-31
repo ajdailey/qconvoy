@@ -95,6 +95,9 @@ the reason for exit 2 is in the service's log.
   stays; comments do not. A file that is missing, that
   `config::load_for_receiver` refuses, or that names no landing folder or port
   ends the command with exit 2.
+- Updates the program and unit files that differ from the running `qconvoy`
+  (`Change::update`). An update alone writes the installed `qconvoy.toml` back
+  byte for byte.
 - Runs the `Change` steps
   ([qconvoy-sys](../qconvoy-sys/README.md#changing-an-installed-service)),
   then `service/watch.rs`. A failed step, or a changed service that does not
@@ -104,7 +107,7 @@ the reason for exit 2 is in the service's log.
   not end the command between two steps.
 - `install` and `remove` first undo a change that a crash cut short.
 
-`src/service/tests.rs` and `change_tests.rs` run the commands against a
+`src/service/tests.rs`, `change_tests.rs` and `change_tests/` run the commands against a
 recording `Host` on every platform, and on Linux against `Linux` under a
 temporary root, with a failure at every command and a crash after every step.
 

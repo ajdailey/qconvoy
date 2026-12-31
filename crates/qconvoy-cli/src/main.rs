@@ -70,9 +70,7 @@ fn main() -> ExitCode {
             Exit::Ok.into()
         }
         Command::Version => {
-            // The packages' version, set by scripts/build.sh; the crate version otherwise.
-            let version = option_env!("QCONVOY_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
-            output::out_line(&format!("qconvoy {version}"));
+            output::out_line(&format!("qconvoy {}", usage::VERSION));
             Exit::Ok.into()
         }
         Command::Service(args) => service_command(args, &cli.common),

@@ -244,6 +244,7 @@ The Windows setup's **Portable** type creates the same layout.
 | Homebrew | `brew upgrade` |
 | Disk image | Drag the newer apps onto Applications and replace the old ones |
 | Portable copy | Extract the newer archive over the folder |
+| Receive service on Linux, installed with a portable copy's `qconvoy` | Extract the newer archive, then run `sudo ./qconvoy service install` in its `qconvoy` folder |
 
 An upgrade keeps the settings. Windows setup stops while a file it must
 replace is in use:
@@ -539,6 +540,10 @@ stay. For example:
 The command prints each old and new value and restarts the service if it was
 running. If the change fails, the old settings and key are put back and the
 service runs again with them.
+
+On Linux without a `.deb` or `.rpm`, the service runs its own copy of
+`qconvoy`. The command also updates that copy when you run it from a newer
+`qconvoy` ([Upgrade QConvoy](#upgrade-qconvoy)).
 
 **Note:** After a change of landing folder, QConvoy does not know which files
 landed in the old one. A file sent again lands again in the new folder.

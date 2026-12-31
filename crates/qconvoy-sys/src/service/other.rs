@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::{Change, Host, Paths, Pending, ServiceMain, Spec, State, unsupported};
+use super::{Change, Host, Paths, Pending, ServiceMain, Spec, State, Update, unsupported};
 
 pub(super) struct Other;
 
@@ -64,6 +64,10 @@ impl Change for Other {
         Err(unsupported())
     }
 
+    fn update(&self, _exe: &Path, _landing: Option<&Path>) -> io::Result<Update> {
+        Err(unsupported())
+    }
+
     fn lock(&self) -> io::Result<Option<File>> {
         Err(unsupported())
     }
@@ -81,6 +85,10 @@ impl Change for Other {
     }
 
     fn stop(&self) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    fn write_program(&self, _update: &Update) -> io::Result<()> {
         Err(unsupported())
     }
 

@@ -177,23 +177,41 @@ The `Change` steps edit the service in place. Neither platform deletes or
 registers it again: the registration names the binary and the settings folder
 only, so its account, start type and permissions stay.
 
+`update` compares the program the service runs with the running `qconvoy`,
+read through one open handle (`/proc/self/exe`), and `write_program` replaces
+it. On Windows setup replaces the program, and `update` returns nothing.
+
+| Linux service | The running `qconvoy` differs |
+|---|---|
+| `service-files` lists the copy `/usr/local/bin/qconvoy` | The copy is replaced |
+| The unit in `/etc` names another program | The unit names the running one, which only root can change; any other is refused |
+| The unit is a package's | Refused |
+
+- The two refusals keep a `qconvoy.toml` from reaching a program that ignores
+  one of its settings, such as `allow`.
+- The unit, `sysusers.d`, `tmpfiles.d` and `landing.conf` files that
+  `service-files` lists are replaced when they differ from this version's.
+
 | Step | Changes | A crash after it leaves |
 |---|---|---|
 | `begin` | Creates the saved folder, `service-change` in the settings folder. Windows: turns the restart actions off | The old service, running |
 | `folders` | Creates the new landing and staging folders with the service's access | The old service, running, and the new folders |
 | `hold` | Moves `qconvoy.toml` to the saved folder | The old process, running; the service cannot start again |
 | `stop` | Ordered shutdown, waits for the process | No service running |
+| `write_program` | Linux: hard-links the old program beside itself, renames the new one over it, replaces the unit files | No service running; either program |
 | `write_key` | Moves both key files to the saved folder, writes the new ones | No service running |
 | `register` | Windows: the firewall rule's port. Linux: the landing folder's drop-in and `service-files` | No service running |
 | `commit` | Writes the new `qconvoy.toml` | The new service, stopped |
-| `finish` | Windows: restores the restart actions. Deletes the saved folder | The new service |
+| `finish` | Windows: restores the restart actions. Linux: deletes the old program. Deletes the saved folder | The new service |
 
 - `hold` must come before `write_key` and `commit` after `register`. A receiver
   without `qconvoy.toml` has no landing folder and exits before it binds, so no
   start at boot or by the service manager runs the old allow list with the new
   key or port.
+- `write_program` must run between them, with each rename synced before the next
+  step: an old program must not find a new `qconvoy.toml`.
 - `hold` fails when the file does not hold the bytes the caller read.
-- `restore` works from the saved folder alone, puts `qconvoy.toml` back last,
+- `restore` works from the saved folder and the program beside the new one, puts `qconvoy.toml` back last,
   and can run again after it failed.
 - `pending` reports a change that a crash cut short. With `qconvoy.toml` in the
   saved folder only, the caller must `restore`; otherwise it must `finish`.

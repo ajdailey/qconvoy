@@ -9,49 +9,13 @@
 set -euo pipefail
 
 qconvoy=$1
-unit=qconvoy-receive.service
-etc=/etc/qconvoy
 new_landing=/srv/qconvoy-check/in
 work=$(mktemp -d)
-sent=0
-
-fail() {
-    echo "FAIL: $1" >&2
-    exit 1
-}
-
-# Runs service install with the arguments after $1 into $said; it must exit $1.
-change() {
-    local want=$1 code=0
-    shift
-    said=$(sudo "$qconvoy" service install "$@" 2>&1) || code=$?
-    echo "$said"
-    [ "$code" = "$want" ] || fail "service install $* exited $code, expected $want"
-    ! sudo test -e $etc/service-change || fail "service install $* left $etc/service-change"
-}
-
-says() {
-    grep -qF -- "$1" <<<"$said" || fail "service install did not say: $1"
-}
+# shellcheck source=service-helpers.sh
+. .github/scripts/service-helpers.sh
 
 pid() {
     systemctl show -p MainPID --value $unit
-}
-
-# Every installed file with its owner, mode and hash.
-installed() {
-    sudo find $etc /etc/systemd/system/$unit.d -type f -exec stat -c '%n %U:%G %a' {} + -exec sha256sum {} + 2>/dev/null | sort
-    systemctl is-enabled $unit || true
-}
-
-# The service runs on port $1 and a file sent to it lands in $2.
-receives() {
-    systemctl is-active --quiet $unit || fail "$unit is not running"
-    sent=$((sent + 1))
-    sudo install -m 600 -o "$(id -u)" $etc/sender.key "$work/sender.key"
-    echo "mock $sent" >"$work/mock-$sent.txt"
-    "$qconvoy" send --peer "127.0.0.1:$1" --key-file "$work/sender.key" --outbox "$work/outbox" "$work/mock-$sent.txt"
-    sudo test -f "$2/mock-$sent.txt" || fail "mock-$sent.txt did not land in $2"
 }
 
 fingerprint() {
@@ -102,16 +66,7 @@ says 'nothing was changed'
 [ "$(installed)" = "$before" ] || fail "service install without a change wrote a file"
 echo "PASS: the same values and a refused landing folder kept process $running"
 
-python3 -I -c '
-import signal, socket
-s = socket.socket()
-s.bind(("0.0.0.0", 7722))
-s.listen()
-print("bound", flush=True)
-signal.pause()
-' >"$work/busy" &
-busy=$!
-timeout 30 sh -c "until grep -q bound '$work/busy'; do sleep 0.1; done" || fail "port 7722 was not bound"
+hold_port 7722
 change 1 --port 7722 --landing /srv/qconvoy-check/other --new-key --allow ::/0
 kill $busy
 says 'the changed service is not running'

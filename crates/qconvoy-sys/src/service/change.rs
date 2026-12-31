@@ -9,9 +9,10 @@
 //! [`Change::restore`] works from the saved folder alone, so it also undoes a
 //! change that a crash cut short.
 
+use std::fmt;
 use std::fs::File;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The steps of a change, in the order `service install` runs them.
 pub trait Change {
@@ -20,6 +21,14 @@ pub trait Change {
 
     /// Refuses directories the service cannot use. Changes nothing.
     fn check_landing(&self, landing: &Path, staging: &Path) -> io::Result<()>;
+
+    /// Compares the program the service runs, and the files that start it,
+    /// with this `qconvoy`, the running `exe`. Changes nothing. `landing` is
+    /// the installed landing directory, or `None` when the change registers
+    /// another one. An error when the service runs another program that a
+    /// change must not replace: it could ignore a setting of the new
+    /// `qconvoy.toml`.
+    fn update(&self, exe: &Path, landing: Option<&Path>) -> io::Result<Update>;
 
     /// Keeps other `service` commands out while the file is open; an error
     /// when one runs. `None` before a settings folder exists.
@@ -41,6 +50,12 @@ pub trait Change {
     /// Stops the service through its ordered shutdown and waits for the end
     /// of its process. A stopped service is not an error.
     fn stop(&self) -> io::Result<()>;
+
+    /// Replaces the program and the files in `update`, each durable before
+    /// the next step, and keeps the old ones for [`Self::restore`]. The caller
+    /// must hold `qconvoy.toml`: an older program can ignore a setting of the
+    /// new one.
+    fn write_program(&self, update: &Update) -> io::Result<()>;
 
     /// Replaces the service's key and the copy for senders.
     fn write_key(&self, key: &[u8]) -> io::Result<()>;
@@ -64,8 +79,49 @@ pub trait Change {
     /// stops the service first when the change stopped or started it.
     fn restore(&self) -> io::Result<()>;
 
-    /// Deletes the saved folder.
+    /// Deletes the replaced program and the saved folder.
     fn finish(&self) -> io::Result<()>;
+}
+
+/// What [`Change::write_program`] replaces; empty when the service runs this
+/// `qconvoy` from files of this version.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Update {
+    /// The program, when the service runs another one.
+    pub program: Option<Program>,
+    /// The files that start the service and their new content.
+    pub files: Vec<(PathBuf, String)>,
+}
+
+impl Update {
+    /// True when nothing differs.
+    pub fn is_empty(&self) -> bool {
+        self.program.is_none() && self.files.is_empty()
+    }
+}
+
+/// A program the service is to run in place of another.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Program {
+    /// The program the service runs now.
+    pub old: PathBuf,
+    /// What `old --version` prints; `None` when it does not name a version.
+    pub old_version: Option<String>,
+    /// The program the service will run.
+    pub new: PathBuf,
+    /// What to write to `new`; `None` when it is in place.
+    pub content: Option<Vec<u8>>,
+}
+
+impl fmt::Debug for Program {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Program")
+            .field("old", &self.old)
+            .field("old_version", &self.old_version)
+            .field("new", &self.new)
+            .field("bytes", &self.content.as_ref().map(Vec::len))
+            .finish()
+    }
 }
 
 /// What a crash left of a change.

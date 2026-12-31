@@ -1,6 +1,6 @@
 //! The steps of a change on the systemd host. The unit names neither the port
 //! nor the key; only a landing directory outside [`STATE`] is registered,
-//! through its drop-in.
+//! through its drop-in. The program and unit files are in `update.rs`.
 
 use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
 use std::io;
@@ -8,9 +8,9 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 
 use super::checks::check_dirs;
-use super::{LANDING_CONF, Linux, Owner, RECORD, SETTINGS, STATE};
+use super::{LANDING_CONF, Linux, Owner, RECORD, SETTINGS, STATE, sync_parent};
 use crate::service::saved::{ACTIVE, Saved, delete};
-use crate::service::{CONFIG, Change, Host, Pending, UNIT_NAME, busy, same_config};
+use crate::service::{CONFIG, Change, Host, Pending, UNIT_NAME, Update, busy, same_config};
 
 /// The mark holding the text of [`RECORD`].
 const FILES: &str = "service-files";
@@ -78,6 +78,10 @@ impl Change for Linux {
         Ok(())
     }
 
+    fn update(&self, exe: &Path, landing: Option<&Path>) -> io::Result<Update> {
+        self.compare(exe, landing)
+    }
+
     fn lock(&self) -> io::Result<Option<File>> {
         let dir = match File::open(self.at(Path::new(SETTINGS))) {
             Ok(dir) => dir,
@@ -122,6 +126,10 @@ impl Change for Linux {
             return Ok(());
         }
         self.ops.run("systemctl", &["stop", UNIT_NAME])
+    }
+
+    fn write_program(&self, update: &Update) -> io::Result<()> {
+        self.replace_program(&self.saved()?, update)
     }
 
     fn write_key(&self, key: &[u8]) -> io::Result<()> {
@@ -181,10 +189,13 @@ impl Change for Linux {
         let held = saved.has(CONFIG);
         if held {
             delete(&config)?;
+            // Before the old program is back: it can ignore a setting in it.
+            sync_parent(&config)?;
         }
         if held || !saved.has(ACTIVE) {
             self.stop()?;
         }
+        self.restore_program(&saved)?;
         if let Some(record) = saved.read(FILES)? {
             saved.put_back(&self.at(Path::new(LANDING_CONF)))?;
             self.write_at(Path::new(RECORD), record.as_bytes(), 0o644, Owner::Root)?;
@@ -205,6 +216,8 @@ impl Change for Linux {
         if let Some(dir) = Path::new(LANDING_CONF).parent() {
             let _ = fs::remove_dir(self.at(dir));
         }
-        self.saved()?.delete()
+        let saved = self.saved()?;
+        self.forget_program(&saved)?;
+        saved.delete()
     }
 }

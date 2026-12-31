@@ -416,8 +416,8 @@ jobs:
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
 
   # Each target's packages on its own platform. Linux: the portable archive's
-  # programs and its receive service, then the .deb installed with apt with
-  # its receive service, and the .rpm with dnf in a Fedora container
+  # programs and its receive service, updated from release 0.1.0 too, then the
+  # .deb installed with apt with its receive service, and the .rpm with dnf in a Fedora container
   # (check-linux-packages.sh). macOS: the disk image's volume, bundles and
   # programs and the CLI in QConvoy Send.app (check-dmg.sh), and on main and
   # v* the Developer ID signatures and stapled tickets (check-notarized.sh).

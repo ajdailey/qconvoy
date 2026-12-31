@@ -40,7 +40,8 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
 | `check-service.ps1` | Windows | The Receive service component of the setup ([below](#check-serviceps1)) |
 | `check-service-change.ps1`, `check-service-change.sh` | Windows; Linux, from `check-linux-packages.sh` | Changes to an installed receive service ([below](#check-service-changeps1-and-check-service-changesh)) |
-| `service-helpers.ps1` | Windows | None: the functions the service checks share |
+| `check-service-update.sh` | Linux, from `check-linux-packages.sh` | Updates of an earlier release's receive service ([below](#check-service-updatesh)) |
+| `service-helpers.ps1`, `service-helpers.sh` | Windows; Linux | None: the functions the service checks share |
 
 ### check-linux-packages.sh
 
@@ -52,6 +53,7 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 - `.deb`, installed with `apt`: version, links, package marker, desktop
   entries, icons, and `service install` on the packaged unit. Removal with the
   service running stops it, removes the files and keeps `/etc/qconvoy`.
+  Another `qconvoy` cannot change the package's service.
 - `.rpm`, in `fedora:44` pinned by digest: install, `rpm -V`, package marker,
   version and removal.
 
@@ -185,3 +187,21 @@ and once with the package's.
 - A saved folder left as by a crash after the stop is restored by the next run.
 - Windows: the restart actions stay, `/SERVICE /PORT=` changes the port only, and
   a port in use exits 6 with the old service running.
+
+### check-service-update.sh
+
+Installs the service of release 0.1.0, downloaded and checked against its
+SHA-256, adds a line to its unit files, and runs `service install` with the
+archive's `qconvoy`. A `systemctl` on `PATH` sends signals to that `qconvoy` at
+a named call.
+
+- The program, unit files and the running process are the new ones; an
+  administrator's drop-in and `qconvoy.toml` stay, and a file lands. The same
+  program again, and the installed copy itself, change nothing.
+- A port in use exits 1 with the old program, unit files, settings and key back
+  and the old service receiving.
+- SIGKILL after the stop and after the unit reload leaves no `qconvoy.toml` to
+  start on, and the next run brings the old service back. After the settings
+  are written, the next run keeps the new service.
+- SIGTERM and SIGINT do not cut an update short. The updated service then
+  refuses an address outside its new `--allow` list.
