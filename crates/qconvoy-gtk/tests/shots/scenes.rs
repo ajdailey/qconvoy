@@ -54,6 +54,25 @@ const WINDOW: WindowSize = WindowSize {
     height: 780,
 };
 
+/// Writes warnings to stderr. The programs' own logger stays out of the
+/// scene: with it, a UI task that host load slows past the watchdog's bound
+/// shows the New warning marker in the window.
+struct Stderr;
+
+impl log::Log for Stderr {
+    fn enabled(&self, meta: &log::Metadata<'_>) -> bool {
+        meta.level() <= log::Level::Warn
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata()) {
+            eprintln!("shots: {} {}", record.level(), record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 fn settings(demo: &Path, name: &str) -> Settings {
     Settings {
         mode: Mode::Explicit,
@@ -142,9 +161,10 @@ fn dialog(owner: &gtk4::ApplicationWindow, name: &str, title: &str, path: &Path)
 pub fn run(out: &Path, demo: &Path) {
     let guide = out.join("guide");
     std::fs::create_dir_all(&guide).unwrap();
-    if let Err(e) = qconvoy_app::logs::install(Program::Send, &demo.join("logs")) {
+    if let Err(e) = log::set_logger(&Stderr) {
         println!("shots: logger not installed: {e}");
     }
+    log::set_max_level(log::LevelFilter::Warn);
     let key = demo.join("demo.key");
     qconvoy_core::keyfile::write_key_file(&key, &Psk::from_bytes(MOCK_KEY)).unwrap();
     let landing = demo.join("landing");
@@ -300,44 +320,12 @@ pub fn run(out: &Path, demo: &Path) {
     drain();
 }
 
-/// Opens and closes Show Log, which hides the New warning marker.
-fn seen_log(owner: &gtk4::ApplicationWindow) {
-    action(owner, "win.show-log");
-    assert!(pump_until(WAIT, || over(owner, catalog::LOG_TITLE).is_some()));
-    close(
-        owner,
-        &over(owner, catalog::LOG_TITLE).unwrap(),
-        catalog::LOG_TITLE,
-    );
-}
-
-/// Settles both windows until neither shows the New warning marker, opening
-/// Show Log in each window that shows it. A theme switch in a debug build, or
-/// host load, holds the UI loop past the watchdog's bound, and the late probe
-/// logs a warning at any point before the capture.
-fn no_marker(tx: &Rc<send::App>, rx: &Rc<receive::App>) {
-    let shown = || {
-        [
-            (&tx.frame.window, tx.frame.warning.is_visible()),
-            (&rx.frame.window, rx.frame.warning.is_visible()),
-        ]
-    };
-    wait_for(|| {
-        for (w, _) in shown().into_iter().filter(|s| s.1) {
-            seen_log(w);
-        }
-        tx.w.table.grab_focus();
-        settle(&tx.frame.window);
-        settle(&rx.frame.window);
-        let on = shown().iter().any(|s| s.1);
-        holds(on, false, "a New warning marker after Show Log")
-    });
-}
-
-/// The README pair and the guide's main windows in `theme`, captured with no
-/// main-loop turn after [`no_marker`], so no marker appears in between.
+/// The README pair and the guide's main windows in `theme`, captured
+/// once both have painted the scene's last change.
 fn windows(tx: &Rc<send::App>, rx: &Rc<receive::App>, out: &Path, guide: &Path, theme: &str) {
-    no_marker(tx, rx);
+    tx.w.table.grab_focus();
+    settle(&tx.frame.window);
+    settle(&rx.frame.window);
     capture::pair(
         &tx.frame.window,
         &rx.frame.window,

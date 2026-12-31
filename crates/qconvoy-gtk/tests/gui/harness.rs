@@ -79,13 +79,13 @@ pub fn held_fetch() -> Arc<HeldFetch> {
     Arc::default()
 }
 
-/// Runs the main loop until `done` holds or `bound` passes; true when it
-/// held.
+/// Runs the main loop until `done` holds or `bound` passes, also when tasks
+/// arrive faster than they run; true when it held.
 pub fn pump_until(bound: Duration, done: impl Fn() -> bool) -> bool {
     let ctx = glib::MainContext::default();
     let start = Instant::now();
     while start.elapsed() < bound {
-        while ctx.iteration(false) {}
+        while start.elapsed() < bound && ctx.iteration(false) {}
         if done() {
             return true;
         }

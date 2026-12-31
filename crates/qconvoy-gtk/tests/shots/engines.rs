@@ -79,8 +79,10 @@ impl SendEngine for Scripted {
 impl Scripted {
     /// Sends the file over its own session until the stream's first report,
     /// when the receiver counts it as a transfer in progress, then reports
-    /// `hold` bytes and keeps the session open until canceled. Sending `hold`
-    /// bytes takes a debug build most of the scene's wait on a loaded host.
+    /// `hold` bytes once and keeps the session open until canceled. Sending
+    /// `hold` bytes takes a debug build most of the scene's wait on a loaded
+    /// host, and a repeated report redraws the window until the UI loop never
+    /// runs dry there.
     fn hold(
         &self,
         job: &Delivery<'_>,
@@ -98,14 +100,13 @@ impl Scripted {
         };
         let on_sent = |_sent: u64, _resumed: u64| {
             // The batch drops a byte count that follows another report
-            // too closely, so the count repeats until canceled.
-            let mut first = true;
-            while !token.wait(Duration::from_millis(300)) {
-                progress(Progress::Done(hold));
-                if std::mem::take(&mut first) {
-                    self.held.fetch_add(1, Ordering::SeqCst);
-                }
+            // within its 100 ms gap.
+            if token.wait(Duration::from_millis(300)) {
+                return;
             }
+            progress(Progress::Done(hold));
+            self.held.fetch_add(1, Ordering::SeqCst);
+            while !token.wait(Duration::from_secs(1)) {}
         };
         let _ = link.deliver(id, job.item, workers, token, &on_sent);
         link.close();
