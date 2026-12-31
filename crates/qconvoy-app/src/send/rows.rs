@@ -86,6 +86,12 @@ impl<V: SendView> SendController<V> {
         if !commands.is_empty() {
             self.view.set_commands(&commands);
         }
+        // Last: a worker that frees rows while the view changes its own makes
+        // the view wait for the allocator.
+        if !self.gone.is_empty() {
+            let gone = std::mem::take(&mut self.gone);
+            self.drop_rows(gone);
+        }
     }
 
     pub(super) fn set_state(&mut self, id: RowId, state: RowState, note: Option<String>) {
@@ -340,12 +346,12 @@ impl<V: SendView> SendController<V> {
         self.base.set_status(&mut self.view, text);
     }
 
-    /// Removes the selected rows not in transfer and renders the removal.
+    /// Removes the selected rows not in transfer and renders the removal; the
+    /// refresh that ends the command frees them.
     pub(super) fn removed(&mut self) {
-        let (gone, ranges) = self.table.remove_free_selected();
+        let (mut gone, ranges) = self.table.remove_free_selected();
+        self.gone.append(&mut gone);
         crate::parts::mark("table");
-        self.drop_rows(gone);
-        crate::parts::mark("drop-rows");
         self.sync_queue();
         crate::parts::mark("queue");
         if !ranges.is_empty() {

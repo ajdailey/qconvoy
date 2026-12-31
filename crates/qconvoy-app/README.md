@@ -158,7 +158,9 @@ Every view update must cost what it changes, not the table's length:
 - A refresh passes `set_controls` and `set_commands` only the states that
   changed since its last call.
 - A removal of `ADD_CHUNK` rows or more is freed on a worker, since freeing
-  100,000 rows on the UI thread took up to 39 ms (measured, debug build).
+  100,000 rows on the UI thread took up to 39 ms (measured, debug build). It
+  starts at the end of the refresh: the view's own changes use the same allocator
+  and would wait for it.
 
 ## Receive
 

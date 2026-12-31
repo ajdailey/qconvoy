@@ -186,6 +186,8 @@ pub struct SendController<V: SendView> {
     /// Rows deleted while in transfer, with their text file, until their
     /// delivery ends.
     orphans: Vec<(RowId, Option<PathBuf>)>,
+    /// Rows removed from the table, freed at the end of the next refresh.
+    gone: change::Rows<table::Row>,
     text_len: usize,
     shown_controls: Shown<(SendControl, Enabled)>,
     shown_commands: Shown<(CommandId, Enabled, Option<bool>)>,
@@ -214,6 +216,7 @@ impl<V: SendView> SendController<V> {
             op_gen: 0,
             add_pace: pace::Pace::default(),
             orphans: Vec::new(),
+            gone: change::Rows::new(),
             text_len: 0,
             shown_controls: Shown::default(),
             shown_commands: Shown::default(),
