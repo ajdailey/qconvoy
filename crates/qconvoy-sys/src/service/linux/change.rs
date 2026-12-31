@@ -8,6 +8,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 
 use super::checks::check_dirs;
+use super::update::program_mark;
 use super::{LANDING_CONF, Linux, Owner, RECORD, SETTINGS, STATE, sync_parent};
 use crate::service::saved::{ACTIVE, Saved, delete};
 use crate::service::{CONFIG, Change, Host, Pending, UNIT_NAME, Update, busy, same_config};
@@ -149,7 +150,10 @@ impl Change for Linux {
             return Ok(Vec::new());
         };
         let saved = self.saved()?;
-        let record = fs::read_to_string(self.record())?;
+        let mut record = fs::read_to_string(self.record())?;
+        if !record.ends_with('\n') {
+            record.push('\n');
+        }
         saved.mark(FILES, &record)?;
         saved.take(&self.at(Path::new(LANDING_CONF)))?;
         let mut written: Vec<String> = record
@@ -185,6 +189,12 @@ impl Change for Linux {
 
     fn restore(&self) -> io::Result<()> {
         let (paths, saved) = (self.paths()?, self.saved()?);
+        // Read before anything changes: a damaged mark stops the undo.
+        let record = saved.read(FILES)?;
+        if record.as_ref().is_some_and(|r| !r.ends_with('\n')) {
+            return Err(saved.damaged(FILES));
+        }
+        let program = program_mark(&saved)?;
         let config = self.at(&paths.settings_dir).join(CONFIG);
         let held = saved.has(CONFIG);
         if held {
@@ -195,8 +205,8 @@ impl Change for Linux {
         if held || !saved.has(ACTIVE) {
             self.stop()?;
         }
-        self.restore_program(&saved)?;
-        if let Some(record) = saved.read(FILES)? {
+        self.restore_program(&saved, program.as_deref())?;
+        if let Some(record) = record {
             saved.put_back(&self.at(Path::new(LANDING_CONF)))?;
             self.write_at(Path::new(RECORD), record.as_bytes(), 0o644, Owner::Root)?;
             self.ops.run("systemctl", &["daemon-reload"])?;

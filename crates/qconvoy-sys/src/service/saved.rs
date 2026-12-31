@@ -1,7 +1,7 @@
 //! The folder a change keeps the replaced files in, and what to undo.
 
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -13,7 +13,7 @@ const CREATED: &str = "created";
 /// small files that record what to undo.
 pub(super) struct Saved {
     pub dir: PathBuf,
-    /// Renames a file, replacing the target.
+    /// Renames a file, replacing the target, and syncs both folders.
     pub rename: fn(&Path, &Path) -> io::Result<()>,
 }
 
@@ -27,6 +27,13 @@ pub(super) fn delete(path: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         other => other,
     }
+}
+
+/// The name a replacement of `path` is written under before its rename.
+pub(super) fn new_name(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".new");
+    path.with_file_name(name)
 }
 
 impl Saved {
@@ -49,15 +56,19 @@ impl Saved {
         present(&self.at(name))
     }
 
-    /// Writes the mark `name` holding `text`.
+    /// Writes the mark `name` holding `text`. A crash leaves the old mark, or
+    /// none, or the whole new one. Durable on return.
     pub fn mark(&self, name: &str, text: &str) -> io::Result<()> {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(self.at(name))?;
+        self.write(&self.at(name), text)
+    }
+
+    fn write(&self, mark: &Path, text: &str) -> io::Result<()> {
+        let new = new_name(mark);
+        let mut f = File::create(&new)?;
         f.write_all(text.as_bytes())?;
-        f.sync_all()
+        f.sync_all()?;
+        drop(f);
+        (self.rename)(&new, mark)
     }
 
     /// Deletes the mark `name`.
@@ -66,13 +77,26 @@ impl Saved {
         delete(&self.at(name))
     }
 
-    /// The text of the mark `name`.
+    /// The text of the mark `name`; an error when it is empty.
     pub fn read(&self, name: &str) -> io::Result<Option<String>> {
         match fs::read_to_string(self.at(name)) {
+            Ok(text) if text.is_empty() => Err(self.damaged(name)),
             Ok(text) => Ok(Some(text)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// The error for a mark `name` that does not say what to undo.
+    pub fn damaged(&self, name: &str) -> io::Error {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "{} is damaged; run qconvoy service remove, move the folder {} away and install the service again",
+                self.at(name).display(),
+                self.dir.display()
+            ),
+        )
     }
 
     /// Adds the line `path` to the mark `name`.
@@ -95,7 +119,7 @@ impl Saved {
         if present(place) {
             (self.rename)(place, &kept)
         } else {
-            File::create(none)?.sync_all()
+            self.write(&none, "")
         }
     }
 
@@ -142,5 +166,62 @@ impl Saved {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             other => other,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    use super::*;
+
+    struct Dir(PathBuf);
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn saved(tag: &str) -> (Dir, Saved) {
+        let dir = std::env::temp_dir().join(format!("qconvoy-saved-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let saved = Saved {
+            dir: dir.clone(),
+            rename: |from, to| fs::rename(from, to),
+        };
+        (Dir(dir), saved)
+    }
+
+    #[test]
+    fn a_mark_appears_whole_under_its_name() {
+        let (dir, saved) = saved("mark");
+        saved.mark("mock", "old").unwrap();
+        let mut old = File::open(dir.0.join("mock")).unwrap();
+        saved.mark("mock", "new text").unwrap();
+        let mut text = String::new();
+        old.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "old", "replaced, not rewritten");
+        assert_eq!(saved.read("mock").unwrap().as_deref(), Some("new text"));
+
+        // A write that does not complete leaves no mark.
+        for name in ["other.new", "absent.none.new"] {
+            fs::create_dir(dir.0.join(name)).unwrap();
+        }
+        assert!(saved.mark("other", "text").is_err());
+        assert!(!saved.has("other"));
+        assert!(saved.take(&dir.0.join("absent")).is_err());
+        assert!(!saved.has("absent.none"));
+    }
+
+    #[test]
+    fn an_empty_mark_is_an_error_that_names_it() {
+        let (dir, saved) = saved("empty");
+        fs::write(dir.0.join("mock"), "").unwrap();
+        let e = saved.read("mock").unwrap_err().to_string();
+        let path = dir.0.join("mock").display().to_string();
+        assert!(e.starts_with(&format!("{path} is damaged")), "{e}");
+        assert_eq!(saved.read("none").unwrap(), None);
     }
 }

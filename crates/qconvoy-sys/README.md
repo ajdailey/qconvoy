@@ -215,6 +215,9 @@ it. On Windows setup replaces the program, and `update` returns nothing.
 - `hold` fails when the file does not hold the bytes the caller read.
 - `restore` works from the saved folder and the program beside the new one, puts `qconvoy.toml` back last,
   and can run again after it failed.
+- A mark, a small file in the saved folder that says what to undo, is synced
+  under `<name>.new` and renamed. `restore` returns an error for a damaged mark
+  before it changes anything; `remove` still works.
 - `pending` reports a change that a crash cut short. With `qconvoy.toml` in the
   saved folder only, the caller must `restore`; otherwise it must `finish`.
 - `lock` keeps a second `service` command out: `flock` on `/etc/qconvoy`, or

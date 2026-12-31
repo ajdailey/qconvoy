@@ -269,6 +269,42 @@ fn a_log_that_is_no_regular_file_does_not_hold_up_the_undo() {
     assert!(r.manager.0.lock().unwrap().running);
 }
 
+#[test]
+fn a_damaged_record_stops_the_undo_and_the_service_can_still_be_removed() {
+    for (name, damage) in [
+        ("service-files", ""),
+        ("service-files", "/etc/sys"),
+        ("program", "ke"),
+    ] {
+        let r = rig("chg-linux-mark");
+        let etc = r.dir.path().join("root/etc/qconvoy");
+        r.host.begin(true).unwrap();
+        r.host
+            .hold(&std::fs::read(etc.join("qconvoy.toml")).unwrap())
+            .unwrap();
+        std::fs::write(etc.join("service-change").join(name), damage).unwrap();
+        let before = tree(&r.dir.path().join("root"));
+        let Failure(exit, text, _) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
+        assert_eq!(exit, Exit::Failed);
+        assert!(text.contains(&format!("{name} is damaged; run")), "{text}");
+        assert_eq!(tree(&r.dir.path().join("root")), before, "{name}");
+
+        let remove = ServiceArgs {
+            action: Some(ServiceAction::Remove),
+            ..ServiceArgs::default()
+        };
+        let lines = command(&remove, None, &r.exe, &r.host, FAST).unwrap();
+        assert!(lines[0].contains("is damaged"), "{lines:?}");
+        let unit = "root/etc/systemd/system/qconvoy-receive.service";
+        assert!(!r.dir.path().join(unit).exists(), "{lines:?}");
+
+        // What the message says to do.
+        std::fs::rename(etc.join("service-change"), r.dir.path().join("kept")).unwrap();
+        command(&args(true, true), None, &r.exe, &r.host, FAST).unwrap();
+        assert!(r.manager.0.lock().unwrap().running);
+    }
+}
+
 /// The process ends after a step, without the undo.
 #[test]
 fn a_crash_after_any_step_is_undone_by_the_next_run() {

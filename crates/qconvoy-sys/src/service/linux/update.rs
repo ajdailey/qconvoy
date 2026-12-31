@@ -164,7 +164,6 @@ impl Linux {
             // The mark comes first: `restore` and `finish` look for both
             // files only with it.
             saved.mark(PROGRAM, if there { KEPT } else { MISSING })?;
-            sync_parent(&saved.dir.join(PROGRAM))?;
             if there {
                 fs::hard_link(&copy, &old)?;
                 sync_parent(&old)?;
@@ -183,7 +182,6 @@ impl Linux {
                 self.dir_plain(dir)?;
             }
             saved.take_as(OsStr::new(name), &at)?;
-            sync_parent(&saved.dir.join(name))?;
             self.write_at(path, text.as_bytes(), 0o644, Owner::Root)?;
         }
         let replaced = |path: &str| update.files.iter().any(|(p, _)| p == Path::new(path));
@@ -197,15 +195,16 @@ impl Linux {
         self.ops.run("systemctl", &["daemon-reload"])
     }
 
-    /// Undoes [`Self::replace_program`]. A service that an older `qconvoy`
-    /// removed since then keeps no program or unit.
-    pub(super) fn restore_program(&self, saved: &Saved) -> io::Result<()> {
+    /// Undoes [`Self::replace_program`]; `program` is from [`program_mark`]. A
+    /// service that an older `qconvoy` removed since then keeps no program or
+    /// unit.
+    pub(super) fn restore_program(&self, saved: &Saved, program: Option<&str>) -> io::Result<()> {
         if !self.installed()? {
             return Ok(());
         }
         let copy = self.at(Path::new(COPY));
         let old = self.at(Path::new(OLD));
-        match saved.read(PROGRAM)?.as_deref() {
+        match program {
             Some(KEPT) if old.symlink_metadata().is_ok() => {
                 fs::rename(&old, &copy)?;
                 sync_parent(&copy)?;
@@ -232,6 +231,14 @@ impl Linux {
             delete(&self.at(Path::new(NEW)))?;
         }
         Ok(())
+    }
+}
+
+/// The mark [`PROGRAM`].
+pub(super) fn program_mark(saved: &Saved) -> io::Result<Option<String>> {
+    match saved.read(PROGRAM)? {
+        Some(text) if text != KEPT && text != MISSING => Err(saved.damaged(PROGRAM)),
+        mark => Ok(mark),
     }
 }
 

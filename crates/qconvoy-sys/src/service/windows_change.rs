@@ -25,6 +25,7 @@ use super::windows::{
 };
 use super::windows_scm::{NO_RESTARTS, restarts, service, set_restarts, stop_and_wait};
 use super::{CONFIG, Change, Host, Pending, Update, busy, same_config};
+use crate::file::sync_dir;
 use crate::windows_acl;
 
 /// The mark holding the restart actions the change turned off.
@@ -61,8 +62,13 @@ pub(super) fn retry(action: impl Fn() -> io::Result<()>) -> io::Result<()> {
     }
 }
 
+/// Renames and syncs both folders.
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    retry(|| fs::rename(from, to))
+    retry(|| fs::rename(from, to))?;
+    for dir in [from.parent(), to.parent()].into_iter().flatten() {
+        sync_dir(dir)?;
+    }
+    Ok(())
 }
 
 /// Access to read and write the restart actions; setting a restart needs
@@ -254,6 +260,13 @@ impl Change for Windows {
 
     fn restore(&self) -> io::Result<()> {
         let (paths, saved) = (self.paths()?, self.saved()?);
+        // Read before anything changes: a damaged mark stops the undo.
+        let rule = saved.read(PORT)?;
+        let port = match rule.as_deref() {
+            None | Some(NO_RULE) => None,
+            Some(port) => Some(port.parse().map_err(|_| saved.damaged(PORT))?),
+        };
+        let granted = saved.read(GRANTED)?;
         let config = paths.settings_dir.join(CONFIG);
         let held = saved.has(CONFIG);
         if held {
@@ -262,19 +275,14 @@ impl Change for Windows {
         if held || !saved.has(ACTIVE) {
             self.stop()?;
         }
-        match saved.read(PORT)?.as_deref() {
-            None => {}
-            Some(NO_RULE) => {
-                let _ = rule_delete();
-            }
-            Some(port) => {
-                let port = port.parse().map_err(io::Error::other)?;
-                rule_port(port)?;
-            }
+        if let Some(port) = port {
+            rule_port(port)?;
+        } else if rule.is_some() {
+            let _ = rule_delete();
         }
         saved.put_back(&paths.key_file)?;
         saved.put_back(&paths.export_file)?;
-        if let Some(granted) = saved.read(GRANTED)? {
+        if let Some(granted) = granted {
             let sid = windows_acl::account_sid(ACCOUNT)?;
             for dir in granted.lines().map(Path::new).filter(|d| d.exists()) {
                 windows_acl::revoke(dir, &sid)?;
