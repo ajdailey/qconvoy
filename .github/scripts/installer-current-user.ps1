@@ -4,6 +4,8 @@
 # administrators can write is refused with exit 2; the switches, exit code and message pass between
 # the two starts, and a setup file that only administrators can read works. The same holds for a
 # scheduled task with no window, and for the type page, whose second start opens on the folder page.
+# The Path setup edits is that of the account it runs as. An uninstall by another administrator
+# leaves that Path and the Installed apps entry.
 
 # Runs with administrator rights and writes current-user.json beside itself.
 $currentUserScript = @'
@@ -14,6 +16,7 @@ try {
   . (Join-Path $PSScriptRoot 'owners.ps1')
   . (Join-Path $PSScriptRoot 'pages.ps1')
   $result.elevationType = $elevationType
+  $result.sid = $sid
   $closed = Join-Path $PSScriptRoot 'closed'
   $open = Join-Path $PSScriptRoot 'admins'
   foreach ($folder in @(@($closed, @('*S-1-5-32-544:(OI)(CI)F')), @($open, @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-32-545:(OI)(CI)RX')))) {
@@ -22,7 +25,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE" }
   }
 
+  $path = Get-UserPath
   $result.setup = Invoke-Program $setup @('/S', '/USER', '/DESKTOP')
+  $result.setupPath = Compare-UserPath $path $dir
   $result.setupOwners = Get-OtherOwners (@($dir, $userKey) + $links + $desktopLinks)
   $held = [IO.File]::Open((Join-Path $dir 'LICENSE'), 'Open', 'Read', 'Read')
   try { $result.heldSetup = Invoke-Program $setup @('/S') } finally { $held.Dispose() }
@@ -41,18 +46,31 @@ try {
 
   Copy-Item -LiteralPath $setup -Destination $closed
   $spaced = Join-Path $userHome 'QConvoy Mock Folder'
+  # Setup's copy for the second start: none for the refused run, one for the run after it.
+  $watcher = New-Object IO.FileSystemWatcher $env:ProgramFiles, 'qconvoy-setup.exe'
+  $watcher.IncludeSubdirectories = $true
+  $watcher.InternalBufferSize = 65536
+  Register-ObjectEvent -InputObject $watcher -EventName Created -SourceIdentifier copies
+  $watcher.EnableRaisingEvents = $true
+  $result.quoted = Invoke-Program $setup @('/S', '/USER', "/D=`"$spaced`"")
+  $result.quotedLeft = Test-Path -LiteralPath $spaced
   $result.closedSetup = Invoke-Program (Join-Path $closed 'setup.exe') @('/S', '/USER', "/D=$spaced")
+  $null = Wait-Event -SourceIdentifier copies -Timeout 60
+  $result.copies = @(Get-Event -SourceIdentifier copies).Count
+  $watcher.Dispose()
+  $result.closedPath = Compare-UserPath $path $spaced
   $result.closedOwners = Get-OtherOwners (@($spaced, $userKey) + $links)
   $result.closedReplaced = -not (Test-Path -LiteralPath $dir)
   $result.closedUninstall = Invoke-Program (Join-Path $spaced 'uninstall.exe') @('/S')
   $result.closedGone = Test-Gone $spaced
+  $result.closedUninstallPath = Compare-UserPath $path ''
 
   $portable = Join-Path $userHome 'QConvoy Mock Portable'
   $result.portable = Invoke-Program $setup @('/S', '/PORTABLE', "/D=$portable")
   $result.portableOwners = Get-OtherOwners @($portable, (Join-Path $portable 'portable.txt'))
   Remove-Item -Recurse -Force -LiteralPath $portable
 
-  $process = Start-Process -FilePath $setup -ArgumentList '/DESKTOP' -PassThru
+  $process = Start-Process -FilePath $setup -ArgumentList '/DESKTOP', "/D=$spaced" -PassThru
   $null = $process.Handle
   $first = Wait-Setup ([IntPtr]::Zero)
   $page = ''
@@ -66,13 +84,40 @@ try {
   while (-not [SetupPages]::Next($second, '&Run QConvoy Send')) { $page = Wait-Page $second $page }
   if (-not $process.WaitForExit(120000)) { throw 'setup did not end after its last page' }
   $result.pages = "$($process.ExitCode)"
-  $result.pagesOwners = Get-OtherOwners (@($dir, $userKey) + $links + $desktopLinks)
-  $result.pagesUninstall = Invoke-Program (Join-Path $dir 'uninstall.exe') @('/S')
-  $result.pagesGone = Test-Gone $dir
+  $result.pagesPath = Compare-UserPath $path $spaced
+  $result.pagesOwners = Get-OtherOwners (@($spaced, $userKey) + $links + $desktopLinks)
+  $result.pagesUninstall = Invoke-Program (Join-Path $spaced 'uninstall.exe') @('/S')
+  $result.pagesGone = Test-Gone $spaced
+  $result.pagesUninstallPath = Compare-UserPath $path ''
+  # For the uninstall by another account.
+  $result.lastSetup = Invoke-Program $setup @('/S', '/USER')
 } catch {
   $result.error = "$_"
 }
 $result | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'current-user.json')
+'@
+
+# Runs with administrator rights after another account uninstalled, and writes after.json beside
+# itself.
+$afterScript = @'
+$ErrorActionPreference = 'Stop'
+$result = [ordered]@{}
+try {
+  . (Join-Path $PSScriptRoot 'shared.ps1')
+  . (Join-Path $PSScriptRoot 'owners.ps1')
+  $result.elevationType = $elevationType
+  $result.entryLeft = (Get-ItemProperty $userKey -ErrorAction SilentlyContinue).InstallLocation -eq $dir
+  $result.pathLeft = @((Get-UserPath) -split ';') -contains $dir
+  $result.setup = Invoke-Program $setup @('/S', '/USER')
+  $result.once = @((Get-UserPath) -split ';' | Where-Object { $_ -eq $dir }).Count -eq 1
+  $result.uninstall = Invoke-Program (Join-Path $dir 'uninstall.exe') @('/S')
+  $result.uninstallGone = Test-Gone $dir
+  $result.pathGone = @((Get-UserPath) -split ';') -notcontains $dir
+  $result.entryGone = -not (Test-Path $userKey)
+} catch {
+  $result.error = "$_"
+}
+$result | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'after.json')
 '@
 
 # Runs as a scheduled task with administrator rights and writes task.json beside itself.
@@ -116,6 +161,20 @@ function Get-OtherOwners([string[]] $Paths) {
   }
   $found -join '; '
 }
+
+# This account's Path as stored.
+function Get-UserPath {
+  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+  try { [string] $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } finally { $key.Close() }
+}
+
+# "" when this account's Path is $Before with $Dir added as setup adds it, or $Before for no $Dir;
+# else what it is.
+function Compare-UserPath([string] $Before, [string] $Dir) {
+  $want = if ($Dir -eq '') { $Before } elseif ($Before -eq '') { $Dir } elseif ($Before.EndsWith(';')) { "$Before$Dir;" } else { "$Before;$Dir" }
+  $now = Get-UserPath
+  if ($now -cne $want) { "[$now], expected [$want]" }
+}
 '@
 
 # Throws unless $Result has $Type as its elevation type, "0" for each of $Zero, nothing for each of
@@ -132,8 +191,11 @@ function Assert-LimitedResult([string] $Name, $Result, [int] $Type, [string[]] $
 
 Set-Content -LiteralPath (Join-Path $split 'current-user.ps1') -Value $currentUserScript
 Set-Content -LiteralPath (Join-Path $split 'task.ps1') -Value $taskScript
+Set-Content -LiteralPath (Join-Path $split 'after.ps1') -Value $afterScript
 Set-Content -LiteralPath (Join-Path $split 'owners.ps1') -Value $ownersScript
 $temp = @(Get-TempCopies)
+# This account's Path and the system's, which setup of the other account must leave alone.
+$ownPaths = @('user', 'machine') | ForEach-Object { $found = Get-RawPath $_; "$($found.Kind) $($found.Value)" }
 $process = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $split 'start.ps1'), 'current-user.ps1' -Credential $credential -LoadUserProfile -WorkingDirectory $split -PassThru
 if (-not $process.WaitForExit(600000)) { throw 'the current-user script did not exit within 600 s' }
 $text = "$(Get-Content -LiteralPath (Join-Path $split 'current-user.json') -Raw -ErrorAction SilentlyContinue)"
@@ -147,10 +209,29 @@ foreach ($name in @('adminsUser', 'adminsPortable')) {
   if ("$($result.$name)" -notlike '2 QConvoy setup: You cannot write to *') { $more += "$name gave [$($result.$name)], expected exit 2 and its message" }
 }
 if ("$($result.stillElevated)" -notlike '2 QConvoy setup: could not give up administrator rights.*') { $more += "setup /LIMITED gave [$($result.stillElevated)]" }
+if ("$($result.quoted)" -notlike '2 QConvoy setup: leave out the quotation marks after /D=, also for a folder with a space:*') { $more += "setup with a quoted /D= gave [$($result.quoted)]" }
+if ($result.copies -ne 1) { $more += "setup was copied $($result.copies) times for a refused run and one that installed, expected 1" }
 if ("$($result.folderPage)" -notlike "*Destination Folder*") { $more += "the second start opened on [$($result.folderPage)]" }
-Assert-LimitedResult 'the elevated setup for the current user' $result 2 @('setup', 'overSetup', 'closedSetup', 'closedUninstall', 'portable', 'pages', 'pagesUninstall') @('setupOwners', 'closedOwners', 'portableOwners', 'pagesOwners', 'adminsLeft', 'folderBack', 'firstShown') @('entry', 'closedReplaced', 'closedGone', 'pagesGone') $more
+Assert-LimitedResult 'the elevated setup for the current user' $result 2 @('setup', 'overSetup', 'closedSetup', 'closedUninstall', 'portable', 'pages', 'pagesUninstall', 'lastSetup') @('setupOwners', 'setupPath', 'closedPath', 'closedUninstallPath', 'pagesPath', 'pagesUninstallPath', 'quotedLeft', 'closedOwners', 'portableOwners', 'pagesOwners', 'adminsLeft', 'folderBack', 'firstShown') @('entry', 'closedReplaced', 'closedGone', 'pagesGone') $more
 Assert-NoTempCopy $temp 'the elevated setup for the current user'
 Write-Output 'PASS: with the elevated half of a split token, setup for the current user and portable, silent and by its pages, wrote every file, shortcut and registry key without administrator rights, refused a folder only administrators can write, and passed on its switches, exit code and message'
+Write-Output "PASS: that setup added its folder, one with a space included, to the Path of the account it ran as and the uninstaller restored it; a quoted /D= was refused before setup's second start"
+
+# An administrator of another account, this one, whose token is not split, uninstalls: the files go,
+# and the entry and the Path of the account that installed stay until it installs and uninstalls.
+$otherDir = Join-Path (Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $result.sid }).LocalPath 'AppData\Local\Programs\QConvoy'
+$process = Start-Wait (Join-Path $otherDir 'uninstall.exe') @('/S')
+if ($process.ExitCode -ne 0) { throw "the uninstall by another account exited $($process.ExitCode)" }
+Wait-Until { -not (Test-Path -LiteralPath $otherDir) } "the uninstall by another account left $otherDir"
+$process = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $split 'start.ps1'), 'after.ps1' -Credential $credential -LoadUserProfile -WorkingDirectory $split -PassThru
+if (-not $process.WaitForExit(600000)) { throw 'the script after the uninstall by another account did not exit within 600 s' }
+$text = "$(Get-Content -LiteralPath (Join-Path $split 'after.json') -Raw -ErrorAction SilentlyContinue)"
+Write-Output "after the uninstall by another account: $text"
+Assert-LimitedResult 'the account whose install another one removed' ($text | ConvertFrom-Json) 2 @('setup', 'uninstall') @() @('entryLeft', 'pathLeft', 'once', 'uninstallGone', 'pathGone', 'entryGone') @()
+$now = @('user', 'machine') | ForEach-Object { $found = Get-RawPath $_; "$($found.Kind) $($found.Value)" }
+if (($now -join '|') -cne ($ownPaths -join '|')) { throw "setup or the uninstall of another account changed this account's Path or the system's to [$($now -join '|')], from [$($ownPaths -join '|')]" }
+Assert-NoTempCopy $temp 'the uninstall by another account'
+Write-Output "PASS: an uninstall by another administrator removed the files and changed no Path; the account's own install and uninstall then removed its entry; the Path of the account that started them and the system's stayed"
 
 # Windows gives a task that logs on with a password a token with administrator rights that is not split.
 $task = 'QConvoy setup check'

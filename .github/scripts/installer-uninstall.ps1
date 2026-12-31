@@ -10,10 +10,10 @@
 # Inherited handles: each program setup and the uninstaller start holds, at its creation, at most
 # one disk file, its output file, and no handle of another type, so not the inheritable marker
 # handle this script passes them. A console reference is a File handle without a path and passes.
-# Setup starts PowerShell for the Path; uninstall.exe starts its temporary uninstall-worker.exe,
-# which holds no disk file, and that starts qconvoy.exe service remove and PowerShell. On arm64,
-# each also starts the EndPlugins PowerShell, which holds no disk file. A conhost.exe the console
-# subsystem starts is logged only.
+# uninstall.exe starts its temporary uninstall-worker.exe, which holds no disk file, and that starts
+# qconvoy.exe service remove. On arm64, setup and both also start the EndPlugins PowerShell, which
+# holds no disk file; elsewhere setup starts nothing. A conhost.exe the console subsystem starts is
+# logged only.
 $marker = [IO.File]::Open((Join-Path $work 'inherit.marker'), 'Create', 'ReadWrite', 'None')
 try {
   if (-not [ChildHandles]::SetHandleInformation($marker.SafeFileHandle.DangerousGetHandle(), 1, 1)) { throw 'could not make the marker handle inheritable' }
@@ -22,7 +22,6 @@ try {
     $exit = 0
     $children = [ChildHandles]::Run($run[0], 300, [ref]$exit)
     if ($exit -ne 0) { throw "$($run[1]) under the debugger exited $exit" }
-    if ($children.Count -eq 0) { throw "$($run[1]) started no program" }
     foreach ($child in $children) {
       $held = $child.Handles -join '; '
       $name = Split-Path -Leaf $child.Image

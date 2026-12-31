@@ -106,6 +106,7 @@ order, each against no installed QConvoy:
 | `installer-helpers.ps1` | None: the functions the cases share |
 | `installer-switches.ps1` | The switches setup refuses and takes |
 | `installer-scopes.ps1` | Each scope, Path, side by side, running and held-file refusals |
+| `installer-path.ps1` | User `Path` values, one that is no text, the environment broadcast |
 | `installer-uninstall.ps1` | Inherited handles, undeletable files, the uninstaller not in place |
 | `installer-elevated.ps1` | Elevated setup and uninstall beside `rename-copies.ps1` |
 | `installer-no-folder.ps1` | An elevated setup and `uninstall.exe` that cannot create a folder in Program Files |
@@ -126,7 +127,8 @@ What they prove:
 | Switches | An unknown switch, a stray word, a missing value, a value on a switch that takes none, a misplaced `/D=`, a switch after `/D=` and a `/D=` folder in quotation marks exit 2 with the name and install nothing, in a message box without `/S`; every spelling of a known one works |
 | Release 0.1.0 | Its setup and this one replace each other's install in both scopes, running the other's uninstaller, and the Installed apps command uninstalls |
 | Each scope | The files, entry, shortcuts and package marker of `/MACHINE` and `/USER`; an install over it keeps the settings; `/DESKTOP` writes to that scope's desktop only |
-| Path | Install adds one entry and uninstall restores the value and its type exactly, for a `Path` past NSIS's 1024 characters too |
+| Path | Install adds one entry and uninstall restores the value and its type exactly, for a `Path` past NSIS's 1024 characters too; every other entry stays, unexpanded; a value that is no text stays, with a message |
+| Environment broadcast | Another program gets `WM_SETTINGCHANGE`; 20 windows that do not answer do not hold setup for 5 s each |
 | Running QConvoy, held file | Setup and `uninstall.exe` exit 7 and 8 with the message and change nothing |
 | Uninstall | Exit 0 removes the files, shortcuts and entry and keeps the settings |
 | Temporary copy | No run, a refusal included, leaves a temporary folder or a delete queued for restart (`temp-copies.ps1`) |
@@ -137,10 +139,11 @@ What they prove:
 | Elevated setup and uninstall | A process of the same user without administrator rights (`rename-copies.ps1`) can neither rename a temporary folder nor write into it; no PowerShell loads a profiler named by `COR_PROFILER_PATH` |
 | No folder | With a deny ACE on Program Files (`folder-access.cs`), setup and `uninstall.exe` exit 2 with their message and load plugin DLLs from System32 alone; with one on System32 too, they load none |
 | PowerShell modules | No PowerShell of setup or the uninstall loads a module from the folder `PSModulePath` names |
-| PowerShell environment | PowerShell of setup and the uninstall gets the system's Windows folders and module variables and no .NET runtime variable; a program that writes its environment to a file runs in its place |
-| PowerShell blocked | The uninstall removes everything through `cmd.exe`; with `cmd.exe` blocked too, it deletes its copy and names the `uninstall.exe` that stays |
+| PowerShell environment | PowerShell of setup and the uninstall gets the system's Windows folders and module variables and no .NET runtime variable; a program that writes its environment to a file runs in its place. Each run starts exactly the PowerShells expected on its architecture |
+| PowerShell blocked | The uninstall removes everything through `cmd.exe`, the `Path` entry included; with `cmd.exe` blocked too, it deletes its copy and names the `uninstall.exe` that stays |
 | Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them. The elevated setup that the type page starts gets `/ALLOW=` whole |
-| Elevated setup for the current user | The account, not Administrators, owns every file, shortcut and the registry key, for a silent run and the pages; a folder only administrators can write exits 2; exit code 8 and its message come through; a setup file only administrators can read installs; a scheduled task with a stored password, whose token is not split, installs with administrator rights |
+| Elevated setup for the current user | The account, not Administrators, owns every file, shortcut and the registry key, for a silent run and the pages; a folder only administrators can write exits 2; exit code 8 and its message come through; a setup file only administrators can read installs; a scheduled task with a stored password, whose token is not split, installs with administrator rights; the `Path` changed is that of the account setup runs as; a quoted `/D=` exits 2 before setup starts again |
+| Uninstall by another administrator | It removes the files and changes no `Path`; the account that installed keeps its entries until it installs and uninstalls again |
 | Standard user | Installs for itself unelevated; `/USER` with another user's profile variables exits 3 and `/MACHINE` exits 5 |
 | Portable | `/PORTABLE` writes no registry entry or shortcut, and an install over it keeps `portable.txt` and `qconvoy.toml` |
 | Refusals | Exit 2 for a regular install into a portable folder, and for a portable copy under Program Files or into a regular install |

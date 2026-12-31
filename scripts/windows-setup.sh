@@ -47,7 +47,6 @@ trap 'rm -rf "$work"' EXIT
 cp -R "$stage" "$work/stage"
 cp -R "$art" "$work/art"
 sed 's/\r*$/\r/' LICENSE >"$work/LICENSE.txt"
-cp packaging/windows/path.ps1 "$work/path.ps1"
 python3 -I scripts/nsis-files.py "$work/stage" "$work/files.nsh"
 makensis() {
     NSISDIR=$nsis/usr/share/nsis LC_ALL=C.UTF-8 "$nsis/usr/bin/makensis" \
@@ -58,7 +57,7 @@ makensis() {
 setup() {
     makensis \
         "-DFILES=$work/files.nsh" "-DART=$work/art" "-DLICENSE=$work/LICENSE.txt" \
-        "-DPATH_SCRIPT=$work/path.ps1" "-DLAUNCHER=$work/uninstall.exe" \
+        "-DLAUNCHER=$work/uninstall.exe" \
         "$@" packaging/windows/qconvoy.nsi
 }
 # makensis stores each file's time.

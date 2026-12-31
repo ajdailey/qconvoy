@@ -87,8 +87,10 @@ try {
   }
   Remove-Folder $machineDir
   Write-Output 'PASS: with PowerShell and cmd.exe unable to start, an elevated uninstall /S exited 0, deleted its temporary copy and named the uninstall.exe that stayed'
+  $after = Get-RawPath 'machine'
+  if ($after.Value -cne $machinePath.Value -or $after.Kind -ne $machinePath.Kind) { throw 'uninstall /S without PowerShell and cmd.exe did not restore the system Path' }
+  Write-Output 'PASS: with PowerShell unable to start, the uninstall restored the system Path'
 } finally {
-  # The uninstaller edits the Path with PowerShell, so these runs left their entry.
   $key = Get-PathKey 'machine'
   $key.SetValue('Path', $machinePath.Value, $machinePath.Kind)
   $key.Close()

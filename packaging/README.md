@@ -15,7 +15,7 @@ takes `BIN`, the binaries a macOS host built. Commands are in [Archives](../docs
 | `build/java/` | The disk image writer, package `io.github.ajdailey.qlogg.dist.dmg` ([macOS disk images](#macos-disk-images)) |
 | `linux/nfpm.yaml`, `linux/*.desktop`, `linux/prerm.sh` | The `.deb` and `.rpm` configuration, the two desktop entries and the removal script |
 | `macos/qconvoy-send.plist`, `macos/qconvoy-receive.plist` | Each bundle's `Info.plist`, with `@VERSION@` for the release number |
-| `windows/qconvoy.nsi`, `windows/uninstall.nsi`, `windows/*.nsh`, `windows/path.ps1` | The setup of both Windows targets and its parts (table below) |
+| `windows/qconvoy.nsi`, `windows/uninstall.nsi`, `windows/*.nsh` | The setup of both Windows targets and its parts (table below) |
 | `icons/` | `qconvoy.ico`, `qconvoy-receive.ico`, `qconvoy.icns` and `qconvoy-receive.icns`, rendered from the SVGs ([Icons](#icons)) |
 | `systemd/qconvoy-receive.service`, `qconvoy.sysusers`, `qconvoy.tmpfiles` | The receive service's unit, its `qconvoy` account and `/var/lib/qconvoy`; the packages install them, not enabled, and `qconvoy service install` writes them under `/etc` without a package |
 
@@ -28,6 +28,7 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `service.nsh` | The Receive service component |
 | `switches.nsh` | Setup's switches: their list, the reader that refuses an unknown one, and the checks of the service switches |
 | `run.nsh` | The hidden command runner |
+| `path.nsh` | The `Path` editor |
 | `plugins.nsh` | The arm64 plugin folder clean-up |
 | `current-user.nsh` | The second start of an elevated setup for the current user or portable |
 | `environment.nsh` | The environment its PowerShell gets |
@@ -35,7 +36,6 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `limited.nsh` | The token without administrator rights, and when it is needed |
 | `start.nsh` | The start of a program with that token, or this process's own |
 | `stderr.nsh` | A message to standard error, for `qconvoy.nsi` and `uninstall.nsi` |
-| `path.ps1` | The `Path` editor |
 
 The scripts live in `scripts/`:
 

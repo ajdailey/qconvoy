@@ -2,8 +2,8 @@
 ;
 ; %TEMP% belongs to the user, so an unelevated program of that user may rename
 ; any folder in it, whatever the folder's own access rights, and put its own
-; there. An elevated run therefore keeps $PLUGINSDIR, whose DLLs and path.ps1
-; it runs, in Program Files, where only administrators can create, rename or
+; there. An elevated run therefore keeps $PLUGINSDIR, whose DLLs it
+; loads, in Program Files, where only administrators can create, rename or
 ; delete an entry.
 
 !macro USE_SAFE_TEMP UN

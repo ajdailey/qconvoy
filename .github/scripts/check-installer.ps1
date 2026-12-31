@@ -56,6 +56,7 @@ Write-Output 'PASS: setup requests asInvoker'
 
 . (Join-Path $PSScriptRoot 'installer-switches.ps1')
 . (Join-Path $PSScriptRoot 'installer-scopes.ps1')
+. (Join-Path $PSScriptRoot 'installer-path.ps1')
 . (Join-Path $PSScriptRoot 'installer-uninstall.ps1')
 . (Join-Path $PSScriptRoot 'installer-elevated.ps1')
 . (Join-Path $PSScriptRoot 'installer-no-folder.ps1')

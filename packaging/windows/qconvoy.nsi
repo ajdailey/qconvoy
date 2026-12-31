@@ -4,7 +4,6 @@
 ;   VI_VERSION  four numbers for the file properties (0.1.0.0)
 ;   FILES       files.nsh, which scripts/nsis-files.py writes for the stage
 ;   ART         the folder holding the welcome and header bitmaps and art.nsh
-;   PATH_SCRIPT path.ps1, which edits the Path
 ;   LAUNCHER    uninstall.exe, built from uninstall.nsi
 ;   ICON, LICENSE, OUTFILE
 ; and one of:
@@ -56,8 +55,7 @@
 ;
 ; A regular install adds its folder to the Path of its scope (HKCU\Environment
 ; for the current user, the system Path for all users) and the uninstaller
-; removes that entry; path.ps1 edits the value, since an NSIS string holds at
-; most 1024 characters and a longer Path would be cut.
+; removes that entry (path.nsh).
 
 Unicode true
 Target amd64-unicode
@@ -281,6 +279,7 @@ Function un.onUninstFailed
 FunctionEnd
 
 !include "run.nsh"
+!include "path.nsh"
 
 ; Pushes 1 when a process has loaded qconvoy.exe, qconvoy-send.exe or
 ; qconvoy-receive.exe from the folder on the stack, else 0. Windows refuses
@@ -510,42 +509,6 @@ Function un.FinishShow
   Call un.SetWelcomeArt
   Pop $mui.FinishPage.Image.Bitmap
 FunctionEnd
-
-; Runs path.ps1 with QCONVOY_PATH_ACTION $0 on $INSTDIR in the scope of
-; $UninstKey, then tells running programs that the environment changed. A
-; failure is logged, and in a silent run written to standard error; it does
-; not stop setup or the uninstaller.
-!macro EDIT_PATH UN WHO
-Function ${UN}EditPath
-  InitPluginsDir
-  File "/oname=$PLUGINSDIR\path.ps1" "${PATH_SCRIPT}"
-  StrCpy $1 user
-  ${If} $UninstKey == "${UNINSTKEY}"
-    StrCpy $1 machine
-  ${EndIf}
-  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_DIR", w "$INSTDIR")'
-  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_ACTION", w "$0")'
-  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_SCOPE", w "$1")'
-  System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_PATH_SCRIPT", w "$PLUGINSDIR\path.ps1")'
-  Call ${UN}ClearEnvironment
-  ; Invoke-Expression runs the text whatever the execution policy.
-  Push '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Invoke-Expression ([IO.File]::ReadAllText($$env:QCONVOY_PATH_SCRIPT))"'
-  Call ${UN}RunHidden
-  Pop $2
-  Pop $3
-  StrCpy $5 "PowerShell exit $2: $3"
-  ${If} $2 != 0
-    DetailPrint "Could not $0 $INSTDIR in the $1 Path ($5)"
-    ${If} ${Silent}
-      Push "${WHO}: could not $0 $INSTDIR in the $1 Path ($5)"
-      Call ${UN}WriteStderr
-    ${EndIf}
-  ${EndIf}
-  SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
-FunctionEnd
-!macroend
-!insertmacro EDIT_PATH "" "QConvoy setup"
-!insertmacro EDIT_PATH "un." "QConvoy uninstall"
 
 ; Pushes 1 when $INSTDIR is $0 or under it, else 0.
 Function IsUnder

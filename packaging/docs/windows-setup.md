@@ -185,20 +185,28 @@ A regular install appends its folder to the `Path` of its scope, so `qconvoy`
 runs from a new prompt, and broadcasts `WM_SETTINGCHANGE`; an upgrade leaves
 the one entry, and the uninstaller removes only entries naming the folder.
 
-- `packaging/windows/path.ps1` edits the value through the registry API as
-  stored, keeping its type (`REG_EXPAND_SZ`) and every other entry unexpanded
-  and unchanged. Do not use `ReadRegStr`: an NSIS string holds 1024 characters
-  and would cut a longer `Path`.
+- `EditPath` (`path.nsh`) edits the value through the registry API as stored,
+  in buffers of its size, keeping its type (`REG_EXPAND_SZ`) and every other
+  entry unexpanded and unchanged. Do not use `ReadRegStr`: an NSIS string holds
+  1024 characters and would cut a longer `Path`.
+- Do not start PowerShell for the edit: from the x64 setup on arm64 Windows it
+  runs emulated, and took 40 to 60 s on some computers.
+- The broadcast waits at most 1 s for each window and passes over one that
+  Windows counts as hung.
+- The user's `Path` is that of the account setup runs as
+  ([Without administrator rights](#without-administrator-rights)). The same
+  holds for the uninstaller: run by another account, it leaves the `Path` entry
+  of the account that installed.
 - A failure is logged on the progress page, and in a silent run written to
   standard error; it does not stop setup or the uninstaller.
 
 ## Starting programs
 
 `RunHidden` (`run.nsh`) runs every program setup and the uninstaller start
-(`qconvoy.exe`, `sc.exe`, PowerShell) other than the `EndPlugins` PowerShell
-([below](#plugin-folder)): `CreateProcessW` with no window,
-standard output and error to a file in `$PLUGINSDIR`, a 5-minute deadline,
-and the exit code and output returned.
+(`qconvoy.exe`, `sc.exe`): `CreateProcessW` with no window, standard output and
+error to a file in `$PLUGINSDIR`, a 5-minute deadline, and the exit code and
+output returned. The `EndPlugins` PowerShell ([below](#plugin-folder)) and the
+one that finishes an uninstall ([Uninstall](#uninstall)) start without it.
 
 - The output file is open for reading and writing, shared for reading only,
   until `RunHidden` has read it back, so no other process can change it.
@@ -263,8 +271,8 @@ in an elevated run, queue it for deletion at restart.
 
 Setup, the uninstaller and `uninstall.exe` call `UseSafeTemp` (`temp.nsh`)
 first in `.onInit` or `un.onInit`. In an elevated run it sets `$TEMP` to
-Program Files, so `$PLUGINSDIR`, with the plugin DLLs and `path.ps1`, is
-created there. An unelevated run uses `%TEMP%`.
+Program Files, so `$PLUGINSDIR`, with the plugin DLLs, is created
+there. An unelevated run uses `%TEMP%`.
 
 - `UseSafeTemp` must not call a plugin: the first plugin call loads a DLL from
   `$TEMP`. It learns whether the run is elevated by calling `IsUserAnAdmin` in

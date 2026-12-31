@@ -1,7 +1,8 @@
 # Dot-sourced by check-installer.ps1. The PowerShell of an elevated all-users setup and uninstall
 # gets the system's values of the Windows folder and module variables and no .NET runtime variable,
 # whatever their own environment holds. While the cases run, Windows starts a program that writes its
-# environment to a file in place of PowerShell.
+# command line and environment to a file in place of PowerShell. The number of PowerShells is exact: a
+# run that starts none where one belongs fails.
 $envDir = Join-Path $work 'environment'
 New-Item -ItemType Directory -Path $envDir | Out-Null
 $envSource = @'
@@ -13,6 +14,7 @@ public static class WriteEnvironment {
     public static int Main() {
         string name = @"@DIR@\" + Guid.NewGuid().ToString("N");
         using (StreamWriter file = new StreamWriter(name + ".tmp")) {
+            file.WriteLine(Environment.CommandLine);
             foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables()) { file.WriteLine(entry.Key + "=" + entry.Value); }
         }
         File.Move(name + ".tmp", name + ".txt");
@@ -55,11 +57,16 @@ $err = Join-Path $work 'environment.err'
 $temp = @(Get-TempCopies)
 $savedEnvironment = @{}
 foreach ($name in $given.Keys) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
+# The PowerShells each run starts, sorted: "finish" ends the uninstall, and "plugins" deletes a
+# plugin folder, on arm64 only; there the uninstaller and uninstall.exe start one each.
+$arm = $env:TARGET -like '*aarch64'
+$setupStarts = if ($arm) { 'plugins' } else { '' }
+$uninstallStarts = if ($arm) { 'finish, plugins, plugins' } else { 'finish' }
 $problems = @()
 try {
   if ($created) { New-Item $options | Out-Null }
   Set-ItemProperty $options -Name Debugger -Value "`"$envProgram`""
-  foreach ($run in @(@($setup, @('/S', '/MACHINE'), 'setup'), @((Join-Path $machineDir 'uninstall.exe'), @('/S', "_?=$machineDir"), 'the uninstall'))) {
+  foreach ($run in @(@($setup, @('/S', '/MACHINE'), 'setup', $setupStarts), @((Join-Path $machineDir 'uninstall.exe'), @('/S'), 'the uninstall', $uninstallStarts))) {
     foreach ($name in $given.Keys) { [Environment]::SetEnvironmentVariable($name, $given[$name]) }
     try {
       $process = Start-Wait $run[0] $run[1] $err
@@ -67,24 +74,36 @@ try {
       foreach ($name in $given.Keys) { [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name]) }
     }
     if ($process.ExitCode -ne 0) { throw "$($run[2]) exited $($process.ExitCode): $(Get-Content -LiteralPath $err -Raw)" }
-    $files = @(Get-ChildItem -LiteralPath $envDir -Filter '*.txt')
-    if ($files.Count -eq 0) { $problems += "no program $($run[2]) started in place of PowerShell wrote its environment: $(Get-Content -LiteralPath $err -Raw)" }
+    # They run on after setup and the uninstaller exit. One that comes later than this wait counts for
+    # the next run or fails the last check.
+    $count = @($run[3] -split ', ' | Where-Object { $_ }).Count
+    $deadline = (Get-Date).AddSeconds(120)
+    while (($files = @(Get-ChildItem -LiteralPath $envDir -Filter '*.txt')).Count -lt $count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    $starts = @()
     foreach ($file in $files) {
+      $command, $lines = @(Get-Content -LiteralPath $file.FullName)
+      $starts += if ($command.Contains('$env:QCONVOY_FINISH_COPY')) { 'finish' } elseif ($command.Contains('$env:QCONVOY_PLUGINS_PID')) { 'plugins' } else { $command }
       $found = @{}
-      foreach ($line in (Get-Content -LiteralPath $file.FullName)) { $at = $line.IndexOf('=', 1); $found[$line.Substring(0, $at)] = $line.Substring($at + 1) }
+      foreach ($line in $lines) { $at = $line.IndexOf('=', 1); $found[$line.Substring(0, $at)] = $line.Substring($at + 1) }
       foreach ($name in $expected.Keys) {
         if ("$($found[$name])" -ne $expected[$name]) { $problems += "PowerShell of $($run[2]) got $name [$($found[$name])], expected [$($expected[$name])]" }
       }
       Remove-Item -LiteralPath $file.FullName
     }
+    $starts = @($starts | Sort-Object) -join ', '
+    if ($starts -ne $run[3]) { $problems += "$($run[2]) started PowerShell for [$starts], expected [$($run[3])]" }
+    Write-Output "$($run[2]) started PowerShell for [$starts]"
   }
 } finally {
   Remove-ItemProperty $options -Name Debugger -ErrorAction SilentlyContinue
   if ($created) { Remove-Item $options }
 }
-# On arm64 PowerShell deletes the plugin folders, which these runs therefore left.
+# PowerShell deletes the uninstaller's copy, and on arm64 the plugin folders, which these runs
+# therefore left.
 foreach ($entry in @(Get-TempCopies | Where-Object { $temp -notcontains $_ -and (Test-Path -LiteralPath $_) })) { Remove-Folder $entry }
-Remove-Folder $machineDir
+if (Test-Path -LiteralPath $machineDir) { Remove-Folder $machineDir }
+$late = @(Get-ChildItem -LiteralPath $envDir -Filter '*.txt').Count
+if ($late -gt 0) { $problems += "$late more PowerShells started" }
 if ($problems.Count -gt 0) { throw ($problems -join '. ') }
 Assert-NoTempCopy $temp 'setup and the uninstall with another environment'
 Write-Output "PASS: PowerShell of an elevated setup and uninstall got the system's $(@($expected.Keys | Where-Object { $expected[$_] }) -join ', '), and no .NET runtime variable, from an environment that held others"
