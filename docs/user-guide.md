@@ -448,8 +448,9 @@ other than `127.0.0.1`, Windows Defender Firewall prompts for it; see
    by default) and its port (7655 by default).
 2. Optional: in **Allow from**, enter the sender addresses and prefixes that
    may connect, separated by commas, such as `192.0.2.10, 198.51.100.0/24,
-   2001:db8::/32`. Leave it empty to allow any address. An entry that is not
-   an address or prefix is named beside the field, and **File > Receive** is
+   2001:db8::/32`. Leave it empty to allow any address. Write a prefix with its
+   first address: `192.0.2.0/24`, not `192.0.2.7/24`. An entry that is not an
+   address or such a prefix is named beside the field, and **File > Receive** is
    unavailable until you correct it.
 3. Select **Landing folder**, where received files are saved.
 4. Optional: select **Staging folder**, which holds files while they arrive.
@@ -834,14 +835,15 @@ allow = ["192.0.2.10", "198.51.100.0/24"]
 ```
 
 `allow` is a list, and `--allow` on the command line replaces it. `--allow
-::/0` allows any address; `--allow` with an empty value exits 2.
+::/0` allows any address; `--allow` with an empty value or an entry that `allow`
+does not accept exits 2.
 
 An error in `qconvoy.toml` never changes or renames the file:
 
 | Error | `qconvoy receive`, the receive service | `qconvoy send`, `qconvoy fingerprint` |
 |---|---|---|
 | The file cannot be read or is malformed | Exits 2 | Logs a warning and uses the defaults |
-| An `allow` entry is not an address or prefix | Exits 2 | Logs a warning and uses the other values |
+| An `allow` entry is not an address, or not a prefix with its first address, such as `192.0.2.0/24` | Exits 2 | Logs a warning and uses the other values |
 | A section or setting has a name QConvoy does not know, such as `alow` | Exits 2 | Ignores it |
 
 The message names the file and the error. Correct the file and start again.

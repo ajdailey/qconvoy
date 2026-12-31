@@ -6,9 +6,8 @@
 //! A peer address is matched in canonical form, so an IPv4-mapped IPv6
 //! address (`::ffff:192.0.2.1`) matches its IPv4 entries. An IPv6 prefix that
 //! covers the mapped form of an IPv4 address (`::/0`, `::ffff:0:0/96`) matches
-//! that address too. A prefix with host bits set (`192.0.2.7/24`) stands for
-//! its network, except an IPv6 prefix that would then cover every IPv4
-//! address (`::ffff:192.0.2.0/24`), which is an error; `::/0` is accepted.
+//! that address too. A prefix with host bits set (`192.0.2.7/24`,
+//! `::ffff:192.0.2.0/96`) is an error that names its network.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -23,7 +22,7 @@ pub const MAX_ENTRIES: usize = 1024;
 /// Bytes of an entry an error shows.
 const SHOWN: usize = 64;
 
-/// One address or prefix, host bits cleared.
+/// One address or prefix, without host bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Prefix {
     net: IpAddr,
@@ -32,8 +31,8 @@ pub struct Prefix {
 
 impl Prefix {
     /// Parses `addr` or `addr/len`. An IPv4-mapped IPv6 prefix of length 96
-    /// or more becomes the IPv4 prefix it maps. An IPv6 prefix with host bits
-    /// set whose network covers the IPv4-mapped range is an error.
+    /// or more becomes the IPv4 prefix it maps. A prefix with host bits set,
+    /// in the form given, is an error.
     pub fn parse(text: &str) -> Result<Prefix, AllowError> {
         let fail = |problem| AllowError::new(text, problem);
         let (addr, len) = match text.split_once('/') {
@@ -55,20 +54,35 @@ impl Prefix {
             }
             Some(_) => return Err(fail(Problem::NotAnAddress)),
         };
-        if let IpAddr::V6(v6) = addr
-            && let Some(v4) = v6.to_ipv4_mapped()
-            && len >= 96
-        {
-            return Ok(Prefix::new(IpAddr::V4(v4), len.saturating_sub(96)));
+        let given = Prefix::new(addr, len);
+        let prefix = given.unmapped();
+        if given.net == addr {
+            Ok(prefix)
+        } else if prefix.covers_ipv4() {
+            Err(fail(Problem::CoversIpv4))
+        } else {
+            Err(fail(Problem::HostBits(prefix)))
         }
-        let prefix = Prefix::new(addr, len);
-        if let (IpAddr::V6(net), true) = (prefix.net, prefix.net != addr)
-            && len <= 96
-            && in6(net, Ipv4Addr::UNSPECIFIED.to_ipv6_mapped(), len)
-        {
-            return Err(fail(Problem::CoversIpv4));
+    }
+
+    /// The IPv4 prefix an IPv4-mapped one of length 96 or more maps.
+    fn unmapped(self) -> Prefix {
+        match self.net {
+            IpAddr::V6(net) if self.len >= 96 => net.to_ipv4_mapped().map_or(self, |net| Prefix {
+                net: IpAddr::V4(net),
+                len: self.len.saturating_sub(96),
+            }),
+            _ => self,
         }
-        Ok(prefix)
+    }
+
+    /// True when every IPv4 address lies in this prefix.
+    fn covers_ipv4(&self) -> bool {
+        let all = match self.net {
+            IpAddr::V4(_) => 0,
+            IpAddr::V6(_) => 96,
+        };
+        self.len <= all && self.contains(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
     }
 
     fn new(addr: IpAddr, len: u8) -> Prefix {
@@ -128,8 +142,10 @@ pub enum Problem {
     NotAnAddress,
     /// A prefix length past the address's bits, which it carries.
     PrefixTooLong(u8),
-    /// An IPv6 prefix, not written as a network, that covers every IPv4
-    /// address.
+    /// A prefix with host bits set that does not cover every IPv4
+    /// address. Carries its network.
+    HostBits(Prefix),
+    /// A prefix with host bits set whose network covers every IPv4 address.
     CoversIpv4,
     /// More than [`MAX_ENTRIES`] entries.
     TooMany,
@@ -166,9 +182,14 @@ impl fmt::Display for AllowError {
             Problem::PrefixTooLong(max) => {
                 write!(f, "{}: the prefix length is over {max}", self.entry)
             }
+            Problem::HostBits(net) => write!(
+                f,
+                "{}: the address has bits set after the prefix length; for the network, give {net}",
+                self.entry
+            ),
             Problem::CoversIpv4 => write!(
                 f,
-                "{}: the prefix covers every IPv4 address; give an IPv4 prefix, or ::/0 for any address",
+                "{}: the prefix covers every IPv4 address; give a longer prefix, or ::/0 for any address",
                 self.entry
             ),
             Problem::TooMany => write!(f, "more than {MAX_ENTRIES} entries"),

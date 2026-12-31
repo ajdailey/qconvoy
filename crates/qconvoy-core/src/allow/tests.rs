@@ -69,10 +69,8 @@ fn a_mapped_peer_address_matches_its_ipv4_entry() {
     assert!(list("::ffff:0:0/96").admits(ip("198.51.100.1")));
 }
 
-// Regression: `::ffff:192.0.2.0/24` became `::/24`, which admits every IPv4
-// address.
 #[test]
-fn an_ipv6_prefix_that_would_cover_every_ipv4_address_is_an_error() {
+fn a_prefix_with_host_bits_that_covers_every_ipv4_address_is_an_error() {
     for text in [
         "::ffff:192.0.2.0/24",
         "::ffff:192.0.2.0/95",
@@ -80,11 +78,16 @@ fn an_ipv6_prefix_that_would_cover_every_ipv4_address_is_an_error() {
         "::192.0.2.0/24",
         "::1/64",
         "2001:db8::/0",
+        "::ffff:192.0.2.0/96",
+        "::ffff:0.0.0.1/96",
+        "192.0.2.7/0",
+        "0.0.0.1/0",
     ] {
         let e = AllowList::parse(text).unwrap_err();
         assert_eq!((e.entry.as_str(), e.problem), (text, Problem::CoversIpv4));
     }
     for (text, shown) in [
+        ("0.0.0.0/0", "0.0.0.0/0"),
         ("::/0", "::/0"),
         ("::/64", "::/64"),
         ("::ffff:0:0/96", "0.0.0.0/0"),
@@ -93,16 +96,31 @@ fn an_ipv6_prefix_that_would_cover_every_ipv4_address_is_an_error() {
         assert_eq!(l.to_string(), shown);
         assert!(l.admits(ip("192.0.2.1")), "{text}");
     }
-    assert_eq!(list("::1/96").to_string(), "::/96");
-    assert_eq!(list("2001:db8::7/32").to_string(), "2001:db8::/32");
 }
 
 #[test]
-fn host_bits_are_cleared() {
-    let l = list("192.0.2.77/24, 2001:db8::77/64");
-    assert_eq!(l.to_string(), "192.0.2.0/24, 2001:db8::/64");
-    assert!(l.admits(ip("192.0.2.1")));
-    assert!(l.admits(ip("2001:db8::1")));
+fn a_prefix_with_host_bits_is_an_error_that_names_the_network() {
+    for (text, net) in [
+        ("192.0.2.77/24", "192.0.2.0/24"),
+        ("192.0.2.1/31", "192.0.2.0/31"),
+        ("192.0.2.0/2", "192.0.0.0/2"),
+        ("2001:db8::77/64", "2001:db8::/64"),
+        ("2001:db8::1/127", "2001:db8::/127"),
+        ("::1/97", "::/97"),
+        ("::ffff:192.0.2.7/120", "192.0.2.0/24"),
+        ("::ffff:192.0.2.0/97", "128.0.0.0/1"),
+    ] {
+        let e = AllowList::parse(text).unwrap_err();
+        let Problem::HostBits(prefix) = e.problem else {
+            panic!("{text}: {e}");
+        };
+        assert_eq!((e.entry.as_str(), prefix.to_string().as_str()), (text, net));
+        assert!(e.to_string().ends_with(&format!("give {net}")), "{e}");
+        assert_eq!(list(net).to_string(), net);
+    }
+    for text in ["192.0.2.77/32", "2001:db8::77/128", "::ffff:192.0.2.77/128"] {
+        assert_eq!(list(text).entries().len(), 1, "{text}");
+    }
 }
 
 #[test]

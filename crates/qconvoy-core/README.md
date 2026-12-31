@@ -28,7 +28,7 @@ identity, write-through renames and the directory flush.
 | `receiver::describe` | The cause in a not-admitted or failed-handshake line: a phrase, then the reason name in parentheses |
 | `receiver::stoplog` | The INFO line for each session a stop ends |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
-| `allow` | `AllowList`: IPv4 and IPv6 addresses and prefixes, matched against a peer's canonical address (an IPv4-mapped peer matches its IPv4 entries); empty admits every address; an IPv6 prefix with host bits set that covers the IPv4-mapped range (`::ffff:192.0.2.0/24`) is an error; at most 1024 entries; an entry that does not parse in the configuration file sets `Loaded::bad_allow` |
+| `allow` | `AllowList`: IPv4 and IPv6 addresses and prefixes, matched against a peer's canonical address (an IPv4-mapped peer matches its IPv4 entries); empty admits every address; a prefix with host bits set (`192.0.2.7/24`, `::ffff:192.0.2.0/96`) is an error; at most 1024 entries; an entry that does not parse in the configuration file sets `Loaded::bad_allow` |
 | `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync`, the sync thread of a file |
 | `landing` | The landing thread: the landing record, placement, the landed record, crash recovery, the retry of a placed landing left unrecorded |
 | `placement` | `Placement::place`, create-only; `probe` chooses the mode and checks directory sync |

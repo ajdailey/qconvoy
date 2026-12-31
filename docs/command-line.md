@@ -46,7 +46,8 @@ A new service needs one of the three key options.
 - `--allow` limits the senders to the listed IPv4 and IPv6 addresses and
   prefixes; repeat it, or separate entries with commas. The list is written to
   the service's configuration as `allow`. An empty value, or an entry that is
-  not an address or prefix, exits 2 and installs nothing.
+  not an address or a prefix with its first address, such as `192.0.2.0/24`,
+  exits 2 and installs nothing.
 - Without `--allow`, installing again after `service remove` or an uninstall
   keeps the `allow` list of the service's existing `qconvoy.toml` and prints
   `kept the existing allow list in <file>`. When that file cannot be read, is
@@ -54,8 +55,8 @@ A new service needs one of the three key options.
   installs nothing: correct the file, or give `--allow`.
 - `--allow ::/0` accepts any address again.
 - If the configuration file later holds an error, such as an `allow` entry
-  that is not an address or prefix or a setting with an unknown name, the
-  service does not start until the file is corrected.
+  that is not accepted or a setting with an unknown name, the service does not
+  start until the file is corrected.
 - When the installed key replaces a different service key, the command prints
   the old fingerprint and the file senders now need.
 - `--settings`, `--config`, `--log` and `--debug` exit 2, here and with `service

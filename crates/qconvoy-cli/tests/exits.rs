@@ -191,6 +191,11 @@ fn a_config_file_receive_refuses_stays_in_place_for_every_command() {
             true,
         ),
         (
+            "[receive]\nallow = [\"192.0.2.7/24\"]\n",
+            "allow 192.0.2.7/24: the address has bits set after the prefix length",
+            true,
+        ),
+        (
             "[receive]\nalow = [\"192.0.2.1\"]\n",
             "unknown setting alow in [receive]",
             false,
@@ -270,6 +275,14 @@ fn an_allow_option_without_an_address_or_over_every_ipv4_starts_no_receiver() {
         (
             &["--allow", "::ffff:192.0.2.0/24"],
             "--allow ::ffff:192.0.2.0/24: the prefix covers every IPv4 address",
+        ),
+        (
+            &["--allow", "::ffff:192.0.2.0/96"],
+            "--allow ::ffff:192.0.2.0/96: the prefix covers every IPv4 address",
+        ),
+        (
+            &["--allow", "192.0.2.7/24"],
+            "for the network, give 192.0.2.0/24",
         ),
     ] {
         let e = refused_receive(&dir, &key, extra);
