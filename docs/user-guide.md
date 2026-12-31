@@ -456,7 +456,9 @@ other than `127.0.0.1`, Windows Defender Firewall prompts for it; see
 4. Optional: select **Staging folder**, which holds files while they arrive.
    It must be on the same disk as the landing folder. Without one, QConvoy
    Receive uses `<landing>.staging` beside the landing folder; the clear
-   button, `Delete` or `Backspace` in the field restores that default.
+   button, `Delete` or `Backspace` in the field restores that default. Use one
+   receiver per disk: two receivers that store files on the same disk can fill
+   it, and a transfer then fails partway and is sent again.
 5. Select the **Key file**.
 6. Select **File > Receive** (`Ctrl+R` (macOS: `Cmd+R`)).
 
