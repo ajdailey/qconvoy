@@ -15,9 +15,10 @@ use windows_sys::Win32::System::Services::{
     SERVICE_CHANGE_CONFIG, SERVICE_QUERY_CONFIG, SERVICE_START,
 };
 
-use super::saved::{ACTIVE, Saved, delete, delete_new};
+use super::saved::{ACTIVE, GRANTED, INSTALLING, Saved, delete, delete_new};
 use super::windows::{
     ACCOUNT, Windows, registered_exe, rule_add, rule_delete, rule_exists, rule_mismatch, rule_port,
+    unregister,
 };
 use super::windows_folder::{self, Changers};
 use super::windows_lock;
@@ -31,8 +32,8 @@ const RESTARTS: &str = "restarts";
 /// The mark holding the firewall rule's port, or [`NO_RULE`].
 const PORT: &str = "port";
 const NO_RULE: &str = "none";
-/// The mark listing the folders the change granted the service account.
-const GRANTED: &str = "granted";
+/// The mark for a new installation whose last step is done.
+const DONE: &str = "done";
 /// How long a file another process holds is retried.
 const HELD: Duration = Duration::from_secs(5);
 
@@ -75,7 +76,62 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
 /// `SERVICE_START`.
 const ACTIONS: u32 = SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG | SERVICE_START;
 
+/// The owner and DACL of the saved folder.
+const SAVED_SDDL: &str = "O:BAD:P(A;OICI;FA;;;BA)";
+
+/// Takes the service account's access to the folders that were there back, and
+/// deletes the empty ones that the installation or change created.
+fn folders_back(saved: &Saved) -> io::Result<()> {
+    if let Some(granted) = saved.read(GRANTED)? {
+        let sid = windows_acl::account_sid(ACCOUNT)?;
+        for dir in granted.lines().map(Path::new) {
+            match windows_folder::hold(dir) {
+                Ok(Some(_held)) => windows_acl::revoke(dir, &sid)?,
+                Ok(None) => {}
+                // Something else took its place since then.
+                Err(e) if e.kind() == io::ErrorKind::InvalidInput => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    for dir in saved.created()? {
+        let _ = fs::remove_dir(dir);
+    }
+    Ok(())
+}
+
 impl Windows {
+    /// Runs the steps of a new installation whose settings folder is there.
+    /// Records what they create, so that [`Change::finish`] undoes them after a
+    /// crash. Returns their lines.
+    pub(super) fn recorded(
+        &self,
+        steps: impl FnOnce() -> io::Result<Vec<String>>,
+    ) -> io::Result<Vec<String>> {
+        let saved = self.saved()?;
+        windows_acl::create_dir(&saved.dir, SAVED_SDDL)?;
+        let result = saved.mark(INSTALLING, "\n").and_then(|()| {
+            let notes = steps()?;
+            saved.mark(DONE, "")?;
+            Ok(notes)
+        });
+        match result {
+            Ok(mut notes) => {
+                if let Err(e) = self.finish() {
+                    notes.push(format!("could not delete {}: {e}", saved.dir.display()));
+                }
+                Ok(notes)
+            }
+            Err(e) => {
+                // The caller deletes the registration and the rule.
+                if folders_back(&saved).is_ok() {
+                    let _ = saved.delete();
+                }
+                Err(e)
+            }
+        }
+    }
+
     fn saved(&self) -> io::Result<Saved> {
         Ok(Saved {
             dir: self.paths()?.saved_dir,
@@ -157,7 +213,7 @@ impl Change for Windows {
 
     fn begin(&self, active: bool) -> io::Result<()> {
         let saved = self.saved()?;
-        windows_acl::create_dir(&saved.dir, "O:BAD:P(A;OICI;FA;;;BA)")?;
+        windows_acl::create_dir(&saved.dir, SAVED_SDDL)?;
         let begun = self.begin_in(&saved, active);
         if begun.is_err() {
             let _ = self.restarts_back(&saved);
@@ -261,7 +317,6 @@ impl Change for Windows {
             None | Some(NO_RULE) => None,
             Some(port) => Some(port.parse().map_err(|_| saved.damaged(PORT))?),
         };
-        let granted = saved.read(GRANTED)?;
         let config = paths.settings_dir.join(CONFIG);
         let held = saved.has(CONFIG);
         if held {
@@ -277,26 +332,24 @@ impl Change for Windows {
         }
         saved.put_back(&paths.key_file)?;
         saved.put_back(&paths.export_file)?;
-        if let Some(granted) = granted {
-            let sid = windows_acl::account_sid(ACCOUNT)?;
-            for dir in granted.lines().map(Path::new) {
-                match windows_folder::hold(dir) {
-                    Ok(Some(_held)) => windows_acl::revoke(dir, &sid)?,
-                    Ok(None) => {}
-                    // Something else took its place since then.
-                    Err(e) if e.kind() == io::ErrorKind::InvalidInput => {}
-                    Err(e) => return Err(e),
-                }
-            }
-        }
-        for dir in saved.created()? {
-            let _ = fs::remove_dir(dir);
-        }
+        folders_back(&saved)?;
         saved.put_back(&config)
     }
 
     fn finish(&self) -> io::Result<()> {
         let saved = self.saved()?;
+        let new = saved.has(INSTALLING);
+        if saved.has(if new { DONE } else { CONFIG }) {
+            retry(|| saved.keep_created())?;
+            // The service account can hold the settings folder, not this one.
+            sync_dir(&saved.dir)?;
+        } else {
+            if new {
+                unregister()?;
+                let _ = rule_delete();
+            }
+            folders_back(&saved)?;
+        }
         self.restarts_back(&saved)?;
         retry(|| saved.delete())
     }

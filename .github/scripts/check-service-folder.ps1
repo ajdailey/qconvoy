@@ -1,6 +1,7 @@
 # Checks the receive service's folder, %ProgramData%\QConvoy, on the $env:TARGET setup from dist\.
 # With a junction or a folder there that a standard user made, "qconvoy service install" exits 1
 # and names it, and "qconvoy service remove" removes the service; neither changes what is there.
+# The record that an unfinished install leaves is undone by the next command, its folders included.
 # The service that release 0.1.0 installed runs on after this setup and after each change, with its
 # settings and key, and its folder and files get the permissions of a new install. Downloads the
 # release.
@@ -105,6 +106,57 @@ try {
 Remove-Item -Recurse -Force -LiteralPath $target
 $version = (& $qconvoy --version | Out-String).Trim()
 Invoke-Uninstall
+
+# Writes the record that an install ended early by a crash leaves: $Marks by name, and $Folder,
+# which it creates, with its staging folder.
+function New-Record([hashtable] $Marks, [string] $Folder) {
+  $saved = Join-Path $data 'service-change'
+  New-Item -ItemType Directory -Path $saved | Out-Null
+  $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+  $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;BA)')
+  Set-Acl -LiteralPath $saved -AclObject $acl
+  foreach ($mark in $Marks.Keys) { [IO.File]::WriteAllText((Join-Path $saved $mark), $Marks[$mark]) }
+  [IO.File]::WriteAllText((Join-Path $saved 'created'), "$Folder`n$Folder.staging`n")
+  New-Item -ItemType Directory -Path $Folder, "$Folder.staging" | Out-Null
+}
+
+function Assert-Undone([string] $Folder, [string] $When) {
+  foreach ($path in @($Folder, "$Folder.staging", (Join-Path $data 'service-change'))) {
+    if (Test-Path -LiteralPath $path) { throw "$When left $path" }
+  }
+}
+
+$result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/PORT=7740')
+if ($result.Code -ne 0) { throw "setup /SERVICE exited $($result.Code): $($result.Err)" }
+$key = Get-Fingerprint 'receive.key'
+$cut = Join-Path $work 'Cut Folder'
+$servicePid = (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").ProcessId
+New-Record @{ active = '' } $cut
+Invoke-QConvoy 0 @('service', 'install') | Out-Null
+Assert-Undone $cut 'a change that had not begun'
+if ((Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").ProcessId -ne $servicePid) { throw 'the undo of a change that had not begun restarted the service' }
+
+New-Record @{ 'new-install' = "`n"; done = '' } $cut
+Invoke-QConvoy 0 @('service', 'install') | Out-Null
+if (-not (Test-Path -LiteralPath $cut) -or (Test-Path (Join-Path $data 'service-change'))) { throw 'a complete install lost its folder or kept its record' }
+Remove-Item -LiteralPath $cut, "$cut.staging"
+
+New-Record @{ 'new-install' = "`n" } $cut
+$landing = Join-Path $work 'Next Folder'
+$text = Invoke-QConvoy 0 @('service', 'install', '--generate-key', '--start', '--port', '7740', '--landing', $landing)
+if ($text -notlike '*did not finish; its service was removed*installed the receive service on port 7740*') { throw "over an unfinished install, service install wrote $text" }
+Assert-Undone $cut 'service install over an unfinished install'
+if ((Get-Fingerprint 'receive.key') -ne $key) { throw 'service install over an unfinished install changed the key' }
+Assert-Receives 7740 $landing
+
+New-Record @{ 'new-install' = "`n" } $cut
+$text = Invoke-QConvoy 0 @('service', 'remove')
+if ($text -notlike '*did not finish; its service was removed*') { throw "over an unfinished install, service remove wrote $text" }
+Assert-Undone $cut 'service remove over an unfinished install'
+Assert-NoService 'service remove over an unfinished install'
+Invoke-Uninstall
+Remove-Item -Recurse -Force -LiteralPath $data
+Write-Output 'PASS: service install and service remove undid an unfinished install and its folders, and a complete one kept them'
 
 $old = '0.1.0'
 $sha = @{

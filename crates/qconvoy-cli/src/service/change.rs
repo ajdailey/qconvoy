@@ -456,6 +456,7 @@ pub(super) fn recover(
     let Some(pending) = host.pending().map_err(fail)? else {
         return Ok(None);
     };
+    let installed = host.installed().map_err(fail)?;
     if pending.held {
         host.restore().map_err(fail)?;
     }
@@ -474,5 +475,8 @@ pub(super) fn recover(
         }
     }
     host.finish().map_err(fail)?;
+    if installed && !host.installed().map_err(fail)? {
+        line = "an earlier service install did not finish; its service was removed".into();
+    }
     Ok(Some(line))
 }

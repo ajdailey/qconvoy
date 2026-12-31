@@ -22,9 +22,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::saved::new_name;
+use super::saved::{INSTALLING, new_name};
 use super::{
-    CONFIG, Host, Paths, SAVED, ServiceMain, Spec, State, UNIT_NAME, beside, unit_path_ok,
+    CONFIG, Change, Host, Paths, SAVED, ServiceMain, Spec, State, UNIT_NAME, beside, unit_path_ok,
 };
 
 mod change;
@@ -119,7 +119,6 @@ impl Linux {
 
     fn install_steps(&self, spec: &Spec<'_>, written: &mut Vec<String>) -> io::Result<Vec<String>> {
         let mut notes = Vec::new();
-        check_dirs(spec.landing, spec.staging)?;
         let unit = self.packaged(&[
             "/usr/lib/systemd/system/qconvoy-receive.service",
             "/lib/systemd/system/qconvoy-receive.service",
@@ -159,9 +158,7 @@ impl Linux {
         let paths = self.paths()?;
         self.write_config(&paths, spec.config)?;
         self.write_keys(&paths, spec.key)?;
-        for dir in [spec.landing, spec.staging] {
-            self.landing_dir(dir, &mut notes)?;
-        }
+        notes.extend(self.folders(spec.landing, spec.staging)?);
         self.write_drop_in(spec.landing, written)?;
         self.ops.run("systemctl", &["daemon-reload"])?;
         Ok(notes)
@@ -240,8 +237,8 @@ impl Linux {
             .create(self.at(dir))
     }
 
-    /// [`Self::write_at`] after creating the parents, then records `path`
-    /// for `remove`.
+    /// [`Self::write_at`] after creating the parents, and records `path` for
+    /// `remove`; a new installation also in its mark, before it is written.
     fn write(
         &self,
         path: &str,
@@ -252,6 +249,10 @@ impl Linux {
     ) -> io::Result<()> {
         if let Some(parent) = Path::new(path).parent() {
             self.dir_plain(parent)?;
+        }
+        let saved = self.saved()?;
+        if saved.has(INSTALLING) {
+            saved.add(INSTALLING, Path::new(path))?;
         }
         self.write_at(Path::new(path), bytes, mode, owner)?;
         written.push(path.to_string());
@@ -304,6 +305,14 @@ impl Linux {
         }
         let _ = fs::remove_dir(self.at(Path::new("/etc/systemd/system/qconvoy-receive.service.d")));
     }
+}
+
+/// The files a list of [`RECORD`]'s form names.
+fn listed(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| l.starts_with('/') && !l.contains(".."))
+        .map(str::to_string)
+        .collect()
 }
 
 /// Syncs the folder `path` is in, so a rename or deletion there is durable.
@@ -364,13 +373,22 @@ impl Host for Linux {
     }
 
     fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>> {
+        check_dirs(spec.landing, spec.staging)?;
+        self.dir(Path::new(SETTINGS), 0o750, Owner::Root, false)?;
+        self.begin(false)?;
+        let saved = self.saved()?;
+        saved.mark(INSTALLING, "\n")?;
         let mut written = Vec::new();
-        let result = self.install_steps(spec, &mut written).and_then(|notes| {
+        let mut result = self.install_steps(spec, &mut written).and_then(|notes| {
             self.write_record(&written)?;
             Ok(notes)
         });
         if result.is_err() {
-            self.delete(&written);
+            // Without it, `finish` undoes the installation.
+            let _ = fs::remove_file(self.record());
+        }
+        if let (Err(e), Ok(notes)) = (self.finish(), &mut result) {
+            notes.push(format!("could not delete {}: {e}", saved.dir.display()));
         }
         result
     }
@@ -426,12 +444,7 @@ impl Host for Linux {
 
     fn remove(&self, _exe: &Path) -> io::Result<Vec<String>> {
         let record = self.record();
-        let text = fs::read_to_string(&record)?;
-        let written: Vec<String> = text
-            .lines()
-            .filter(|l| l.starts_with('/') && !l.contains(".."))
-            .map(str::to_string)
-            .collect();
+        let written = listed(&fs::read_to_string(&record)?);
         let mut notes = Vec::new();
         if let Err(e) = self.ops.run("systemctl", &["disable", "--now", UNIT_NAME]) {
             notes.push(format!("systemctl disable: {e}"));

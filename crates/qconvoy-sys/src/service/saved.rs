@@ -7,7 +7,12 @@ use std::path::{Path, PathBuf};
 
 /// The mark for a service that ran when the change began.
 pub(super) const ACTIVE: &str = "active";
+/// The mark of a new installation. Linux lists in it the files `remove`
+/// deletes, each before it is written.
+pub(super) const INSTALLING: &str = "new-install";
 const CREATED: &str = "created";
+/// The mark listing the folders the service account was granted.
+pub(super) const GRANTED: &str = "granted";
 
 /// The saved folder: the replaced files under their own names, and marks,
 /// small files that record what to undo.
@@ -85,7 +90,6 @@ impl Saved {
     }
 
     /// Deletes the mark `name`.
-    #[cfg(windows)]
     pub fn forget(&self, name: &str) -> io::Result<()> {
         delete(&self.at(name))
     }
@@ -168,6 +172,16 @@ impl Saved {
     pub fn created(&self) -> io::Result<Vec<PathBuf>> {
         let text = self.read(CREATED)?.unwrap_or_default();
         Ok(text.lines().rev().map(PathBuf::from).collect())
+    }
+
+    /// Deletes the marks from which a later run would undo the folders of a
+    /// complete installation or change. [`Self::delete`] can stop halfway, so
+    /// the caller must make this durable first.
+    pub fn keep_created(&self) -> io::Result<()> {
+        for name in [CREATED, GRANTED, INSTALLING] {
+            self.forget(name)?;
+        }
+        Ok(())
     }
 
     /// Deletes the folder and what is in it.

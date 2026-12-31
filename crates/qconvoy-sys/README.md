@@ -221,7 +221,7 @@ it. On Windows setup replaces the program, and `update` returns nothing.
 | Step | Changes | A crash after it leaves |
 |---|---|---|
 | `begin` | Creates the saved folder, `service-change` in the settings folder. Windows: turns the restart actions off | The old service, running |
-| `folders` | Creates the new landing and staging folders with the service's access | The old service, running, and the new folders |
+| `folders` | Records the missing folders, then creates the landing and staging folders with the service's access | The old service, running, and the new folders |
 | `hold` | Moves `qconvoy.toml` to the saved folder | The old process, running; the service cannot start again |
 | `stop` | Ordered shutdown, waits for the process | No service running |
 | `write_program` | Linux: hard-links the old program beside itself, renames the new one over it, replaces the unit files | No service running; either program |
@@ -244,6 +244,15 @@ it. On Windows setup replaces the program, and `update` returns nothing.
   before it changes anything; `remove` still works.
 - `pending` reports a change that a crash cut short. With `qconvoy.toml` in the
   saved folder only, the caller must `restore`; otherwise it must `finish`.
+- `finish` deletes the empty folders that the record names when the change had not
+  reached `hold`, and keeps those of a complete one.
+- `Host::install` records a new installation in the saved folder too, under the
+  mark `new-install`, before it creates a folder. `finish` undoes one that a
+  crash cut short:
+  - Linux deletes the files the mark lists and the folders. The installation is
+    complete once `service-files` is there.
+  - Windows deletes the registration, the firewall rule and the folders, and
+    `installed` turns false. The mark `done` ends the installation.
 - `clean` deletes `receive.key.new` and `sender.key.new`, which a crash during an
   installation or a change can leave. Call it before `pending`.
 - `lock` keeps a second `service` command out until its result drops or the

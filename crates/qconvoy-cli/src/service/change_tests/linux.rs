@@ -1,8 +1,9 @@
 //! The Linux host under a temporary root, with a recording service manager.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::sync::{Arc, Mutex};
 
@@ -11,7 +12,8 @@ use qconvoy_sys::service::{Change, Linux, Ops, Owner};
 use super::*;
 
 /// A service manager that starts the unit only when `qconvoy.toml` is
-/// there, and fails the command or ownership change number `fail_at`.
+/// there, and fails the command or ownership change number `fail_at`, or
+/// panics at number `crash_at`, which leaves what a crash would.
 #[derive(Clone, Default)]
 pub(super) struct Manager(pub Arc<Mutex<Managed>>);
 
@@ -30,6 +32,9 @@ pub(super) struct Managed {
     pub running: bool,
     pub calls: usize,
     pub fail_at: Option<usize>,
+    pub crash_at: Option<usize>,
+    /// The paths that were made the service account's.
+    pub given: BTreeSet<PathBuf>,
     pub starts: Vec<Start>,
 }
 
@@ -39,6 +44,10 @@ impl Manager {
         m.calls += 1;
         if m.fail_at == Some(m.calls) {
             return Err(io::Error::other("mock failure"));
+        }
+        if m.crash_at == Some(m.calls) {
+            drop(m);
+            panic!("mock crash");
         }
         Ok(())
     }
@@ -101,8 +110,13 @@ impl Ops for Manager {
         File::open(exe)
     }
 
-    fn chown(&self, _file: &File, _owner: Owner) -> io::Result<()> {
-        self.call()
+    fn chown(&self, file: &File, owner: Owner) -> io::Result<()> {
+        self.call()?;
+        if owner == Owner::Service {
+            let path = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+            self.0.lock().unwrap().given.insert(path);
+        }
+        Ok(())
     }
 
     fn euid(&self) -> u32 {

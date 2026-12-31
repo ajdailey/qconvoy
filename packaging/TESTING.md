@@ -40,7 +40,7 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
 | `check-service.ps1` | Windows | The Receive service component of the setup ([below](#check-serviceps1)) |
 | `check-service-change.ps1`, `check-service-change.sh` | Windows; Linux, from `check-linux-packages.sh` | Changes to an installed receive service ([below](#check-service-changeps1-and-check-service-changesh)) |
-| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user, and the service of release 0.1.0 upgraded and changed |
+| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user, the undo of an unfinished install, and the service of release 0.1.0 upgraded and changed |
 | `check-service-update.sh` | Linux, from `check-linux-packages.sh` | Updates of an earlier release's receive service ([below](#check-service-updatesh)) |
 | `service-helpers.ps1`, `service-helpers.sh` | Windows; Linux | None: the functions the service checks share |
 

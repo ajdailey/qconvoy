@@ -31,7 +31,9 @@ use super::windows_folder;
 use super::windows_registry;
 use super::windows_rule;
 use super::windows_scm::{configure, create, service, status, stop_and_wait, wait_state};
-use super::{CONFIG, Host, Paths, SAVED, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under};
+use super::{
+    CONFIG, Change, Host, Paths, SAVED, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under,
+};
 use crate::windows_acl;
 
 /// The service account, a virtual account.
@@ -208,15 +210,14 @@ impl Windows {
         let sid = windows_acl::account_sid(ACCOUNT)?;
         let root = &paths.settings_dir;
         let _root = windows_folder::settings(root, &settings_sddl(&sid))?;
-        self.write_config(paths, &sid, spec.config)?;
-        self.write_keys(paths, &sid, spec.key)?;
-        let mut notes = Vec::new();
-        for dir in [spec.landing, spec.staging] {
-            notes.extend(self.folder(dir, root, &sid)?);
-        }
-        let _ = rule_delete();
-        notes.push(rule_add(exe, spec.port)?);
-        Ok(notes)
+        self.recorded(|| {
+            self.write_config(paths, &sid, spec.config)?;
+            self.write_keys(paths, &sid, spec.key)?;
+            let mut notes = self.folders(spec.landing, spec.staging)?;
+            let _ = rule_delete();
+            notes.push(rule_add(exe, spec.port)?);
+            Ok(notes)
+        })
     }
 
     pub(super) fn write_config(&self, paths: &Paths, sid: &str, config: &[u8]) -> io::Result<()> {
@@ -240,6 +241,20 @@ impl Windows {
         windows_acl::grant(dir, sid, MODIFY)?;
         Ok(Some(format!("{ACCOUNT} can change {}", dir.display())))
     }
+}
+
+/// Stops the service and deletes its registration; nothing to do without one.
+pub(super) fn unregister() -> io::Result<()> {
+    // A service that does not stop goes when its process ends.
+    let _ = stop_and_wait();
+    let Some(svc) = service(DELETE)? else {
+        return Ok(());
+    };
+    // SAFETY: `svc` is open with DELETE access.
+    if unsafe { DeleteService(svc.0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 impl Host for Windows {
@@ -373,14 +388,13 @@ impl Host for Windows {
                 format!("the service runs {registered}; remove it with that qconvoy.exe"),
             ));
         }
-        // A service that does not stop goes when its process ends.
-        let _ = stop_and_wait();
-        let svc = service(DELETE)?
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no service installed"))?;
-        // SAFETY: `svc` is open with DELETE access.
-        if unsafe { DeleteService(svc.0) } == 0 {
-            return Err(io::Error::last_os_error());
+        if !self.installed()? {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "no service installed",
+            ));
         }
+        unregister()?;
         let mut notes = vec![format!("removed the {SERVICE_NAME} service")];
         match rule_delete() {
             Ok(()) => notes.push(format!("removed the firewall rule {RULE}")),

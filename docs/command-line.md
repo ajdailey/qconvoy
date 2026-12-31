@@ -98,7 +98,9 @@ sudo qconvoy service install --port 7700
   service writes the same line to its log each time it starts.
 - A value or a `qconvoy.toml` that is not usable exits 2 and changes nothing.
 - If the command is interrupted, for example by a power loss, run it again. It
-  puts the old settings back first. The service does not start until then.
+  puts the old settings back first and deletes empty folders the interrupted
+  command created. The service does not start until then. `service remove` cleans
+  up in the same way.
 - On Windows, only the `qconvoy.exe` that the service runs can change it. On
   Linux with a `.deb` or `.rpm`, only the package's `qconvoy` can: upgrade the
   package to update it.

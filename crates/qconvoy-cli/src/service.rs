@@ -157,6 +157,13 @@ fn install(
         let line =
             change::recover(host, &paths, installed).map_err(|e| failed("service install", e))?;
         lines.extend(line);
+        if installed && !host.installed().map_err(|e| failed("service install", e))? {
+            // A new installation that did not finish is gone. The folder is
+            // checked again, as for every new one.
+            drop(lock);
+            let more = install(args, key_file, exe, host, watch);
+            return with_lines(lines, more);
+        }
     }
     let done = match (installed, folder) {
         (true, true) => change::change(args, key_file, exe, host, &paths, watch),
@@ -166,7 +173,15 @@ fn install(
         ))),
         (false, _) => install_new(args, key_file, exe, host, &paths, folder, watch),
     };
-    match done {
+    with_lines(lines, done)
+}
+
+/// `result` with `lines` before its own.
+fn with_lines(
+    mut lines: Vec<String>,
+    result: Result<Vec<String>, Failure>,
+) -> Result<Vec<String>, Failure> {
+    match result {
         Ok(more) => {
             lines.extend(more);
             Ok(lines)
@@ -342,10 +357,29 @@ fn old_key(path: &Path) -> Option<Result<Psk, String>> {
     )
 }
 
+const NO_SERVICE: &str = "no receive service is installed";
+
+/// Without a service, undoes what an installation that a crash cut short left.
+/// Another command that runs, or a refused folder, is left alone.
+fn leftovers(host: &dyn Host, paths: &Paths) -> Vec<String> {
+    if !host.elevated().unwrap_or(false) {
+        return Vec::new();
+    }
+    match host.lock() {
+        Ok(lock) if lock.folder == Ok(true) => match change::recover(host, paths, false) {
+            Ok(line) => line.into_iter().collect(),
+            Err(why) => vec![why],
+        },
+        _ => Vec::new(),
+    }
+}
+
 fn remove(exe: &Path, host: &dyn Host) -> Result<Vec<String>, Failure> {
     let paths = host.paths().map_err(|e| failed("service remove", e))?;
     if !host.installed().map_err(|e| failed("service remove", e))? {
-        return Ok(vec!["no receive service is installed".into()]);
+        let mut lines = leftovers(host, &paths);
+        lines.push(NO_SERVICE.into());
+        return Ok(lines);
     }
     need_elevated(host, "remove")?;
     host.check_exe(exe)
@@ -362,6 +396,10 @@ fn remove(exe: &Path, host: &dyn Host) -> Result<Vec<String>, Failure> {
         Ok(line) => line.into_iter().collect(),
         Err(why) => vec![why],
     };
+    if !host.installed().map_err(|e| failed("service remove", e))? {
+        lines.push(NO_SERVICE.into());
+        return Ok(lines);
+    }
     match host.remove(exe) {
         Ok(more) => {
             lines.extend(more);

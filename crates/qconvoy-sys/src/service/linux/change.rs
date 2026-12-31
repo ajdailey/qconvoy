@@ -9,9 +9,9 @@ use std::path::Path;
 
 use super::checks::check_dirs;
 use super::update::program_mark;
-use super::{LANDING_CONF, Linux, Owner, RECORD, SETTINGS, STATE, sync_parent};
+use super::{LANDING_CONF, Linux, Owner, RECORD, SETTINGS, STATE, listed, sync_parent};
 use crate::file::open_or_create_no_follow;
-use crate::service::saved::{ACTIVE, Saved, delete, delete_new};
+use crate::service::saved::{ACTIVE, INSTALLING, Saved, delete, delete_new};
 use crate::service::{CONFIG, Change, Host, Lock, Pending, UNIT_NAME, Update, busy, same_config};
 
 /// The file [`Change::lock`] locks. It stays until a restart.
@@ -58,6 +58,16 @@ impl Linux {
         self.ops.chown(&dir, Owner::Root)?;
         if active {
             saved.mark(ACTIVE, "")?;
+        }
+        Ok(())
+    }
+
+    /// Deletes the empty folders that the installation or change created.
+    fn folders_back(&self, saved: &Saved) -> io::Result<()> {
+        for dir in saved.created()? {
+            if let Ok(dir) = dir.strip_prefix(&self.root) {
+                let _ = self.remove_empty(&Path::new("/").join(dir));
+            }
         }
         Ok(())
     }
@@ -231,11 +241,7 @@ impl Change for Linux {
         }
         saved.put_back(&self.at(&paths.key_file))?;
         saved.put_back(&self.at(&paths.export_file))?;
-        for dir in saved.created()? {
-            if let Ok(dir) = dir.strip_prefix(&self.root) {
-                let _ = self.remove_empty(&Path::new("/").join(dir));
-            }
-        }
+        self.folders_back(&saved)?;
         saved.put_back(&config)
     }
 
@@ -245,6 +251,18 @@ impl Change for Linux {
             let _ = fs::remove_dir(self.at(dir));
         }
         let saved = self.saved()?;
+        let new = saved.read(INSTALLING)?;
+        let complete = match new {
+            Some(_) => self.installed()?,
+            None => saved.has(CONFIG),
+        };
+        if complete {
+            saved.keep_created()?;
+            sync_parent(&saved.dir.join(INSTALLING))?;
+        } else {
+            self.delete(&listed(&new.unwrap_or_default()));
+            self.folders_back(&saved)?;
+        }
         self.forget_program(&saved)?;
         saved.delete()
     }
