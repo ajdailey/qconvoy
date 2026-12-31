@@ -39,6 +39,12 @@ fn service_dacl() -> String {
     settings_sddl(RECEIVE_SERVICE_SID).replace("O:BA", "")
 }
 
+/// What `icacls` prints for `path`.
+fn shown(path: &Path) -> String {
+    let out = Command::new("icacls").arg(path).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
 fn text<T>(result: io::Result<T>) -> String {
     result.map(drop).unwrap_err().to_string()
 }
@@ -161,6 +167,12 @@ fn a_new_settings_folder_and_its_files_have_their_dacl_from_the_start() {
     let sddl = settings_sddl(RECEIVE_SERVICE_SID);
     drop(settings(&root, &sddl).unwrap());
     assert!(trusted(&root, Changers::Service).unwrap());
+    // Marked as inherited, so a later change of the folder's DACL reaches them.
+    let child = root.join("child");
+    fs::create_dir(&child).unwrap();
+    let listed = shown(&child);
+    assert_eq!(listed.matches("(OI)(CI)").count(), 2, "{listed}");
+    assert_eq!(listed.matches("(I)(OI)(CI)").count(), 2, "{listed}");
     assert!(trusted(&root, Changers::Nobody).is_err(), "the service");
     // One that a removed service left with another DACL gets this one.
     windows_acl::apply(&root, "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FR;;;WD)").unwrap();

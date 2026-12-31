@@ -153,8 +153,9 @@ Write-Output 'PASS: a change kept a stopped service stopped, and --start started
 $before = Get-Installed
 Stop-Service QConvoyReceive
 New-Item -ItemType Directory -Path $saved | Out-Null
-icacls.exe $saved /setowner '*S-1-5-32-544' | Out-Null
-icacls.exe $saved /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+$acl = [System.Security.AccessControl.DirectorySecurity]::new()
+$acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;BA)')
+Set-Acl -LiteralPath $saved -AclObject $acl
 New-Item -ItemType File -Path (Join-Path $saved 'active') | Out-Null
 Move-Item -LiteralPath $toml -Destination $saved
 $text = Invoke-Change 0 @()

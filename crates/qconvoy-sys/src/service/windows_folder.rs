@@ -139,14 +139,14 @@ fn pin_file(root: &Path) -> io::Result<File> {
 /// Creates the settings folder `root` with the owner and DACL of `sddl`, or
 /// sets them on a [`trusted`] one that is there, and pins it.
 pub(super) fn settings(root: &Path, sddl: &str) -> io::Result<File> {
-    let created = match windows_acl::create_dir(root, sddl) {
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
-        other => other.map(|()| true)?,
-    };
-    let pinned = pin(root, Changers::Service)?.ok_or(io::ErrorKind::NotFound)?;
-    if !created {
-        windows_acl::apply(root, sddl)?;
+    match windows_acl::create_dir(root, sddl) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        other => other?,
     }
+    let pinned = pin(root, Changers::Service)?.ok_or(io::ErrorKind::NotFound)?;
+    // A new folder too: without this, Windows does not mark what its entries
+    // inherit as inherited, and a later change here would not reach them.
+    windows_acl::apply(root, sddl)?;
     Ok(pinned)
 }
 
