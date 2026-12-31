@@ -15,6 +15,7 @@ use objc2_foundation::NSString;
 use qconvoy_app::catalog;
 use qconvoy_app::keymap::{CommandId, Program, display};
 use qconvoy_app::labels::{self, Control, Part};
+use qconvoy_app::send::change::Rows;
 use qconvoy_app::send::{RowView, SendControl};
 
 use super::Controller;
@@ -78,7 +79,7 @@ pub struct Widgets {
     pub text_page: Retained<Flipped>,
     pub scroll: Retained<NSScrollView>,
     pub table: Retained<Table>,
-    pub rows: Rc<RefCell<Vec<RowView>>>,
+    pub rows: Rc<RefCell<Rows<RowView>>>,
     pub context: Vec<(CommandId, Retained<NSMenuItem>)>,
     pub add_files: Retained<NSButton>,
     pub add_folder: Retained<NSButton>,

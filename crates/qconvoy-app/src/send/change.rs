@@ -7,6 +7,13 @@
 
 use std::ops::Range;
 
+/// The rows of a table in order, each in its own allocation: an insert, a
+/// removal or a move shifts one pointer per row. Rows held in place are 28 MB at
+/// the row cap in the controller and a view together, all rewritten by a move
+/// of the first row to the end.
+#[allow(clippy::vec_box, reason = "a move shifts pointers, not rows")]
+pub type Rows<T> = Vec<Box<T>>;
+
 /// `values` as ranges of values that rise by one.
 pub fn runs(values: &[usize]) -> Vec<Range<usize>> {
     let mut out: Vec<Range<usize>> = Vec::new();

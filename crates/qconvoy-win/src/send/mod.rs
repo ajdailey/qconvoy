@@ -18,6 +18,7 @@ use qconvoy_app::fields::SendFields;
 use qconvoy_app::keymap::{CommandId, KeyForm, Program};
 use qconvoy_app::palette::{Entry, Target};
 use qconvoy_app::prefs::{Channel, WindowSize};
+use qconvoy_app::send::change::Rows;
 use qconvoy_app::send::engine::{CoreSend, SendEngine};
 use qconvoy_app::send::{RowView, SendController, SendMsg};
 use qconvoy_app::view::{Answer, AskId};
@@ -51,7 +52,7 @@ pub struct App {
     /// The Send controls.
     pub w: Widgets,
     /// The Send table rows in send order, as the controller rendered them.
-    pub rows: RefCell<Vec<RowView>>,
+    pub rows: RefCell<Rows<RowView>>,
     /// The row drag and the drop line.
     pub drag: drag::Drag,
     selection_due: Cell<bool>,

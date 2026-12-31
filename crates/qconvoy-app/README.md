@@ -152,7 +152,9 @@ Every view update must cost what it changes, not the table's length:
 - `SendView` receives each change alone (`send::change`): inserted rows,
   removed index ranges, a move as the new order in index ranges, and one
   changed row by index.
-- A move works in place; a copy of 100,000 rows cost 12 to 16 ms (measured).
+- A table holds its rows as `change::Rows`, one pointer per row, and a move works
+  in place: moving the first of 100,000 rows to the end shifts pointers, not the
+  rows' 28 MB.
 - A refresh passes `set_controls` and `set_commands` only the states that
   changed since its last call.
 - A removal of `ADD_CHUNK` rows or more is freed on a worker, since freeing

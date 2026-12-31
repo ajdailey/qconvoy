@@ -12,6 +12,7 @@ use qconvoy_app::keymap::CommandId;
 use qconvoy_app::labels::Control;
 use qconvoy_app::parts;
 use qconvoy_app::prefs::Theme;
+use qconvoy_app::send::change::Rows;
 use qconvoy_app::send::{RowView, SendControl, change};
 use qconvoy_app::tasks::CancelToken;
 use qconvoy_app::view::{Ask, AskId, Request, SendView, WindowView};
@@ -43,7 +44,7 @@ impl WinSendView {
 /// Frees `rows` on a worker. The start runs on a later loop turn, because
 /// the controller is borrowed while it renders a removal; a refused start
 /// frees them on the UI thread.
-fn free_on_worker(app: &App, rows: Vec<RowView>) {
+fn free_on_worker(app: &App, rows: Rows<RowView>) {
     let frame = Rc::downgrade(&app.frame);
     app.frame.defer(
         "free-rows",
@@ -143,7 +144,7 @@ impl SendView for WinSendView {
         let n = {
             let mut rows = app.rows.borrow_mut();
             let at = at.min(rows.len());
-            rows.splice(at..at, shown.iter().cloned());
+            rows.splice(at..at, shown.iter().cloned().map(Box::new));
             rows.len()
         };
         controls::set_count(app.w.table, n);
@@ -181,8 +182,8 @@ impl SendView for WinSendView {
         let changed = {
             let mut rows = app.rows.borrow_mut();
             match rows.get_mut(index) {
-                Some(r) if r != shown => {
-                    r.clone_from(shown);
+                Some(r) if **r != *shown => {
+                    (**r).clone_from(shown);
                     true
                 }
                 _ => false,

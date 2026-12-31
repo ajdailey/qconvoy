@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use qconvoy_core::sender::Item;
 
+use super::change::Rows;
 use super::{change, moves};
 
 /// A row's stable id.
@@ -83,7 +84,7 @@ pub struct Row {
 /// The rows and the selection.
 #[derive(Debug, Default)]
 pub struct Table {
-    rows: Vec<Row>,
+    rows: Rows<Row>,
     /// Selected indices, ascending.
     selected: Vec<usize>,
     next: u64,
@@ -91,18 +92,20 @@ pub struct Table {
 
 impl Table {
     /// Rows in send order.
-    pub fn rows(&self) -> &[Row] {
+    pub fn rows(&self) -> &[Box<Row>] {
         &self.rows
     }
 
     /// The row `id` and its index.
     pub fn find(&self, id: RowId) -> Option<(usize, &Row)> {
-        self.rows.iter().enumerate().find(|(_, r)| r.id == id)
+        let mut rows = self.rows.iter().map(Box::as_ref).enumerate();
+        rows.find(|(_, r)| r.id == id)
     }
 
     /// The row `id`, mutable.
     pub fn get_mut(&mut self, id: RowId) -> Option<(usize, &mut Row)> {
-        self.rows.iter_mut().enumerate().find(|(_, r)| r.id == id)
+        let mut rows = self.rows.iter_mut().map(Box::as_mut).enumerate();
+        rows.find(|(_, r)| r.id == id)
     }
 
     /// Inserts Queued rows at `at` (clamped to the end) and returns the
@@ -110,18 +113,18 @@ impl Table {
     pub fn insert(&mut self, at: usize, items: Vec<(Item, u64, Source)>) -> usize {
         let at = at.min(self.rows.len());
         let count = items.len();
-        let rows: Vec<Row> = items
+        let rows: Rows<Row> = items
             .into_iter()
             .map(|(item, size, source)| {
                 self.next = self.next.wrapping_add(1);
-                Row {
+                Box::new(Row {
                     id: RowId(self.next),
                     item,
                     size,
                     source,
                     state: RowState::Queued,
                     note: None,
-                }
+                })
             })
             .collect();
         self.rows.splice(at..at, rows);
@@ -135,7 +138,7 @@ impl Table {
     /// index ranges, ascending. The rows are compacted in place from the
     /// first removed row, so a removal near the end moves only the rows
     /// after it and allocates no second table.
-    pub fn remove(&mut self, indices: &[usize]) -> (Vec<Row>, Vec<Range<usize>>) {
+    pub fn remove(&mut self, indices: &[usize]) -> (Rows<Row>, Vec<Range<usize>>) {
         let n = self.rows.len();
         // Every row, as Remove of a full selection passes it.
         if n > 0 && indices.len() == n && indices.iter().zip(0..).all(|(i, k)| *i == k) {
@@ -179,7 +182,7 @@ impl Table {
     /// Removes the selected rows not in transfer, as [`Self::remove`] does.
     /// A selection of every row with none in transfer takes the whole table
     /// without building an index list.
-    pub fn remove_free_selected(&mut self) -> (Vec<Row>, Vec<Range<usize>>) {
+    pub fn remove_free_selected(&mut self) -> (Rows<Row>, Vec<Range<usize>>) {
         let n = self.rows.len();
         if n > 0 && self.selected.len() == n && !self.rows.iter().any(|r| r.state.in_transfer()) {
             return self.take_all();
@@ -193,7 +196,7 @@ impl Table {
         self.remove(&free)
     }
 
-    fn take_all(&mut self) -> (Vec<Row>, Vec<Range<usize>>) {
+    fn take_all(&mut self) -> (Rows<Row>, Vec<Range<usize>>) {
         let n = self.rows.len();
         self.selected.clear();
         (
@@ -218,7 +221,9 @@ impl Table {
 
     /// The selected rows in order.
     pub fn selected_rows(&self) -> impl Iterator<Item = &Row> {
-        self.selected.iter().filter_map(|i| self.rows.get(*i))
+        self.selected
+            .iter()
+            .filter_map(|i| self.rows.get(*i).map(Box::as_ref))
     }
 
     /// True when the selection is the top block of rows.

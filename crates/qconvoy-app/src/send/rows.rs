@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use qconvoy_core::escape;
 use qconvoy_core::sender::{Item, ItemOutcome};
 
+use super::change::Rows;
 use super::{RowView, SendController, actions};
 use crate::catalog::{self, Text};
 use crate::send::batch::Wait;
@@ -24,7 +25,7 @@ impl<V: SendView> SendController<V> {
             .get(at..end)
             .unwrap_or_default()
             .iter()
-            .map(row_view)
+            .map(|r| row_view(r))
             .collect();
         crate::parts::mark("row-views");
         self.view.rows_inserted(at, &shown);
@@ -66,7 +67,7 @@ impl<V: SendView> SendController<V> {
     /// The one selected row.
     pub(super) fn single(&self) -> Option<&Row> {
         match self.table.selected() {
-            [one] => self.table.rows().get(*one),
+            [one] => self.table.rows().get(*one).map(Box::as_ref),
             _ => None,
         }
     }
@@ -293,12 +294,12 @@ impl<V: SendView> SendController<V> {
     /// Deletes the Text tab files of removed rows on a worker. A removal of
     /// [`DROP_ON_WORKER`] rows or more is freed on that worker too: freeing
     /// 100,000 rows on the UI thread measured 9 to 39 ms (debug build).
-    fn drop_rows(&mut self, gone: Vec<Row>) {
+    fn drop_rows(&mut self, gone: Rows<Row>) {
         if gone.len() < DROP_ON_WORKER {
-            return self.remove_texts(gone.into_iter().filter_map(text_path).collect());
+            return self.remove_texts(gone.into_iter().filter_map(|r| text_path(*r)).collect());
         }
         let started = self.base.tasks.start(Site::SendRemoveText, None, move |_| {
-            let texts: Vec<PathBuf> = gone.into_iter().filter_map(text_path).collect();
+            let texts: Vec<PathBuf> = gone.into_iter().filter_map(|r| text_path(*r)).collect();
             actions::remove_texts(&texts);
             None
         });
