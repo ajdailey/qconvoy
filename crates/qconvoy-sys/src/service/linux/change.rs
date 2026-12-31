@@ -10,7 +10,7 @@ use std::path::Path;
 use super::checks::check_dirs;
 use super::update::program_mark;
 use super::{LANDING_CONF, Linux, Owner, RECORD, SETTINGS, STATE, sync_parent};
-use crate::service::saved::{ACTIVE, Saved, delete};
+use crate::service::saved::{ACTIVE, Saved, delete, delete_new};
 use crate::service::{CONFIG, Change, Host, Pending, UNIT_NAME, Update, busy, same_config};
 
 /// The mark holding the text of [`RECORD`].
@@ -173,6 +173,11 @@ impl Change for Linux {
 
     fn commit(&self, config: &[u8]) -> io::Result<()> {
         self.write_config(&self.paths()?, config)
+    }
+
+    fn clean(&self) -> io::Result<()> {
+        let paths = self.paths()?;
+        delete_new(&[&self.at(&paths.key_file), &self.at(&paths.export_file)])
     }
 
     fn pending(&self) -> io::Result<Option<Pending>> {

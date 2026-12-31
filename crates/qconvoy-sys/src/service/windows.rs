@@ -30,6 +30,7 @@ use windows_sys::Win32::System::Services::{
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
+use super::saved::new_name;
 use super::windows_exit::describe;
 use super::windows_scm::{configure, create, service, status, stop_and_wait, wait_state};
 use super::{CONFIG, Host, Paths, SAVED, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under};
@@ -177,9 +178,7 @@ pub(super) fn plain(exe: &Path) -> String {
 /// Replaces `path` with `bytes`; `sddl`, when given, is the new file's DACL,
 /// set before anything is written.
 fn write_file(path: &Path, bytes: &[u8], sddl: Option<&str>) -> io::Result<()> {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".new");
-    let tmp = path.with_file_name(name);
+    let tmp = new_name(path);
     let _ = fs::remove_file(&tmp);
     let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
     let done = sddl

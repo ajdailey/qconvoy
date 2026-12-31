@@ -19,7 +19,7 @@ use windows_sys::Win32::System::Services::{
     SERVICE_CHANGE_CONFIG, SERVICE_QUERY_CONFIG, SERVICE_START,
 };
 
-use super::saved::{ACTIVE, Saved, delete};
+use super::saved::{ACTIVE, Saved, delete, delete_new};
 use super::windows::{
     ACCOUNT, Windows, registered_exe, rule_add, rule_delete, rule_exists, rule_port,
 };
@@ -232,6 +232,11 @@ impl Change for Windows {
 
     fn commit(&self, config: &[u8]) -> io::Result<()> {
         self.write_config(&self.paths()?, &windows_acl::account_sid(ACCOUNT)?, config)
+    }
+
+    fn clean(&self) -> io::Result<()> {
+        let paths = self.paths()?;
+        retry(|| delete_new(&[&paths.key_file, &paths.export_file]))
     }
 
     /// The service account can create entries in the settings folder, so a

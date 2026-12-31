@@ -109,6 +109,10 @@ impl Change for Other {
         Err(unsupported())
     }
 
+    fn clean(&self) -> io::Result<()> {
+        Err(unsupported())
+    }
+
     fn pending(&self) -> io::Result<Option<Pending>> {
         Err(unsupported())
     }

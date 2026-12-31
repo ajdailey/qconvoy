@@ -22,6 +22,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::saved::new_name;
 use super::{
     CONFIG, Host, Paths, SAVED, ServiceMain, Spec, State, UNIT_NAME, beside, unit_path_ok,
 };
@@ -275,9 +276,7 @@ impl Linux {
     /// [`Self::replace`] through `<path>.new`.
     fn write_at(&self, path: &Path, bytes: &[u8], mode: u32, owner: Owner) -> io::Result<()> {
         let at = self.at(path);
-        let mut name = at.file_name().unwrap_or_default().to_os_string();
-        name.push(".new");
-        self.replace(&at, &at.with_file_name(name), bytes, mode, owner)
+        self.replace(&at, &new_name(&at), bytes, mode, owner)
     }
 
     /// Replaces `at` with `bytes`: the new file `tmp` in the same folder, with

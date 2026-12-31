@@ -153,6 +153,10 @@ impl Change for Fake {
         Ok(())
     }
 
+    fn clean(&self) -> io::Result<()> {
+        Ok(())
+    }
+
     fn pending(&self) -> io::Result<Option<Pending>> {
         Ok(self.pending)
     }

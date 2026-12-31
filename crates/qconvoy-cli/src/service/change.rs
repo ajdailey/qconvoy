@@ -449,6 +449,8 @@ pub(super) fn recover(
             paths.saved_dir.display()
         )
     };
+    host.clean()
+        .map_err(|e| format!("could not delete a new key: {e}"))?;
     let Some(pending) = host.pending().map_err(fail)? else {
         return Ok(None);
     };

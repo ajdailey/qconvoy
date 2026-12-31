@@ -36,6 +36,19 @@ pub(super) fn new_name(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Deletes the [`new_name`] file of each of `places`, which a crash before
+/// the rename leaves.
+pub(super) fn delete_new(places: &[&Path]) -> io::Result<()> {
+    for place in places {
+        let new = new_name(place);
+        // On Windows the service account can create a folder of that name.
+        if new.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            delete(&new)?;
+        }
+    }
+    Ok(())
+}
+
 impl Saved {
     fn at(&self, name: &str) -> PathBuf {
         self.dir.join(name)

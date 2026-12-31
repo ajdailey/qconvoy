@@ -220,6 +220,8 @@ it. On Windows setup replaces the program, and `update` returns nothing.
   before it changes anything; `remove` still works.
 - `pending` reports a change that a crash cut short. With `qconvoy.toml` in the
   saved folder only, the caller must `restore`; otherwise it must `finish`.
+- `clean` deletes `receive.key.new` and `sender.key.new`, which a crash during an
+  installation or a change can leave. Call it before `pending`.
 - `lock` keeps a second `service` command out: `flock` on `/etc/qconvoy`, or
   `service.lock` open without sharing on Windows. Both end with the process.
 - Only administrators may read the saved folder: mode 0700 root, or DACL

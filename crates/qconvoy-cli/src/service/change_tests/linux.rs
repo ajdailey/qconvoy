@@ -270,6 +270,43 @@ fn a_log_that_is_no_regular_file_does_not_hold_up_the_undo() {
 }
 
 #[test]
+fn a_key_that_a_crash_kept_from_its_place_is_deleted_by_the_next_run() {
+    let r = rig("chg-linux-new-key");
+    let root = r.dir.path().join("root");
+    let etc = root.join("etc/qconvoy");
+    let config = std::fs::read(etc.join("qconvoy.toml")).unwrap();
+    let before = tree(&root);
+    let remove = ServiceArgs {
+        action: Some(ServiceAction::Remove),
+        ..ServiceArgs::default()
+    };
+    // Without a change, before its settings are back, and after its end.
+    for (steps, a) in [(0, plain()), (2, plain()), (1, plain()), (2, remove)] {
+        for name in ["receive.key.new", "sender.key.new"] {
+            std::fs::write(etc.join(name), "mock\n").unwrap();
+        }
+        if steps > 0 {
+            r.host.begin(true).unwrap();
+        }
+        if steps > 1 {
+            r.host.hold(&config).unwrap();
+        }
+        command(&a, None, &r.exe, &r.host, FAST).unwrap();
+        for name in ["receive.key.new", "sender.key.new"] {
+            assert!(!etc.join(name).exists(), "{steps} {name}");
+        }
+        if a.action == Some(ServiceAction::Install) {
+            assert_eq!(tree(&root), before);
+        }
+    }
+
+    // An installation that ended before it registered the service.
+    std::fs::write(etc.join("receive.key.new"), "mock\n").unwrap();
+    command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
+    assert!(!etc.join("receive.key.new").exists());
+}
+
+#[test]
 fn a_damaged_record_stops_the_undo_and_the_service_can_still_be_removed() {
     for (name, damage) in [
         ("service-files", ""),

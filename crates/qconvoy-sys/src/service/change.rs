@@ -72,6 +72,10 @@ pub trait Change {
     /// Writes the new `qconvoy.toml`: the service can start again.
     fn commit(&self, config: &[u8]) -> io::Result<()>;
 
+    /// Deletes a new key that a crash kept from its place, whether an
+    /// installation or a change wrote it.
+    fn clean(&self) -> io::Result<()>;
+
     /// The change a crash cut short, if any.
     fn pending(&self) -> io::Result<Option<Pending>>;
 
