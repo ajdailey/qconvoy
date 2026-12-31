@@ -114,6 +114,7 @@ order, each against no installed QConvoy:
 | `installer-outside-program-files.ps1` | All-users installs outside Program Files |
 | `installer-standard-user.ps1` | A standard user |
 | `installer-split-token.ps1` | An administrator account with a split token |
+| `installer-current-user.ps1` | Elevated setup for the current user and portable, run by `installer-split-token.ps1` with its account |
 | `installer-portable.ps1` | Portable installs, their refusals, the portable zip |
 | `installer-release.ps1` | Upgrades from and back to release 0.1.0 |
 
@@ -139,6 +140,7 @@ What they prove:
 | PowerShell environment | PowerShell of setup and the uninstall gets the system's Windows folders and module variables and no .NET runtime variable; a program that writes its environment to a file runs in its place |
 | PowerShell blocked | The uninstall removes everything through `cmd.exe`; with `cmd.exe` blocked too, it deletes its copy and names the `uninstall.exe` that stays |
 | Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them. The elevated setup that the type page starts gets `/ALLOW=` whole |
+| Elevated setup for the current user | The account, not Administrators, owns every file, shortcut and the registry key, for a silent run and the pages; a folder only administrators can write exits 2; exit code 8 and its message come through; a setup file only administrators can read installs; a scheduled task with a stored password, whose token is not split, installs with administrator rights |
 | Standard user | Installs for itself unelevated; `/USER` with another user's profile variables exits 3 and `/MACHINE` exits 5 |
 | Portable | `/PORTABLE` writes no registry entry or shortcut, and an install over it keeps `portable.txt` and `qconvoy.toml` |
 | Refusals | Exit 2 for a regular install into a portable folder, and for a portable copy under Program Files or into a regular install |

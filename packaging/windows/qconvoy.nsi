@@ -34,9 +34,11 @@
 ; Setup runs unelevated. Choosing all users on the type page starts setup
 ; again through ShellExecute's runas verb with /MACHINE /ELEVATED and the
 ; switches given, and this instance exits; /ELEVATED starts the elevated one
-; at the folder page. portable.txt or qconvoy.toml in the folder selects
-; portable mode, so a per-machine or per-user install refuses a folder holding
-; either; only /PORTABLE writes portable.txt, and keeps an existing one.
+; at the folder page. An elevated setup for the current user or portable runs
+; itself again without administrator rights, with /LIMITED, and exits with that
+; run's exit code (current-user.nsh). portable.txt or qconvoy.toml in the folder
+; selects portable mode, so a per-machine or per-user install refuses a folder
+; holding either; only /PORTABLE writes portable.txt, and keeps an existing one.
 ;
 ; /SERVICE (all users only) selects the Receive service component: setup runs
 ; "qconvoy service install" with /PORT=<n> (default 7655), /LANDING=<folder>,
@@ -170,7 +172,8 @@ Var MachineSwitch ; 1 when /MACHINE was given, and so on for the next ones
 Var UserSwitch
 Var PortableSwitch
 Var DesktopSwitch ; 1 when /DESKTOP was given
-Var Elevated ; 1 in the elevated instance the type page started
+Var SecondStart ; 1 in the instance the type page started, which opens on the folder page
+Var LimitedSwitch ; 1 when /LIMITED was given
 Var UninstKey ; UNINSTKEY or USER_UNINSTKEY, for $Mode or the uninstaller's scope
 Var OutsidePF ; 1 when CheckDir refused an all-users folder outside $PROGRAMFILES64
 Var SvcSwitch ; 1 when /SERVICE was given
@@ -197,10 +200,10 @@ Var SvcImport
 Var SvcKeyField
 Var SvcStartBox
 
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenElevated
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipOnSecondStart
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW WelcomeShow
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenElevated
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipOnSecondStart
 !define MUI_PAGE_HEADER_TEXT "License"
 !define MUI_PAGE_HEADER_SUBTEXT "The terms under which QConvoy is distributed."
 !insertmacro MUI_PAGE_LICENSE "${LICENSE}"
@@ -238,7 +241,7 @@ LangString UserEntryName ${LANG_ENGLISH} "QConvoy (current user)"
 !insertmacro USE_SAFE_TEMP ""
 !insertmacro USE_SAFE_TEMP "un."
 !include "limited.nsh"
-!insertmacro RUN_OLD_UNINSTALLER
+!include "start.nsh"
 !include "plugins.nsh"
 !insertmacro END_PLUGINS ""
 !insertmacro END_PLUGINS "un."
@@ -661,6 +664,10 @@ Function CheckDir
     ${ElseIf} ${FileExists} "$INSTDIR\qconvoy.toml"
       StrCpy $R9 "$INSTDIR holds a portable QConvoy (qconvoy.toml). Choose another folder, or install as portable."
     ${EndIf}
+    ${If} $R9 == ""
+    ${AndIf} $Mode == user
+      Call CheckWritable
+    ${EndIf}
     Return
   ${EndIf}
   ${If} ${FileExists} "$INSTDIR\uninstall.exe"
@@ -682,6 +689,12 @@ Function CheckDir
       Return
     ${EndIf}
   ${Next}
+  Call CheckWritable
+FunctionEnd
+
+; Sets $R9 to a refusal when setup cannot write a file in $INSTDIR. NSIS skips a
+; file it cannot write, and setup would then succeed without it.
+Function CheckWritable
   StrCpy $4 0
   ${IfNot} ${FileExists} "$INSTDIR\*.*"
     StrCpy $4 1
@@ -698,6 +711,9 @@ Function CheckDir
   ${EndIf}
   FileClose $5
   Delete "$INSTDIR\qconvoy-setup.tmp"
+  ${If} $4 == 1
+    RMDir "$INSTDIR"
+  ${EndIf}
 FunctionEnd
 
 ; Sets $INSTDIR to the folder for $Mode unless /D gave one: the existing
@@ -762,7 +778,7 @@ Function .onInit
   ${If} $Mode != machine
   ${OrIf} $IsAdmin != 1
   ${OrIf} ${Silent}
-    StrCpy $Elevated 0
+    StrCpy $SecondStart 0
   ${EndIf}
 
   ; The default choice: an existing install, the all-users one first when
@@ -784,6 +800,16 @@ Function .onInit
       StrCpy $Mode machine
     ${Else}
       StrCpy $Mode user
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $Mode != machine
+    ${If} ${Silent}
+      Call SwitchText
+      StrCpy $0 $1
+      Call RunLimited
+    ${ElseIf} $LimitedSwitch == 1
+      StrCpy $SecondStart 1
     ${EndIf}
   ${EndIf}
 
@@ -853,14 +879,14 @@ Function QuitWhenRefused
   ${QUIT}
 FunctionEnd
 
-Function SkipWhenElevated
-  ${If} $Elevated == 1
+Function SkipOnSecondStart
+  ${If} $SecondStart == 1
     Abort
   ${EndIf}
 FunctionEnd
 
 Function ScopePage
-  ${If} $Elevated == 1
+  ${If} $SecondStart == 1
     Abort
   ${EndIf}
   !insertmacro MUI_HEADER_TEXT "Installation Type" "Choose who uses QConvoy on this computer, or make a portable copy."
@@ -917,12 +943,22 @@ Function ScopePageLeave
     MessageBox MB_OK|MB_ICONEXCLAMATION "Installing for all users requires administrator rights, which were not granted. Choose For me only or Portable, or choose For all users again."
     Abort
   ${EndIf}
+  ${If} $Mode != machine
+    StrCpy $0 "/$Mode"
+    ${If} $DesktopSwitch == 1
+      StrCpy $0 "$0 /DESKTOP"
+    ${EndIf}
+    ${If} $DirGiven == 1
+      StrCpy $0 "$0 /D=$INSTDIR"
+    ${EndIf}
+    Call RunLimited
+  ${EndIf}
 FunctionEnd
 
-; The elevated instance skips the pages before this one, so Back would leave
+; The second start skips the pages before this one, so Back would leave
 ; setup.
 Function DirectoryShow
-  ${If} $Elevated == 1
+  ${If} $SecondStart == 1
     GetDlgItem $0 $HWNDPARENT 3
     EnableWindow $0 0
   ${EndIf}
@@ -1103,11 +1139,9 @@ Section "-QConvoy"
     Push $0
     Call CloseHeld
     DetailPrint "Removing QConvoy from $0"
-    Call RunOldUninstaller
-    ${If} $1 != error
-      Delete "$0\uninstall.exe"
-      RMDir "$0"
-    ${EndIf}
+    ExecWait '"$0\uninstall.exe" /S _?=$0'
+    Delete "$0\uninstall.exe"
+    RMDir "$0"
   ${EndIf}
 
   !insertmacro QCONVOY_INSTALL_FILES
@@ -1163,6 +1197,7 @@ Section "-QConvoy"
   ${EndIf}
 SectionEnd
 
+!include "current-user.nsh"
 !include "switches.nsh"
 !include "service.nsh"
 

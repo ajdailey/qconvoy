@@ -35,6 +35,7 @@ foreach ($case in @(
     @('/PORTABLE=', '/PORTABLE takes no value.'),
     @('/DESKTOP="0"', '/DESKTOP takes no value.'),
     @('/ELEVATED=1', '/ELEVATED takes no value.'),
+    @('/LIMITED=1', '/LIMITED takes no value.'),
     @('/LANDING="C:\mock', 'a quotation mark is not closed'),
     @('"/D=C:\mock folder"', 'write /D=<folder> last'),
     @('/d=C:\mock', 'write /D=<folder> last'),

@@ -29,9 +29,11 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `switches.nsh` | Setup's switches: their list, the reader that refuses an unknown one, and the checks of the service switches |
 | `run.nsh` | The hidden command runner |
 | `plugins.nsh` | The arm64 plugin folder clean-up |
+| `current-user.nsh` | The second start of an elevated setup for the current user or portable |
 | `environment.nsh` | The environment its PowerShell gets |
 | `temp.nsh` | The temporary folder |
-| `limited.nsh` | The start of a program without administrator rights |
+| `limited.nsh` | The token without administrator rights, and when it is needed |
+| `start.nsh` | The start of a program with that token, or this process's own |
 | `stderr.nsh` | A message to standard error, for `qconvoy.nsi` and `uninstall.nsi` |
 | `path.ps1` | The `Path` editor |
 

@@ -4,13 +4,15 @@
 
 ; Every switch but NSIS's own /S, /NCRC and /D=: FLAG with a name and the
 ; variable it sets to 1, VALUE with a name, the variable that takes the value
-; and what the value is. /ELEVATED is what Elevate passes.
+; and what the value is. /ELEVATED is what Elevate passes, /LIMITED what
+; RunLimited does.
 !macro SETUP_SWITCHES FLAG VALUE
   !insertmacro ${FLAG} "/MACHINE" $MachineSwitch
   !insertmacro ${FLAG} "/USER" $UserSwitch
   !insertmacro ${FLAG} "/PORTABLE" $PortableSwitch
   !insertmacro ${FLAG} "/DESKTOP" $DesktopSwitch
-  !insertmacro ${FLAG} "/ELEVATED" $Elevated
+  !insertmacro ${FLAG} "/ELEVATED" $SecondStart
+  !insertmacro ${FLAG} "/LIMITED" $LimitedSwitch
   !insertmacro ${FLAG} "/SERVICE" $SvcSwitch
   !insertmacro ${VALUE} "/PORT=" $SvcPort "a number from 1 to 65535."
   !insertmacro ${VALUE} "/LANDING=" $SvcLanding "a folder."
@@ -108,13 +110,7 @@ Function ReadSwitches
       IntOp $2 $2 + 1
     ${LoopUntil} $4 == ""
   ${EndIf}
-  ${GetParameters} $R0
-  ; Windows also starts a program whose path holds a space and is not quoted.
-  StrLen $1 $EXEPATH
-  StrCpy $2 $CMDLINE $1
-  ${If} $2 == $EXEPATH
-    StrCpy $R0 $CMDLINE "" $1
-  ${EndIf}
+  Call SwitchText
   ${Do}
     Call NextArgument
     ${If} $R9 == ""
@@ -125,6 +121,25 @@ Function ReadSwitches
       ${Break}
     ${EndIf}
   ${LoopUntil} $R0 == ""
+FunctionEnd
+
+; Sets $1 to the command line after the program, and $R0 to what NSIS left of
+; that in $CMDLINE, which ends before /D=.
+Function SwitchText
+  Push $2
+  ${GetParameters} $R0
+  ; Windows also starts a program whose path holds a space and is not quoted.
+  StrLen $1 $EXEPATH
+  StrCpy $2 $CMDLINE $1
+  ${If} $2 == $EXEPATH
+    StrCpy $R0 $CMDLINE "" $1
+  ${EndIf}
+  StrLen $1 $R0
+  StrLen $2 $CMDLINE
+  IntOp $2 $2 - $1
+  System::Call 'kernel32::GetCommandLineW() w .r1'
+  StrCpy $1 $1 "" $2
+  Pop $2
 FunctionEnd
 
 ; Moves the first argument of $R0 to $R1, without its quotation marks. As in

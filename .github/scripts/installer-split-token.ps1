@@ -2,8 +2,9 @@
 # setup and uninstall of an install for that user start every program in its folder without
 # administrator rights, the uninstaller's exit code and message reach the elevated caller, and an
 # all-users install and uninstall keep them. The elevated setup that the type page starts gets the
-# switches of the first one, /ALLOW= included. The runner's own account has no split token, so the
-# other cases cover an elevated run without one.
+# switches of the first one, /ALLOW= included. installer-current-user.ps1 runs its cases with the
+# same account. The runner's own account has no split token, so the other cases cover an elevated
+# run without one.
 
 # Replaces a program in the install folder. Appends "<name> admin=<True|False>" to log.txt.
 $mockSource = @'
@@ -21,10 +22,9 @@ public static class Mock {
 }
 '@
 
-# Runs with administrator rights and writes result.json beside itself.
-$elevatedScript = @'
-$ErrorActionPreference = 'Stop'
-$result = [ordered]@{}
+# Dot-sourced by each script the account runs: its functions, its own profile's folders in the
+# environment, and $elevationType.
+$sharedScript = @'
 $log = Join-Path $PSScriptRoot 'log.txt'
 $setup = Join-Path $PSScriptRoot 'setup.exe'
 $mock = Join-Path $PSScriptRoot 'mock.exe'
@@ -49,8 +49,7 @@ function Test-Gone([string] $Dir) {
   -not (Test-Path -LiteralPath $Dir)
 }
 
-try {
-  Add-Type -TypeDefinition @"
+Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 
@@ -66,17 +65,25 @@ public static class TokenKind {
   }
 }
 "@
-  $result.elevationType = [TokenKind]::Query()
-  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  $userHome = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
-  $env:USERPROFILE = $userHome
-  $env:APPDATA = Join-Path $userHome 'AppData\Roaming'
-  $env:LOCALAPPDATA = Join-Path $userHome 'AppData\Local'
-  $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
-  $env:TMP = $env:TEMP
-  New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
-  $dir = Join-Path $env:LOCALAPPDATA 'Programs\QConvoy'
+$elevationType = [TokenKind]::Query()
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$userHome = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+$env:USERPROFILE = $userHome
+$env:APPDATA = Join-Path $userHome 'AppData\Roaming'
+$env:LOCALAPPDATA = Join-Path $userHome 'AppData\Local'
+$env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\QConvoy'
+'@
 
+# Runs with administrator rights and writes result.json beside itself.
+$elevatedScript = @'
+$ErrorActionPreference = 'Stop'
+$result = [ordered]@{}
+try {
+  . (Join-Path $PSScriptRoot 'shared.ps1')
+  $result.elevationType = $elevationType
   $result.setup = Invoke-Program $setup @('/S', '/USER')
   $held = [IO.File]::Open((Join-Path $dir 'LICENSE'), 'Open', 'Read', 'Read')
   try { $result.heldUninstall = Invoke-Program (Join-Path $dir 'uninstall.exe') @('/S') } finally { $held.Dispose() }
@@ -118,35 +125,42 @@ $result | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 're
 # Runs without administrator rights: the first sign-in of an administrator account gets the other
 # half of its token, and the RunAs verb the elevated half. The runner's policy shows no prompt.
 $startScript = @'
-$process = Start-Process -FilePath (Get-Command pwsh).Source -Verb RunAs -PassThru -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot 'elevated.ps1')
+param([string] $Script)
+$process = Start-Process -FilePath (Get-Command pwsh).Source -Verb RunAs -PassThru -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot $Script)
 $process.WaitForExit()
 '@
 
-# Runs without administrator rights: opens setup with service switches and chooses all users on
-# the type page, which starts the elevated setup. Writes relay.txt beside itself.
-$relayScript = @'
-$ErrorActionPreference = 'Stop'
-$out = Join-Path $PSScriptRoot 'relay.txt'
-try {
-  Add-Type -TypeDefinition @"
+# Dot-sourced by the scripts that walk setup's pages, by window message.
+$pagesScript = @'
+Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public static class TypePage {
+public static class SetupPages {
   delegate bool EnumProc(IntPtr hwnd, IntPtr data);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd, EnumProc proc, IntPtr data);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder text, int max);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int max);
-  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
-
   [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
   [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
 
-  // Setup's window, which keeps its handle while its caption changes with the page.
-  public static IntPtr Find() { return FindWindowW("#32770", "QConvoy Setup"); }
+  // Setup's visible window other than not. It keeps its handle while its caption changes with
+  // the page.
+  public static IntPtr Find(IntPtr not) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
+      StringBuilder cls = new StringBuilder(64);
+      GetClassNameW(hwnd, cls, cls.Capacity);
+      if (hwnd != not && IsWindowVisible(hwnd) && cls.ToString() == "#32770" && TextOf(hwnd).StartsWith("QConvoy Setup")) { found = hwnd; }
+      return found == IntPtr.Zero;
+    }, IntPtr.Zero);
+    return found;
+  }
 
   // The visible texts of the page, "" while Next is disabled.
   public static string Texts(IntPtr setup) {
@@ -159,17 +173,20 @@ public static class TypePage {
     return page.ToString();
   }
 
-  // Presses Next, after choosing all users on the type page; true on that page.
-  public static bool Next(IntPtr setup) {
-    IntPtr all = IntPtr.Zero;
+  public static bool BackEnabled(IntPtr setup) { return IsWindowEnabled(GetDlgItem(setup, 3)); }
+
+  // Clicks the visible control whose text starts with label, if any, then presses Next; true
+  // when it was there.
+  public static bool Next(IntPtr setup, string label) {
+    IntPtr control = IntPtr.Zero;
     EnumChildWindows(setup, delegate(IntPtr hwnd, IntPtr data) {
-      if (IsWindowVisible(hwnd) && TextOf(hwnd).StartsWith("For &all users")) { all = hwnd; }
+      if (IsWindowVisible(hwnd) && TextOf(hwnd).StartsWith(label)) { control = hwnd; }
       return true;
     }, IntPtr.Zero);
     // BM_CLICK, then WM_COMMAND of the Next button.
-    if (all != IntPtr.Zero) { SendMessageW(all, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
+    if (control != IntPtr.Zero) { SendMessageW(control, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
     PostMessageW(setup, 0x0111, new IntPtr(1), IntPtr.Zero);
-    return all != IntPtr.Zero;
+    return control != IntPtr.Zero;
   }
 
   static string TextOf(IntPtr hwnd) {
@@ -179,33 +196,49 @@ public static class TypePage {
   }
 }
 "@
-  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  $userHome = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
-  $env:USERPROFILE = $userHome
-  $env:APPDATA = Join-Path $userHome 'AppData\Roaming'
-  $env:LOCALAPPDATA = Join-Path $userHome 'AppData\Local'
-  $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
-  $env:TMP = $env:TEMP
-  $process = Start-Process -FilePath (Join-Path $PSScriptRoot 'setup.exe') -ArgumentList '/PORT=7728', '/LANDING="@LANDING@"', '/ALLOW=192.0.2.0/24,2001:db8::/32' -PassThru
-  # A page is complete when its texts stay the same for 1.5 s, as in installer-screenshots.ps1.
-  $hwnd = [IntPtr]::Zero
-  $pressed = ''
+
+# Setup's visible window other than $Not, within 120 s.
+function Wait-Setup([IntPtr] $Not) {
+  $deadline = (Get-Date).AddSeconds(120)
+  while (($hwnd = [SetupPages]::Find($Not)) -eq [IntPtr]::Zero) {
+    if ((Get-Date) -gt $deadline) { throw 'setup showed no window within 120 s' }
+    Start-Sleep -Milliseconds 200
+  }
+  $hwnd
+}
+
+# The texts of the page after the one with the texts $Old, within 300 s. A page is complete when
+# its texts stay the same for 1.5 s, as in installer-screenshots.ps1.
+function Wait-Page([IntPtr] $Hwnd, [string] $Old) {
   $last = ''
   $since = Get-Date
-  $deadline = $since.AddSeconds(120)
+  $deadline = $since.AddSeconds(300)
   while ($true) {
-    if ((Get-Date) -gt $deadline) { throw "setup showed no type page within 120 s; last page: $last" }
+    if ((Get-Date) -gt $deadline) { throw "setup showed no other page within 300 s; last page: $last" }
     Start-Sleep -Milliseconds 200
-    if ($hwnd -eq [IntPtr]::Zero) { $hwnd = [TypePage]::Find(); continue }
-    $page = [TypePage]::Texts($hwnd)
+    $page = [SetupPages]::Texts($Hwnd)
     if ($page -cne $last) {
       $last = $page
       $since = Get-Date
-    } elseif ($page -cne '' -and $page -cne $pressed -and ((Get-Date) - $since).TotalMilliseconds -ge 1500) {
-      $pressed = $page
-      if ([TypePage]::Next($hwnd)) { break }
+    } elseif ($page -cne '' -and $page -cne $Old -and ((Get-Date) - $since).TotalMilliseconds -ge 1500) {
+      return $page
     }
   }
+}
+'@
+
+# Runs without administrator rights: opens setup with service switches and chooses all users on
+# the type page, which starts the elevated setup. Writes relay.txt beside itself.
+$relayScript = @'
+$ErrorActionPreference = 'Stop'
+$out = Join-Path $PSScriptRoot 'relay.txt'
+try {
+  . (Join-Path $PSScriptRoot 'shared.ps1')
+  . (Join-Path $PSScriptRoot 'pages.ps1')
+  $process = Start-Process -FilePath (Join-Path $PSScriptRoot 'setup.exe') -ArgumentList '/PORT=7728', '/LANDING="@LANDING@"', '/ALLOW=192.0.2.0/24,2001:db8::/32' -PassThru
+  $hwnd = Wait-Setup ([IntPtr]::Zero)
+  $page = ''
+  do { $page = Wait-Page $hwnd $page } until ([SetupPages]::Next($hwnd, 'For &all users'))
   if (-not $process.WaitForExit(120000)) { throw 'setup did not end after all users was chosen' }
   Set-Content -LiteralPath $out -Value 'chosen'
 } catch {
@@ -220,6 +253,8 @@ $split = Join-Path $env:SystemDrive 'qconvoy-split'
 if (Test-Path $split) { Remove-Item -Recurse -Force $split }
 New-Item -ItemType Directory -Path $split | Out-Null
 Copy-Item -LiteralPath $setup -Destination (Join-Path $split 'setup.exe')
+Set-Content -LiteralPath (Join-Path $split 'shared.ps1') -Value $sharedScript
+Set-Content -LiteralPath (Join-Path $split 'pages.ps1') -Value $pagesScript
 Set-Content -LiteralPath (Join-Path $split 'elevated.ps1') -Value $elevatedScript
 Set-Content -LiteralPath (Join-Path $split 'start.ps1') -Value $startScript
 Set-Content -LiteralPath (Join-Path $split 'mock.cs') -Value $mockSource.Replace('@LOG@', (Join-Path $split 'log.txt'))
@@ -235,7 +270,7 @@ $temp = @(Get-TempCopies)
 try {
   Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
   $credential = New-Object System.Management.Automation.PSCredential($account, (ConvertTo-SecureString $password -AsPlainText -Force))
-  $process = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $split 'start.ps1') -Credential $credential -LoadUserProfile -WorkingDirectory $split -PassThru
+  $process = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $split 'start.ps1'), 'elevated.ps1' -Credential $credential -LoadUserProfile -WorkingDirectory $split -PassThru
   if (-not $process.WaitForExit(600000)) { throw 'the split-token script did not exit within 600 s' }
   $resultFile = Join-Path $split 'result.json'
   if (-not (Test-Path $resultFile)) { throw 'the split-token script wrote no result.json' }
@@ -285,6 +320,8 @@ try {
   Invoke-Uninstall (Join-Path $env:ProgramFiles 'QConvoy') 'the relayed'
   Remove-Item -Recurse -Force -LiteralPath (Join-Path $env:ProgramData 'QConvoy')
   Write-Output 'PASS: the elevated setup that the type page starts got /ALLOW= whole, and the service got its list'
+
+  . (Join-Path $PSScriptRoot 'installer-current-user.ps1')
 } finally {
   & net.exe user $account /delete | Out-Null
   Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -and (Split-Path -Leaf $_.LocalPath) -like "$account*" } |

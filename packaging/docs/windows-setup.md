@@ -34,6 +34,8 @@ manifest `asInvoker`); per-user and portable installs never raise UAC.
   - The new instance gets `/MACHINE /ELEVATED`, plus the options given, and
     opens on the folder page with Back disabled.
   - A declined prompt keeps the type page and says so.
+- An elevated setup for the current user or portable gives up its rights first
+  ([without administrator rights](#without-administrator-rights)).
 - An all-users uninstaller started unelevated starts `uninstall.exe` again the
   same way.
 - A silent all-users install (`/MACHINE`) or uninstall from an unelevated
@@ -227,9 +229,12 @@ in an elevated run, queue it for deletion at restart.
 
 - The directory page refuses a regular install into a folder holding
   `portable.txt` or `qconvoy.toml`, which would run portable. It refuses a
-  portable copy into a folder holding `uninstall.exe`, under
-  `$PROGRAMFILES64`, `$PROGRAMFILES32` or `$WINDIR`, or one it cannot write.
-  Silent setup exits 2 with the reason on standard error.
+  portable copy into a folder holding `uninstall.exe`, or under
+  `$PROGRAMFILES64`, `$PROGRAMFILES32` or `$WINDIR`. Silent setup exits 2 with
+  the reason on standard error.
+- `CheckWritable` refuses a current-user or portable folder setup cannot write,
+  the same way. Do not drop it: NSIS skips a `File` it cannot write, so a silent
+  setup would exit 0 with nothing installed.
 - `CheckProgramFiles` refuses an all-users install outside `$PROGRAMFILES64`,
   where a standard user could replace `qconvoy.exe`, a desktop program or
   `uninstall.exe` before an administrator runs it, or a program the system
@@ -270,27 +275,36 @@ created there. An unelevated run uses `%TEMP%`.
   create one there either, it exits 2 without a plugin, so a silent run writes
   no message.
 
-## Programs in a current-user install
+## Without administrator rights
 
-A current-user install is in a folder the user can write, so an elevated run
-must not start a program there with administrator rights (`limited.nsh`).
+A current-user install or a portable copy is in a folder the user can write, so
+an elevated run must not change it, or start a program there, with administrator
+rights. A process with the elevated half of a split token (`HasSplitToken`,
+`TokenElevationTypeFull`) runs itself again with `LimitedToken`, waits, and exits
+with the second run's exit code. The second run gets its standard output and
+error (`StartProgram`, `start.nsh`).
 
-- `NeedsLimited` applies when the process has the elevated half of a split
-  token (`TokenElevationTypeFull`) and the folder is neither under Program
-  Files nor the all-users install's.
-- `uninstall.exe` then runs itself again with the same arguments and
-  `LimitedToken`, before it copies or runs anything from the folder. It passes
-  on its standard output and error and exits with the second run's exit code.
-- Setup runs the uninstaller of a current-user install it replaces the same
-  way (`RunOldUninstaller`). When that does not start, the old install stays
-  and setup goes on.
+| Program | When | Second run |
+|---|---|---|
+| Setup, silent | In `.onInit`, once the type is the current user or portable (`RunLimited`, `current-user.nsh`) | `/LIMITED` and the command line as given |
+| Setup, interactive | When Next leaves the type page | `/LIMITED`, the type, `/DESKTOP` and `/D=` as chosen; it opens on the folder page with Back disabled, and the first window is hidden |
+| `uninstall.exe` | Before it copies or runs anything from its folder, unless that is under Program Files or the all-users install's (`NeedsLimited`) | The same arguments |
+
 - `LimitedToken` is a copy of the process's own token with Administrators for
   deny only, no administrator privilege and medium integrity
-  (`CreateRestrictedToken`, `LUA_TOKEN`).
-- `uninstall.exe` exits 2 when it cannot start the second run.
-- An elevated account with no split token (UAC off, the built-in
-  Administrator) uninstalls with its own token.
-- `uninstall.exe` is in the same folder, so this does not cover a replaced
+  (`CreateRestrictedToken`, `LUA_TOKEN`). The current user is therefore the
+  account setup runs as: with another administrator's password in the UAC
+  prompt, that administrator.
+- Setup must change nothing before `RunLimited`.
+- Setup's second run is a copy in the first run's `$PLUGINSDIR`, readable by
+  signed-in accounts and writable by administrators only: the limited token may
+  not be able to read the setup file itself.
+- Setup and `uninstall.exe` exit 2 when they cannot start the second run, and
+  setup when a `/LIMITED` run still has the elevated half.
+- An elevated process with no split token installs and uninstalls with its own
+  token: UAC off, the built-in Administrator, or a scheduled task that logs on
+  with a stored password and has the highest run level.
+- `uninstall.exe` is in the install folder, so this does not cover a replaced
   `uninstall.exe` that an administrator starts.
 
 ## PowerShell environment
@@ -355,7 +369,7 @@ folder that PowerShell loads, or a file it writes:
   caller.
 - `uninstall.exe` exits 2 with a message when `uninstall-worker.exe` is
   missing, its copy cannot be made or started, or it cannot give up
-  administrator rights ([current-user install](#programs-in-a-current-user-install)).
+  administrator rights ([above](#without-administrator-rights)).
 
 ## Resources and bitmaps
 

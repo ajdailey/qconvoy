@@ -91,6 +91,13 @@ Put a value that holds a space in double quotation marks, for example
 when the caller is elevated and one exists. Silent setup never starts a
 program.
 
+From an administrator command prompt, `/USER` and `/PORTABLE` install for the
+account the prompt runs as, and setup continues without administrator rights.
+The folder must be one that account can write without them. Setup keeps its
+administrator rights where Windows gives the account no limited ones: with User
+Account Control off, as the built-in Administrator account, or in a scheduled
+task that runs with the highest privileges and a stored password.
+
 Example, an all-users install with the receive service, from an
 administrator command prompt:
 
@@ -123,11 +130,12 @@ reason to standard error, without a UAC prompt:
 
 | Exit | Cause | Action |
 |---|---|---|
-| 2 | The folder is not usable: an all-users folder outside Program Files, or an existing all-users install outside it | Correct the folder |
+| 2 | An all-users folder outside Program Files, or an existing all-users install outside it | Correct the folder |
+| 2 | A current-user or portable folder that the account cannot write without administrator rights | Choose a folder the account can write |
 | 2 | An unknown switch, a switch without its value, a value on a switch that takes none, a switch after `/D=`, or a value with a space and no quotation marks. Nothing changed | Correct the switch the message names |
 | 2 | A bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, a `/KEYFILE=` file that does not exist, or an `/ALLOW=` that is empty or without `/SERVICE` | Correct the switches |
 | 2 | Uninstall only: `uninstall-worker.exe` is missing from the folder | Run setup again into the folder, then the uninstaller |
-| 2 | Uninstall only: the uninstaller could not continue without administrator rights | Run the uninstaller from the account that installed QConvoy, without administrator rights |
+| 2 | Setup or the uninstaller could not continue without administrator rights | Run it without administrator rights, from the account that uses QConvoy |
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` | Install for all users or portable |
 | 4 | Uninstall only: a file stayed held for the 10 s delete retry. The uninstaller and its Installed apps entry stay | Close the program holding the file and run the uninstaller again |
 | 5 | `/MACHINE`, or the uninstall of an all-users install, from a caller that is not elevated | Run from an administrator command prompt |
