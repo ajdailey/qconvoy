@@ -116,8 +116,8 @@ pub fn main() -> ExitCode {
             allow_cases::every_placeholder_reads_at_4_5_to_1_in_both_themes,
         ),
         (
-            "errors_and_the_link_read_at_4_5_to_1_across_a_theme_switch",
-            allow_cases::errors_and_the_link_read_at_4_5_to_1_across_a_theme_switch,
+            "colored_texts_read_at_4_5_to_1_across_a_theme_switch",
+            allow_cases::colored_texts_read_at_4_5_to_1_across_a_theme_switch,
         ),
         (
             "a_long_staging_placeholder_ends_in_an_ellipsis",

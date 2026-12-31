@@ -205,7 +205,7 @@ impl Widgets {
         heading.setFont(Some(&widgets::font(Weight::Bold)));
         widgets::zoomed(&heading, Weight::Bold);
         let cap = widgets::label(&catalog::received_cap(MAX_LOG));
-        cap.setTextColor(Some(&sys::ink::hint_color()));
+        cap.setTextColor(Some(&sys::ink::color(Ink::Hint)));
         let (scroll, table) = table::new(&COLUMNS);
         table.setAllowsMultipleSelection(true);
         widgets::describe(&table, Control::Part(Part::ReceivedLog));
@@ -215,7 +215,7 @@ impl Widgets {
         let copy_path = command_button(frame, CommandId::CopyPath, Some(Icon::Copy));
         let remove = command_button(frame, CommandId::RemoveFromLog, Some(Icon::Remove));
         let no_open = widgets::cut_label(catalog::NO_OPEN_HINT);
-        no_open.setTextColor(Some(&sys::ink::hint_color()));
+        no_open.setTextColor(Some(&sys::ink::color(Ink::Hint)));
         let receive = command_button(frame, CommandId::Receive, Some(Icon::Reload));
         let stop = command_button(frame, CommandId::Stop, Some(Icon::Stop));
 

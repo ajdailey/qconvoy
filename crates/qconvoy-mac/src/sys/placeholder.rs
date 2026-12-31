@@ -11,7 +11,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSAttributedString, NSDictionary, NSString};
 
-use super::ink::hint_color;
+use qconvoy_app::ink::Ink;
 
 /// Shows `text` as `field`'s placeholder in the field's font, cut at the end
 /// with an ellipsis where it does not fit, or none.
@@ -21,7 +21,7 @@ pub fn set(field: &NSTextField, text: Option<&str>) {
         field.setPlaceholderString(None);
         return;
     };
-    let color = hint_color();
+    let color = super::ink::color(Ink::Hint);
     let font = field
         .font()
         .unwrap_or_else(|| NSFont::systemFontOfSize(0.0));

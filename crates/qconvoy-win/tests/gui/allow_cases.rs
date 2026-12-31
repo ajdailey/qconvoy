@@ -1,8 +1,8 @@
 //! The Receive window's Allow from row: typed text reaches the controller,
 //! an entry that does not parse shows its error at the start of the button
-//! column and disables Receive. Every cue text of both programs, the error and
-//! the About link read at 4.5:1 or more in Light and Dark, and a cue wider than
-//! its field ends in an ellipsis.
+//! column and disables Receive. Every cue text of both programs, the error, the
+//! hint labels and the About link read at 4.5:1 or more in Light and Dark, and a
+//! cue wider than its field ends in an ellipsis.
 
 use std::time::Duration;
 
@@ -25,8 +25,8 @@ pub const CASES: [(&str, fn()); 4] = [
         every_cue_reads_at_4_5_to_1_in_both_themes,
     ),
     (
-        "the_error_and_the_link_read_at_4_5_to_1_across_a_theme_switch",
-        the_error_and_the_link_read_at_4_5_to_1_across_a_theme_switch,
+        "colored_texts_read_at_4_5_to_1_across_a_theme_switch",
+        colored_texts_read_at_4_5_to_1_across_a_theme_switch,
     ),
     (
         "a_long_staging_cue_ends_in_an_ellipsis",
@@ -142,10 +142,12 @@ fn every_cue_reads_at_4_5_to_1_in_both_themes() {
     }
 }
 
-/// The error text and the About link, in one window through the switches.
-fn the_error_and_the_link_read_at_4_5_to_1_across_a_theme_switch() {
+/// The error text, the hint labels and the About link, in the same windows
+/// through the switches.
+fn colored_texts_read_at_4_5_to_1_across_a_theme_switch() {
     let f = fixture_with("ink", Theme::Light);
     let (w, frame) = (&f.app.w, &f.app.frame);
+    let s = send_fixture_with("ink", Theme::Light);
     w.allow.set_text("192.0.2.300");
     wait_for(|| holds(w.allow_error.text().is_empty(), false, "no entry error"));
     let reads = |control: Hwnd, what: &str| {
@@ -161,6 +163,11 @@ fn the_error_and_the_link_read_at_4_5_to_1_across_a_theme_switch() {
         f.app.run_command(id);
         drain(frame);
         reads(w.allow_error, &format!("{id:?} error"));
+        s.app.run_command(id);
+        drain(&s.app.frame);
+        reads(w.cap, &format!("{id:?} row limit"));
+        reads(w.no_open, &format!("{id:?} no-open hint"));
+        reads(s.app.w.hint, &format!("{id:?} drop hint"));
         reads(frame.indicator.word, &format!("{id:?} connection word"));
         f.app.run_command(CommandId::About);
         let opened = || frame.dialogs.borrow().iter().copied().find(|d| d.exists());

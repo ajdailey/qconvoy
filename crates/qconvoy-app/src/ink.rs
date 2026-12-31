@@ -8,6 +8,8 @@ pub enum Ink {
     Error,
     /// Blue: a link.
     Link,
+    /// Gray: a hint, weaker than ordinary text.
+    Hint,
 }
 
 impl Ink {
@@ -25,6 +27,10 @@ impl Ink {
             // AppKit strengthens a button's tint with Increase Contrast in
             // Dark; a lighter blue would draw close to ordinary text.
             (Ink::Link, true, _) => 0x6cb0ff,
+            (Ink::Hint, false, false) => 0x666666,
+            (Ink::Hint, false, true) => 0x4d4d4d,
+            (Ink::Hint, true, false) => 0xaaaaaa,
+            (Ink::Hint, true, true) => 0xb4b4b4,
         }
     }
 
@@ -45,7 +51,7 @@ mod tests {
         // Win32's dark window, AppKit's dark window and GTK's.
         let light = [0xe5e5e5, 0xececec, 0xf6f5f4, 0xffffff];
         let dark = [0x202020, 0x2d2d2d, 0x323232, 0x353535];
-        for ink in [Ink::Error, Ink::Link] {
+        for ink in [Ink::Error, Ink::Link, Ink::Hint] {
             for strong in [false, true] {
                 for (side, grounds) in [(false, light), (true, dark)] {
                     for bg in grounds {

@@ -1,8 +1,8 @@
 //! The Receive window's Allow from row: typed text reaches the controller,
 //! an entry that does not parse shows its error beside the field and
 //! disables Receive, and the row is saved and restored with the fields.
-//! Every placeholder of both programs, the error texts and the About link read
-//! at 4.5:1 or more in Light and Dark, and a placeholder wider than its field
+//! Every placeholder of both programs, the error texts, the dim labels and the About link
+//! read at 4.5:1 or more in Light and Dark, and a placeholder wider than its field
 //! ends in an ellipsis.
 
 use gtk4::prelude::*;
@@ -11,7 +11,7 @@ use qconvoy_app::catalog;
 use qconvoy_app::enablement::Reason;
 use qconvoy_app::keymap::{KeyForm, Program};
 use qconvoy_app::labels::{self, Control};
-use qconvoy_app::receive::ReceiveControl;
+use qconvoy_app::receive::{MAX_LOG, ReceiveControl};
 
 use super::harness::*;
 use super::receive_cases::{fixture, key_file};
@@ -206,14 +206,79 @@ pub fn a_long_staging_placeholder_ends_in_an_ellipsis() {
     }
 }
 
-/// The error label, the entry in error and the About link, drawn as full
-/// blocks, whose pixels are the ink without a glyph's anti-aliasing. The same
-/// window throughout, so each follows the switch.
-pub fn errors_and_the_link_read_at_4_5_to_1_across_a_theme_switch() {
+/// The labels of `window`.
+fn labels_in(window: &gtk4::Window) -> Vec<gtk4::Label> {
+    let mut all = Vec::new();
+    descendants(window.upcast_ref(), &mut all);
+    all.into_iter()
+        .filter_map(|w| w.downcast::<gtk4::Label>().ok())
+        .collect()
+}
+
+/// The dialog open over `window`.
+fn dialog_of(window: &gtk4::Window) -> gtk4::Window {
+    gtk4::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|w| w.downcast::<gtk4::Window>().ok())
+        .find(|w| w.is_visible() && w.transient_for().as_ref() == Some(window))
+        .expect("a dialog opens")
+}
+
+/// Dim labels with what they show, and the name and group of the selected row.
+type PaletteLabels = ([(&'static str, gtk4::Label); 2], [gtk4::Label; 2]);
+
+/// Filters `palette` to the profile commands and returns the group label of an
+/// enabled row and the name of a disabled one, both off the selected row, then
+/// the name and the group label of the selected row.
+fn palette_labels(palette: &gtk4::Window) -> PaletteLabels {
+    let mut all = Vec::new();
+    descendants(palette.upcast_ref(), &mut all);
+    let field = all
+        .into_iter()
+        .find_map(|w| w.downcast::<gtk4::SearchEntry>().ok())
+        .expect("the filter");
+    field.set_text("Profile");
+    // The name in the first shown row that is `disabled` and `selected` as asked.
+    let row = |disabled: bool, selected: bool| {
+        labels_in(palette)
+            .into_iter()
+            .filter(|l| l.is_mapped() && l.prev_sibling().is_none())
+            .find(|l| {
+                let Some(line) = l.parent() else { return false };
+                line.has_css_class("dim-label") == disabled
+                    && line.parent().is_some_and(|r| {
+                        r.css_name() == "row"
+                            && r.state_flags().contains(gtk4::StateFlags::SELECTED) == selected
+                    })
+            })
+    };
+    wait_until("a disabled palette row", || row(true, false).is_some());
+    let name = |disabled, selected| row(disabled, selected).expect("a palette row");
+    let group = |name: &gtk4::Label| {
+        let next = name.next_sibling().and_downcast::<gtk4::Label>();
+        next.expect("a group label")
+    };
+    let selected = name(false, true);
+    let dim = [
+        ("group", group(&name(false, false))),
+        ("disabled row", name(true, false)),
+    ];
+    let marked = group(&selected);
+    (dim, [selected, marked])
+}
+
+/// The least ratio of ordinary text's contrast to a hint's.
+const WEAKER: f64 = 1.5;
+
+/// The error label, the entry in error, the dim labels and the About link, drawn
+/// as full blocks, whose pixels are the ink without a glyph's anti-aliasing. The
+/// same windows throughout, so each follows the switch.
+pub fn colored_texts_read_at_4_5_to_1_across_a_theme_switch() {
     let f = fixture("recv-ink");
     let w = &f.app.w;
     let window: &gtk4::Window = f.app.frame.window.upcast_ref();
-    let blocks = "\u{2588}".repeat(4);
+    // Spaces, so a label as wide as its text shows the background too.
+    let blocks = "\u{2588}".repeat(4) + "        ";
     w.allow.set_text(&blocks);
     settle(window);
     assert!(w.allow_error.is_visible());
@@ -222,9 +287,30 @@ pub fn errors_and_the_link_read_at_4_5_to_1_across_a_theme_switch() {
         let ratio = text_contrast(top, widget);
         println!("  {what}: {ratio:.2}:1");
         assert!(ratio >= 4.5, "{what} reads {ratio:.2}:1");
+        ratio
     };
+    let s = super::send_cases::fixture("send-ink");
+    let send: &gtk4::Window = s.app.frame.window.upcast_ref();
+    let hints = [
+        (window, catalog::received_cap(MAX_LOG)),
+        (window, catalog::NO_OPEN_HINT.to_string()),
+        (send, catalog::DROP_HINT.to_string()),
+    ]
+    .map(|(top, text)| {
+        settle(top);
+        let label = labels_in(top)
+            .into_iter()
+            .find(|l| l.text() == text)
+            .expect("a hint label");
+        label.set_text(&blocks);
+        (top, label, text)
+    });
+    f.app.frame.status.set_text(&blocks);
     for theme in ["light", "dark", "light"] {
-        WidgetExt::activate_action(window, "win.theme", Some(&theme.to_variant())).unwrap();
+        // Each program window styles the whole display; a program has one.
+        for top in [window, send] {
+            WidgetExt::activate_action(top, "win.theme", Some(&theme.to_variant())).unwrap();
+        }
         reads(
             window,
             &format!("{theme} error"),
@@ -235,14 +321,46 @@ pub fn errors_and_the_link_read_at_4_5_to_1_across_a_theme_switch() {
             &format!("{theme} entry in error"),
             w.allow.upcast_ref(),
         );
+        let status = &f.app.frame.status;
+        let plain = reads(window, &format!("{theme} status"), status.upcast_ref());
+        for (top, label, text) in &hints {
+            let hint = reads(top, &format!("{theme} {text:?}"), label.upcast_ref());
+            assert!(
+                plain / hint >= WEAKER,
+                "{theme} {text:?} is as strong as text"
+            );
+        }
+        WidgetExt::activate_action(window, "win.command-palette", None).unwrap();
+        let palette = dialog_of(window);
+        settle(&palette);
+        let (dim, selected) = palette_labels(&palette);
+        for (what, label) in dim {
+            label.set_text(&blocks);
+            reads(
+                &palette,
+                &format!("{theme} palette {what}"),
+                label.upcast_ref(),
+            );
+        }
+        // The desktop theme colors a selected row: its group reads as its name.
+        let [name, group] = selected.map(|label| {
+            label.set_text(&blocks);
+            text_contrast(&palette, label.upcast_ref())
+        });
+        println!("  {theme} palette selected row: name {name:.2}:1, group {group:.2}:1");
+        assert!((name - group).abs() < 0.1, "{theme}: {name:.2}, {group:.2}");
+        palette.close();
+        drain();
         WidgetExt::activate_action(window, "win.about", None).unwrap();
-        let about = gtk4::Window::list_toplevels()
-            .into_iter()
-            .filter_map(|w| w.downcast::<gtk4::Window>().ok())
-            .find(|w| w.transient_for().as_ref() == Some(window))
-            .expect("About opens");
+        let about = dialog_of(window);
         let mut all = Vec::new();
         descendants(about.upcast_ref(), &mut all);
+        let fact = labels_in(&about)
+            .into_iter()
+            .find(|l| l.has_css_class("caption"))
+            .expect("a runtime fact");
+        fact.set_text(&blocks);
+        reads(&about, &format!("{theme} About fact"), fact.upcast_ref());
         let link = all
             .into_iter()
             .find_map(|w| w.downcast::<gtk4::LinkButton>().ok())

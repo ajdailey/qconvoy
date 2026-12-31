@@ -178,7 +178,7 @@ return the staging field to its default.
 
   | Color | Used by |
   |---|---|
-  | `hint_color` | Placeholders and the hint labels: `cap` and `no_open` in Receive, `hint` in Send |
+  | `color(Ink::Hint)` | Placeholders and the hint labels: `cap` and `no_open` in Receive, `hint` in Send |
   | `color(Ink::Error)` | The Allow from error |
   | `color(Ink::Link)` | The project link in About |
 

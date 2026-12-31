@@ -57,12 +57,6 @@ fn dynamic(shades: Shades) -> Retained<NSColor> {
     unsafe { NSColor::colorWithName_dynamicProvider(None, &provider) }
 }
 
-/// The color of a placeholder and of a hint label: a gray at 4.5:1 or more on
-/// a field, on the window and on a tab page.
-pub fn hint_color() -> Retained<NSColor> {
-    dynamic([0x66_6666, 0xaa_aaaa, 0x4d_4d4d, 0xb4_b4b4])
-}
-
 /// The color of `ink`.
 pub fn color(ink: Ink) -> Retained<NSColor> {
     dynamic([

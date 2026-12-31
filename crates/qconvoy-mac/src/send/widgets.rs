@@ -13,6 +13,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::NSString;
 use qconvoy_app::catalog;
+use qconvoy_app::ink::Ink;
 use qconvoy_app::keymap::{CommandId, Program, display};
 use qconvoy_app::labels::{self, Control, Part};
 use qconvoy_app::send::change::Rows;
@@ -197,7 +198,7 @@ impl Widgets {
         let remove = command(frame, CommandId::RemoveSelected, Icon::Remove);
         let delete = command(frame, CommandId::DeleteRows, Icon::Clear);
         let hint = widgets::cut_label(catalog::DROP_HINT);
-        hint.setTextColor(Some(&sys::ink::hint_color()));
+        hint.setTextColor(Some(&sys::ink::color(Ink::Hint)));
         let files_page = page(&[&scroll, &add_files, &add_folder, &remove, &delete, &hint]);
 
         let (text_scroll, text) = text_view(true);

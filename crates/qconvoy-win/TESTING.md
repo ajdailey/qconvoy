@@ -30,7 +30,7 @@ image (`windows-latest`, `windows-11-arm`).
 |---|---|
 | `cases.rs` | Menus and accelerators, Receive enablement, the Received log at its cap, every frame command's window, the ordered quit on each stop path, no UI task past 100 ms |
 | `send_cases.rs` | Send menus, moves, drops, the Text tab, a loopback send that lands in a Receive window |
-| `allow_cases.rs` | The Allow from error and disabled Receive; the contrast of cues, the error and the About link in both themes; a long cue's ellipsis |
+| `allow_cases.rs` | The Allow from error and disabled Receive; the contrast of cues, the error, the hint labels and the About link in both themes; a long cue's ellipsis |
 | `theme_cases.rs` | Live switches restyle both programs and an open dialog, read from pixels; System following the app mode |
 | `icon_cases.rs` | A switch or new icon size waits for the worker's render; a panicked render is started again |
 | `title_cases.rs` | Dialog title bars across app-mode changes; a switch closes an open pop-up menu (skipped on windows-11-arm, where the menu does not open) |

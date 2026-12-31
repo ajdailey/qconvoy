@@ -621,19 +621,13 @@ import probe
 
 from gi.repository import Atspi
 
-# The labels styled dim-label (catalog DROP_HINT, NO_OPEN_HINT and
-# received_cap); AT-SPI does not expose a style class. Dim text keeps GTK's
-# styling and is exempt, as is text of another weight (column headers).
-DIM = ("Drop files and folders here", "Received files are not opened from here")
-
 app, title = sys.argv[1], sys.argv[2]
 ox, oy = probe.origin(title)
 for a in probe.find_all(app, None, "label", title):
     r, n, _ = probe.info(a)
     if not n or not (probe.text_of(a) or "").strip() or not probe.has(a, probe.S.SENSITIVE):
         continue
-    if n in DIM or n.endswith(" max"):
-        continue
+    # A column header keeps GTK's styling.
     if Atspi.Text.get_default_attributes(a).get("weight", "400") != "400":
         continue
     # Inside a disabled control, a label is inactive text, exempt from the
