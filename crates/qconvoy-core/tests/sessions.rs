@@ -141,7 +141,7 @@ fn a_sender_holding_a_transfer_open() {
     let size = std::fs::metadata(&file).unwrap().len();
     let mut raw = Raw::connect(peer.parse().unwrap(), psk());
     let first = raw.offer(new_id().unwrap(), size, "big.bin");
-    raw.send_chunks(&file, first, first + 1);
+    raw.send_chunks(&file, first, first + 1).unwrap();
     println!("{HOLDING}");
     std::thread::sleep(Duration::from_secs(120));
 }

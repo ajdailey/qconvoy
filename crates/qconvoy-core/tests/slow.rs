@@ -93,10 +93,10 @@ fn landing_queue(n: usize, size: u64) -> Vec<Duration> {
             std::thread::spawn(move || {
                 let mut raw = Raw::connect(addr, psk());
                 raw.offer(new_id().unwrap(), size, "q.bin");
-                raw.send_chunks(&src, 0, chunk_count(size));
+                raw.send_chunks(&src, 0, chunk_count(size)).unwrap();
                 barrier.wait();
                 let start = Instant::now();
-                let outcome = raw.digest(hash, Duration::from_secs(300));
+                let outcome = raw.digest(hash, Duration::from_secs(300)).unwrap();
                 assert!(
                     matches!(outcome, Some(Outcome::Landed { .. })),
                     "{outcome:?}"

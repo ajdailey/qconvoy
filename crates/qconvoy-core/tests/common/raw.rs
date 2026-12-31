@@ -1,6 +1,6 @@
 //! A sender driven frame by frame, and raw admission first flights.
 
-use std::io::Write;
+use std::io::{self, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -147,8 +147,10 @@ impl Raw {
         self.conn.write(&wire).unwrap();
     }
 
-    /// Sends chunk bytes read from `file` for chunks `from..to`.
-    pub fn send_chunks(&mut self, file: &Path, from: u64, to: u64) {
+    /// Sends chunk bytes read from `file` for chunks `from..to`. Stops at the
+    /// first write that fails, as it does once the receiver closed the session,
+    /// and returns its error; `DIGEST` is then not due.
+    pub fn send_chunks(&mut self, file: &Path, from: u64, to: u64) -> io::Result<()> {
         let bytes = std::fs::read(file).unwrap();
         let size = bytes.len() as u64;
         let mut wire = Vec::new();
@@ -156,25 +158,26 @@ impl Raw {
             let len = qconvoy_proto::limits::chunk_len(size, i).unwrap();
             let start = (i * qconvoy_proto::limits::CHUNK_SIZE) as usize;
             self.s.data(&bytes[start..start + len], &mut wire).unwrap();
-            if self.conn.write(&wire).is_err() {
-                return;
-            }
+            self.conn.write(&wire)?;
         }
+        Ok(())
     }
 
-    /// Sends `DIGEST` and waits up to `limit` for the outcome.
+    /// Sends `DIGEST` and waits up to `limit` for the outcome: `None` when the
+    /// session ended without one or `limit` passed, an error when the write
+    /// failed.
     pub fn digest(
         &mut self,
         hash: [u8; 32],
         limit: Duration,
-    ) -> Option<qconvoy_proto::sender::Outcome> {
+    ) -> io::Result<Option<qconvoy_proto::sender::Outcome>> {
         let wire = self.s.digest(hash).unwrap();
-        self.conn.write(&wire).unwrap();
+        self.conn.write(&wire)?;
         let end = Instant::now() + limit;
         while self.outcome.is_none() && self.ended.is_none() && Instant::now() < end {
             self.poll();
         }
-        self.outcome.take()
+        Ok(self.outcome.take())
     }
 
     /// Reads until the session ends, for up to `limit`.

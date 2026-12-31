@@ -36,7 +36,7 @@ fn a_stop_mid_transfer_ends_with_shutting_down_and_a_restart_resumes() {
     let id = new_id().unwrap();
     let mut raw = Raw::connect(rx.addr, psk());
     raw.offer(id, size, "s.bin");
-    raw.send_chunks(&src, 0, SYNC_INTERVAL_CHUNKS + 5);
+    raw.send_chunks(&src, 0, SYNC_INTERVAL_CHUNKS + 5).unwrap();
     let record = rx.staging.join("records/resume").join(id.to_string());
     let synced = format!("confirmed={SYNC_INTERVAL_CHUNKS}");
     assert!(wait_until(Duration::from_secs(10), || {
@@ -80,7 +80,7 @@ fn a_stop_after_the_last_chunk_resumes_without_padding() {
     let id = new_id().unwrap();
     let mut raw = Raw::connect(rx.addr, psk());
     raw.offer(id, size, "s.bin");
-    raw.send_chunks(&src, 0, 4);
+    raw.send_chunks(&src, 0, 4).unwrap();
     let record = rx.staging.join("records/resume").join(id.to_string());
     assert!(wait_until(Duration::from_secs(10), || {
         std::fs::read_to_string(&record).is_ok_and(|t| t.contains("confirmed=4"))
@@ -115,8 +115,10 @@ fn a_stop_logs_each_session_it_ends() {
     generate(&small, 100, 5);
     let mut idle = Raw::connect(rx.addr, psk());
     idle.offer(new_id().unwrap(), 100, "a.txt");
-    idle.send_chunks(&small, 0, 1);
-    let landed = idle.digest(*hash_of(&small).as_bytes(), Duration::from_secs(10));
+    idle.send_chunks(&small, 0, 1).unwrap();
+    let landed = idle
+        .digest(*hash_of(&small).as_bytes(), Duration::from_secs(10))
+        .unwrap();
     assert!(matches!(landed, Some(Outcome::Landed { .. })), "{landed:?}");
     let big = dir.path().join("b.bin");
     let size = 4 * qconvoy_proto::limits::CHUNK_SIZE;
@@ -124,7 +126,7 @@ fn a_stop_logs_each_session_it_ends() {
     let id = new_id().unwrap();
     let mut busy = Raw::connect(rx.addr, psk());
     busy.offer(id, size, "b.bin");
-    busy.send_chunks(&big, 0, 2);
+    busy.send_chunks(&big, 0, 2).unwrap();
     // Joining the session threads orders their stop lines before this returns.
     rx.stop();
     let lines = logs.lock().unwrap().clone();

@@ -114,7 +114,7 @@ impl Rig {
         let id = new_id().unwrap();
         let mut p = self.connect();
         assert_eq!(p.try_offer(id, SIZE, "a"), Ok(0));
-        p.send_chunks(&self.file, 0, 2);
+        p.send_chunks(&self.file, 0, 2).unwrap();
         self.wait_promised(CHUNK_SIZE, "two chunks");
         drop(p);
         self.wait_promised(0, "a lost connection");
@@ -124,9 +124,23 @@ impl Rig {
     }
 
     /// Sends the rest of an accepted transfer from chunk `first`.
-    fn finish(&self, p: &mut Raw, first: u64) -> Option<Outcome> {
-        p.send_chunks(&self.file, first, 3);
-        p.digest(*blake3::hash(&data()).as_bytes(), LIMIT)
+    /// Sends the chunks from `first` on and the digest. Returns the outcome, or
+    /// how the session ended without one, with the write error that showed it.
+    fn finish(&self, p: &mut Raw, first: u64) -> Result<Outcome, (SessionEnd, Option<io::Error>)> {
+        let hash = *blake3::hash(&data()).as_bytes();
+        let sent = p
+            .send_chunks(&self.file, first, 3)
+            .and_then(|()| p.digest(hash, LIMIT));
+        let failed = match sent {
+            // The session ended after `DIGEST` with no reply to it.
+            Ok(None | Some(Outcome::Unknown(_))) => None,
+            Ok(Some(outcome)) => return Ok(outcome),
+            Err(e) => Some(e),
+        };
+        match p.wait_end(LIMIT) {
+            Some(end) => Err((end, failed)),
+            None => panic!("no outcome and no end, write error {failed:?}"),
+        }
     }
 
     fn stop(self) {
@@ -137,6 +151,10 @@ impl Rig {
 
 fn data() -> Vec<u8> {
     (0..SIZE).map(|i| (i % 251) as u8).collect()
+}
+
+fn displaced() -> SessionEnd {
+    SessionEnd::Refused(ReasonCode::from(Reason::Displaced))
 }
 
 fn no_space() -> Result<u64, Outcome> {
@@ -154,14 +172,14 @@ fn an_offer_is_refused_while_another_transfer_needs_the_space_then_accepted() {
     assert_eq!(rig.ctx.space.promised(), u128::from(SIZE));
     assert_eq!(b.try_offer(id, SIZE, "b"), no_space());
     assert!(!rig.ctx.registry.holds(id), "the claim is released");
-    a.send_chunks(&rig.file, 0, 1);
+    a.send_chunks(&rig.file, 0, 1).unwrap();
     rig.wait_promised(SIZE - CHUNK_SIZE, "one chunk");
     a.abort(Disposition::Discard);
     rig.wait_promised(0, "ABORT");
     // The same session and id, as a retrying sender offers it.
     assert_eq!(b.try_offer(id, SIZE, "b"), Ok(0));
-    b.send_chunks(&rig.file, 0, 3);
-    let landed = b.digest(*blake3::hash(&data()).as_bytes(), LIMIT);
+    b.send_chunks(&rig.file, 0, 3).unwrap();
+    let landed = b.digest(*blake3::hash(&data()).as_bytes(), LIMIT).unwrap();
     assert!(matches!(landed, Some(Outcome::Landed { .. })), "{landed:?}");
     assert_eq!(rig.ctx.space.promised(), 0);
     rig.stop();
@@ -204,7 +222,7 @@ fn each_end_of_a_transfer_releases_its_space() {
     let offer = || {
         let mut p = rig.connect();
         assert_eq!(p.try_offer(new_id().unwrap(), SIZE, "a"), Ok(0));
-        p.send_chunks(&rig.file, 0, 1);
+        p.send_chunks(&rig.file, 0, 1).unwrap();
         rig.wait_promised(SIZE - CHUNK_SIZE, "one chunk");
         p
     };
@@ -216,8 +234,8 @@ fn each_end_of_a_transfer_releases_its_space() {
     rig.wait_promised(0, "a lost connection");
 
     let mut p = offer();
-    p.send_chunks(&rig.file, 1, 3);
-    let refused = p.digest([0; 32], LIMIT);
+    p.send_chunks(&rig.file, 1, 3).unwrap();
+    let refused = p.digest([0; 32], LIMIT).unwrap();
     assert!(!matches!(refused, Some(Outcome::Landed { .. })));
     rig.wait_promised(0, "a hash mismatch");
 
@@ -243,8 +261,7 @@ fn an_offer_of_the_same_id_takes_over_the_space_of_its_transfer() {
     let (mut a, mut b) = (rig.connect(), rig.connect());
     assert_eq!(a.try_offer(id, SIZE, "a"), Ok(0));
     assert_eq!(b.try_offer(id, SIZE, "a"), Ok(0));
-    let displaced = SessionEnd::Refused(ReasonCode::from(Reason::Displaced));
-    assert_eq!(a.wait_end(LIMIT), Some(displaced));
+    assert_eq!(a.wait_end(LIMIT), Some(displaced()));
     assert_eq!(rig.ctx.space.promised(), u128::from(SIZE));
     drop(b);
     rig.wait_promised(0, "a lost connection");
@@ -352,7 +369,7 @@ fn a_cut_transfer_that_fills_the_disk_resumes() {
     assert_eq!(p.try_offer(id, SIZE, "a"), Ok(0));
     assert_eq!(rig.ctx.space.promised(), u128::from(SIZE));
     let landed = rig.finish(&mut p, 0);
-    assert!(matches!(landed, Some(Outcome::Landed { .. })), "{landed:?}");
+    assert!(matches!(landed, Ok(Outcome::Landed { .. })), "{landed:?}");
     rig.stop();
 }
 
@@ -379,7 +396,7 @@ fn a_sparse_tail_gives_no_space_and_a_refusal_keeps_the_prefix() {
     free.store(CHUNK_SIZE, Ordering::SeqCst);
     assert_eq!(p.try_offer(id, SIZE, "a"), Ok(2));
     let landed = rig.finish(&mut p, 2);
-    assert!(matches!(landed, Some(Outcome::Landed { .. })), "{landed:?}");
+    assert!(matches!(landed, Ok(Outcome::Landed { .. })), "{landed:?}");
     rig.stop();
 }
 
@@ -397,6 +414,41 @@ fn another_id_gets_no_space_from_a_tail_and_its_own_space_is_counted() {
     other.abort(Disposition::Discard);
     rig.wait_promised(0, "ABORT");
     assert_eq!(p.try_offer(id, SIZE, "a"), Ok(0));
+    rig.stop();
+}
+
+// The session replaced on its id sends on without having read its end, before
+// and after the receiver closed it: it ends without landing, and the other one
+// lands the file.
+#[test]
+fn a_replaced_session_that_has_not_read_its_end_lands_nothing() {
+    let rig = Rig::disk(SIZE);
+    for closed in [false, true] {
+        let id = rig.cut_transfer();
+        let (mut a, mut b) = (rig.connect(), rig.connect());
+        assert_eq!(a.try_offer(id, SIZE, "a"), Ok(0));
+        let both = rig.workers.running().len();
+        assert_eq!(b.try_offer(id, SIZE, "a"), Ok(0));
+        assert_eq!(a.ended, None);
+        if closed {
+            let end = Instant::now() + LIMIT;
+            while rig.workers.running().len() >= both {
+                assert!(Instant::now() < end, "the replaced session runs on");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        let (end, failed) = rig.finish(&mut a, 0).unwrap_err();
+        // A reset can drop the ERROR DISPLACED it had received.
+        assert!(
+            end == displaced() || end == SessionEnd::Lost,
+            "{end:?}, {failed:?}"
+        );
+        assert!(failed.is_some() || !closed, "each write was accepted");
+        let got = rig.finish(&mut b, 0);
+        assert!(matches!(got, Ok(Outcome::Landed { .. })), "{got:?}");
+        rig.wait_promised(0, "the landing");
+        assert!(!rig.ctx.records.staging_file(id).exists());
+    }
     rig.stop();
 }
 
@@ -420,11 +472,22 @@ fn two_offers_at_once_of_a_cut_id_count_its_tail_once() {
             peers.iter_mut().for_each(Raw::poll);
             assert!(rig.ctx.space.promised() <= u128::from(SIZE));
         }
+        // The second claim of the id replaced the first session, whose end can
+        // follow its ACCEPT: it lands nothing, so only the other one goes on.
+        if peers.iter().all(|p| p.accepted.is_some()) {
+            while peers.iter().all(|p| p.ended.is_none()) {
+                assert!(Instant::now() < end, "both sessions go on");
+                peers.iter_mut().for_each(Raw::poll);
+            }
+        }
         let mut landed = 0;
         for p in &mut peers {
-            if p.accepted.is_some() && p.ended.is_none() {
-                let outcome = rig.finish(p, 0);
-                landed += usize::from(matches!(outcome, Some(Outcome::Landed { .. })));
+            if let Some(end) = p.ended {
+                assert_eq!(end, displaced());
+            } else if p.accepted.is_some() {
+                let got = rig.finish(p, 0);
+                assert!(matches!(got, Ok(Outcome::Landed { .. })), "{got:?}");
+                landed += 1;
             }
         }
         assert_eq!(landed, 1);
