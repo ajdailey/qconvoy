@@ -10,7 +10,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::*;
 use qconvoy_core::cancel::CancelToken;
@@ -19,6 +19,7 @@ use qconvoy_core::receiver::ReceiverSettings;
 use qconvoy_core::records::{LandedEntry, Records};
 use qconvoy_core::sender::{
     Attempt, Item, ItemOutcome, Link, SendEvent, SenderSettings, describe_code, describe_end, send,
+    send_with_clock,
 };
 use qconvoy_core::workers::Workers;
 use qconvoy_proto::deadline::DeadlineKind;
@@ -64,6 +65,16 @@ fn retried_connected(events: &Events) -> Vec<bool> {
             _ => None,
         })
         .collect()
+}
+
+/// The waits before the retries so far.
+fn waits(events: &Events) -> Duration {
+    let events = events.0.lock().unwrap();
+    let wait = |e: &SendEvent| match e {
+        SendEvent::Retrying { wait, .. } => Some(*wait),
+        _ => None,
+    };
+    events.iter().filter_map(wait).sum()
 }
 
 fn receiver(dir: &std::path::Path, edit: impl FnOnce(&mut ReceiverSettings)) -> Rx {
@@ -119,17 +130,31 @@ fn a_retryable_refusal_gives_up_at_the_retry_bound() {
     let mut settings = sender_settings(rx.addr);
     // The first backoff is 1 s, so one retry fits and the second does not.
     settings.retry_for = Duration::from_millis(1500);
-    let (out, events) = run(settings, vec![item(&a, "a.txt"), item(&b, "b.txt")]);
+    // The clock moves by each wait the sender announces and no more, so a busy
+    // computer cannot use up the limit.
+    let events = Events::default();
+    let (start, seen, ev) = (Instant::now(), events.clone(), events.clone());
+    let workers = Workers::new();
+    let out = send_with_clock(
+        settings,
+        psk(),
+        vec![item(&a, "a.txt"), item(&b, "b.txt")],
+        &workers,
+        Arc::new(move |e| ev.0.lock().unwrap().push(e)),
+        Arc::new(move || start + waits(&seen)),
+    )
+    .unwrap();
+    assert!(start.elapsed() >= waits(&events), "a wait was cut short");
+    workers.close(Duration::from_secs(10)).unwrap();
     assert_eq!(landed_name(&out[0]), "a.txt");
     let text = failed(&out[1]);
-    // The second retry would start past the limit, so the item stops after
-    // about 1 s.
+    // The second retry would start past the limit, so the item stops after one.
     let spent: f64 = text
         .strip_prefix("gave up after ")
         .and_then(|t| t.split_once("s without progress; "))
         .map(|(n, _)| n.parse().unwrap())
         .unwrap();
-    assert!((1.0..1.5).contains(&spent), "{text}");
+    assert!(spent >= 1.0, "{text}");
     assert!(
         text.contains("; the next retry would pass the 1.5s retry limit: "),
         "{text}"

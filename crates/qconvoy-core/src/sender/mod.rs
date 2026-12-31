@@ -151,7 +151,11 @@ struct Shared {
     outbox: Outbox,
     on_event: OnEvent,
     results: mpsc::Sender<(usize, ItemOutcome)>,
+    clock: Clock,
 }
+
+/// The time the retry limit counts in.
+pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 /// Sends `items` and returns their outcomes in order. Blocks until every item
 /// has an outcome or `workers` is canceled; canceled items are
@@ -162,6 +166,19 @@ pub fn send(
     items: Vec<Item>,
     workers: &Workers,
     on_event: OnEvent,
+) -> std::io::Result<Vec<ItemOutcome>> {
+    let clock = Arc::new(Instant::now);
+    send_with_clock(settings, psk, items, workers, on_event, clock)
+}
+
+/// [`send`], with the retry limit counted in the time of `clock`.
+pub fn send_with_clock(
+    settings: SenderSettings,
+    psk: Psk,
+    items: Vec<Item>,
+    workers: &Workers,
+    on_event: OnEvent,
+    clock: Clock,
 ) -> std::io::Result<Vec<ItemOutcome>> {
     let outbox = Outbox::open(settings.outbox_dir.as_deref())?;
     let count = items.len();
@@ -175,6 +192,7 @@ pub fn send(
         outbox,
         on_event,
         results: tx,
+        clock,
     });
     for n in 0..sessions {
         let shared = Arc::clone(&shared);
@@ -230,7 +248,7 @@ fn deliver(
     let Some(item) = shared.items.get(index) else {
         return ItemOutcome::Failed("no such item".into());
     };
-    let mut window = RetryWindow::new(Instant::now());
+    let mut window = RetryWindow::new((shared.clock)());
     let mut wait = FIRST_BACKOFF;
     let mut unknown = false;
     let mut pending: Option<Pending> = None;
@@ -291,14 +309,19 @@ fn deliver(
                 (reason, source)
             }
         };
-        let verdict = window.failed(Instant::now(), seen.get(), wait, shared.settings.retry_for);
+        let verdict = window.failed(
+            (shared.clock)(),
+            seen.get(),
+            wait,
+            shared.settings.retry_for,
+        );
         if let Verdict::Retry { restarted: true } = verdict {
             wait = FIRST_BACKOFF;
         }
         if verdict == Verdict::GiveUp {
             let text = format!(
                 "gave up after {} without progress; the next retry would pass the {} retry limit: {reason}",
-                window::secs(window.spent(Instant::now())),
+                window::secs(window.spent((shared.clock)())),
                 window::secs(shared.settings.retry_for)
             );
             warn!("{}: {text}", crate::escape::path(&item.path));
