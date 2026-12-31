@@ -79,37 +79,31 @@ Caller requirements:
 
 ## Test-only ephemeral keys
 
-Only the crate's unit tests call `snow`'s
-`Builder::fixed_ephemeral_key_for_testing_only`: `Handshake::with_fixed_keys`
-and the cacophony cross-check (`src/vectors/cacophony.rs`), both
-`#[cfg(test)]`. The workspace `clippy.toml` disallows the method; those two
-calls carry `#[allow(clippy::disallowed_methods)]`, and the gate fails any
-other call in any crate.
+Only `#[cfg(test)]` code may call `snow`'s
+`Builder::fixed_ephemeral_key_for_testing_only`. The workspace `clippy.toml`
+disallows the method, so the gate fails any call without an
+`#[allow(clippy::disallowed_methods)]`; two unit test helpers carry one.
 
 ## Key zeroization
 
-Every `snow::Builder` takes `resolver::Resolver`; `snow` is built without its
-default resolver, so `Builder::new` does not exist. The resolver wraps the
-RustCrypto crates `curve25519-dalek`, `chacha20poly1305` and `blake2`, and the
-RNG is `getrandom`.
+Every `snow::Builder` takes `resolver::Resolver`, which wraps
+`curve25519-dalek`, `chacha20poly1305` and `blake2`; the RNG is `getrandom`.
+`snow` is built without its default resolver, so every session uses this one.
 
 | Type | Holds | Zeroized |
 |---|---|---|
-| `X25519` | a static or ephemeral private key | in a `Zeroizing` array, on drop; `set` and `generate` overwrite it in place; the DH output after it is copied to `snow` |
-| `ChaChaPoly` | a handshake or transport key | inside `ChaCha20Poly1305` on drop, so `set` wipes the replaced key; the per-message ChaCha20 and Poly1305 states on drop |
-| `Blake2s` | HMAC and HKDF keys | the pads, inner hash and HKDF PRK on return; the hasher's buffer and state by hashing one zero block after each HMAC, and on drop |
-
-`curve25519-dalek`, `chacha20poly1305`, `poly1305` and `blake2` zeroize only
-with their `zeroize` feature on. The test
-`the_cipher_and_hasher_zeroize_on_drop` and the `MontgomeryPoint` wipe in
-`X25519::dh` fail to compile without the features, except `poly1305`'s, whose
-type has no marker trait.
+| `X25519` | a static or ephemeral private key, the DH output | on drop, and when `set` or `generate` replaces the key; the DH output once `snow` has it |
+| `ChaChaPoly` | a handshake or transport key | on drop, and when `set` replaces it; the per-message states on drop |
+| `Blake2s` | HMAC and HKDF keys | the pads, inner hash and PRK on return; the hasher after each HMAC and on drop |
 
 `Handshake::new` holds the generated static private key in a `Zeroizing`
 buffer until `snow` has its copy.
 
-Not zeroized, all owned by `snow` or its dependencies (the residual of Trail
-of Bits finding TOB-SNOW-8):
+`curve25519-dalek`, `chacha20poly1305`, `poly1305` and `blake2` zeroize only
+with their `zeroize` feature on. The crate's tests fail to compile without the
+features, except `poly1305`'s: keep that one when changing dependencies.
+
+Not zeroized, all owned by `snow` or its dependencies:
 
 - the chaining key and HKDF outputs in `snow`'s symmetric state;
 - `snow`'s copy of the PSK in the handshake state;
@@ -119,24 +113,16 @@ of Bits finding TOB-SNOW-8):
 
 ## Dependencies
 
-`snow` is built without default features: no default resolver, none of its
-crypto crates and no `std`. The cipher suite's crates are direct
-dependencies with exact pins, independent of the versions `snow`'s own
-resolver would use. The `clatter` dev-dependency resolves older copies of the
-same crates for the cross-check; they never reach a shipped binary.
+`snow` is built without default features. The cipher suite's crates are direct
+dependencies with exact pins. The older copies of them in `Cargo.lock` come
+from the `clatter` dev-dependency and never reach a shipped binary.
 
 ## Testing
 
 The `#[cfg(test)]` module `src/vectors/` produces the golden vectors,
-`vectors/v1.json` at the repository root, from fixed keys and inputs. Two
-tests check the file:
-
-- `the_committed_vectors_match_the_generator` regenerates the file and compares
-  it byte for byte.
-- `the_committed_vectors_replay_from_their_inputs` reads only the file: the
-  receiver handshake from the fixed keys, every transport frame's nonce,
-  ciphertext and fields, every name mapping, and the admission cases in order
-  against one replay set.
+`vectors/v1.json` at the repository root, from fixed keys and inputs. One test
+regenerates the file and compares it byte for byte; another replays it from its
+own inputs.
 
 Regenerate with:
 
@@ -144,19 +130,14 @@ Regenerate with:
 cargo test -p qconvoy-proto -- --ignored regenerate_vectors
 ```
 
-A vector that moves is a protocol change: edit `PROTOCOL.md` first. Transcript
-steps name a `DATA` frame by source file and chunk index; the files are defined
-in the `files` group, so the transcripts carry no chunk bytes.
+A vector that moves is a protocol change: edit `PROTOCOL.md` first.
 
 Two cross-checks run the cipher suite against implementations other than
 `snow`:
 
-- `the_cacophony_xxpsk3_vector_passes_through_the_resolver` runs the one
-  public cacophony vector for the protocol name
-  (`tests/data/cacophony_xxpsk3.json`, Unlicense, see `NOTICE`) through `snow`
-  and the resolver: non-empty payloads and three transport messages each way.
-- `tests/clatter_vectors.rs` regenerates handshake messages 1 to 3, the
-  handshake hash and the first `WELCOME` of `vectors/v1.json` through clatter,
-  a dev-dependency built without post-quantum code.
+- `src/vectors/cacophony.rs` runs the public cacophony vector for the protocol
+  name through `snow` and the resolver.
+- `tests/clatter_vectors.rs` regenerates the handshake and the first `WELCOME`
+  of `vectors/v1.json` through clatter.
 
 `fuzzing` replays every input under `fuzz/regressions/` for its targets.

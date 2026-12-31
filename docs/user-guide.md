@@ -47,12 +47,11 @@ The privacy policy is `PRIVACY.md` at `github.com/ajdailey/qconvoy`.
 2. Optional: select **Check for updates at startup** to check at each start.
    A startup check opens the dialog only when a newer release exists.
 3. Optional: under **Release channel**, select **Stable (final releases)** or
-   **Testing (release candidates too)**. Changing the channel closes the
-   dialog and checks the new channel.
+   **Testing (release candidates too)**.
 
 The dialog shows the newest version and its notes, with **Open Release
 Page**. A copy installed by apt or dnf names the package manager to update
-with instead. A check ends within 8 seconds.
+with instead.
 
 ![Check for Updates on a computer with no network: the error, Check for updates at startup and Release channel](images/guide/update-check.png)
 
@@ -173,8 +172,7 @@ Fedora and RHEL, release candidates and releases:
 sudo curl -fsSLo /etc/yum.repos.d/ajdailey.repo https://ajdailey.github.io/packages/ajdailey-testing.repo && sudo dnf install qconvoy
 ```
 
-The release and testing files are saved under the same local name, so
-running one set of commands replaces the other. After a switch back to
+Running one set of commands replaces the other. After a switch back to
 releases, an installed release candidate stays until the next release
 upgrades it.
 
@@ -231,9 +229,7 @@ registers nothing with the system.
    `qconvoy` folder holding the three programs and `portable.txt`.
 2. Run `qconvoy-send`, `qconvoy-receive` or `qconvoy` from that folder.
 
-The Windows setup's **Portable** type creates the same layout. While
-`portable.txt` is in the folder, QConvoy uses the folder as its settings
-folder.
+The Windows setup's **Portable** type creates the same layout.
 
 ### Upgrade QConvoy
 
@@ -272,11 +268,6 @@ replace is in use:
 
 Releases, release candidates and the `continuous` build are signed:
 Authenticode on Windows, Developer ID and notarization on macOS.
-
-**Note:** A copy you build yourself is unsigned on Windows and ad-hoc signed
-on macOS. On macOS, select **Open Anyway** in **System Settings > Privacy &
-Security**, or run `xattr -dr com.apple.quarantine "QConvoy Send.app"` before
-the first start.
 
 ### Main window
 
@@ -396,8 +387,7 @@ The table order is the send order. These keys act while the table has focus:
 | **Remove Selected**: removes rows that are not sending | `Delete` | `Delete` or `Fn+Delete` |
 | **Delete**: removes rows and cancels their transfers | `Shift+Delete` | `Shift+Delete` |
 
-You can also drag rows; a line shows where they land, and a file dropped from
-outside is added at the line. Removing a row never deletes the file.
+You can also drag rows. Removing a row never deletes the file.
 
 ### Start and cancel a send
 
@@ -512,7 +502,7 @@ These options change the command:
 |---|---|
 | `--port <n>` | Changes the port |
 | `--landing <dir>` | Changes the landing folder |
-| `--allow <addr[/len]>` | Limits the senders to these addresses and prefixes, as **Allow from** does; repeat it, or separate entries with commas. Without it, the command keeps the list in the service's `qconvoy.toml` when one is there, and says so |
+| `--allow <addr[/len]>` | Limits the senders to these addresses and prefixes, as **Allow from** does; repeat it, or separate entries with commas. Without it, the command keeps the list in the service's `qconvoy.toml` when one is there |
 | `--generate-key` | Keeps the key in the service's settings folder when one is there, and prints its fingerprint; otherwise generates a key |
 | `--new-key`, in place of `--generate-key` | Generates a key and replaces the existing one; the output names the old fingerprint. Copy the new key to every sender |
 | `--key-file <file>`, in place of `--generate-key` | Installs the key in that file |
@@ -572,16 +562,14 @@ file.
   inside the landing folder. A program that reads that landing folder must
   skip `.qconvoy-staging`.
 
-At start, the receiver checks that it can save files in the landing folder
-without replacing an existing file and can sync the landing, staging and
-records folders to disk. Where it cannot, it does not start, and the status
-message or the log says why.
+The receiver does not start when it cannot save files in the landing folder
+without replacing an existing file, or cannot sync the landing or staging folder
+to disk. The status message or the log says why.
 
 ### Back up and restore the receiver
 
 1. Stop the receiver.
-2. Back up or restore the staging folder. The backup can leave out
-   `records/landed-*.index`, which the receiver rebuilds at each start.
+2. Back up or restore the staging folder.
 3. Start the receiver.
 
 A receiver restored from an older backup, or one that lost its records, lands
@@ -610,9 +598,7 @@ program keeps its own list of up to 256 profiles.
 
 ![Manage Profiles with three profiles](images/guide/manage-profiles.png)
 
-- The fields at quit return at the next start, saved to a profile or not. The
-  profile selected at quit stays selected when the fields still match it;
-  otherwise **Profile** shows no profile until you choose one.
+- The fields at quit return at the next start, saved to a profile or not.
 - In QConvoy Receive, switching profiles stops the receiver, and asks first
   while files are arriving.
 - In QConvoy Send, a profile without a key file asks for the key text when
@@ -665,8 +651,6 @@ The sender handles the files in the folder as follows:
 | Debug Log File | **Help** | Off | See [Write a debug log file](#write-a-debug-log-file) |
 | Check for updates at startup, Release channel | **Help > Check for Updates...** | Off, Stable | See [Check for updates](#check-for-updates) |
 
-Each program also saves its window size.
-
 ### Change the theme
 
 Select **View > Theme**, then **Light** (`Ctrl+Shift+1`), **Dark**
@@ -693,8 +677,8 @@ first mode that applies:
 | Portable | `portable.txt` or `qconvoy.toml` is beside the program | The program's folder |
 | Per-user | Otherwise | Windows `%APPDATA%\QConvoy`; Linux `$XDG_CONFIG_HOME/qconvoy`, by default `~/.config/qconvoy`; macOS `~/Library/Application Support/QConvoy` |
 
-Each start of QConvoy Send or QConvoy Receive is a separate process. Two
-copies of one program write the same files, and the last write wins.
+Two running copies of one program write the same files, and the last write
+wins.
 
 ### Files in the settings folder
 
@@ -923,9 +907,6 @@ parentheses.
 | Edit (QConvoy Receive) | Cut, Copy, Paste, Select All; Show in Folder, Copy Path, Remove from Log |
 | View | Theme (Light, Dark, System); Zoom In, Zoom Out, Reset Zoom; Command Palette |
 | Help | User Guide, Keyboard Shortcuts, Command-Line Options; Show Log, Debug Log File, Open Log Folder, Open Settings Folder; Report an Issue, Check for Updates; About |
-| Application menu (macOS) | About, Preferences (QConvoy Receive), Hide, Hide Others, Show All, Quit; About, Hide and Quit carry the program's name. File holds no Quit and Help no About |
-
-On macOS, **Remove Selected**, **Delete**, **Remove from Log** and the move
-items show no keys in the menu; their keys act while the table has focus.
+| Application menu (macOS) | About, Preferences (QConvoy Receive), Hide, Hide Others, Show All, Quit. File holds no Quit and Help no About |
 
 ![Keyboard Shortcuts](images/guide/shortcuts.png)

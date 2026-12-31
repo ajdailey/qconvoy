@@ -114,9 +114,8 @@ brew tap ajdailey/tap && brew trust ajdailey/tap
 brew install --cask ajdailey/tap/qconvoy@beta
 ```
 
-Each cask also puts `qconvoy` on the path. The two casks conflict; `brew
-uninstall --zap --cask qconvoy` (or `qconvoy@beta`) removes QConvoy Send,
-QConvoy Receive, the command and their settings.
+Each cask also puts `qconvoy` on the path. The two casks cannot be installed
+together.
 
 ### First launch
 
@@ -131,12 +130,12 @@ downloaded copy can show one prompt at first launch:
 | Windows | "Windows protected your PC" (SmartScreen) | Select More info, then Run anyway |
 | macOS | Whether to open an app downloaded from the Internet | Select Open |
 
-A local, container or probe-branch build signs no Windows file and only
-ad-hoc signs the macOS files. On macOS, select Open Anyway in
-System Settings > Privacy & Security, or run
-`xattr -dr com.apple.quarantine "QConvoy Send.app"` before the first launch. Each release lists the SHA-256 of every
-package file in `SHA256SUMS`; signing detail is in
-[docs/ci.md](docs/ci.md#signing).
+A copy you build yourself is unsigned on Windows and ad-hoc signed on macOS.
+On macOS, select Open Anyway in System Settings > Privacy & Security, or run
+`xattr -dr com.apple.quarantine "QConvoy Send.app"` before the first launch.
+
+Each release lists the SHA-256 of every package file in `SHA256SUMS`; signing
+detail is in [docs/ci.md](docs/ci.md#signing).
 
 ## Building
 
@@ -149,10 +148,9 @@ everything for the host with:
 cargo build --release
 ```
 
-[docs/building.md](docs/building.md) covers the gate, the GUI tests,
-coverage, the soak and throughput scripts, the release builds and packages of
-every target and the container build; [docs/ci.md](docs/ci.md) covers CI,
-signing, releases and dependency checks.
+The gate, the release builds and packages of every target and the container
+build are in [docs/building.md](docs/building.md); CI, signing and releases are
+in [docs/ci.md](docs/ci.md).
 
 ## Targets
 
@@ -169,13 +167,10 @@ signing, releases and dependency checks.
   (`crates/qconvoy-gtk`), on Windows with Win32 (`crates/qconvoy-win`),
   Windows 10 version 1709 or later, and on macOS with AppKit
   (`crates/qconvoy-mac`), macOS 11 or later. `qconvoy.exe` runs on Windows 10
-  or later. The disk image holds `QConvoy Send.app` and `QConvoy Receive.app`.
+  or later.
 - The Linux CLI is a static musl binary, and the Windows programs link the C
   runtime statically.
-- The portable archives hold `portable.txt` and run in
-  [portable mode](#settings-folder); the setups, packages and disk images
-  hold no marker.
-- Which builds are signed, and how, is in [First launch](#first-launch).
+- The portable archives run in [portable mode](#settings-folder).
 
 ### GTK 4 floor
 
@@ -269,14 +264,10 @@ QConvoy trusts the local accounts that can write its directories:
 | `fuzz/` | cargo-fuzz harnesses and kept crash inputs (`regressions/`) |
 | `.semgrep/` | Semgrep project rules, each with its test cases |
 | `assets/icons/` | App icons (`app/`, dark and light) and 16 px UI icons (`ui/`), SVG sources |
-| `packaging/` | Inputs of the setup, packages and disk images, the rendered `.ico` and `.icns` icons, the systemd unit and its account and state files ([packaging](packaging/README.md)) |
-| `scripts/` | The build gate, the pinned tool versions, `THIRD-PARTY.txt` generation, coverage, release builds, packaging and icon rendering, the container build and the GTK input harness (`gui-check/`) |
-| `.github/` | The `ci`, `codeql`, `packages` and `sign-check` workflows, the scripts their steps run, the CodeQL configuration and the Dependabot configuration |
-| `docs/user-guide.md`, `docs/images/guide/` | The user guide and its screenshots; the package build converts it to the `guide.html` Help > User Guide opens |
-| `docs/command-line.md` | Usage lines and exit statuses |
-| `scripts/screenshots.sh`, `docs/images/` | Writes the light and dark screenshots and the user guide's images under Xvfb from generated mock files (Linux) |
-| `docs/installing.md`, `packaging/docs/windows-setup.md` | Downloads, Windows setup, silent setup |
-| `docs/building.md`, `docs/ci.md`, `docs/distribution.md` | Building, CI, releases, package repository, Homebrew tap |
+| `packaging/` | Inputs of the setup, packages and disk images, the rendered icons and the systemd files |
+| `scripts/` | The build gate, the pinned tool versions, release builds, packaging, the container build and the GTK input harness (`gui-check/`) |
+| `.github/` | The workflows, the scripts their steps run, and the CodeQL and Dependabot configurations |
+| `docs/` | The documents below; `docs/images/` is written by `scripts/screenshots.sh` |
 | `docker/`, `compose.yaml` | The build image and its mounts and caches |
 
 ## Documents
@@ -287,9 +278,9 @@ QConvoy trusts the local accounts that can write its directories:
 | [`packaging/README.md`](packaging/README.md) | Portable archives, setup, packages, disk images, reproducible output, signing hooks, icons |
 | [`packaging/TESTING.md`](packaging/TESTING.md) | The setup file list test, the package upgrade test and the CI bundle check |
 | [`docs/user-guide.md`](docs/user-guide.md) | The user guide |
-| [`docs/command-line.md`](docs/command-line.md) | Usage lines, exit statuses |
-| [`docs/installing.md`](docs/installing.md) | Each download, Windows setup choices, silent setup and exit codes, Homebrew trust, switching package repositories |
-| [`docs/building.md`](docs/building.md) | Build commands, third-party licenses, repeat, soak and throughput scripts, GUI tests, split gate, coverage, archives, container build, screenshots |
+| [`docs/command-line.md`](docs/command-line.md) | Usage lines, the receive service, `send` output, exit statuses |
+| [`docs/installing.md`](docs/installing.md) | Installed files, Windows setup, silent setup and exit statuses, Homebrew trust, package versions |
+| [`docs/building.md`](docs/building.md) | Build commands, third-party licenses, repeat, soak and throughput scripts, GUI tests, coverage, archives, container build, screenshots |
 | [`docs/ci.md`](docs/ci.md) | CI jobs, signing and its setup, releases, code scanning, dependency checks |
 | [`docs/distribution.md`](docs/distribution.md) | Package repository, Homebrew tap |
 | [`packaging/docs/windows-setup.md`](packaging/docs/windows-setup.md) | The NSIS setup and uninstaller |

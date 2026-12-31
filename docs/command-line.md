@@ -61,10 +61,7 @@ administrator command prompt; otherwise it exits 1 and says so.
   the old fingerprint and the file senders now need.
 - `--start` starts the service, enables it at boot and watches it for about
   5 seconds. If the service stops or restarts in that time, the command exits
-  1 with the service's state and the last error line from its log, and writes
-  every line to standard error in the order the steps ran.
-- `service install --help`, `service remove --help` and `service run --help`
-  print the help for that command.
+  1 with the service's state and the last error line from its log.
 
 | | Windows | Linux |
 |---|---|---|

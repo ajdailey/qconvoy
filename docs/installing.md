@@ -19,11 +19,10 @@ The install steps for each platform are in the user guide's
 - The `.deb` and `.rpm` recommend GTK 4.12 or later (`libgtk-4-1`, `gtk4`),
   which QConvoy Send and QConvoy Receive need. The command line runs without
   it.
-- While `portable.txt` is in the folder, QConvoy keeps its settings, logs and
-  outbox there. Extracting a newer archive over the folder keeps them.
 - Removing a package, uninstalling, or deleting the macOS apps keeps the
   settings: `%APPDATA%\QConvoy` (Windows), `~/.config/qconvoy` (Linux),
-  `~/Library/Application Support/QConvoy` (macOS).
+  `~/Library/Application Support/QConvoy` (macOS). `brew uninstall --zap`
+  deletes them.
 
 ## Windows setup
 
@@ -33,8 +32,7 @@ The install steps for each platform are in the user guide's
 - An install for all users or for you only adds Start menu shortcuts for
   QConvoy Send and QConvoy Receive, an Installed apps entry, desktop
   shortcuts when **Create desktop shortcuts** is selected, and its folder to
-  the `Path` of its scope (the user's, or the system's for all users). It
-  registers no file type and no Explorer menu entry.
+  the `Path` of its scope (the user's, or the system's for all users).
 - Installed apps lists an install for all users as QConvoy and one for you
   only as QConvoy (current user).
 - A regular install refuses a folder holding `portable.txt` or
@@ -111,14 +109,9 @@ installs it on Windows and Linux, and
 and refusals.
 
 - Windows setup for all users has an optional **Receive service** component,
-  not selected by default. Its page takes the port, the landing folder, the
-  key, and **Start the service now**. For the key, **Use the existing key**
-  is selected when an earlier service left one in `C:\ProgramData\QConvoy`;
-  **Generate a new key** replaces it, and **Import a key file** installs the
-  key in that file.
-- The last page shows the key's fingerprint, where `sender.key` is, and the
-  old fingerprint when a generated or imported key replaced an existing
-  service key.
+  not selected by default. The user guide's
+  [Install on Windows](user-guide.md#install-on-windows) describes its page
+  and the key choices.
 - For the current user the component is unavailable and reads "Receive
   service (requires an install for all users)": a service running a
   `qconvoy.exe` the user can replace would run that user's code with the
@@ -131,41 +124,20 @@ and refusals.
 
 ## Package repository
 
-The repository's release and testing files are saved under the same local
-name, so the install commands for one replace the other. After a switch back
-to releases, an installed release candidate stays until the next release
-upgrades it.
-
-To remove the repository, remove `qconvoy`, then delete:
-
-- Debian and Ubuntu: `/etc/apt/sources.list.d/ajdailey.sources` and
-  `/etc/apt/keyrings/ajdailey-packages.asc`.
-- Fedora and RHEL: `/etc/yum.repos.d/ajdailey.repo`.
+The commands that add the repository and switch between releases and release
+candidates are in the user guide's
+[Install on Linux from the package repository](user-guide.md#install-on-linux-from-the-package-repository).
+[Uninstall QConvoy](user-guide.md#uninstall-qconvoy) lists the files to delete
+to remove it.
 
 ## Homebrew
 
-Releases:
+The install commands are in the user guide's
+[Install on macOS](user-guide.md#install-on-macos).
 
-```sh
-brew tap ajdailey/tap && brew trust ajdailey/tap
-brew install --cask ajdailey/tap/qconvoy
-```
-
-Release candidates and releases:
-
-```sh
-brew tap ajdailey/tap && brew trust ajdailey/tap
-brew install --cask ajdailey/tap/qconvoy@beta
-```
-
-- Homebrew 7 loads a cask from a tap outside Homebrew only once it is
-  trusted. `brew install --cask` with the full name trusts that one cask;
-  `brew trust ajdailey/tap` trusts every cask in the tap.
-- Each cask installs `QConvoy Send.app` and `QConvoy Receive.app` from the
-  release's disk image and links the `qconvoy` command line onto the path.
-- The two casks conflict.
-- `brew uninstall --zap --cask qconvoy` (or `qconvoy@beta`) removes the apps,
-  the link and the settings.
+Homebrew 7 loads a cask from a tap outside Homebrew only once it is trusted.
+`brew install --cask` with the full name trusts that one cask; `brew trust
+ajdailey/tap` trusts every cask in the tap.
 
 ## Package versions
 

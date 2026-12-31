@@ -9,24 +9,17 @@ selects the frontend once, by target:
 | Windows | `qconvoy_win::send::run` | `qconvoy_win::receive::run` |
 | macOS | `qconvoy_mac::send::run` | `qconvoy_mac::receive::run` |
 
-On another target a program prints `<program>: the desktop program is not
-yet available on this platform` to stderr and exits 1. `lib.rs` picks one
-module of `src/frontend/` with `cfg`, and `Cargo.toml` depends on that
-target's frontend crate only. The frontend crates are libraries, so `target/`
-holds one file per program name.
+`lib.rs` picks one module of `src/frontend/` with `cfg`, and `Cargo.toml`
+depends on that target's frontend crate only. On another target a program
+prints that it is not available and exits 1.
 
-On Windows the binaries use the `windows` subsystem (no console window), and
-`build.rs` embeds an application manifest that loads Common Controls 6, which
-draws the controls with the system theme. It also embeds each program's icon,
-`packaging/icons/qconvoy.ico` in `qconvoy-send.exe` and
-`qconvoy-receive.ico` in `qconvoy-receive.exe`, and its version information
-(company and product `QConvoy`, the description `QConvoy Send` or `QConvoy
-Receive`, the crate version), as a `.res` that `crates/qconvoy-cli/win_res.rs`
-writes; File Properties > Details shows the version information. `link.exe`
-and `rust-lld` both write the manifest resource, so the Linux cross-build and
-the Windows runners embed the same one.
+On Windows the binaries use the `windows` subsystem (no console window).
+`build.rs` embeds:
 
-On macOS `tests/launch.rs` starts each binary as a terminal does and
-checks, through `lsappinfo`, that it becomes the frontmost application
-within 30 s, startup included; the frontends' tests cover the rest of what
-the binaries run.
+- an application manifest for Common Controls 6, without which the controls
+  lose the system theme;
+- each program's icon from `packaging/icons/`;
+- its version information, through `crates/qconvoy-cli/win_res.rs`.
+
+`tests/launch.rs` (macOS) checks that each binary started from a terminal
+becomes the frontmost application. The frontends' tests cover the rest.

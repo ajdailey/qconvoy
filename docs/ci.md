@@ -12,9 +12,7 @@ run repeats one named test, the multi-GB test or the display tests
   `persist-credentials: false`.
 - Every pinned tool is downloaded through `scripts/fetch.sh` and checked
   against a pinned SHA-256, from `scripts/tools.env` or, for jsign,
-  `.github/scripts/sign.sh`. `fetch.sh` retries a transient error or HTTP 429
-  with a doubling wait or the `Retry-After` time, then tries a second source
-  where one is given (the NSIS packages and the jars).
+  `.github/scripts/sign.sh`.
 
 ```text
 gate --------------------------------+
@@ -26,30 +24,25 @@ coverage x3 -----------------------------> coverage-badge  push to main
 
 | Job | Runners | Does |
 |---|---|---|
-| `gate` | `ubuntu-latest` | Installs the tools (`install-tools.sh`, `install-gtk-deps.sh`), runs `scripts/repeat-test.sh`, `repeat-gui.sh` (test, coverage and release builds), `scripts/check.sh`, `scripts/slow-tests.sh` and `check-container-args.ps1` (below) |
+| `gate` | `ubuntu-latest` | `scripts/check.sh`, `scripts/slow-tests.sh` and `check-container-args.ps1` (below) |
 | `fuzz` | `ubuntu-latest` | `scripts/fuzz.sh 60` on the pinned nightly; a crash uploads `fuzz/regressions` as `fuzz-regressions` |
-| `test` | `windows-latest`, `windows-11-arm`, `macos-15`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `repeat-test.sh`, `repeat-gui.sh` (test, coverage and release builds), `scripts/test.sh` and `slow-tests.sh` natively, `ubuntu-24.04-arm` after `install-gtk-deps.sh` and under `xvfb-run`; Windows and macOS upload the layout screenshots as `layout-shots-<runner>`, kept 7 days |
-| `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`: `cargo test --workspace` under cargo-llvm-cov, on Linux inside `xvfb-run` after `install-gtk-deps.sh`; uploads the lcov report as `coverage-linux-x86_64`, `coverage-windows-x86_64` and `coverage-macos-aarch64` |
-| `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` runs `scripts/coverage-badge.py` over the three reports and commits `coverage.svg` as the only file on the `badges` branch, creating it as an orphan when missing; it skips a commit older than the one the branch measured unless it is the `main` head |
-| `build` | `ubuntu-24.04` (Linux and Windows targets), `macos-15-intel`, `macos-15` | `scripts/build.sh <target>` for each of the six targets, the Linux and Windows ones through the cross toolchain (`install-cross.sh`); uploads the three programs as `qconvoy-bin-<target>`, kept 14 days |
-| `package` | `ubuntu-24.04` | `scripts/package.sh <target> bin/qconvoy-bin-<target>` for the six targets and `scripts/sbom.sh`, with the tools of `install-package-tools.sh`; uploads the `SHA256SUMS` of the 12 package files as `qconvoy-unsigned-sha256`; a push to `main` or a `v*` tag then packages again signed ([Signing](#signing)). Uploads the packages and the SBOM as `qconvoy-archives`. Both artifacts are kept 90 days for a tag, 14 otherwise |
-| `bundle` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`, `macos-15-intel`, `macos-15` | Checks the target's packages on its own platform: the Linux archive and packages installed with apt and dnf, the macOS disk image, the CLI in QConvoy Send.app and notarization, the Windows signatures and version information, setup pages, installs, upgrades and uninstalls, and the receive service on Linux and Windows ([packaging testing](../packaging/TESTING.md#ci-bundle-check)) |
-| `release` | `ubuntu-24.04` | Pushed `v*` tags only, after `gate`, `fuzz` and every `test` and `bundle` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`; rebuilds the Linux and Windows programs from source, packages the six targets again, checks them against `qconvoy-unsigned-sha256`, writes `SHA256SUMS` over the 12 signed package files and creates a draft GitHub Release ([Releases](#releases)) |
-| `continuous` | `ubuntu-24.04` | Pushes to `main` only, after `gate`, `fuzz` and every `test` and `bundle` job pass: writes `SHA256SUMS` and runs `publish-continuous.sh`, which replaces the `continuous` pre-release with the packages, the SBOM and `SHA256SUMS` and moves the `continuous` tag to the commit |
+| `test` | `windows-latest`, `windows-11-arm`, `macos-15`, `macos-15-intel`, `ubuntu-24.04-arm` | Clippy, `scripts/test.sh` and `scripts/slow-tests.sh` natively, and on Windows `check-container-args.ps1`; Windows and macOS upload the layout screenshots as `layout-shots-<runner>`, kept 7 days |
+| `coverage` | `ubuntu-24.04`, `windows-2025`, `macos-15` | `scripts/coverage.sh`; uploads the lcov report as `coverage-<target>` |
+| `coverage-badge` | `ubuntu-24.04` | Pushes to `main` only, after the three `coverage` jobs pass: `publish-badge.sh` commits `coverage.svg`, from the three reports merged, to the `badges` branch |
+| `build` | `ubuntu-24.04` (Linux and Windows targets), `macos-15-intel`, `macos-15` | `scripts/build.sh <target>` for each of the six targets; uploads the three programs as `qconvoy-bin-<target>`, kept 14 days |
+| `package` | `ubuntu-24.04` | `scripts/package.sh <target> bin/qconvoy-bin-<target>` for the six targets and `scripts/sbom.sh`; uploads the `SHA256SUMS` of the 12 package files as `qconvoy-unsigned-sha256`; a push to `main` or a `v*` tag then packages again signed ([Signing](#signing)). Uploads the packages and the SBOM as `qconvoy-archives`. Both artifacts are kept 90 days for a tag, 14 otherwise |
+| `bundle` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`, `macos-15-intel`, `macos-15` | Installs and runs the target's packages on its own platform and checks their signatures ([packaging testing](../packaging/TESTING.md#ci-bundle-check)) |
+| `release` | `ubuntu-24.04` | Pushed `v*` tags only, after `gate`, `fuzz` and every `test` and `bundle` job pass: fails unless the tag is `v` plus the workspace version, optionally followed by `-rc<N>`; rebuilds the Linux and Windows programs from source, packages the six targets again, checks them against `qconvoy-unsigned-sha256` and creates a draft GitHub Release ([Releases](#releases)) |
+| `continuous` | `ubuntu-24.04` | Pushes to `main` only, after `gate`, `fuzz` and every `test` and `bundle` job pass: `publish-continuous.sh` replaces the `continuous` pre-release and moves the `continuous` tag to the commit |
 | `analyze` (`codeql.yml`) | `ubuntu-24.04`, one job per language | CodeQL code scanning of `rust` and `actions`; skipped while the repository is private ([Code scanning](#code-scanning)) |
 
 Only `coverage-badge`, `release` and `continuous` have `contents: write`, and
 they run only on a push to `main` or a `v*` tag.
 
-`check-container-args.ps1` runs the container scripts under
-`QCONVOY_CONTAINER_DRYRUN=1`:
-
-- On `gate`, `container.sh` must print the expected image-input hash, cache
-  `chmod` line and `docker compose run` line for each command, and from a
-  linked worktree the read-only mount of the repository's git directory.
-- On the Windows `test` runners, `container.bat` must print the same hash and
-  run lines, and PowerShell and `cmd /c` runs must exit without pausing while
-  a double-click run pauses.
+`check-container-args.ps1` runs `container.sh` on `gate` and `container.bat` on
+the Windows `test` runners with `QCONVOY_CONTAINER_DRYRUN=1` and fails when the
+printed lines are not the ones it expects. Update the script with any change to
+those lines.
 
 ## Signing
 
@@ -63,11 +56,8 @@ environment on any other run, so no other run can obtain the Azure token or
 the Apple secrets.
 
 `.github/scripts/sign.sh login` fetches jsign 7.6 and logs in; `sign.sh
-<file>...` signs each file in place. The jar is cached in `~/.cache/jsign`
-under the key `sign.sh cache-key` prints, and on a miss is downloaded from
-Maven Central, or from jsign's GitHub release when Central fails (HTTP 429).
-Both sources serve the same bytes; `sign.sh` checks the pinned SHA-256 on
-every use, cache hit included.
+<file>...` signs each file in place. `sign.sh` checks jsign's pinned SHA-256
+on every use, cache hit included.
 
 `QCONVOY_SIGN` and `QCONVOY_MACSIGN` turn signing on in `scripts/package.sh`
 ([packaging](../packaging/README.md#signing)):
@@ -134,15 +124,11 @@ a Windows runner; it publishes nothing.
   runtime, Apple timestamp) on each file, then `rcodesign notary-submit` on
   every file in parallel, each waiting up to an hour for Apple's verdict and
   stapling the ticket. A rejection or the hour passing fails the build.
-- A poll that fails mid-wait resumes on the submission ID with `rcodesign
-  notary-wait`, three times at most.
 - Each bundle, with every Mach-O file in it (the `qconvoy` CLI in QConvoy
   Send.app included), and each disk image goes through these steps.
-- The sign output passes through `sed`, so the log names the team ID and not
-  the certificate subject.
 
-The two macOS targets package side by side, since Apple took 26 to 39 minutes
-per submission (measured 2026-12-03); the `package` job allows 180 minutes.
+Apple can take over half an hour per submission, so the two macOS targets
+package side by side and the `package` job allows 180 minutes.
 
 | Secret | Holds |
 |---|---|
@@ -175,8 +161,7 @@ for t in macos-x86_64 macos-aarch64; do scripts/package.sh "$t" "bin/qconvoy-bin
 
 For a `v*` tag, set `QCONVOY_VERSION` to the tag without its `v`. In the
 container, `scripts/container.sh build` runs the same packaging
-([building.md](building.md#container-build)). The `release` job runs the same
-comparison on its rebuild.
+([building.md](building.md#container-build)).
 
 ### Signing setup
 
@@ -208,10 +193,8 @@ repository's latest release.
 
 The [`continuous`](https://github.com/ajdailey/qconvoy/releases/tag/continuous)
 pre-release holds the build of the newest `main` commit whose CI run passed,
-never marked Latest; its body names the commit, the run and the date.
-`publish-continuous.sh` skips a commit older than the one `continuous` holds
-unless it is the `main` head (a force push), so a re-run of an older run never
-replaces a newer build.
+with the same files, and is never marked Latest. A re-run of an older run does
+not replace a newer build.
 
 To release:
 
@@ -239,49 +222,33 @@ To release:
 To fix a bad draft, delete the draft and the tag
 (`gh release delete v<version> --cleanup-tag`) and tag again.
 
-The package repository and Homebrew tap workflows and their tokens are
-in [distribution.md](distribution.md).
-
 ## Code scanning
 
 `.github/workflows/codeql.yml` runs GitHub CodeQL on every push to `main`,
 every pull request to `main`, weekly and on manual dispatch. Job `analyze`
-runs once per language with `build-mode: none`, which compiles nothing: `rust`
-extracts every workspace crate from source, so a platform module is scanned
-without a build for its OS, and `actions` checks the workflows.
+scans `rust` and `actions` with `build-mode: none`, so every platform module is
+scanned without a build for its OS.
 
 - `.github/codeql/codeql-config.yml`, passed to `init` as `config-file`,
   selects the `security-extended` query suite and skips the `fuzz/` crate
   and the test-only files `coverage.sh` leaves out
   ([Coverage](building.md#coverage)).
-- Alerts appear on the repository's Security tab under Code scanning, for the
-  ref the run analyzed.
-- The job condition `github.event.repository.private == false` skips
-  `analyze` while the repository is private, since code scanning of a private
-  repository needs a GitHub Advanced Security license.
-- CodeQL runs only in CI, so neither `scripts/check.sh` nor the container
-  build has a counterpart.
+- Alerts appear on the repository's Security tab under Code scanning.
+- The job skips while the repository is private, since code scanning of a
+  private repository needs a GitHub Advanced Security license.
+- CodeQL runs only in CI; `scripts/check.sh` and the container build have no
+  counterpart.
 
 ## Dependencies
 
 - Dependabot (`.github/dependabot.yml`) opens one grouped version-update pull
   request a week per ecosystem: the workspace crates, `libfuzzer-sys` in
   `fuzz/`, the workflow actions and the build image's digest (Debian trixie
-  only). The `fuzz/` entry is limited to `libfuzzer-sys` because the fuzz
-  crate's other dependencies resolve from the root manifest, and an update
-  there would edit it without the root `Cargo.lock`.
-  Dependabot security updates are off. Tools pinned in `scripts/tools.env` are
-  updated by hand.
-- `scripts/sbom.sh` writes the CycloneDX 1.6 SBOM to `dist/`: `qconvoy-cli`
-  and `qconvoy-gui` with every normal dependency for any target
-  (`--target all`), build dependencies left out, plus the musl, glibc
-  startup, zig libunwind, MSVC CRT, UCRT and NSIS releases the packages carry
-  ([packaging](../packaging/README.md#release-artifacts)). One SBOM covers the
-  six targets, so it also lists dependencies of targets QConvoy does not ship,
-  such as `r-efi`. Libraries the programs load from the host (`libc.so.6`,
-  GTK 4, Win32, AppKit) are not in it.
+  only). Dependabot security updates are off. Tools pinned in
+  `scripts/tools.env` are updated by hand.
+- `scripts/sbom.sh` writes one CycloneDX 1.6 SBOM of every shipped program to
+  `dist/` ([packaging](../packaging/README.md#release-artifacts)).
 - `cargo deny check`, run by the gate, enforces `deny.toml` over the targets
   it lists: advisories, yanked crates, the permissive license list, and no
   registry or git source other than crates.io.
-- `Cargo.lock` is committed; `build.sh`, `coverage.sh`, `repeat-test.sh` and
-  the slow tests build with `--locked`.
+- `Cargo.lock` is committed, and `build.sh` builds with `--locked`.
