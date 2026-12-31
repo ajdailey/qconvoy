@@ -203,9 +203,9 @@ fn read_only(sid: &str) -> String {
 }
 
 /// The owner and DACL of the settings folder: the service `sid` can change
-/// what is in it.
+/// what is in it, and can neither delete nor rename the folder.
 pub(super) fn settings_sddl(sid: &str) -> String {
-    format!("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;{MODIFY:#x};;;{sid})")
+    format!("O:BAD:P(D;;SD;;;{sid})(A;OICI;FA;;;BA)(A;OICI;{MODIFY:#x};;;{sid})")
 }
 
 impl Windows {

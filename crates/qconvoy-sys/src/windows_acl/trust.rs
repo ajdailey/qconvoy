@@ -18,9 +18,11 @@ use windows_sys::Win32::Storage::FileSystem::{
     WRITE_OWNER,
 };
 
-use super::{ACCESS_ALLOWED_ACE_TYPE, Ace, Security, aces, descriptor, string_sid, wide};
+use super::{
+    ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE, Ace, Security, aces, descriptor, string_sid,
+    wide,
+};
 
-const ACCESS_DENIED_ACE_TYPE: u8 = 1;
 /// The rights to change what is in a folder, or the folder itself.
 const CHANGE_RIGHTS: u32 = FILE_ADD_FILE
     | FILE_ADD_SUBDIRECTORY

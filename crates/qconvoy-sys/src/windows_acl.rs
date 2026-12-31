@@ -17,19 +17,19 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Security::Authorization::{
     ACCESS_MODE, ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-    ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetSecurityInfo, NO_MULTIPLE_TRUSTEE,
-    REVOKE_ACCESS, SDDL_REVISION_1, SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW,
-    SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    ConvertStringSidToSidW, DENY_ACCESS, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetSecurityInfo,
+    NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SDDL_REVISION_1, SE_FILE_OBJECT, SetEntriesInAclW,
+    SetNamedSecurityInfoW, SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
+    ACCESS_ALLOWED_ACE, ACE_FLAGS, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
     GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, GetTokenInformation, INHERIT_ONLY_ACE,
-    IsWellKnownSid, LookupAccountNameW, OWNER_SECURITY_INFORMATION,
+    IsWellKnownSid, LookupAccountNameW, NO_INHERITANCE, OWNER_SECURITY_INFORMATION,
     PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
     SID_NAME_USE, SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
     WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
 };
-use windows_sys::Win32::Storage::FileSystem::{CreateDirectoryW, FILE_READ_DATA};
+use windows_sys::Win32::Storage::FileSystem::{CreateDirectoryW, DELETE, FILE_READ_DATA};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 mod trust;
@@ -37,6 +37,7 @@ mod trust;
 pub use trust::{changeable_by_others, create_file, owned_by_admins};
 
 const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+const ACCESS_DENIED_ACE_TYPE: u8 = 1;
 const READ_RIGHTS: u32 = FILE_READ_DATA | GENERIC_READ | GENERIC_ALL;
 /// Protected DACL, one ACE: full access for the file's owner (`OW`, the
 /// Owner Rights SID).
@@ -282,37 +283,64 @@ pub fn apply(path: &Path, sddl: &str) -> io::Result<()> {
 /// string-form SID `sid`, inherited by the files and folders inside; the
 /// other ACEs stay. The handle needs `READ_CONTROL` and `WRITE_DAC`.
 pub fn grant(folder: &File, sid: &str, access: u32) -> io::Result<()> {
-    edit(folder, sid, access, GRANT_ACCESS)
+    let inherit = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+    edit(folder, sid, access, GRANT_ACCESS, inherit)
+}
+
+/// Denies the string-form SID `sid` the right to delete or rename the open
+/// `folder`; what is in it stays as it is. Nothing to do when an ACE says so.
+/// The handle needs `READ_CONTROL` and `WRITE_DAC`.
+pub fn deny_delete(folder: &File, sid: &str) -> io::Result<()> {
+    let denied = |a: &Ace| {
+        a.kind == ACCESS_DENIED_ACE_TYPE && a.mask & DELETE != 0 && a.flags & INHERIT_ONLY_ACE == 0
+    };
+    if any_ace(folder, sid, denied)? {
+        return Ok(());
+    }
+    edit(folder, sid, DELETE, DENY_ACCESS, NO_INHERITANCE)
 }
 
 /// Removes the ACEs of `sid` from the DACL of the open `folder` and from what
 /// inherited them. The handle needs `READ_CONTROL` and `WRITE_DAC`.
 pub fn revoke(folder: &File, sid: &str) -> io::Result<()> {
-    edit(folder, sid, 0, REVOKE_ACCESS)
+    let inherit = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+    edit(folder, sid, 0, REVOKE_ACCESS, inherit)
 }
 
 /// True when an access-allowed ACE of the open `file` names `sid`. The handle
 /// needs `READ_CONTROL`.
 pub fn names(file: &File, sid: &str) -> io::Result<bool> {
+    any_ace(file, sid, |a| a.kind == ACCESS_ALLOWED_ACE_TYPE)
+}
+
+/// True when an ACE of `file` that `wanted` accepts names `sid`. `wanted` must
+/// accept access-allowed and access-denied ACEs only.
+fn any_ace(file: &File, sid: &str, wanted: impl Fn(&Ace) -> bool) -> io::Result<bool> {
     let psid = string_sid(sid)?;
     let security = Security::of(file)?;
     if security.dacl.is_null() {
         return Ok(false);
     }
-    // SAFETY: `psid` holds a valid SID, and the SID of an access-allowed ACE
-    // is valid inside the live descriptor.
+    // SAFETY: `psid` holds a valid SID, and the SID of an ACE that `wanted`
+    // accepts is valid inside the live descriptor.
     Ok(aces(security.dacl)?
         .iter()
-        .any(|a| a.kind == ACCESS_ALLOWED_ACE_TYPE && unsafe { EqualSid(a.sid, psid.0) != 0 }))
+        .any(|a| wanted(a) && unsafe { EqualSid(a.sid, psid.0) != 0 }))
 }
 
-fn edit(folder: &File, sid: &str, access: u32, mode: ACCESS_MODE) -> io::Result<()> {
+fn edit(
+    folder: &File,
+    sid: &str,
+    access: u32,
+    mode: ACCESS_MODE,
+    inherit: ACE_FLAGS,
+) -> io::Result<()> {
     let psid = string_sid(sid)?;
     let security = Security::of(folder)?;
     let entry = EXPLICIT_ACCESS_W {
         grfAccessPermissions: access,
         grfAccessMode: mode,
-        grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        grfInheritance: inherit,
         Trustee: TRUSTEE_W {
             pMultipleTrustee: ptr::null_mut(),
             MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,

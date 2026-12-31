@@ -190,15 +190,22 @@ impl Change for Windows {
     }
 
     /// A new installation reads what an earlier one left, so no other account
-    /// may have been able to write it.
+    /// may have been able to write it. The folder of an installed service gets
+    /// the permissions of a new one.
     fn lock(&self) -> io::Result<Lock> {
         let held = windows_lock::take()?;
-        let changers = if self.installed()? {
+        let root = self.paths()?.settings_dir;
+        let installed = self.installed()?;
+        let changers = if installed {
             Changers::Anyone
         } else {
             Changers::Service
         };
-        let pin = windows_folder::pin(&self.paths()?.settings_dir, changers);
+        let pin = windows_folder::pin(&root, changers);
+        if installed && let Ok(Some(_)) = &pin {
+            windows_folder::keep(&root)
+                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", root.display())))?;
+        }
         let folder = match &pin {
             Ok(pin) => Ok(pin.is_some()),
             Err(e) => Err(e.to_string()),

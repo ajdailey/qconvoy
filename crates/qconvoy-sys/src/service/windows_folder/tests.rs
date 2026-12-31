@@ -207,6 +207,49 @@ fn a_new_settings_folder_and_its_files_have_their_dacl_from_the_start() {
     assert!(names(&root.join("landing")));
 }
 
+/// The folder of an installed service gets the permissions of a new one, and
+/// keeps an ACE that an administrator added.
+#[test]
+fn the_service_can_change_what_is_in_its_folder_and_not_delete_it() {
+    let dir = Dir::new("keep");
+    let new = dir.0.join("new");
+    if !admin_dir(&dir.0.join("probe"), "D:P(A;;FA;;;BA)") {
+        return;
+    }
+    let sddl = settings_sddl(RECEIVE_SERVICE_SID);
+    drop(settings(&new, &sddl).unwrap());
+    let aces = |path: &Path| shown(path).replace(&path.display().to_string(), "");
+    let wanted = aces(&new);
+    assert!(wanted.contains("(DENY)(DE)"), "{wanted}");
+
+    let old = dir.0.join("old");
+    let older = sddl.replace(&format!("(D;;SD;;;{RECEIVE_SERVICE_SID})"), "");
+    assert_ne!(older, sddl);
+    windows_acl::create_dir(&old, &older).unwrap();
+    fs::create_dir(old.join("landing")).unwrap();
+    // Windows marks an ACE as inherited or not by how it was set.
+    let below = || shown(&old.join("landing")).replace("(I)", "");
+    let landing = below();
+    let _pin = pin(&old, Changers::Anyone).unwrap();
+    for _ in 0..2 {
+        keep(&old).unwrap();
+        assert_eq!(aces(&old), wanted);
+        assert_eq!(below(), landing);
+    }
+    assert!(trusted(&old, Changers::Service).unwrap());
+
+    let own = dir.0.join("own");
+    windows_acl::create_dir(&own, &format!("{older}(A;OICI;FR;;;BU)")).unwrap();
+    keep(&own).unwrap();
+    let listed = aces(&own);
+    assert!(listed.contains("(DENY)(DE)"), "{listed}");
+    assert_eq!(
+        listed.lines().count(),
+        wanted.lines().count() + 1,
+        "{listed}"
+    );
+}
+
 /// Setting the DACL of a folder changes what is in it, and nothing that a
 /// junction in it leads to.
 #[test]

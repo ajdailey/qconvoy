@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_READ_ATTRIBUTES, READ_CONTROL,
+    FILE_READ_ATTRIBUTES, READ_CONTROL, WRITE_DAC,
 };
 
 use crate::windows_acl::{self, RECEIVE_SERVICE_SID, changeable_by_others, owned_by_admins};
@@ -116,6 +116,16 @@ pub(super) fn settings(root: &Path, sddl: &str) -> io::Result<File> {
     // inherit as inherited, and a later change here would not reach them.
     windows_acl::apply(root, sddl)?;
     Ok(pinned)
+}
+
+/// Denies the service account the right to delete or rename the folder `root`,
+/// which the caller has pinned.
+pub(super) fn keep(root: &Path) -> io::Result<()> {
+    let folder = OpenOptions::new()
+        .access_mode(READ_CONTROL | WRITE_DAC)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(root)?;
+    windows_acl::deny_delete(&folder, RECEIVE_SERVICE_SID)
 }
 
 #[cfg(test)]
