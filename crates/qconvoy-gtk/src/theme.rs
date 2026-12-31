@@ -9,8 +9,8 @@
 //! itself reads no color scheme.
 //!
 //! The zoom is a CSS font size on the program's windows, and [`Ink`] colors
-//! their error texts, links and dim labels: GTK's own read under 4.5:1 in Dark,
-//! the dim labels in Light.
+//! their error texts, links, dim labels and column headers: GTK's own read under
+//! 4.5:1 in one theme or both.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -54,17 +54,21 @@ fn scheme_is_dark(v: &glib::Variant) -> Option<bool> {
 /// The colors of error texts, an entry's included, of links and of dim labels
 /// and lines, which GTK draws at 55 % opacity. On a selected row a dim label
 /// takes the row's text color, since the gray is weak on the accent, and a dim
-/// (disabled) line keeps GTK's opacity.
+/// (disabled) line keeps GTK's opacity. A column header takes the full text color
+/// under the pointer or while pressed.
 fn ink_css(dark: bool) -> String {
     format!(
         "window.qconvoy label.error, window.qconvoy entry.error {{ color: {}; }} \
          window.qconvoy button.link {{ color: {}; }} \
-         window.qconvoy .dim-label {{ color: {}; opacity: 1; }} \
+         window.qconvoy columnview > header > button {{ color: {hint}; }} \
+         window.qconvoy columnview > header > button:hover, \
+         window.qconvoy columnview > header > button:active {{ color: inherit; }} \
+         window.qconvoy .dim-label {{ color: {hint}; opacity: 1; }} \
          window.qconvoy row:selected .dim-label {{ color: inherit; }} \
          window.qconvoy row:selected box.dim-label {{ opacity: 0.55; }}",
         Ink::Error.css(dark, false),
         Ink::Link.css(dark, false),
-        Ink::Hint.css(dark, false)
+        hint = Ink::Hint.css(dark, false)
     )
 }
 

@@ -215,6 +215,27 @@ fn labels_in(window: &gtk4::Window) -> Vec<gtk4::Label> {
         .collect()
 }
 
+/// The column header `label` is in.
+fn header_button(label: &gtk4::Label) -> Option<gtk4::Widget> {
+    let mut at = label.parent();
+    while let Some(w) = at {
+        at = w.parent();
+        if w.css_name() == "button" && at.as_ref().is_some_and(|p| p.css_name() == "header") {
+            return Some(w);
+        }
+    }
+    None
+}
+
+/// The column titles `window` shows.
+fn column_titles(window: &gtk4::Window) -> Vec<gtk4::Label> {
+    settle(window);
+    labels_in(window)
+        .into_iter()
+        .filter(|l| l.is_drawable() && !l.text().is_empty() && header_button(l).is_some())
+        .collect()
+}
+
 /// The dialog open over `window`.
 fn dialog_of(window: &gtk4::Window) -> gtk4::Window {
     gtk4::Window::list_toplevels()
@@ -270,9 +291,10 @@ fn palette_labels(palette: &gtk4::Window) -> PaletteLabels {
 /// The least ratio of ordinary text's contrast to a hint's.
 const WEAKER: f64 = 1.5;
 
-/// The error label, the entry in error, the dim labels and the About link, drawn
-/// as full blocks, whose pixels are the ink without a glyph's anti-aliasing. The
-/// same windows throughout, so each follows the switch.
+/// The error label, the entry in error, the dim labels, the column headers and
+/// the About link, drawn as full blocks, whose pixels are the ink without a
+/// glyph's anti-aliasing. The same windows throughout, so each follows the
+/// switch.
 pub fn colored_texts_read_at_4_5_to_1_across_a_theme_switch() {
     let f = fixture("recv-ink");
     let w = &f.app.w;
@@ -305,6 +327,14 @@ pub fn colored_texts_read_at_4_5_to_1_across_a_theme_switch() {
         label.set_text(&blocks);
         (top, label, text)
     });
+    let titles = [window, send].map(|top| {
+        let shown = column_titles(top);
+        assert!(!shown.is_empty(), "a table without column headers");
+        for title in &shown {
+            title.set_text(&blocks);
+        }
+        (top, shown)
+    });
     f.app.frame.status.set_text(&blocks);
     for theme in ["light", "dark", "light"] {
         // Each program window styles the whole display; a program has one.
@@ -329,6 +359,23 @@ pub fn colored_texts_read_at_4_5_to_1_across_a_theme_switch() {
                 plain / hint >= WEAKER,
                 "{theme} {text:?} is as strong as text"
             );
+        }
+        for (top, shown) in &titles {
+            for (i, title) in shown.iter().enumerate() {
+                let what = format!("{theme} {:?} column {i}", top.title().unwrap_or_default());
+                let rest = reads(top, &what, title.upcast_ref());
+                assert!(plain / rest >= WEAKER, "{what} is as strong as text");
+                let header = header_button(title).expect("a column header");
+                for state in [gtk4::StateFlags::PRELIGHT, gtk4::StateFlags::ACTIVE] {
+                    header.set_state_flags(state, false);
+                    let marked = reads(top, &format!("{what} {state:?}"), title.upcast_ref());
+                    header.unset_state_flags(state);
+                    assert!(
+                        marked / rest >= WEAKER,
+                        "{what}: {state:?} looks as at rest"
+                    );
+                }
+            }
         }
         WidgetExt::activate_action(window, "win.command-palette", None).unwrap();
         let palette = dialog_of(window);

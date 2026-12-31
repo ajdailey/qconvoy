@@ -107,7 +107,7 @@ Send:
 - Announcements are read as AT-SPI `accessible-name` events; what a screen
   reader speaks is not checked.
 - Contrast is estimated from the pixels of a label's box against 4.5:1. Labels
-  of disabled controls and column headers are skipped.
+  of disabled controls are skipped.
 - Not checked: the Receive busy cursor (no Receive operation can be held busy
   from outside the process), look and feel, Check for Updates (it connects to
   GitHub), taskbar grouping, and anything a window manager decorates on X11.

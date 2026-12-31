@@ -619,16 +619,11 @@ import sys
 sys.path.insert(0, __import__("os").environ["GC_DIR"])
 import probe
 
-from gi.repository import Atspi
-
 app, title = sys.argv[1], sys.argv[2]
 ox, oy = probe.origin(title)
 for a in probe.find_all(app, None, "label", title):
     r, n, _ = probe.info(a)
     if not n or not (probe.text_of(a) or "").strip() or not probe.has(a, probe.S.SENSITIVE):
-        continue
-    # A column header keeps GTK's styling.
-    if Atspi.Text.get_default_attributes(a).get("weight", "400") != "400":
         continue
     # Inside a disabled control, a label is inactive text, exempt from the
     # contrast minimum.
