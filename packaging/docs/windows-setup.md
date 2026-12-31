@@ -97,18 +97,12 @@ components page, after the folder page and skipped for portable.
   registered service too; without it `service install` keeps the list of an
   existing `C:\ProgramData\QConvoy\qconvoy.toml`, and fails when it cannot read
   that file.
-  - `ReadAllow` takes the value from `CommandLineToArgvW`: NSIS's `GetOptions`
-    ends a value at the `/` of a prefix. Repeated switches are joined. In
-    `/LANDING="D:\in\" /ALLOW=...` the `\"` joins both switches into one
-    argument, which exits 2 instead of dropping the list.
   - Setup must not parse the addresses: `qconvoy` refuses a bad one before it
     writes anything.
   - `Elevate` passes the switch on without `/SERVICE` too, since the components
     page can still select the service.
-- `CheckSwitches` runs before the first page and before `Elevate`. It refuses a
-  value that holds a double quote, which could add an argument, and a command
-  line over 880 characters: NSIS cuts a string at 1023, and a cut prefix can
-  admit more addresses.
+- `CheckSwitches` runs before the first page and before `Elevate`, and refuses a
+  value that could end its argument on the command line it is passed on in.
 - `/SERVICE` selects the section for `/MACHINE`, with `/PORT=`, `/LANDING=`,
   `/KEYFILE=` (none keeps an existing `receive.key` or generates one),
   `/ALLOW=` and Start the service now. For a registered service it changes the switches given
@@ -116,7 +110,7 @@ components page, after the folder page and skipped for portable.
   - 2: `/SERVICE` for the current user or portable, a `/PORT=` outside 1 to
     65535, a `/KEYFILE=` file that does not exist, an `/ALLOW=` that is empty
     or without `/SERVICE`, or a `CheckSwitches` refusal, which an interactive
-    setup shows in a message box.
+    setup shows in a message box. [Switches](#switches) has the others.
   - 6 (`SERVICE_EXIT`): `service install` failed, after the files are
     installed. A failed change leaves the old service, running if it ran.
 - Setup over an install with a registered service stops it before the
@@ -124,6 +118,31 @@ components page, after the folder page and skipped for portable.
 - Every uninstaller first runs `qconvoy.exe service remove`, which removes the
   service only when this folder's `qconvoy.exe` registered it. A failure is
   reported and the uninstall goes on.
+
+## Switches
+
+`SETUP_SWITCHES` in `switches.nsh` lists every switch but NSIS's own `/S`,
+`/NCRC` and `/D=`. A new switch goes there: `ReadSwitches` sets each one's
+variable from the list and refuses everything else, before setup changes or
+elevates anything. A refusal exits 2 and names the switch, on standard error in
+a silent run and else in a message box.
+
+- Names match in any case; `/S`, `/NCRC` and `/D=` in capitals only, as NSIS
+  reads them.
+- A `FLAG` with a value is refused: `/SERVICE=0` would otherwise install the
+  service.
+- `NextArgument` splits the command line, not `CommandLineToArgvW`: a `\` before
+  a quotation mark is an ordinary character, so `/LANDING="D:\in\"` ends there.
+- NSIS takes `/D=` and the rest of the line, spaces included, before setup's
+  code runs. A `/D=` still there, in lower case or in quotation marks, is
+  refused.
+- A `/` in what NSIS took is refused: `/D=<folder> /ALLOW=<addresses>` would
+  otherwise install without the list. `ReadSwitches` finds that text by length,
+  as what `$CMDLINE` lacks of `GetCommandLineW`.
+- Setup refuses a command line over 880 characters: NSIS cuts a string at 1023,
+  and a cut `/ALLOW=` prefix can admit more addresses.
+- The uninstaller must not refuse a switch. Setups of other versions run it
+  with their own, and a refusal would block the upgrade or the removal.
 
 ## Existing installs and upgrades
 

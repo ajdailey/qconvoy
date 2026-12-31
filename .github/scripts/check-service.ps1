@@ -49,14 +49,14 @@ foreach ($case in @(
     @('"/ALLOW="', 'needs an address or a prefix'),
     @('/ALLOW', 'needs an address or a prefix'),
     @('/ALLOW=192.0.2.1 /ALLOW=', 'needs an address or a prefix'),
-    @('/ALLOW=192.0.2.1, 192.0.2.2', 'quote the /ALLOW= addresses'),
-    @('/ALLOW="192.0.2.1\" --allow ::/0"', 'separated by commas'),
+    @('/ALLOW=192.0.2.1, 192.0.2.2', '192.0.2.2 is not a switch. Put a value that holds a space in double quotation marks'),
+    @('/ALLOW="192.0.2.1\" --allow ::/0"', '--allow is not a switch'),
     @('/ALLOW=192.0.2.1\', 'separated by commas'),
     @("/ALLOW=$long", 'longer than 880 characters'),
-    @('/LANDING="C:\mock\" /ALLOW=192.0.2.1', 'it hides /ALLOW='),
     @('/PORT="7713 --allow ::/0"', 'from 1 to 65535'),
-    @('/LANDING="C:\mock\" --allow ::"', 'holds a quotation mark'),
-    @('/KEYFILE="C:\mock.key\" --allow ::"', 'holds a quotation mark'),
+    @('/LANDING="C:\mock\" --allow ::"', '--allow is not a switch'),
+    @("/LANDING='C:\mock`" --allow `"::'", 'holds a quotation mark'),
+    @("/KEYFILE='C:\mock.key`" --allow `"::'", 'holds a quotation mark'),
     @('/KEYFILE="C:\Windows\"', 'is a folder'))) {
   $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', $case[0])
   if ($result.Code -ne 2 -or "$($result.Err)" -notlike "*QConvoy setup: *$($case[1])*") { throw "setup /SERVICE $($case[0]) exited $($result.Code): $($result.Err)" }
@@ -241,9 +241,8 @@ foreach ($bad in @('192.0.2.0/33', 'mock.example.test', '192.0.2.1,mock', ',')) 
   if ($result.Code -ne 6 -or "$($result.Err)" -notlike '*was not installed (exit 2): qconvoy: *') { throw "setup /ALLOW=$bad exited $($result.Code): $($result.Err)" }
   Assert-NoService "setup /ALLOW=$bad"
 }
-# Prefixes hold the / that starts a switch, and a whole switch can be quoted, though not after an
-# unquoted /PORT=: NSIS reads the quotation mark into the port.
-$result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/PORT=7727', '/ALLOW=192.0.2.0/24,2001:db8::/32', '"/ALLOW=198.51.100.7, 203.0.113.0/28"')
+# Prefixes hold the / that starts a switch, and a whole switch can be quoted.
+$result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/ALLOW=192.0.2.0/24,2001:db8::/32', '/PORT=7727', '"/ALLOW=198.51.100.7, 203.0.113.0/28"')
 if ($result.Code -ne 0) { throw "setup /SERVICE /ALLOW= exited $($result.Code): $($result.Err)" }
 $text = [IO.File]::ReadAllText((Join-Path $data 'qconvoy.toml'))
 if (-not $text.Contains('allow = ["192.0.2.0/24", "2001:db8::/32", "198.51.100.7", "203.0.113.0/28"]') -or -not $text.Contains(':7727')) { throw "setup /ALLOW= wrote`n$text" }

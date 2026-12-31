@@ -77,6 +77,16 @@ Run setup with `/S` and these switches:
 | `/KEYFILE=<file>` | Import this key for the service. Without it, setup keeps the key in `C:\ProgramData\QConvoy\receive.key`, or generates one when there is none |
 | `/ALLOW=<addresses>` | With `/SERVICE`: accept connections only from these addresses and prefixes, separated by commas. Without it, setup keeps the list (`allow`) in `C:\ProgramData\QConvoy\qconvoy.toml`, and a new service without one accepts any address that has the key |
 
+Setup refuses a switch it does not know, and a value on a switch that takes
+none, such as `/SERVICE=0`. It then installs nothing. To install without the
+receive service, leave out `/SERVICE`.
+
+`/D=` must be the last switch: setup reads the rest of the line as the
+folder. Setup refuses a folder with a `/` in it, so write it with `\`.
+
+Put a value that holds a space in double quotation marks, for example
+`/LANDING="D:\mock folder"`. Only `/D=` takes no quotation marks.
+
 `/S` alone installs for the current user, or upgrades the all-users install
 when the caller is elevated and one exists. Silent setup never starts a
 program.
@@ -114,6 +124,7 @@ reason to standard error, without a UAC prompt:
 | Exit | Cause | Action |
 |---|---|---|
 | 2 | The folder is not usable: an all-users folder outside Program Files, or an existing all-users install outside it | Correct the folder |
+| 2 | An unknown switch, a switch without its value, a value on a switch that takes none, a switch after `/D=`, or a value with a space and no quotation marks. Nothing changed | Correct the switch the message names |
 | 2 | A bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, a `/KEYFILE=` file that does not exist, or an `/ALLOW=` that is empty or without `/SERVICE` | Correct the switches |
 | 2 | Uninstall only: `uninstall-worker.exe` is missing from the folder | Run setup again into the folder, then the uninstaller |
 | 2 | Uninstall only: the uninstaller could not continue without administrator rights | Run the uninstaller from the account that installed QConvoy, without administrator rights |

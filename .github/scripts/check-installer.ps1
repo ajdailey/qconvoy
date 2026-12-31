@@ -54,6 +54,7 @@ $level = Get-ExecutionLevel $setup
 if ($level -ne 'asInvoker') { throw "setup requests $level, expected asInvoker" }
 Write-Output 'PASS: setup requests asInvoker'
 
+. (Join-Path $PSScriptRoot 'installer-switches.ps1')
 . (Join-Path $PSScriptRoot 'installer-scopes.ps1')
 . (Join-Path $PSScriptRoot 'installer-uninstall.ps1')
 . (Join-Path $PSScriptRoot 'installer-elevated.ps1')
@@ -63,3 +64,4 @@ Write-Output 'PASS: setup requests asInvoker'
 . (Join-Path $PSScriptRoot 'installer-standard-user.ps1')
 . (Join-Path $PSScriptRoot 'installer-split-token.ps1')
 . (Join-Path $PSScriptRoot 'installer-portable.ps1')
+. (Join-Path $PSScriptRoot 'installer-release.ps1')

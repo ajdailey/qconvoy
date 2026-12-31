@@ -104,6 +104,7 @@ order, each against no installed QConvoy:
 | File | Cases |
 |---|---|
 | `installer-helpers.ps1` | None: the functions the cases share |
+| `installer-switches.ps1` | The switches setup refuses and takes |
 | `installer-scopes.ps1` | Each scope, Path, side by side, running and held-file refusals |
 | `installer-uninstall.ps1` | Inherited handles, undeletable files, the uninstaller not in place |
 | `installer-elevated.ps1` | Elevated setup and uninstall beside `rename-copies.ps1` |
@@ -113,12 +114,15 @@ order, each against no installed QConvoy:
 | `installer-standard-user.ps1` | A standard user |
 | `installer-split-token.ps1` | An administrator account with a split token |
 | `installer-portable.ps1` | Portable installs, their refusals, the portable zip |
+| `installer-release.ps1` | Upgrades from and back to release 0.1.0 |
 
 What they prove:
 
 | Case | Proves |
 |---|---|
 | Art and manifest | One bitmap per scale at the sizes `InstallerArt` renders; the setup and both uninstaller files request `asInvoker` |
+| Switches | An unknown switch, a stray word, a missing value, a value on a switch that takes none, a misplaced `/D=` and a switch after `/D=` exit 2 with the name and install nothing, in a message box without `/S`; every spelling of a known one works |
+| Release 0.1.0 | Its setup and this one replace each other's install in both scopes, running the other's uninstaller, and the Installed apps command uninstalls |
 | Each scope | The files, entry, shortcuts and package marker of `/MACHINE` and `/USER`; an install over it keeps the settings; `/DESKTOP` writes to that scope's desktop only |
 | Path | Install adds one entry and uninstall restores the value and its type exactly, for a `Path` past NSIS's 1024 characters too |
 | Running QConvoy, held file | Setup and `uninstall.exe` exit 7 and 8 with the message and change nothing |

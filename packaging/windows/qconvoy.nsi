@@ -45,7 +45,8 @@
 ; With a service registered, setup changes the ones given and keeps the rest;
 ; with none given it keeps them all. qconvoy checks the addresses.
 ; A silent /SERVICE for the current user or portable, and an /ALLOW= that is
-; empty or that no service would get, exit 2 with a message;
+; empty or that no service would get, exit 2 with a message. So does a switch
+; or an argument setup does not know, before anything is changed or elevated;
 ; a failed service install exits 6 the same way after the files are in place.
 ; A registered service that runs is stopped while the files change and started
 ; again. Every uninstaller runs "qconvoy service
@@ -94,7 +95,7 @@ SetCompressor /SOLID lzma
 !define RECEIVE_LINK "QConvoy Receive.lnk"
 ; The exit code of a silent all-users install refused outside $PROGRAMFILES64.
 !define OUTSIDE_PROGRAM_FILES_EXIT 2
-; The longest command line setup takes (CheckSwitches).
+; The longest command line setup takes (ReadSwitches).
 !define MAX_COMMAND_LINE 880
 ; The exit code of a silent setup whose service install failed.
 !define SERVICE_EXIT 6
@@ -165,6 +166,9 @@ Var IsAdmin
 Var ScopeMachine
 Var ScopeUser
 Var ScopePortable
+Var MachineSwitch ; 1 when /MACHINE was given, and so on for the next ones
+Var UserSwitch
+Var PortableSwitch
 Var DesktopSwitch ; 1 when /DESKTOP was given
 Var Elevated ; 1 in the elevated instance the type page started
 Var UninstKey ; UNINSTKEY or USER_UNINSTKEY, for $Mode or the uninstaller's scope
@@ -173,7 +177,6 @@ Var SvcSwitch ; 1 when /SERVICE was given
 Var SvcPort
 Var SvcLanding
 Var SvcAllow ; the addresses of /ALLOW=, joined by commas; "" without one
-Var SvcAllowError ; why /ALLOW= cannot be used, or ""
 Var SvcKeyFile ; "" for the existing key, or a generated one when none exists
 Var SvcHasKey ; 1 when ProgramData\QConvoy holds a receive.key at startup
 Var SvcNewKey ; 1 when the page chose a new key over the existing one
@@ -719,16 +722,6 @@ Function ApplyModeDir
   StrCpy $INSTDIR $0
 FunctionEnd
 
-; Sets VAR to 1 when the parameters in $R0 hold the switch NAME, else to 0.
-!macro SWITCH VAR NAME
-  StrCpy ${VAR} 0
-  ClearErrors
-  ${GetOptions} $R0 "${NAME}" $R1
-  ${IfNot} ${Errors}
-    StrCpy ${VAR} 1
-  ${EndIf}
-!macroend
-
 Function .onInit
   Call UseSafeTemp
   StrCpy $IsAdmin 0
@@ -753,23 +746,18 @@ Function .onInit
     StrCpy $DirGiven 1
   ${EndIf}
 
+  Call ReadSwitches
+  Call RefuseSwitches
   StrCpy $Mode ""
-  ${GetParameters} $R0
-  !insertmacro SWITCH $0 "/MACHINE"
-  ${If} $0 == 1
+  ${If} $MachineSwitch == 1
     StrCpy $Mode machine
   ${EndIf}
-  !insertmacro SWITCH $0 "/USER"
-  ${If} $0 == 1
+  ${If} $UserSwitch == 1
     StrCpy $Mode user
   ${EndIf}
-  !insertmacro SWITCH $0 "/PORTABLE"
-  ${If} $0 == 1
+  ${If} $PortableSwitch == 1
     StrCpy $Mode portable
   ${EndIf}
-  !insertmacro SWITCH $DesktopSwitch "/DESKTOP"
-  !insertmacro SWITCH $Elevated "/ELEVATED"
-  !insertmacro SWITCH $SvcSwitch "/SERVICE"
   Call ServiceOptions
   ${If} $Mode != machine
   ${OrIf} $IsAdmin != 1
@@ -826,16 +814,7 @@ Function .onInit
   ${EndIf}
 
   Call CheckSwitches
-  ${If} $R9 != ""
-    ${If} ${Silent}
-      Push "QConvoy setup: $R9"
-      Call WriteStderr
-    ${Else}
-      MessageBox MB_OK|MB_ICONSTOP "QConvoy setup: $R9"
-    ${EndIf}
-    SetErrorLevel 2
-    ${QUIT}
-  ${EndIf}
+  Call RefuseSwitches
 
   Call ApplyModeDir
   Call ApplyServiceSwitch
@@ -1041,7 +1020,6 @@ FunctionEnd
 Function Elevate
   StrCpy $0 "/MACHINE /ELEVATED"
   ; Without /SERVICE too: the components page can still select the service.
-  ; Before every value that can end in a backslash (ReadAllow).
   ${If} $SvcAllow != ""
     StrCpy $0 '$0 /ALLOW="$SvcAllow"'
   ${EndIf}

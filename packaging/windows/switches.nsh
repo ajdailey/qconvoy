@@ -1,9 +1,236 @@
-; Reads and checks the switches of the Receive service, for qconvoy.nsi, which
-; includes it before service.nsh.
+; Setup's switches: the one list of them, the reader that refuses an unknown one,
+; and the checks of the service switches. qconvoy.nsi includes it before
+; service.nsh.
 
-; Reads whether the service is registered and runs, and /PORT=, /LANDING=,
-; /KEYFILE= and /ALLOW= from the parameters in $R0. An option not given has the
-; registered service's value, or the default without one; $SvcAllow is then "".
+; Every switch but NSIS's own /S, /NCRC and /D=: FLAG with a name and the
+; variable it sets to 1, VALUE with a name, the variable that takes the value
+; and what the value is. /ELEVATED is what Elevate passes.
+!macro SETUP_SWITCHES FLAG VALUE
+  !insertmacro ${FLAG} "/MACHINE" $MachineSwitch
+  !insertmacro ${FLAG} "/USER" $UserSwitch
+  !insertmacro ${FLAG} "/PORTABLE" $PortableSwitch
+  !insertmacro ${FLAG} "/DESKTOP" $DesktopSwitch
+  !insertmacro ${FLAG} "/ELEVATED" $Elevated
+  !insertmacro ${FLAG} "/SERVICE" $SvcSwitch
+  !insertmacro ${VALUE} "/PORT=" $SvcPort "a number from 1 to 65535."
+  !insertmacro ${VALUE} "/LANDING=" $SvcLanding "a folder."
+  !insertmacro ${VALUE} "/KEYFILE=" $SvcKeyFile "a file."
+  !insertmacro ${VALUE} "/ALLOW=" $SvcAllow "an address or a prefix; ::/0 allows any address."
+!macroend
+
+!macro CLEAR_FLAG NAME VAR
+  StrCpy ${VAR} 0
+!macroend
+!macro CLEAR_VALUE NAME VAR NEEDS
+  StrCpy ${VAR} ""
+!macroend
+
+; For ReadSwitch, while $5 is 0: when $R1 is NAME, alone or before another
+; switch, sets VAR and $5 to 1 and $R2 to that other switch; when a "=" follows
+; NAME, sets $5 to 1 and $R9.
+!macro READ_FLAG NAME VAR
+  ${If} $5 == 0
+    StrLen $6 "${NAME}"
+    StrCpy $7 $R1 $6
+    StrCpy $8 $R1 1 $6
+    ${If} $7 == "${NAME}"
+      ${If} $8 == ""
+        StrCpy ${VAR} 1
+        StrCpy $5 1
+      ${ElseIf} $8 == "="
+        StrCpy $R9 "${NAME} takes no value."
+        StrCpy $5 1
+      ${ElseIf} $8 == "/"
+        StrCpy ${VAR} 1
+        StrCpy $5 1
+        StrCpy $R2 $R1 "" $6
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; For ReadSwitch, while $5 is 0: when $R1 is NAME, sets VAR to the value after
+; it and $5 to 1, or $R9 when there is none. The first value stands, except that
+; /ALLOW= collects every one. An empty /KEYFILE= counts as none given.
+!macro READ_VALUE NAME VAR NEEDS
+  ${If} $5 == 0
+    StrLen $6 "${NAME}"
+    StrCpy $7 $R1 $6
+    StrCpy $8 $R1 "" $6
+    ${If} "$R1=" == "${NAME}"
+      StrCpy $R9 "${NAME} needs ${NEEDS}"
+      StrCpy $5 1
+    ${ElseIf} $7 == "${NAME}"
+      StrCpy $5 1
+      ${If} $8 == ""
+        !if "${NAME}" != "/KEYFILE="
+          StrCpy $R9 "${NAME} needs ${NEEDS}"
+        !endif
+      ${ElseIf} ${VAR} == ""
+        StrCpy ${VAR} $8
+      !if "${NAME}" == "/ALLOW="
+      ${Else}
+        StrCpy ${VAR} "${VAR},$8"
+      !endif
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; Reads every switch into its variable and sets $R9 to why setup refuses the
+; command line, or to "". NSIS has read /S, /NCRC and /D= itself, and cut the
+; " /D=" it found and what follows from $CMDLINE. A switch after it is part of the
+; folder. No folder with a "/" works: NSIS drops the "/", or ignores the folder
+; when the "/" follows the drive. An NSIS string holds ${NSIS_MAX_STRLEN} characters
+; and loses the rest, which can turn a prefix into a wider one: the limit leaves
+; room for what Elevate adds.
+Function ReadSwitches
+  !insertmacro SETUP_SWITCHES CLEAR_FLAG CLEAR_VALUE
+  StrCpy $R9 ""
+  System::Call 'kernel32::GetCommandLineW() p .r1'
+  System::Call 'kernel32::lstrlenW(p r1) i .r1'
+  ${If} $1 > ${MAX_COMMAND_LINE}
+    StrCpy $R9 "the command line is longer than ${MAX_COMMAND_LINE} characters."
+    Return
+  ${EndIf}
+  StrLen $2 $CMDLINE
+  ${If} $1 > $2
+    System::Call 'kernel32::GetCommandLineW() w .r3'
+    IntOp $2 $2 + 4
+    StrCpy $3 $3 "" $2
+    StrCpy $2 0
+    ${Do}
+      StrCpy $4 $3 1 $2
+      ${If} $4 == "/"
+        StrCpy $R9 '/D= must be the last switch, and its folder cannot hold a "/": $3'
+        Return
+      ${EndIf}
+      IntOp $2 $2 + 1
+    ${LoopUntil} $4 == ""
+  ${EndIf}
+  ${GetParameters} $R0
+  ; Windows also starts a program whose path holds a space and is not quoted.
+  StrLen $1 $EXEPATH
+  StrCpy $2 $CMDLINE $1
+  ${If} $2 == $EXEPATH
+    StrCpy $R0 $CMDLINE "" $1
+  ${EndIf}
+  ${Do}
+    Call NextArgument
+    ${If} $R9 == ""
+    ${AndIf} $R1 != ""
+      Call ReadSwitch
+    ${EndIf}
+    ${If} $R9 != ""
+      ${Break}
+    ${EndIf}
+  ${LoopUntil} $R0 == ""
+FunctionEnd
+
+; Moves the first argument of $R0 to $R1, without its quotation marks. As in
+; GetOptions, a backslash before a quotation mark is an ordinary character, and
+; ' and ` quote a value as " does; here they do so only right after the "=", so
+; a path can hold them. Sets $R9 when a quotation mark is not closed.
+Function NextArgument
+  StrCpy $R1 ""
+  ; $2: the open quotation mark. $3: the position. $4: the character before.
+  StrCpy $2 ""
+  StrCpy $3 0
+  StrCpy $4 " "
+  ; $5 and $6: the other two, which LogicLib does not take as text.
+  StrCpy $5 "'"
+  StrCpy $6 "`"
+  ${Do}
+    StrCpy $1 $R0 1 $3
+    ${If} $1 == ""
+      ${Break}
+    ${EndIf}
+    IntOp $3 $3 + 1
+    ${If} $2 != ""
+      ${If} $1 == $2
+        StrCpy $2 ""
+      ${Else}
+        StrCpy $R1 "$R1$1"
+      ${EndIf}
+    ${ElseIf} $1 == '"'
+      StrCpy $2 $1
+    ${ElseIf} $1 == " "
+      ${If} $4 != " "
+        ${Break}
+      ${EndIf}
+    ${ElseIf} $4 == "="
+    ${AndIf} $1 == $5
+      StrCpy $2 $1
+    ${ElseIf} $4 == "="
+    ${AndIf} $1 == $6
+      StrCpy $2 $1
+    ${Else}
+      StrCpy $R1 "$R1$1"
+    ${EndIf}
+    StrCpy $4 $1
+  ${Loop}
+  StrCpy $R0 $R0 "" $3
+  ${If} $2 != ""
+    StrCpy $R9 "a quotation mark is not closed: $R1"
+  ${EndIf}
+FunctionEnd
+
+; Reads the switch in $R1 into its variable, or sets $R9 to why it is refused.
+; Names match in any case; /S and /NCRC are NSIS's and match in capitals only.
+Function ReadSwitch
+  ${Do}
+    StrCpy $5 0
+    StrCpy $R2 ""
+    ${If} $R1 S== "/S"
+    ${OrIf} $R1 S== "/NCRC"
+      StrCpy $5 1
+    ${EndIf}
+    !insertmacro SETUP_SWITCHES READ_FLAG READ_VALUE
+    ${If} $5 == 0
+      StrCpy $6 $R1 1
+      StrCpy $7 $R1 3
+      ${If} $6 != "/"
+        StrCpy $R9 '$R1 is not a switch. Put a value that holds a space in double quotation marks: /LANDING="D:\mock folder".'
+      ${ElseIf} $7 == "/D="
+        StrCpy $R9 "write /D=<folder> last on the command line, in capitals and without quotation marks."
+      ${Else}
+        ; The name, without a value.
+        StrCpy $6 0
+        ${Do}
+          IntOp $6 $6 + 1
+          StrCpy $7 $R1 1 $6
+          ${If} $7 == "="
+            ${Break}
+          ${EndIf}
+        ${LoopUntil} $7 == ""
+        StrCpy $7 $R1 $6
+        StrCpy $R9 "unknown switch $7."
+      ${EndIf}
+      Return
+    ${EndIf}
+    StrCpy $R1 $R2
+  ${LoopUntil} $R1 == ""
+FunctionEnd
+
+; When $R9 holds a refusal, reports it, on standard error in a silent run and
+; else in a message box, and exits 2.
+Function RefuseSwitches
+  ${If} $R9 == ""
+    Return
+  ${EndIf}
+  ${If} ${Silent}
+    Push "QConvoy setup: $R9"
+    Call WriteStderr
+  ${Else}
+    MessageBox MB_OK|MB_ICONSTOP "QConvoy setup: $R9"
+  ${EndIf}
+  SetErrorLevel 2
+  ${QUIT}
+FunctionEnd
+
+; After ReadSwitches: reads whether the service is registered and runs, and
+; gives a /PORT= or /LANDING= that was not given the registered service's
+; value, or the default without one.
 Function ServiceOptions
   StrCpy $SvcExists 0
   StrCpy $SvcOldPort ""
@@ -13,116 +240,29 @@ Function ServiceOptions
     StrCpy $SvcExists 1
     Call ReadInstalledService
   ${EndIf}
-  StrCpy $SvcPort 7655
-  ${If} $SvcExists == 1
-    StrCpy $SvcPort $SvcOldPort
-  ${EndIf}
-  ClearErrors
-  ${GetOptions} $R0 "/PORT=" $1
-  ${IfNot} ${Errors}
-    StrCpy $SvcPort $1
+  ${If} $SvcPort == ""
+    StrCpy $SvcPort 7655
+    ${If} $SvcExists == 1
+      StrCpy $SvcPort $SvcOldPort
+    ${EndIf}
   ${EndIf}
   SetShellVarContext all
-  StrCpy $SvcLanding "$APPDATA\QConvoy\landing"
+  ${If} $SvcLanding == ""
+    StrCpy $SvcLanding "$APPDATA\QConvoy\landing"
+    ${If} $SvcExists == 1
+      StrCpy $SvcLanding $SvcOldLanding
+    ${EndIf}
+  ${EndIf}
   StrCpy $SvcHasKey $SvcExists
   ${If} ${FileExists} "$APPDATA\QConvoy\receive.key"
     StrCpy $SvcHasKey 1
   ${EndIf}
   SetShellVarContext current
-  ${If} $SvcExists == 1
-    StrCpy $SvcLanding $SvcOldLanding
-  ${EndIf}
-  ClearErrors
-  ${GetOptions} $R0 "/LANDING=" $1
-  ${IfNot} ${Errors}
-    StrCpy $SvcLanding $1
-  ${EndIf}
-  StrCpy $SvcKeyFile ""
-  ClearErrors
-  ${GetOptions} $R0 "/KEYFILE=" $1
-  ${IfNot} ${Errors}
-    StrCpy $SvcKeyFile $1
-  ${EndIf}
-  Call ReadAllow
   StrCpy $SvcNewKey 0
   StrCpy $SvcStart 1
   ${If} $SvcExists == 1
     StrCpy $SvcStart $SvcIsRunning
   ${EndIf}
-FunctionEnd
-
-; Sets $SvcAllow to the values of every /ALLOW= joined by commas, and
-; $SvcAllowError to why one cannot be used, else to "". The arguments come
-; from CommandLineToArgvW: GetOptions ends a value at the / of a prefix, and
-; skips a switch that is quoted as a whole. A backslash before a closing quote
-; joins the next switch to its argument, so an /ALLOW inside one is refused.
-Function ReadAllow
-  StrCpy $SvcAllow ""
-  StrCpy $SvcAllowError ""
-  ; Without /D=, which NSIS cuts off.
-  StrCpy $1 $CMDLINE
-  System::Call 'shell32::CommandLineToArgvW(w r1, *i .r2) p .r3'
-  ${If} $3 P= 0
-    StrCpy $SvcAllowError "the command line could not be read."
-    Return
-  ${EndIf}
-  ; $4: 1 when the argument before is an /ALLOW=.
-  StrCpy $4 0
-  IntOp $2 $2 - 1
-  ${ForEach} $5 1 $2 + 1
-    IntOp $6 $5 * ${NSIS_PTR_SIZE}
-    IntPtrOp $6 $3 + $6
-    System::Call '*$6(p .r6)'
-    System::Call 'kernel32::lstrcpynW(w .r7, p r6, i ${NSIS_MAX_STRLEN})'
-    StrCpy $6 $7 1
-    ${If} $4 == 1
-    ${AndIf} $6 != "/"
-      StrCpy $SvcAllowError "quote the /ALLOW= addresses when they hold a space."
-    ${EndIf}
-    StrCpy $4 0
-    StrCpy $6 $7 6
-    ${If} $6 == "/ALLOW"
-      StrCpy $4 1
-      StrCpy $6 $7 1 6
-      StrCpy $7 $7 "" 7
-      ${If} $6 != "="
-      ${OrIf} $7 == ""
-        StrCpy $SvcAllowError "/ALLOW= needs an address or a prefix; ::/0 allows any address."
-      ${ElseIf} $SvcAllow == ""
-        StrCpy $SvcAllow $7
-      ${Else}
-        StrCpy $SvcAllow "$SvcAllow,$7"
-      ${EndIf}
-    ${Else}
-      StrCpy $R7 $7
-      Call HoldsAllow
-      ${If} $R8 == 1
-        StrCpy $SvcAllowError "leave out the \ before a quotation mark: it hides /ALLOW=."
-      ${EndIf}
-    ${EndIf}
-  ${Next}
-  System::Call 'kernel32::LocalFree(p r3)'
-FunctionEnd
-
-; Sets $R8 to 1 when $R7 holds "/ALLOW", else to 0.
-Function HoldsAllow
-  Push $0
-  Push $1
-  StrCpy $R8 0
-  StrCpy $0 0
-  ${Do}
-    StrCpy $1 $R7 6 $0
-    ${If} $1 == ""
-      ${Break}
-    ${EndIf}
-    ${If} $1 == "/ALLOW"
-      StrCpy $R8 1
-      ${Break}
-    ${EndIf}
-    IntOp $0 $0 + 1
-  ${Loop}
-  Pop $1
-  Pop $0
 FunctionEnd
 
 ; Sets $R8 to 1 when $R7 holds a double quote, else to 0.
@@ -164,28 +304,16 @@ Function CheckQuotes
   ${EndIf}
 FunctionEnd
 
-; Sets $R9 to why the switches cannot be passed on, or to "". An NSIS string
-; holds ${NSIS_MAX_STRLEN} characters and loses the rest, which can turn a
-; prefix into a wider one: the limit leaves room for what Elevate adds.
+; Sets $R9 to why the values read cannot be passed on, or to "".
 Function CheckSwitches
   StrCpy $R9 ""
-  System::Call 'kernel32::GetCommandLineW() p .r1'
-  System::Call 'kernel32::lstrlenW(p r1) i .r1'
-  ${If} $1 > ${MAX_COMMAND_LINE}
-    StrCpy $R9 "the command line is longer than ${MAX_COMMAND_LINE} characters."
-    Return
-  ${EndIf}
-  ${If} $SvcAllowError != ""
-    StrCpy $R9 $SvcAllowError
-    Return
-  ${EndIf}
   ${If} $SvcAllow != ""
   ${AndIf} $SvcSwitch != 1
   ${AndIf} ${Silent}
     StrCpy $R9 "/ALLOW= needs /SERVICE."
     Return
   ${EndIf}
-  ; Either character could end the quoted argument. No address holds one.
+  ; Either character could end the argument qconvoy gets. No address holds one.
   StrCpy $1 0
   ${Do}
     StrCpy $2 $SvcAllow 1 $1
