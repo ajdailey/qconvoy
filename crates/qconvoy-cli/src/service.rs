@@ -5,7 +5,6 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use qconvoy_core::allow::AllowList;
 use qconvoy_core::clock::random_key;
 use qconvoy_core::config::{self, Config, LogSection, ReceiveSection};
 use qconvoy_core::keyfile;
@@ -109,7 +108,7 @@ pub fn command(
     watch: Watch,
 ) -> Result<Vec<String>, Failure> {
     match args.action {
-        Some(ServiceAction::Install) => install(args, key_file, exe, host, watch),
+        Some(ServiceAction::Install) => install(args, key_file, exe, host, false, watch),
         Some(ServiceAction::Remove) => remove(exe, host),
         _ => Err(Failure(
             Exit::Usage,
@@ -132,11 +131,13 @@ fn need_elevated(host: &dyn Host, action: &str) -> Result<(), Failure> {
     ))
 }
 
+/// `resumed` is true when an installation that did not finish was undone.
 fn install(
     args: &ServiceArgs,
     key_file: Option<&Path>,
     exe: &Path,
     host: &dyn Host,
+    mut resumed: bool,
     watch: Watch,
 ) -> Result<Vec<String>, Failure> {
     let paths = host.paths().map_err(|e| failed("service install", e))?;
@@ -156,12 +157,13 @@ fn install(
     if folder {
         let line =
             change::recover(host, &paths, installed).map_err(|e| failed("service install", e))?;
+        resumed |= line.is_some();
         lines.extend(line);
         if installed && !host.installed().map_err(|e| failed("service install", e))? {
             // A new installation that did not finish is gone. The folder is
             // checked again, as for every new one.
             drop(lock);
-            let more = install(args, key_file, exe, host, watch);
+            let more = install(args, key_file, exe, host, resumed, watch);
             return with_lines(lines, more);
         }
     }
@@ -171,7 +173,10 @@ fn install(
             "the service's folder {} is missing; run qconvoy service remove and install the service again",
             paths.settings_dir.display()
         ))),
-        (false, _) => install_new(args, key_file, exe, host, &paths, folder, watch),
+        (false, _) => {
+            let left = Left { folder, resumed };
+            install_new(args, key_file, exe, host, &paths, left, watch)
+        }
     };
     with_lines(lines, done)
 }
@@ -193,17 +198,31 @@ fn with_lines(
     }
 }
 
-/// `folder` is true when an earlier installation left the settings folder.
+/// What an earlier installation left.
+#[derive(Clone, Copy)]
+struct Left {
+    /// The settings folder.
+    folder: bool,
+    /// The earlier command did not finish: the port, landing folder and key it
+    /// left are the defaults of this one.
+    resumed: bool,
+}
+
 fn install_new(
     args: &ServiceArgs,
     key_file: Option<&Path>,
     exe: &Path,
     host: &dyn Host,
     paths: &Paths,
-    folder: bool,
+    Left { folder, resumed }: Left,
     watch: Watch,
 ) -> Result<Vec<String>, Failure> {
-    if key_file.is_none() && !args.generate_key && !args.new_key {
+    // Read before `host.install` replaces it.
+    let old = folder
+        .then(|| old_key(&host.local(&paths.key_file)))
+        .flatten();
+    let resumes = resumed && matches!(old, Some(Ok(_)));
+    if key_file.is_none() && !args.generate_key && !args.new_key && !resumes {
         return Err(Failure(
             Exit::Usage,
             "a new receive service takes one of --key-file <file>, --generate-key or --new-key"
@@ -211,10 +230,6 @@ fn install_new(
             Vec::new(),
         ));
     }
-    // Read before `host.install` replaces it.
-    let old = folder
-        .then(|| old_key(&host.local(&paths.key_file)))
-        .flatten();
     let old_fingerprint = old.as_ref().map(|key| match key {
         Ok(psk) => Ok(psk.fingerprint().to_string()),
         Err(e) => Err(e.clone()),
@@ -237,27 +252,34 @@ fn install_new(
     let config_file = paths.settings_dir.join(CONFIG_FILE);
     // Read before `host.install` replaces it. A file that a receiver would
     // refuse stops the install: its list would be lost.
-    let (allow, kept_allow) = match &args.allow {
-        Some(allow) => (allow.clone(), false),
-        None if !folder => (AllowList::default(), false),
-        None => {
-            let old = config::load_for_receiver(&host.local(&config_file)).map_err(|why| {
-                Failure(
-                    Exit::Usage,
-                    format!(
-                        "service install: {why}; nothing was installed. Correct the file, or give --allow to replace its allow list"
-                    ),
-                    Vec::new(),
-                )
-            })?;
-            let kept = !old.receive.allow.is_empty();
-            (old.receive.allow, kept)
+    let config = folder.then(|| config::load_for_receiver(&host.local(&config_file)));
+    let kept_config = match config {
+        Some(Ok(config)) => config,
+        Some(Err(why)) if args.allow.is_none() => {
+            return Err(Failure(
+                Exit::Usage,
+                format!(
+                    "service install: {why}; nothing was installed. Correct the file, or give --allow to replace its allow list"
+                ),
+                Vec::new(),
+            ));
         }
+        _ => Config::default(),
     };
-    let port = args.port.unwrap_or(DEFAULT_PORT);
+    let kept_allow = args.allow.is_none() && !kept_config.receive.allow.is_empty();
+    let allow = args
+        .allow
+        .clone()
+        .unwrap_or_else(|| kept_config.receive.allow.clone());
+    let earlier = resumed.then_some(kept_config);
+    let port = args
+        .port
+        .or_else(|| change::port(earlier.as_ref()?))
+        .unwrap_or(DEFAULT_PORT);
     let landing = args
         .landing
         .clone()
+        .or_else(|| Some(paths.settings_dir.join(earlier?.receive.landing_dir?)))
         .unwrap_or_else(|| paths.default_landing.clone());
     let staging = host
         .staging(&landing)

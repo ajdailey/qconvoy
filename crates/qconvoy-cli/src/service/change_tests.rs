@@ -470,7 +470,14 @@ fn an_interrupted_change_is_undone_before_the_next_command() {
     host.fail = vec!["restore"];
     let Failure(exit, text, _) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
-    assert!(text.contains("could not be put back"), "{text}");
+    let folder = Path::new("/svc").join("service-change");
+    assert!(
+        text.ends_with(&format!(
+            "could not be put back: mock restore failure; to go on without them, run qconvoy service remove, delete the folder {} and install the service again",
+            folder.display()
+        )),
+        "{text}"
+    );
     let remove = ServiceArgs {
         action: Some(ServiceAction::Remove),
         ..ServiceArgs::default()

@@ -12,16 +12,18 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE, HANDLE,
 };
 use windows_sys::Win32::System::Services::{
-    ChangeServiceConfig2W, CloseServiceHandle, ControlService, CreateServiceW, OpenSCManagerW,
-    OpenServiceW, QueryServiceConfig2W, QueryServiceStatusEx, SC_ACTION, SC_ACTION_NONE,
-    SC_ACTION_REBOOT, SC_ACTION_RESTART, SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE,
-    SC_STATUS_PROCESS_INFO, SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CONFIG_DESCRIPTION,
+    ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
+    CreateServiceW, GetServiceDisplayNameW, OpenSCManagerW, OpenServiceW, QueryServiceConfig2W,
+    QueryServiceStatusEx, SC_ACTION, SC_ACTION_NONE, SC_ACTION_REBOOT, SC_ACTION_RESTART,
+    SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SC_STATUS_PROCESS_INFO,
+    SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DESCRIPTION,
     SERVICE_CONFIG_FAILURE_ACTIONS, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,
     SERVICE_CONFIG_PRESHUTDOWN_INFO, SERVICE_CONFIG_SERVICE_SID_INFO, SERVICE_CONTROL_STOP,
     SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONS_FLAG,
-    SERVICE_FAILURE_ACTIONSW, SERVICE_PRESHUTDOWN_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
-    SERVICE_SID_INFO, SERVICE_SID_TYPE_UNRESTRICTED, SERVICE_START_PENDING, SERVICE_STATUS,
-    SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS,
+    SERVICE_FAILURE_ACTIONSW, SERVICE_NO_CHANGE, SERVICE_PRESHUTDOWN_INFO, SERVICE_QUERY_STATUS,
+    SERVICE_RUNNING, SERVICE_SID_INFO, SERVICE_SID_TYPE_UNRESTRICTED, SERVICE_START_PENDING,
+    SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOPPED,
+    SERVICE_WIN32_OWN_PROCESS,
 };
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
@@ -31,6 +33,8 @@ use super::SERVICE_NAME;
 use super::windows::{ACCOUNT, plain, wide_str};
 
 const DISPLAY: &str = "QConvoy Receive";
+/// The name of a service whose installation has not ended.
+const UNFINISHED: &str = "QConvoy Receive (installation not finished)";
 const DESCRIPTION: &str = "Receives files from QConvoy senders into its landing folder.";
 /// How long a start or a stop waits for the service to change state.
 const STATE_WAIT: Duration = Duration::from_secs(30);
@@ -235,7 +239,8 @@ pub(super) fn set_restarts(svc: &Sc, text: &str) -> io::Result<()> {
     )
 }
 
-/// Registers the service, not started, running `exe` with `settings`.
+/// Registers the service, not started, running `exe` with `settings`. Its name
+/// is [`UNFINISHED`] until [`finish`].
 pub(super) fn create(exe: &Path, settings: &Path) -> io::Result<Sc> {
     let scm = manager(SC_MANAGER_CREATE_SERVICE)?;
     let command = format!(
@@ -245,7 +250,7 @@ pub(super) fn create(exe: &Path, settings: &Path) -> io::Result<Sc> {
     );
     let (name, display, command, account) = (
         wide_str(SERVICE_NAME),
-        wide_str(DISPLAY),
+        wide_str(UNFINISHED),
         wide_str(&command),
         wide_str(ACCOUNT),
     );
@@ -313,4 +318,51 @@ pub(super) fn configure(svc: &Sc) -> io::Result<()> {
             fFailureActionsOnNonCrashFailures: 1,
         },
     )
+}
+
+/// Ends an installation: gives the service its name.
+pub(super) fn finish() -> io::Result<()> {
+    let svc = service(SERVICE_CHANGE_CONFIG)?.ok_or(io::ErrorKind::NotFound)?;
+    let name = wide_str(DISPLAY);
+    let keep = SERVICE_NO_CHANGE;
+    // SAFETY: `svc` is open with SERVICE_CHANGE_CONFIG; a null pointer keeps a
+    // value; `name` is NUL-terminated.
+    if unsafe {
+        ChangeServiceConfigW(
+            svc.0,
+            keep,
+            keep,
+            keep,
+            ptr::null(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            name.as_ptr(),
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// False for a service that [`finish`] did not reach; `None` without a service.
+pub(super) fn finished() -> io::Result<Option<bool>> {
+    if service(SERVICE_QUERY_STATUS)?.is_none() {
+        return Ok(None);
+    }
+    let scm = manager(SC_MANAGER_CONNECT)?;
+    let name = wide_str(SERVICE_NAME);
+    // The most characters of a display name, and a NUL.
+    let mut text = [0u16; 257];
+    let mut len = 257u32;
+    // SAFETY: `scm` is open; `name` is NUL-terminated; `text` holds `len`
+    // characters.
+    if unsafe { GetServiceDisplayNameW(scm.0, name.as_ptr(), text.as_mut_ptr(), &mut len) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let text = text.get(..len as usize).unwrap_or_default();
+    Ok(Some(String::from_utf16_lossy(text) != UNFINISHED))
 }

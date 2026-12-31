@@ -91,7 +91,7 @@ path a unit file can name as one word).
 
 ### Windows
 
-`windows.rs`, `windows_folder.rs`, `windows_lock.rs`, `windows_change.rs`,
+`windows.rs`, `windows_folder.rs`, `windows_path.rs`, `windows_lock.rs`, `windows_change.rs`,
 `windows_scm.rs`, `windows_run.rs`, `windows_exit.rs`, `windows_registry.rs` and
 `windows_rule.rs`:
 
@@ -100,14 +100,17 @@ path a unit file can name as one word).
   `NT SERVICE\QConvoyReceive`, command `"<exe>" service run --settings
   "<ProgramData>\QConvoy"`, an unrestricted service SID, a 20 s preshutdown
   time, and a restart after 5 s on the first two failures, nonzero exits
-  included. A later step that fails deletes the service and the rule.
-- `windows_folder::hold` opens a folder without following a link and without
-  delete sharing. Until the handle closes, no process can rename or delete the
-  folder or one above it, so later calls can use its path. A landing or staging
-  folder is held while its DACL changes.
-- `windows_folder::pin` gives the service folder the same guarantee with an
-  open file inside it, which no other handle to the folder can prevent. `lock`
-  and `install` use it.
+  included. A later step that fails deletes the service and the rule. Until
+  the last step, the service's display name is "QConvoy Receive (installation
+  not finished)".
+- `windows_path::open` opens a landing or staging folder level by level through
+  handles, and creates the missing levels. It refuses a link or junction at any
+  level with an error that names the path without it; a volume mounted in a
+  folder is accepted. A DACL change, its undo and the deletion of a folder that
+  `install` created must use a handle from it, not the path.
+- `windows_folder::pin` holds a file open in the service folder. Until it closes,
+  no process can rename or delete the folder or one above it, so later calls
+  can use its path. `lock` and `install` use it.
 - `windows_folder::trusted` checks the owner and the DACL through a handle.
   `pin` calls it before any other access to the service folder.
 
@@ -122,11 +125,12 @@ path a unit file can name as one word).
 
   | Object | Owner and DACL |
   |---|---|
-  | Service folder | Owner Administrators, `D:P(A;OICI;FA;;;BA)(A;OICI;<modify>;;;<service SID>)`; an existing one that `trusted` accepts gets both |
+  | Service folder | Owner Administrators, `D:P(D;;SD;;;<service SID>)(A;OICI;FA;;;BA)(A;OICI;<modify>;;;<service SID>)`: the service can change what is in the folder, and cannot delete or rename the folder. An existing one that `trusted` accepts gets both |
   | `qconvoy.toml`, `receive.key` | `D:P(A;;FA;;;BA)(A;;FR;;;<service SID>)`, read-only for the service |
   | `sender.key` | `D:P(A;;FA;;;BA)` |
   | Landing or staging folder outside the service folder | Keeps its DACL and gains an inherited modify ACE for the service |
 
+- `lock` adds the deny ACE to the folder of an installed service that lacks it.
 - `netsh advfirewall firewall`, run from the system folder, adds the inbound
   rule `QConvoyReceive`: TCP, the port, `program=` the binary and `service=`
   the service.
@@ -248,12 +252,18 @@ it. On Windows setup replaces the program, and `update` returns nothing.
 - `finish` deletes the empty folders that the record names when the change had not
   reached `hold`, and keeps those of a complete one.
 - `Host::install` records a new installation in the saved folder too, under the
-  mark `new-install`, before it creates a folder. `finish` undoes one that a
-  crash cut short:
+  mark `new-install`, before the registration and the first folder. `finish`
+  keeps a complete service, also one that another version installed since then,
+  and undoes an unfinished one. The settings and keys stay.
   - Linux deletes the files the mark lists and the folders. The installation is
-    complete once `service-files` is there.
+    complete once `service-files` is there. `/usr/local/bin/qconvoy` is deleted
+    only when it is the file that the installation wrote (mark `copy`: inode,
+    size and time) and does not run; a running one goes to the next `install`.
   - Windows deletes the registration, the firewall rule and the folders, and
-    `installed` turns false. The mark `done` ends the installation.
+    `installed` turns false. The installation is complete once the service has
+    its final display name or the firewall rule is there.
+- `restore` without an installed service, which `remove` of an older version
+  leaves, puts back the settings and keys only.
 - `clean` deletes `receive.key.new` and `sender.key.new`, which a crash during an
   installation or a change can leave. Call it before `pending`.
 - `lock` keeps a second `service` command out until its result drops or the

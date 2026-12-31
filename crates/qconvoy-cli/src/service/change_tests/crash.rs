@@ -3,9 +3,9 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use super::linux::{Manager, rig};
+use super::linux::{Manager, Rig, rig};
 use super::*;
-use qconvoy_sys::service::Linux;
+use qconvoy_sys::service::{Host, Linux};
 
 const FIRST: &str = "/srv/deep/first";
 const OTHER: &str = "/srv/deep/other";
@@ -31,24 +31,39 @@ fn all_given(root: &Path, manager: &Manager) -> bool {
     true
 }
 
-/// Crashes at each call of an install into [`FIRST`] in turn, runs `next`, and
-/// calls `check` with whether that install was complete.
-fn crashes(new: bool, next: &ServiceArgs, check: impl Fn(&str, &Path, &Manager, bool)) {
-    let remove = ServiceArgs {
+fn remove() -> ServiceArgs {
+    ServiceArgs {
         action: Some(ServiceAction::Remove),
         ..ServiceArgs::default()
-    };
+    }
+}
+
+/// [`crashes_then`] with nothing between the crash and `next`.
+fn crashes(new: bool, next: &ServiceArgs, check: impl Fn(&str, &Path, &Manager, bool)) {
+    crashes_then(new, |_| {}, |_, _| next.clone(), check);
+}
+
+/// Crashes at each call of an install into [`FIRST`] in turn, runs `between`
+/// and the command from `next`, which gets the root and whether that install was
+/// complete, and calls `check`.
+fn crashes_then(
+    new: bool,
+    between: impl Fn(&Rig),
+    next: impl Fn(&Path, bool) -> ServiceArgs,
+    check: impl Fn(&str, &Path, &Manager, bool),
+) {
     for n in 1..100 {
         let mut r = rig("svc-crash");
         let root = r.dir.path().join("root");
         if new {
-            command(&remove, None, &r.exe, &r.host, FAST).unwrap();
+            command(&remove(), None, &r.exe, &r.host, FAST).unwrap();
             std::fs::remove_dir_all(root.join("etc/qconvoy")).unwrap();
         }
         // An empty folder that is there before the command stays.
         std::fs::create_dir(root.join("srv")).unwrap();
         let first = ServiceArgs {
             generate_key: new,
+            port: Some(7801),
             ..landing(FIRST)
         };
         {
@@ -63,7 +78,9 @@ fn crashes(new: bool, next: &ServiceArgs, check: impl Fn(&str, &Path, &Manager, 
         let complete = root.join("etc/qconvoy/service-files").exists()
             && toml.is_ok_and(|t| t.contains(FIRST));
         let what = format!("new {new}, call {n}");
-        let text = format!("{:?}", command(next, None, &r.exe, &r.host, FAST));
+        between(&r);
+        let next = next(&root, complete);
+        let text = format!("{:?}", command(&next, None, &r.exe, &r.host, FAST));
         assert!(text.starts_with("Ok("), "{what}: {text}");
         assert!(!root.join("etc/qconvoy/service-change").exists(), "{what}");
         assert!(root.join("srv").exists(), "{what}");
@@ -114,14 +131,65 @@ fn an_install_with_another_folder_after_a_crash_leaves_none_of_the_first() {
 
 #[test]
 fn a_removal_after_a_crash_leaves_no_folder_of_an_unfinished_install() {
-    let remove = ServiceArgs {
-        action: Some(ServiceAction::Remove),
-        ..ServiceArgs::default()
-    };
     for new in [false, true] {
-        crashes(new, &remove, |what, root, manager, complete| {
+        crashes(new, &remove(), |what, root, manager, complete| {
             assert_eq!(root.join("srv/deep").exists(), complete, "{what}");
             assert!(!complete || all_given(root, manager), "{what}");
+        });
+    }
+}
+
+/// Without a key option, once the first install wrote its settings and key.
+#[test]
+fn an_install_without_options_after_a_crash_uses_the_settings_and_key_that_are_there() {
+    let key = |root: &Path| std::fs::read(root.join("etc/qconvoy/receive.key")).ok();
+    let keys = std::cell::RefCell::new(None);
+    let next = |root: &Path, _: bool| {
+        *keys.borrow_mut() = key(root);
+        ServiceArgs {
+            generate_key: key(root).is_none(),
+            ..plain()
+        }
+    };
+    crashes_then(
+        true,
+        |_| {},
+        next,
+        |what, root, manager, _| {
+            let Some(before) = keys.take() else {
+                return;
+            };
+            assert_eq!(key(root), Some(before), "{what}");
+            let toml = std::fs::read_to_string(root.join("etc/qconvoy/qconvoy.toml")).unwrap();
+            assert!(toml.contains(":7801") && toml.contains(FIRST), "{what}");
+            assert!(root.join("srv/deep/first").is_dir(), "{what}");
+            assert!(all_given(root, manager), "{what}");
+        },
+    );
+}
+
+/// `remove` alone, as an older version runs it, knows no record of a change.
+#[test]
+fn an_install_after_a_crash_and_a_removal_that_leaves_the_record_works() {
+    let removed = |r: &Rig| {
+        if r.host.installed().unwrap() {
+            r.host.remove(&r.exe).unwrap();
+        }
+    };
+    for new in [false, true] {
+        let again = |_: &Path, _| ServiceArgs {
+            generate_key: true,
+            start: true,
+            ..landing(OTHER)
+        };
+        crashes_then(new, removed, again, |what, root, manager, _| {
+            assert!(manager.0.lock().unwrap().running, "{what}");
+            assert!(all_given(root, manager), "{what}");
+            let toml = std::fs::read_to_string(root.join("etc/qconvoy/qconvoy.toml")).unwrap();
+            assert!(toml.contains(OTHER), "{what}");
+            assert!(new || toml.contains("192.0.2.1"), "{what}: allow list");
+            let bin = std::fs::read_dir(root.join("usr/local/bin")).unwrap();
+            assert_eq!(bin.count(), 1, "{what}");
         });
     }
 }

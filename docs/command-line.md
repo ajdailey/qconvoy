@@ -34,7 +34,8 @@ qconvoy send --peer=receiver.example.test --key-file send.key -- -report.pdf pho
 from startup with no one signed in. Run it as `root` (`sudo`) or from an
 administrator command prompt; otherwise it exits 1 and says so. With a
 service installed, it [changes that service](#change-an-installed-service).
-A new service needs one of the three key options.
+A new service needs one of the three key options, except after an
+[interrupted installation](#an-interrupted-command) that left a key.
 
 - It writes the configuration and the key into the service's folder, owned by
   the service account, and a copy of the key for the senders, `sender.key`.
@@ -97,13 +98,21 @@ sudo qconvoy service install --port 7700
   that changes the rule. This can happen after you edit the port in the file. The
   service writes the same line to its log each time it starts.
 - A value or a `qconvoy.toml` that is not usable exits 2 and changes nothing.
-- If the command is interrupted, for example by a power loss, run it again. It
-  puts the old settings back first and deletes empty folders the interrupted
-  command created. The service does not start until then. `service remove` cleans
-  up in the same way.
 - On Windows, only the `qconvoy.exe` that the service runs can change it. On
   Linux with a `.deb` or `.rpm`, only the package's `qconvoy` can: upgrade the
   package to update it.
+
+### An interrupted command
+
+If `service install` is interrupted, for example by a power loss, run it again.
+The service may not start until then. `service remove` cleans up in the same way.
+
+| Interrupted | The next `service install` |
+|---|---|
+| A change | Puts the old settings back, deletes empty folders the interrupted command created, then makes the change you give |
+| A first installation | Removes the unfinished service, then installs it again. For options you do not give, it uses the key, port, landing folder and allow list that are already in the service's folder |
+
+If the old settings cannot be put back, the message names the folder to delete.
 
 ### Folders and accounts
 
@@ -115,7 +124,7 @@ sudo qconvoy service install --port 7700
 | Staging folder | `<landing>.staging` beside the landing folder | `<landing>.staging`; for a landing folder outside `/var/lib/qconvoy`, a hidden `.qconvoy-staging` folder inside it |
 | Log | `C:\ProgramData\QConvoy\qconvoy.log` | `/var/log/qconvoy/qconvoy.log` |
 | Also installs | An inbound Windows Firewall rule, `QConvoyReceive`, for the port and the service only | Without a `.deb` or `.rpm`: the unit, the `qconvoy` user and `/var/lib/qconvoy`. A `qconvoy` in a folder a user other than `root` can change is first copied to `/usr/local/bin/qconvoy` |
-| Refuses | A `qconvoy.exe` outside Program Files: install QConvoy for all users | A landing folder under `/home` or `/root`, or with spaces, quotes, `\`, `%` or `$` in its path |
+| Refuses | A `qconvoy.exe` outside Program Files: install QConvoy for all users. A landing folder whose path goes through a link or junction: give the path that the message names | A landing folder under `/home` or `/root`, or with spaces, quotes, `\`, `%` or `$` in its path |
 
 On Linux, a landing folder outside `/var/lib/qconvoy` is opened to the
 service by `/etc/systemd/system/qconvoy-receive.service.d/landing.conf`. A

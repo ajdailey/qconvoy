@@ -24,7 +24,9 @@ use super::windows::{
 use super::windows_folder::{self, Changers};
 use super::windows_lock;
 use super::windows_path;
-use super::windows_scm::{NO_RESTARTS, restarts, service, set_restarts, stop_and_wait};
+use super::windows_scm::{
+    NO_RESTARTS, finish, finished, restarts, service, set_restarts, stop_and_wait,
+};
 use super::{CONFIG, Change, Host, Lock, Pending, Update, same_config};
 use crate::file::sync_dir;
 use crate::windows_acl::{self, RECEIVE_SERVICE_SID};
@@ -34,8 +36,6 @@ const RESTARTS: &str = "restarts";
 /// The mark holding the firewall rule's port, or [`NO_RULE`].
 const PORT: &str = "port";
 const NO_RULE: &str = "none";
-/// The mark for a new installation whose last step is done.
-const DONE: &str = "done";
 /// How long a file another process holds is retried.
 const HELD: Duration = Duration::from_secs(5);
 
@@ -104,21 +104,32 @@ fn folders_back(saved: &Saved, root: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// True when the registered service is complete, whatever a record says: an
+/// installation that an older version made after a crash leaves the record. The
+/// name of a service says that it is not finished until its last step. The
+/// firewall rule is the step before, so with the rule only the name is owed.
+fn complete() -> io::Result<bool> {
+    let Some(finished) = finished()? else {
+        return Ok(false);
+    };
+    if finished || !rule_exists() {
+        return Ok(finished);
+    }
+    finish()?;
+    Ok(true)
+}
+
 impl Windows {
-    /// Runs the steps of a new installation whose settings folder is there.
-    /// Records what they create, so that [`Change::finish`] undoes them after a
-    /// crash. Returns their lines.
+    /// Runs the steps of a new installation, the registration included, once
+    /// the settings folder is there. Records what they create, so that
+    /// [`Change::finish`] undoes them after a crash. Returns their lines.
     pub(super) fn recorded(
         &self,
         steps: impl FnOnce() -> io::Result<Vec<String>>,
     ) -> io::Result<Vec<String>> {
         let saved = self.saved()?;
         windows_acl::create_dir(&saved.dir, SAVED_SDDL)?;
-        let result = saved.mark(INSTALLING, "\n").and_then(|()| {
-            let notes = steps()?;
-            saved.mark(DONE, "")?;
-            Ok(notes)
-        });
+        let result = saved.mark(INSTALLING, "\n").and_then(|()| steps());
         match result {
             Ok(mut notes) => {
                 if let Err(e) = self.finish() {
@@ -127,7 +138,7 @@ impl Windows {
                 Ok(notes)
             }
             Err(e) => {
-                // The caller deletes the registration and the rule.
+                // `steps` deleted the registration and the rule.
                 if folders_back(&saved, &self.paths()?.settings_dir).is_ok() {
                     let _ = saved.delete();
                 }
@@ -321,7 +332,7 @@ impl Change for Windows {
         let rule = saved.read(PORT)?;
         let port = match rule.as_deref() {
             None | Some(NO_RULE) => None,
-            Some(port) => Some(port.parse().map_err(|_| saved.damaged(PORT))?),
+            Some(port) => Some(port.parse::<u16>().map_err(|_| saved.damaged(PORT))?),
         };
         let config = paths.settings_dir.join(CONFIG);
         let held = saved.has(CONFIG);
@@ -332,7 +343,10 @@ impl Change for Windows {
             self.stop()?;
         }
         if let Some(port) = port {
-            rule_port(port)?;
+            // `remove` of an older `qconvoy` deletes the rule.
+            if rule_exists() {
+                rule_port(port)?;
+            }
         } else if rule.is_some() {
             let _ = rule_delete();
         }
@@ -345,7 +359,8 @@ impl Change for Windows {
     fn finish(&self) -> io::Result<()> {
         let saved = self.saved()?;
         let new = saved.has(INSTALLING);
-        if saved.has(if new { DONE } else { CONFIG }) {
+        let complete = if new { complete()? } else { saved.has(CONFIG) };
+        if complete {
             retry(|| saved.keep_created())?;
             // The service account can hold the settings folder, not this one.
             sync_dir(&saved.dir)?;

@@ -31,6 +31,8 @@ struct Fake {
     log: Arc<Mutex<Vec<String>>>,
     root: PathBuf,
     out: String,
+    /// What `open_exe` opens in place of its argument.
+    image: Option<PathBuf>,
     /// After the change of owner of the first path, the second becomes a link
     /// to the third.
     swap: Arc<Mutex<Option<(PathBuf, PathBuf, PathBuf)>>>,
@@ -73,7 +75,7 @@ impl Ops for Fake {
     }
 
     fn open_exe(&self, exe: &Path) -> io::Result<File> {
-        File::open(exe)
+        File::open(self.image.as_deref().unwrap_or(exe))
     }
 
     fn euid(&self) -> u32 {
@@ -537,4 +539,59 @@ fn the_version_query_runs_the_program_without_a_link_in_its_path() {
     let program = linux.update(&system, None).unwrap().program.unwrap();
     assert_eq!(program.old_version, None);
     assert_eq!(fake.log.lock().unwrap().len(), 1, "not run");
+}
+
+/// An installation that ended after it wrote [`COPY`].
+fn cut_short(root: &Root, linux: &Linux, exe: &Path) -> PathBuf {
+    linux
+        .dir(Path::new(SETTINGS), 0o750, Owner::Root, false)
+        .unwrap();
+    linux.begin(false).unwrap();
+    linux.saved().unwrap().mark(INSTALLING, "\n").unwrap();
+    assert_eq!(linux.exec_path(exe, &mut Vec::new()).unwrap(), COPY);
+    root.0.join("usr/local/bin/qconvoy")
+}
+
+#[test]
+fn the_copy_of_an_unfinished_install_is_deleted_only_when_it_is_that_file_and_does_not_run() {
+    let root = Root::new("copy");
+    let exe = root.0.join("home-qconvoy");
+    fs::write(&exe, b"mock binary").unwrap();
+    let (linux, _) = host(&root);
+    let copy = cut_short(&root, &linux, &exe);
+    let bin = copy.parent().unwrap().to_path_buf();
+    fs::write(bin.join(".qconvoy.service-new"), b"mock").unwrap();
+    linux.finish().unwrap();
+    assert_eq!(fs::read_dir(&bin).unwrap().count(), 0);
+
+    // Another program, in the same inode or in a new one.
+    for new in [false, true] {
+        cut_short(&root, &linux, &exe);
+        if new {
+            fs::remove_file(&copy).unwrap();
+        }
+        fs::write(&copy, b"another mock program").unwrap();
+        linux.finish().unwrap();
+        assert_eq!(fs::read(&copy).unwrap(), b"another mock program");
+        fs::remove_file(&copy).unwrap();
+    }
+
+    // The running program stays, and the next installation takes it over.
+    let copy = cut_short(&root, &linux, &exe);
+    let fake = Fake {
+        root: root.0.clone(),
+        image: Some(copy.clone()),
+        ..Fake::default()
+    };
+    let linux = Linux::new(root.0.clone(), Box::new(fake));
+    linux.finish().unwrap();
+    assert!(!root.0.join("etc/qconvoy/service-change").exists());
+    let landing = Path::new("/var/lib/qconvoy/landing");
+    let staging = linux.staging(landing).unwrap();
+    linux.install(&spec(&copy, landing, &staging)).unwrap();
+    assert_eq!(fs::read(&copy).unwrap(), b"mock binary");
+    let record = fs::read_to_string(root.0.join("etc/qconvoy/service-files")).unwrap();
+    assert!(record.lines().any(|l| l == COPY), "{record}");
+    linux.remove(&copy).unwrap();
+    assert!(!copy.exists());
 }

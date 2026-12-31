@@ -31,11 +31,11 @@ use super::windows_folder;
 use super::windows_path;
 use super::windows_registry;
 use super::windows_rule;
-use super::windows_scm::{configure, create, service, status, stop_and_wait, wait_state};
+use super::windows_scm::{configure, create, finish, service, status, stop_and_wait, wait_state};
 use super::{
     CONFIG, Change, Host, Paths, SAVED, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under,
 };
-use crate::windows_acl;
+use crate::windows_acl::{self, RECEIVE_SERVICE_SID};
 
 /// The service account, a virtual account.
 pub(super) const ACCOUNT: &str = r"NT SERVICE\QConvoyReceive";
@@ -209,20 +209,27 @@ pub(super) fn settings_sddl(sid: &str) -> String {
 }
 
 impl Windows {
-    /// Everything after the registration: the folder, files, landing
-    /// directories and the firewall rule.
-    fn files(&self, spec: &Spec<'_>, exe: &Path, paths: &Paths) -> io::Result<Vec<String>> {
-        let sid = windows_acl::account_sid(ACCOUNT)?;
-        let root = &paths.settings_dir;
-        let _root = windows_folder::settings(root, &settings_sddl(&sid))?;
-        self.recorded(|| {
+    /// Registers the service and creates everything it uses, the firewall rule
+    /// last. A step that fails deletes the registration and the rule.
+    fn steps(&self, spec: &Spec<'_>, exe: &Path, paths: &Paths) -> io::Result<Vec<String>> {
+        // `complete` takes a rule for one that this installation added.
+        let _ = rule_delete();
+        let svc = create(exe, &paths.settings_dir)?;
+        let result = configure(&svc).and_then(|()| {
+            let sid = windows_acl::account_sid(ACCOUNT)?;
             self.write_config(paths, &sid, spec.config)?;
             self.write_keys(paths, &sid, spec.key)?;
             let mut notes = self.folders(spec.landing, spec.staging)?;
-            let _ = rule_delete();
             notes.push(rule_add(exe, spec.port)?);
+            finish()?;
             Ok(notes)
-        })
+        });
+        if result.is_err() {
+            // SAFETY: `svc` is open with DELETE access (SERVICE_ALL_ACCESS).
+            unsafe { DeleteService(svc.0) };
+            let _ = rule_delete();
+        }
+        result
     }
 
     pub(super) fn write_config(&self, paths: &Paths, sid: &str, config: &[u8]) -> io::Result<()> {
@@ -333,12 +340,14 @@ impl Host for Windows {
         }
         self.check_landing(spec.landing, spec.staging)?;
         let paths = self.paths()?;
-        let svc = create(&exe, &paths.settings_dir)?;
-        let result = configure(&svc).and_then(|()| self.files(spec, &exe, &paths));
+        let root = &paths.settings_dir;
+        // First, so that a crash leaves no service without a record.
+        let pinned = windows_folder::settings(root, &settings_sddl(RECEIVE_SERVICE_SID))?;
+        let result = self.recorded(|| self.steps(spec, &exe, &paths));
+        drop(pinned);
         if result.is_err() {
-            // SAFETY: `svc` is open with DELETE access (SERVICE_ALL_ACCESS).
-            unsafe { DeleteService(svc.0) };
-            let _ = rule_delete();
+            // Only an empty folder, so one with settings stays.
+            let _ = fs::remove_dir(root);
         }
         result
     }

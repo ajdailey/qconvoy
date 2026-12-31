@@ -112,7 +112,9 @@ removes the service, leaves the folder as it is and prints why.
   active.
 - `service::uninterrupted` holds a `StopListener` for `service install`, so Ctrl+C or SIGTERM does
   not end the command between two steps.
-- `install` and `remove` first undo a change that a crash cut short.
+- `install` and `remove` first undo a change that a crash cut short. When no
+  service is left after that, `install` takes the usable key, the port, the
+  landing folder and the allow list that are there for options not given.
 
 `src/service/tests.rs`, `change_tests.rs` and `change_tests/` run the commands against a
 recording `Host` on every platform, and on Linux against `Linux` under a

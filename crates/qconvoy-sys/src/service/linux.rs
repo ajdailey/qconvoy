@@ -20,6 +20,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::saved::{INSTALLING, new_name};
@@ -40,6 +41,8 @@ const SYSUSERS: &str = include_str!("../../../../packaging/systemd/qconvoy.sysus
 const TMPFILES: &str = include_str!("../../../../packaging/systemd/qconvoy.tmpfiles");
 const PACKAGE_EXEC: &str = "/usr/bin/qconvoy";
 const COPY: &str = "/usr/local/bin/qconvoy";
+/// The new [`COPY`] before its rename.
+const NEW_COPY: &str = "/usr/local/bin/.qconvoy.service-new";
 const SETTINGS: &str = "/etc/qconvoy";
 const STATE: &str = "/var/lib/qconvoy";
 /// The files `install` writes under `/etc` without a package.
@@ -87,6 +90,9 @@ pub trait Ops: Sync + Send {
 pub struct Linux {
     root: PathBuf,
     ops: Box<dyn Ops>,
+    /// Set when the undo of an unfinished installation left its [`COPY`], which
+    /// is the running program: the next installation takes it over.
+    copy_kept: AtomicBool,
 }
 
 pub(super) fn system() -> &'static Linux {
@@ -97,7 +103,11 @@ pub(super) fn system() -> &'static Linux {
 impl Linux {
     /// The host under `root`, with `ops` for commands and ownership.
     pub fn new(root: PathBuf, ops: Box<dyn Ops>) -> Linux {
-        Linux { root, ops }
+        Linux {
+            root,
+            ops,
+            copy_kept: AtomicBool::new(false),
+        }
     }
 
     /// `path`, absolute on the system, under the root.
@@ -211,10 +221,15 @@ impl Linux {
     /// The binary the unit starts: `exe` itself when only root can change it
     /// and the folders above it, else a copy at [`COPY`], root-owned 0755.
     fn exec_path(&self, exe: &Path, written: &mut Vec<String>) -> io::Result<String> {
+        let target = self.at(Path::new(COPY));
+        if self.copy_kept.load(Ordering::SeqCst) {
+            self.note_copy(&target)?;
+            written.push(COPY.to_string());
+            return Ok(COPY.to_string());
+        }
         if !self.user_writable(exe, Path::new("/"))? && unit_path_ok(exe) {
             return Ok(exe.display().to_string());
         }
-        let target = self.at(Path::new(COPY));
         if target.symlink_metadata().is_ok() {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -225,7 +240,14 @@ impl Linux {
             ));
         }
         let bytes = self.running(exe)?;
-        self.write(COPY, &bytes, 0o755, Owner::Root, written)?;
+        if let Some(parent) = Path::new(COPY).parent() {
+            self.dir_plain(parent)?;
+        }
+        let new = self.at(Path::new(NEW_COPY));
+        self.replace(&target, &new, &bytes, 0o755, Owner::Root, &|| {
+            self.note_copy(&new)
+        })?;
+        written.push(COPY.to_string());
         Ok(COPY.to_string())
     }
 
@@ -262,11 +284,12 @@ impl Linux {
     /// [`Self::replace`] through `<path>.new`.
     fn write_at(&self, path: &Path, bytes: &[u8], mode: u32, owner: Owner) -> io::Result<()> {
         let at = self.at(path);
-        self.replace(&at, &new_name(&at), bytes, mode, owner)
+        self.replace(&at, &new_name(&at), bytes, mode, owner, &|| Ok(()))
     }
 
     /// Replaces `at` with `bytes`: the new file `tmp` in the same folder, with
-    /// `mode` and `owner`, synced, renamed over it. Durable on return.
+    /// `mode` and `owner`, synced, renamed over it. Durable on return. `whole`
+    /// runs before the rename, when `tmp` has its final content.
     fn replace(
         &self,
         at: &Path,
@@ -274,6 +297,7 @@ impl Linux {
         bytes: &[u8],
         mode: u32,
         owner: Owner,
+        whole: &dyn Fn() -> io::Result<()>,
     ) -> io::Result<()> {
         let _ = fs::remove_file(tmp);
         let mut f = OpenOptions::new()
@@ -288,6 +312,7 @@ impl Linux {
             .and_then(|()| f.write_all(bytes))
             .and_then(|()| self.ops.chown(&f, owner))
             .and_then(|()| f.sync_all())
+            .and_then(|()| whole())
             .and_then(|()| fs::rename(tmp, at));
         if done.is_err() {
             let _ = fs::remove_file(tmp);

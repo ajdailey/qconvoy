@@ -12,16 +12,14 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use super::{
-    COPY, LANDING_CONF, Linux, Owner, PACKAGE_EXEC, STATE, SYSUSERS, SYSUSERS_FILE, TMPFILES,
-    TMPFILES_FILE, UNIT_FILE, landing_conf, sync_parent, unit_text,
+    COPY, LANDING_CONF, Linux, NEW_COPY, Owner, PACKAGE_EXEC, STATE, SYSUSERS, SYSUSERS_FILE,
+    TMPFILES, TMPFILES_FILE, UNIT_FILE, landing_conf, sync_parent, unit_text,
 };
 use crate::service::saved::{Saved, delete};
 use crate::service::{Host, Program, Update, unit_path_ok};
 
 /// The replaced [`COPY`], a hard link beside it.
 const OLD: &str = "/usr/local/bin/.qconvoy.service-old";
-/// The new [`COPY`] before its rename.
-const NEW: &str = "/usr/local/bin/.qconvoy.service-new";
 /// The mark for a replaced [`COPY`]: [`KEPT`], or [`MISSING`] when there was
 /// none.
 const PROGRAM: &str = "program";
@@ -165,7 +163,8 @@ impl Linux {
                 fs::hard_link(&copy, &old)?;
                 sync_parent(&old)?;
             }
-            self.replace(&copy, &self.at(Path::new(NEW)), content, 0o755, Owner::Root)?;
+            let new = self.at(Path::new(NEW_COPY));
+            self.replace(&copy, &new, content, 0o755, Owner::Root, &|| Ok(()))?;
         }
         if update.files.is_empty() {
             return Ok(());
@@ -225,7 +224,7 @@ impl Linux {
     pub(super) fn forget_program(&self, saved: &Saved) -> io::Result<()> {
         if saved.has(PROGRAM) {
             delete(&self.at(Path::new(OLD)))?;
-            delete(&self.at(Path::new(NEW)))?;
+            delete(&self.at(Path::new(NEW_COPY)))?;
         }
         Ok(())
     }

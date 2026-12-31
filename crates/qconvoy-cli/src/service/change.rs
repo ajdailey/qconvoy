@@ -51,15 +51,13 @@ impl Installed {
             .map_err(|e| unusable(format!("cannot read {}: {e}", shown.display())))?;
         let config = config::load_for_receiver(&file).map_err(unusable)?;
         let receive = &config.receive;
-        let address = with_default_port(receive.address.as_deref().unwrap_or_default());
-        let port = split(&address)
-            .and_then(|(_, port)| port.parse().ok())
-            .ok_or_else(|| {
-                unusable(format!(
-                    "{}: [receive] address {address} has no usable port",
-                    shown.display()
-                ))
-            })?;
+        let port = port(&config).ok_or_else(|| {
+            unusable(format!(
+                "{}: [receive] address {} has no usable port",
+                shown.display(),
+                with_default_port(receive.address.as_deref().unwrap_or_default())
+            ))
+        })?;
         let stored = |path: &Option<PathBuf>| path.as_ref().map(|p| paths.settings_dir.join(p));
         let landing = stored(&receive.landing_dir).unwrap_or_default();
         let key_file = stored(&receive.key_file).unwrap_or_else(|| paths.key_file.clone());
@@ -78,6 +76,12 @@ impl Installed {
 
 fn split(address: &str) -> Option<(&str, &str)> {
     address.rsplit_once(':')
+}
+
+/// The port of `[receive] address`, or the default one when it names none.
+pub(super) fn port(config: &Config) -> Option<u16> {
+    let address = with_default_port(config.receive.address.as_deref().unwrap_or_default());
+    split(&address)?.1.parse().ok()
 }
 
 /// What to change. `None` keeps the installed value.
@@ -446,10 +450,17 @@ pub(super) fn recover(
     start: bool,
 ) -> Result<Option<String>, String> {
     let fail = |e: io::Error| {
-        format!(
-            "an earlier service install did not finish, and its old settings in {} could not be put back: {e}",
-            paths.saved_dir.display()
-        )
+        let saved = paths.saved_dir.display();
+        let mut text = format!(
+            "an earlier service install did not finish, and its old settings in {saved} could not be put back: {e}"
+        );
+        // A damaged record says so itself.
+        if e.kind() != io::ErrorKind::InvalidData {
+            text.push_str(&format!(
+                "; to go on without them, run qconvoy service remove, delete the folder {saved} and install the service again"
+            ));
+        }
+        text
     };
     host.clean()
         .map_err(|e| format!("could not delete a new key: {e}"))?;

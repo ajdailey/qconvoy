@@ -4,12 +4,15 @@
 
 use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use super::checks::check_dirs;
 use super::update::program_mark;
-use super::{LANDING_CONF, Linux, Owner, RECORD, SETTINGS, STATE, listed, sync_parent};
+use super::{
+    COPY, LANDING_CONF, Linux, NEW_COPY, Owner, RECORD, SETTINGS, STATE, listed, sync_parent,
+};
 use crate::file::open_or_create_no_follow;
 use crate::service::saved::{ACTIVE, INSTALLING, Saved, delete, delete_new};
 use crate::service::{CONFIG, Change, Host, Lock, Pending, UNIT_NAME, Update, busy, same_config};
@@ -18,6 +21,9 @@ use crate::service::{CONFIG, Change, Host, Lock, Pending, UNIT_NAME, Update, bus
 const LOCK: &str = "/run/qconvoy-service.lock";
 /// The mark holding the text of [`RECORD`].
 const FILES: &str = "service-files";
+/// The mark holding the [`identity`] of the [`COPY`] that a new installation
+/// wrote.
+const COPIED: &str = "copy";
 /// The mark for a unit that was not enabled at boot.
 const DISABLED: &str = "disabled";
 
@@ -30,7 +36,43 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The file `path` itself: its inode, size and time of change. Another file in
+/// its place differs in one of them, also when it gets the same inode.
+fn identity(path: &Path) -> io::Result<String> {
+    let meta = path.symlink_metadata()?;
+    let (ino, len) = (meta.ino(), meta.len());
+    Ok(format!(
+        "{ino} {len} {}.{:09}",
+        meta.mtime(),
+        meta.mtime_nsec()
+    ))
+}
+
 impl Linux {
+    /// Records that a new installation wrote the program `file`, which is or
+    /// becomes [`COPY`].
+    pub(super) fn note_copy(&self, file: &Path) -> io::Result<()> {
+        self.saved()?.mark(COPIED, &identity(file)?)
+    }
+
+    /// Deletes the [`COPY`] that an unfinished installation wrote. Another
+    /// program there stays, and so does the running one.
+    fn delete_copy(&self, saved: &Saved) -> io::Result<()> {
+        delete(&self.at(Path::new(NEW_COPY)))?;
+        let copy = self.at(Path::new(COPY));
+        let wrote = saved.read(COPIED)?;
+        if wrote.is_none() || identity(&copy).ok() != wrote {
+            return Ok(());
+        }
+        let running = self.ops.open_exe(Path::new("/proc/self/exe"))?.metadata()?;
+        let there = copy.symlink_metadata()?;
+        if (running.dev(), running.ino()) == (there.dev(), there.ino()) {
+            self.copy_kept.store(true, Ordering::SeqCst);
+            return Ok(());
+        }
+        delete(&copy)
+    }
+
     pub(super) fn saved(&self) -> io::Result<Saved> {
         Ok(Saved {
             dir: self.at(&self.paths()?.saved_dir),
@@ -230,12 +272,15 @@ impl Change for Linux {
             self.stop()?;
         }
         self.restore_program(&saved, program.as_deref())?;
-        if let Some(record) = record {
+        // An older `qconvoy` can have removed the service since then: only the
+        // settings and keys are put back.
+        let installed = self.installed()?;
+        if let Some(record) = record.filter(|_| installed) {
             saved.put_back(&self.at(Path::new(LANDING_CONF)))?;
             self.write_at(Path::new(RECORD), record.as_bytes(), 0o644, Owner::Root)?;
             self.ops.run("systemctl", &["daemon-reload"])?;
         }
-        if saved.has(DISABLED) {
+        if installed && saved.has(DISABLED) {
             self.ops
                 .run("systemctl", &["disable", "--quiet", UNIT_NAME])?;
         }
@@ -260,7 +305,10 @@ impl Change for Linux {
             saved.keep_created()?;
             sync_parent(&saved.dir.join(INSTALLING))?;
         } else {
-            self.delete(&listed(&new.unwrap_or_default()));
+            if let Some(files) = new {
+                self.delete(&listed(&files));
+                self.delete_copy(&saved)?;
+            }
             self.folders_back(&saved)?;
         }
         self.forget_program(&saved)?;
