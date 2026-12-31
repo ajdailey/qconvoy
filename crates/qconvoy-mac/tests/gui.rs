@@ -26,6 +26,9 @@ mod layout_cases;
 #[path = "gui/leak_cases.rs"]
 mod leak_cases;
 #[cfg(target_os = "macos")]
+#[path = "gui/placeholder_cases.rs"]
+mod placeholder_cases;
+#[cfg(target_os = "macos")]
 #[path = "gui/plumbing_cases.rs"]
 mod plumbing_cases;
 #[cfg(target_os = "macos")]

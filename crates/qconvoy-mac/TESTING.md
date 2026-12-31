@@ -39,7 +39,8 @@ uploads.
 | `watch_cases.rs` | A waiting run loop logs no late probe, a blocking task does |
 | `receive_cases.rs` | Receive fields and key read, the Received log at its cap, a loopback receiver, Manage Profiles, the focus handoff |
 | `send_cases.rs` | Send fields, keys, moves, drops, the Text tab, the indicator, the focus handoff |
-| `allow_cases.rs` | The Allow from error and disabled Receive; placeholder contrast in Dark; a long placeholder cut at the end |
+| `allow_cases.rs` | The Allow from error and disabled Receive |
+| `placeholder_cases.rs` | The drawn contrast of every placeholder in each theme; a long placeholder cut at the end |
 | `layout_cases.rs` | The layout rules at 100 % and 150 % zoom and at the least size |
 | `zoom_cases.rs` | Bezels, drop-down text and table rows scale with the zoom; the zoom task bound |
 | `leak_cases.rs` | Each dialog's window, tables and zoom-list entries freed after it closes |
@@ -49,6 +50,8 @@ uploads.
 
 ## Not covered
 
+- Placeholder contrast with Increase Contrast, unless the system setting is on;
+  the case prints whether it is.
 - The focus handoff cases need Full Keyboard Access and print that they are
   not checked without it.
 - The hover tooltip case checks only where the runner shows a tooltip.

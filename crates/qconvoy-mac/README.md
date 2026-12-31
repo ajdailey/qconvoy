@@ -170,10 +170,10 @@ return the staging field to its default.
   connection dot is drawn again when the appearance changes.
 - The Dock shows the bundle's icon. Only a program started outside a bundle sets
   one: macOS gives that icon no margin, so it looks larger than its neighbors.
-- A field's placeholder is an attributed string in `secondaryLabelColor`
-  (`sys::placeholder`), set again in the new font at each zoom:
-  `placeholderTextColor` reads only 2.1:1 in Dark (measured). It needs its own
-  paragraph style for the ellipsis.
+- A field's placeholder is an attributed string (`sys::placeholder`), set again
+  in the new font at each zoom, with its own paragraph style for the ellipsis.
+  Its color is an opaque gray per appearance, Increase Contrast included, that
+  reads at 4.5:1 or more on the field; `placeholderTextColor` reads less.
 
 ## Accessibility
 

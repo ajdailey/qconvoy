@@ -10,8 +10,8 @@ use qconvoy_mac::sys;
 
 use super::harness::TempDir;
 use super::{
-    about_cases, allow_cases, cap_cases, layout_cases, leak_cases, plumbing_cases, receive_cases,
-    send_cases, shot_cases, watch_cases, zoom_cases,
+    about_cases, allow_cases, cap_cases, layout_cases, leak_cases, placeholder_cases,
+    plumbing_cases, receive_cases, send_cases, shot_cases, watch_cases, zoom_cases,
 };
 
 pub fn main() -> ExitCode {
@@ -80,12 +80,12 @@ pub fn main() -> ExitCode {
             allow_cases::the_allow_row_shows_an_entry_error_and_disables_receive,
         ),
         (
-            "every_dark_placeholder_reads_at_4_5_to_1",
-            allow_cases::every_dark_placeholder_reads_at_4_5_to_1,
+            "every_placeholder_reads_at_4_5_to_1",
+            placeholder_cases::every_placeholder_reads_at_4_5_to_1,
         ),
         (
             "a_long_staging_placeholder_is_cut_at_the_end",
-            allow_cases::a_long_staging_placeholder_is_cut_at_the_end,
+            placeholder_cases::a_long_staging_placeholder_is_cut_at_the_end,
         ),
         (
             "receive_fields_and_enablement_render_from_the_controller",

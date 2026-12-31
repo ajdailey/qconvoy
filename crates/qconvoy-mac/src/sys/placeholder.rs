@@ -1,18 +1,61 @@
-//! A text field's placeholder in `secondaryLabelColor`. AppKit draws a
-//! `placeholderString` in `placeholderTextColor`, a quarter-opacity label
-//! color, which falls under 4.5:1 on the field in Dark; the secondary label
-//! color, also dynamic, follows a theme switch at the next draw. An
+//! A text field's placeholder in a color of at least 4.5:1 on the field in
+//! every appearance, which AppKit's own `placeholderTextColor` is not. An
 //! attributed placeholder takes its line break from its own paragraph style,
 //! not the field's, so it carries tail truncation.
 
+use std::ptr::NonNull;
+
+use block2::RcBlock;
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
-    NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSLineBreakMode,
-    NSMutableParagraphStyle, NSParagraphStyle, NSParagraphStyleAttributeName, NSTextField,
+    NSAppearance, NSAppearanceNameAccessibilityHighContrastAqua,
+    NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
+    NSAppearanceNameDarkAqua, NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
+    NSLineBreakMode, NSMutableParagraphStyle, NSParagraphStyle, NSParagraphStyleAttributeName,
+    NSTextField,
 };
-use objc2_foundation::{NSAttributedString, NSDictionary, NSString};
+use objc2_foundation::{NSArray, NSAttributedString, NSDictionary, NSString};
+
+/// The placeholder color of `appearance`: a gray at 4.5:1 or more on the field,
+/// stronger with Increase Contrast. It is opaque: AppKit can draw a translucent
+/// color such as `secondaryLabelColor` more strongly than its alpha, close to
+/// entered text (macOS 15 in Dark).
+fn color_in(appearance: &NSAppearance) -> Retained<NSColor> {
+    // SAFETY: the appearance names are AppKit's constant strings.
+    let grays = unsafe {
+        [
+            (NSAppearanceNameAqua, 0x66),
+            (NSAppearanceNameDarkAqua, 0xaa),
+            (NSAppearanceNameAccessibilityHighContrastAqua, 0x4d),
+            (NSAppearanceNameAccessibilityHighContrastDarkAqua, 0xb4),
+        ]
+    };
+    let names = NSArray::from_slice(&grays.map(|(name, _)| name));
+    let best = appearance.bestMatchFromAppearancesWithNames(&names);
+    let gray = grays
+        .iter()
+        .find(|(name, _)| best.as_deref() == Some(*name))
+        .map_or(grays[0].1, |(_, gray)| *gray);
+    let v = f64::from(gray) / 255.0;
+    NSColor::colorWithSRGBRed_green_blue_alpha(v, v, v, 1.0)
+}
+
+/// [`color_in`] as one dynamic color, which AppKit resolves at each draw, so
+/// it follows a theme switch.
+fn hint_color() -> Retained<NSColor> {
+    let provider = RcBlock::new(|appearance: NonNull<NSAppearance>| -> NonNull<NSColor> {
+        // SAFETY: AppKit passes an appearance that is valid for the call.
+        let color = color_in(unsafe { appearance.as_ref() });
+        let color = Retained::autorelease_ptr(color);
+        // SAFETY: a `Retained` is never null, and the pointer stays valid
+        // until the caller's autorelease pool drains.
+        unsafe { NonNull::new_unchecked(color) }
+    });
+    // SAFETY: the block returns a valid color.
+    unsafe { NSColor::colorWithName_dynamicProvider(None, &provider) }
+}
 
 /// Shows `text` as `field`'s placeholder in the field's font, cut at the end
 /// with an ellipsis where it does not fit, or none.
@@ -22,7 +65,7 @@ pub fn set(field: &NSTextField, text: Option<&str>) {
         field.setPlaceholderString(None);
         return;
     };
-    let color = NSColor::secondaryLabelColor();
+    let color = hint_color();
     let font = field
         .font()
         .unwrap_or_else(|| NSFont::systemFontOfSize(0.0));

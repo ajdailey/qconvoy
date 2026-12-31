@@ -1,0 +1,259 @@
+//! Every placeholder of both programs, drawn, reads at 4.5:1 or more on its
+//! field across theme switches and stays apart from entered text. A placeholder wider than its field is cut at the end.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+
+use block2::RcBlock;
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAttributedStringNSStringDrawing, NSColor,
+    NSColorRenderingIntent, NSColorSpace, NSLineBreakMode, NSTextField, NSWindow, NSWorkspace,
+};
+use objc2_foundation::NSString;
+use qconvoy_app::keymap::CommandId;
+use qconvoy_mac::sys;
+
+use super::harness::*;
+use super::plumbing_cases::find;
+
+/// The least contrast of a placeholder on its field.
+const MIN: f64 = 4.5;
+
+/// The least contrast between entered text and a placeholder. AppKit's own
+/// `secondaryLabelColor` reads 1.4:1 with Increase Contrast.
+const APART: f64 = 1.5;
+
+/// WCAG relative luminance of sRGB `c`, components 0 to 1.
+fn relative_luminance(c: [f64; 3]) -> f64 {
+    let channel = |c: f64| {
+        if c <= 0.039_28 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2])
+}
+
+/// `color` in sRGB with its alpha, resolved for `appearance`.
+fn resolved(appearance: &NSAppearance, color: &NSColor) -> [f64; 4] {
+    let out = Cell::new([0.0; 4]);
+    let read = RcBlock::new(|| {
+        let c = color
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("an sRGB color");
+        out.set([
+            c.redComponent(),
+            c.greenComponent(),
+            c.blueComponent(),
+            c.alphaComponent(),
+        ]);
+    });
+    appearance.performAsCurrentDrawingAppearance(&read);
+    out.get()
+}
+
+/// `top` with its alpha over the opaque `under`.
+fn over(top: [f64; 4], under: [f64; 3]) -> [f64; 3] {
+    let a = top[3];
+    [0, 1, 2].map(|k| a * top[k] + (1.0 - a) * under[k])
+}
+
+/// The WCAG contrast of `a` and `b`.
+fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (a, b) = (relative_luminance(a), relative_luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The pixels of `window` inside `field`'s bezel, each color with its count.
+fn pixels(window: &NSWindow, field: &NSTextField) -> HashMap<[u8; 4], usize> {
+    let content = window.contentView().expect("a content view");
+    let bounds = content.bounds();
+    let rep = content
+        .bitmapImageRepForCachingDisplayInRect(bounds)
+        .expect("a bitmap of the window");
+    content.cacheDisplayInRect_toBitmapImageRep(bounds, &rep);
+    let rep = rep
+        .bitmapImageRepByConvertingToColorSpace_renderingIntent(
+            &NSColorSpace::sRGBColorSpace(),
+            NSColorRenderingIntent::Default,
+        )
+        .expect("an sRGB bitmap");
+    let scale = rep.pixelsHigh() as f64 / bounds.size.height;
+    let r = field.convertRect_toView(field.bounds(), Some(&*content));
+    let top = if content.isFlipped() {
+        r.origin.y
+    } else {
+        bounds.size.height - r.origin.y - r.size.height
+    };
+    // Inside the bezel: 4 pt in from each edge.
+    let px = |v: f64| (v * scale) as isize;
+    let (x0, x1) = (px(r.origin.x + 4.0), px(r.origin.x + r.size.width - 4.0));
+    let (y0, y1) = (px(top + 4.0), px(top + r.size.height - 4.0));
+    let q = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut counts = HashMap::new();
+    for y in y0..y1 {
+        for x in x0..x1 {
+            // The components are the pixel's own. The color's space is not the
+            // bitmap's, so converting the color would change them.
+            if let Some(c) = rep.colorAtX_y(x, y) {
+                let key = [
+                    q(c.redComponent()),
+                    q(c.greenComponent()),
+                    q(c.blueComponent()),
+                    q(c.alphaComponent()),
+                ];
+                *counts.entry(key).or_insert(0) += 1;
+            }
+        }
+    }
+    counts
+}
+
+/// A pixel color and the opaque color it shows.
+struct Common {
+    key: [u8; 4],
+    color: [f64; 3],
+}
+
+/// The most common of `counts` other than `but`, over the opaque `under`.
+fn common(counts: &HashMap<[u8; 4], usize>, but: Option<[u8; 4]>, under: [f64; 3]) -> Common {
+    let (key, _) = counts
+        .iter()
+        .filter(|(k, _)| Some(**k) != but)
+        .max_by_key(|(_, n)| **n)
+        .expect("a second color in the field");
+    Common {
+        key: *key,
+        color: over(key.map(|v| f64::from(v) / 255.0), under),
+    }
+}
+
+/// Empties `field` for the check, draws its placeholder as full blocks, whose
+/// pixels are the ink without a glyph's anti-aliasing, and checks its contrast
+/// with the field and with entered text.
+fn check(window: &NSWindow, field: &NSTextField, what: &str) {
+    let shown = sys::placeholder::text(field).expect("a placeholder");
+    let color = sys::placeholder::color(field).expect("a placeholder color");
+    let entered = field.stringValue();
+    field.setStringValue(&NSString::from_str(""));
+    let base = resolved(
+        &field.effectiveAppearance(),
+        &NSColor::windowBackgroundColor(),
+    );
+    let base = [base[0], base[1], base[2]];
+    sys::placeholder::set(field, None);
+    let fill = common(&pixels(window, field), None, base);
+    sys::placeholder::set(field, Some(&"\u{2588}".repeat(4)));
+    let ink = common(&pixels(window, field), Some(fill.key), base).color;
+    sys::placeholder::set(field, Some(&shown));
+    field.setStringValue(&entered);
+    // The color the program set, perhaps before the theme switch.
+    let own = over(resolved(&field.effectiveAppearance(), &color), fill.color);
+    let off = ratio(own, ink);
+    assert!(
+        off < 1.05,
+        "{what} {shown:?}: drawn {off:.2}:1 off its color"
+    );
+    let typed = field.textColor().expect("a text color");
+    let typed = over(resolved(&field.effectiveAppearance(), &typed), fill.color);
+    let (reads, apart) = (ratio(ink, fill.color), ratio(ink, typed));
+    println!("  {what} placeholder {shown:?}: {reads:.2}:1, {apart:.2}:1 to entered text");
+    assert!(reads >= MIN, "{what} {shown:?} reads {reads:.2}:1");
+    assert!(
+        apart >= APART,
+        "{what} {shown:?}: {apart:.2}:1 to entered text"
+    );
+}
+
+/// Checks each placeholder of both windows and of the two filter dialogs.
+fn check_all(f: &Fixture, s: &SendFixture, what: &str) {
+    let (r, w) = (&f.app.frame.window, &f.app.w);
+    for field in [&*w.port, &*w.allow, &*w.staging] {
+        check(r, field, &format!("Receive, {what},"));
+    }
+    check(
+        &s.app.frame.window,
+        &s.app.w.port,
+        &format!("Send, {what},"),
+    );
+    for id in [CommandId::KeyboardShortcuts, CommandId::CommandPalette] {
+        (s.app.frame.run)(id);
+        let dialog = sheet(&s.app.frame.window).unwrap_or_else(|| panic!("{id:?} opens"));
+        // The filter's editor covers the field while it has the focus.
+        dialog.makeFirstResponder(None);
+        drain();
+        let filter = find::<NSTextField>(&dialog)
+            .into_iter()
+            .find(|t| sys::placeholder::text(t).is_some())
+            .expect("a filter field");
+        check(&dialog, &filter, &format!("{id:?}, {what},"));
+        end_sheets(&s.app.frame.window);
+    }
+}
+
+pub fn every_placeholder_reads_at_4_5_to_1() {
+    let f = fixture("recv-cue");
+    let s = send_fixture("send-cue");
+    let landing = f.dir.path().join("in");
+    f.app
+        .frame
+        .shell
+        .with("test-fields", |c| c.set_landing(Some(landing)));
+    wait_for(|| {
+        holds(
+            sys::placeholder::text(&f.app.w.staging).is_some(),
+            true,
+            "the Staging folder placeholder",
+        )
+    });
+    let strong = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast();
+    println!("  Increase Contrast is {strong}");
+    // The same windows throughout, so each placeholder follows the switch.
+    for id in [
+        CommandId::ThemeLight,
+        CommandId::ThemeDark,
+        CommandId::ThemeLight,
+        CommandId::ThemeSystem,
+    ] {
+        (f.app.frame.run)(id);
+        let dark = match id {
+            CommandId::ThemeSystem => sys::app_is_dark(),
+            id => id == CommandId::ThemeDark,
+        };
+        wait_theme(&f.app.frame.content, dark);
+        wait_theme(&s.app.frame.content, dark);
+        check_all(&f, &s, &format!("{id:?}"));
+    }
+}
+
+pub fn a_long_staging_placeholder_is_cut_at_the_end() {
+    for id in [CommandId::ThemeLight, CommandId::ThemeDark] {
+        let f = fixture("recv-cueclip");
+        let w = &f.app.w;
+        (f.app.frame.run)(id);
+        let landing = f.dir.path().join("x".repeat(200));
+        f.app
+            .frame
+            .shell
+            .with("test-fields", |c| c.set_landing(Some(landing.clone())));
+        wait_theme(&f.app.frame.content, id == CommandId::ThemeDark);
+        wait_for(|| {
+            let wide = w
+                .staging
+                .placeholderAttributedString()
+                .is_some_and(|v| v.size().width > w.staging.frame().size.width);
+            holds(
+                wide,
+                true,
+                &format!("{id:?}: a placeholder wider than its field"),
+            )
+        });
+        assert_eq!(
+            sys::placeholder::line_break(&w.staging),
+            Some(NSLineBreakMode::ByTruncatingTail),
+            "{id:?}"
+        );
+        (f.app.frame.run)(CommandId::ThemeLight);
+    }
+}
