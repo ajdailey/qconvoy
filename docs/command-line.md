@@ -58,6 +58,8 @@ A new service needs one of the three key options.
   service does not start until the file is corrected.
 - When the installed key replaces a different service key, the command prints
   the old fingerprint and the file senders now need.
+- `--settings`, `--config`, `--log` and `--debug` exit 2, here and with `service
+  remove`: the service uses its [own folders](#folders-and-accounts).
 - `--start` starts the service, enables it at boot and watches it for about
   5 seconds. If the service stops or restarts in that time, the command exits
   1 with the service's state and the last error line from its log.

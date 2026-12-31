@@ -803,6 +803,8 @@ qconvoy send --peer receiver.example.test --key-file send.key report.pdf photos/
 - `qconvoy receive` prints a line for each landed file and runs until it is
   stopped, for example with `Ctrl+C`. A stop finishes saving the file in
   progress.
+- `service install` and `service remove` exit 2 with `--settings`, `--config`,
+  `--log` or `--debug`: the service uses its own folders.
 - `qconvoy service install --help`, `service remove --help` and `service run
   --help` print that command's help.
 

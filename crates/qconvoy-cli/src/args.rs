@@ -243,6 +243,15 @@ fn check_service(s: &ServiceArgs, common: &Common, extra: &[PathBuf]) -> Result<
         || s.generate_key
         || s.new_key
         || s.start;
+    if let Some(flag) = without_effect(s, common) {
+        let action = match s.action {
+            Some(ServiceAction::Remove) => "remove",
+            _ => "install",
+        };
+        return Err(UsageError(format!(
+            "{flag} has no effect with service {action}: the service uses its own folders"
+        )));
+    }
     let key_sources = [s.generate_key, s.new_key, common.key_file.is_some()];
     match s.action {
         None => Err(UsageError("service takes install or remove".into())),
@@ -261,6 +270,27 @@ fn check_service(s: &ServiceArgs, common: &Common, extra: &[PathBuf]) -> Result<
         )),
         Some(_) => Ok(()),
     }
+}
+
+/// The first option given that `service install` or `remove` would ignore.
+/// `service run` takes them, as `receive` does.
+fn without_effect(s: &ServiceArgs, common: &Common) -> Option<&'static str> {
+    if !matches!(
+        s.action,
+        Some(ServiceAction::Install | ServiceAction::Remove)
+    ) {
+        return None;
+    }
+    let remove = s.action == Some(ServiceAction::Remove);
+    [
+        ("--settings", common.settings.is_some()),
+        ("--config", common.config.is_some()),
+        ("--log", common.log.is_some()),
+        ("--debug", common.debug),
+        ("--key-file", remove && common.key_file.is_some()),
+    ]
+    .into_iter()
+    .find_map(|(flag, given)| given.then_some(flag))
 }
 
 /// Adds the entries of one `--allow` value, commas or spaces between them. A
@@ -407,6 +437,33 @@ mod tests {
             panic!("{:?}", cli.command)
         };
         assert!(cli.common.save && s.paths.is_empty() && s.watch.is_none());
+    }
+
+    #[test]
+    fn service_install_and_remove_refuse_an_option_they_would_ignore() {
+        for (flag, value) in [
+            ("--settings", Some("s")),
+            ("--config", Some("c")),
+            ("--log", Some("l")),
+            ("--debug", None),
+        ] {
+            let given: Vec<&str> = [flag].into_iter().chain(value).collect();
+            for action in ["install", "remove"] {
+                let UsageError(text) =
+                    run(&[&["service", action][..], given.as_slice()].concat()).unwrap_err();
+                assert_eq!(
+                    text,
+                    format!(
+                        "{flag} has no effect with service {action}: the service uses its own folders"
+                    )
+                );
+            }
+            assert!(run(&[&["service", "run"][..], given.as_slice()].concat()).is_ok());
+        }
+        let UsageError(text) = run(&["service", "remove", "--key-file", "k"]).unwrap_err();
+        assert!(text.starts_with("--key-file has no effect"), "{text}");
+        // Before the action too.
+        assert!(run(&["service", "--debug", "install"]).is_err());
     }
 
     #[test]

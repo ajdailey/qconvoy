@@ -111,7 +111,7 @@ service remove stops and removes the service; its settings, key and landing
 folder stay.
 qconvoy service <install|remove|run> --help prints that command's help.
 
-Every command:
+Every command, except as noted:
   --settings <dir>        settings folder
   --config <file>         configuration file (default <settings>/qconvoy.toml)
   --key-file <file>       key file
@@ -121,6 +121,8 @@ Every command:
                           configuration file; send --save with no files or
                           --watch writes them and exits
   --                      end of options; the remaining arguments are files
+  service install and remove refuse --settings, --config, --log and --debug:
+  the service uses its own folders.
 
 The key comes from --key-file or the configuration file, then from the
 QCONVOY_KEY environment variable, then from a prompt on the terminal. It is
