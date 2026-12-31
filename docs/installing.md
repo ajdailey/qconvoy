@@ -64,21 +64,25 @@ Run setup with `/S` and these switches:
 when the caller is elevated and one exists. Silent setup never starts a
 program.
 
-To uninstall silently, run `"<folder>\uninstall.exe" /S`. The same rule for
-an all-users install applies. The uninstaller exits when the uninstall ends.
-After exit 0 the files and the Installed apps entry are removed, and
-`uninstall.exe` and the folder are deleted right after the uninstaller exits.
-
-Uninstall a current-user install from the account that installed it. Started
-from an administrator command prompt, the uninstaller continues without
-administrator rights.
-
 Example, an all-users install with the receive service, from an
 administrator command prompt:
 
 ```bat
 qconvoy-0.1.1-windows-x86_64-setup.exe /S /MACHINE /SERVICE /PORT=7655 /LANDING=D:\inbound
 ```
+
+### Silent uninstall
+
+Run `"<folder>\uninstall.exe" /S`:
+
+- An all-users install: from an administrator command prompt.
+- A current-user install: from the account that installed it. Started from an
+  administrator command prompt, the uninstaller continues without
+  administrator rights.
+
+The uninstaller exits when the uninstall ends. After exit 0 the files and the
+Installed apps entry are removed, and `uninstall.exe` and the folder are
+deleted right after the uninstaller exits.
 
 ### Exit statuses
 
@@ -87,10 +91,13 @@ reason to standard error, without a UAC prompt:
 
 | Exit | Cause | Action |
 |---|---|---|
-| 2 | The folder is not usable: an all-users folder outside Program Files, or an existing all-users install outside it. Or a bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, or a `/KEYFILE=` file that does not exist. Uninstall only: `uninstall-worker.exe` is missing from the folder, or the uninstaller could not continue without administrator rights | Correct the folder or the switches. For a missing file, run setup again into the folder, then the uninstaller. Otherwise run the uninstaller from the account that installed QConvoy, without administrator rights |
+| 2 | The folder is not usable: an all-users folder outside Program Files, or an existing all-users install outside it | Correct the folder |
+| 2 | A bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, or a `/KEYFILE=` file that does not exist | Correct the switches |
+| 2 | Uninstall only: `uninstall-worker.exe` is missing from the folder | Run setup again into the folder, then the uninstaller |
+| 2 | Uninstall only: the uninstaller could not continue without administrator rights | Run the uninstaller from the account that installed QConvoy, without administrator rights |
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` | Install for all users or portable |
 | 4 | Uninstall only: a file stayed held for the 10 s delete retry. The uninstaller and its Installed apps entry stay | Close the program holding the file and run the uninstaller again |
-| 5 | `/MACHINE` from a caller that is not elevated | Run from an administrator command prompt |
+| 5 | `/MACHINE`, or the uninstall of an all-users install, from a caller that is not elevated | Run from an administrator command prompt |
 | 6 | The service install failed, or the service did not keep running after its start. The files are installed | Read the reason on standard error and correct the service switches |
 | 7 | `qconvoy.exe`, `qconvoy-send.exe` or `qconvoy-receive.exe` runs from the folder. Nothing changed | Close every QConvoy window and command, and run setup again |
 | 8 | Another program holds open a file setup or the uninstaller would change. Nothing changed | Close that program and run setup again |

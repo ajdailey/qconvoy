@@ -49,72 +49,47 @@ event-loop watchdog's `Runner`. A view method that changes a control can call
 back (a table's selection) while the controller is borrowed; that call is
 skipped, since the change came from the controller.
 
-- `MacDispatcher` queues worker messages under a mutex and posts one block per
-  burst to the main dispatch queue. The main run loop drains it in its common
-  modes, so messages run while a menu tracks or a sheet is open.
-- A drain stops after 30 ms (`DRAIN_BUDGET`) and continues from the next
-  block.
-- A queued block carries only an id; the callback it runs sits in a
-  thread-local table, so nothing that touches a view crosses a thread.
-- The watchdog thread starts two run-loop turns after the window shows, so its
-  first display is not reported as a stall; its probe posts to the main queue.
-  The probe reads `CFRunLoopIsWaiting` on the main run loop, and a run-loop
-  observer in the common modes reports each wake (`sys::WakeObserver`), so a
-  probe outstanding while the loop waits (a late wake from the OS, or a mode
-  that does not drain the main queue) logs no stall.
+- `MacDispatcher` posts worker messages to the main dispatch queue, which runs
+  while a menu tracks or a sheet is open. A drain stops after 30 ms
+  (`DRAIN_BUDGET`) and continues from the next block.
+- No callback that touches a view crosses a thread: a queued block carries only
+  an id into a thread-local table.
+- The watchdog starts two run-loop turns after the window shows, so its first
+  display is not reported as a stall. `sys::WakeObserver` reports each wake to
+  the probe, so a late wake from the OS, or a mode that does not drain the main
+  queue, logs no stall.
 - A request that ends the controller call (`CloseWindow`), every dialog a
-  controller request opens and every dialog answer run from a later run-loop
-  turn (`wake::later`), never inside the controller call that caused them. No
-  dialog runs a nested run loop ([Dialogs](#dialogs)), so no stall is hidden
-  from the watchdog.
+  controller request opens and every dialog answer must run from a later
+  run-loop turn (`wake::later`), never inside the controller call that caused
+  them.
 
 ## Menus and keys
 
 - The application menu holds About, Preferences (`Cmd+,`, Receive only), Hide,
-  Hide Others, Show All and Quit, with About, Hide and Quit named for the
-  program ("About QConvoy Send"). AppKit retitles Preferences to Settings on
-  macOS 13 and later (measured on the macOS 15 runners).
-- File, Edit, View and Help follow the keymap without About and Quit.
-- A command item's tag is its position in `keymap::commands` plus 1000; its
-  key equivalent is its window-scope keys in the macOS form.
-- Table-scope keys (Delete, Shift+Delete, the moves) carry no key equivalent:
-  AppKit matches a menu's keys before the focused control sees them, so Delete
-  would leave text fields. The table matches them against the keymap
-  (`menus::table_command`).
+  Hide Others, Show All and Quit; File, Edit, View and Help follow the keymap
+  without About and Quit. AppKit retitles Preferences to Settings on macOS 13
+  and later.
+- Table-scope keys (Delete, Shift+Delete, the moves) must carry no key
+  equivalent: AppKit matches a menu's keys before the focused control sees
+  them, so Delete would leave text fields. The table matches them against the
+  keymap (`menus::table_command`).
 - Cut, Copy, Paste and Select All send AppKit's standard actions to the first
-  responder, so a field, the Text tab or a table runs them.
-- Automatic window tabbing is off, so View holds no Show Tab Bar or Show All
-  Tabs.
-- Every command item and Preferences has an icon from `assets/icons/ui/`;
-  check and radio items show the checked and unchecked icons in place of the
-  check mark. Hide, Hide Others and Show All carry none.
+  responder.
+- Automatic window tabbing is off, so View holds no tab items.
 
 ### Context menus
 
-- Shift+F10, AppKit's Menu key and VoiceOver's show-menu action
-  (`AXShowMenu`) open a table's row menu below the first selected row at the
-  left edge of its first cell, or at the table's top left with no selection.
-  AppKit shows a pop-up menu's top 6 pt above the requested point, so the
-  request is 6 pt lower (`POPUP_RISE`).
-- A right click selects the row under the pointer, unless it is selected
-  already, then opens the menu there.
-- Text fields keep AppKit's own menu.
+Shift+F10, the Menu key and VoiceOver's show-menu action open a table's row
+menu below the first selected row, a right click at the pointer. AppKit shows a
+pop-up menu above the requested point, so the request is lowered by
+`POPUP_RISE`. Text fields keep AppKit's own menu.
 
 ## Focus handoff
 
 AppKit leaves a disabled control first responder, where Space and Enter press
-nothing. `focus::Handoff::render` moves the focus before a render disables the
-focused control:
-
-1. to the first enabled control `enablement::takeovers` lists (Receive and
-   Stop, and Send and Cancel, to each other; Cancel to Test Connection when
-   Send is off);
-2. else forward, as Tab moves it;
-3. then to the first takeover at the first later render that enables it,
-   while the focus has not moved.
-
-The takeovers are found among all the window's controls, since a render
-carries only the changed states.
+nothing, so `focus::Handoff::render` moves the focus before a render disables
+the focused control
+([qconvoy-app, Focus handoff](../qconvoy-app/README.md#focus-handoff)).
 
 ## Dialogs
 
@@ -122,65 +97,40 @@ Every dialog is a sheet on the window that opened it: modal to that window,
 with no nested run loop. A dialog opened from a sheet (a Rename from Manage
 Profiles, Licenses from About) is a sheet on that sheet.
 
-- `dialogs::Sheet` lays out rows top to bottom with the dialog margins and
-  puts the title in a bold first row, since a sheet has no title bar (About
-  draws its own beside the icon).
-- Enter runs the last button. Escape closes the sheet: in a field through the
-  field's `cancelOperation:` command, elsewhere through the window's.
-- A text view takes Return as `insertNewline:` before the key equivalent, so a
-  text window's delegate runs the default button for it.
-- Text prompts and questions are `NSAlert` sheets with the default button
-  last.
-- The choosers are `NSOpenPanel` and `NSSavePanel` sheets, which confirm a
-  replacement; they carry no file-type filter.
-- Preferences holds Receive at Startup, the one setting no menu holds, run
-  through its menu command. Theme is in View and Debug Log File in Help, so
-  Send has no Preferences item.
+- `dialogs::Sheet` lays out the rows and puts the title in a bold first row,
+  since a sheet has no title bar.
+- Enter runs the last button and Escape closes the sheet. A text view takes
+  Return before the key equivalent, so a text window's delegate runs the
+  default button for it.
+- Text prompts and questions are `NSAlert` sheets; the choosers are
+  `NSOpenPanel` and `NSSavePanel` sheets, which confirm a replacement.
+- Preferences holds Receive at Startup only, so Send has no Preferences item.
 
 ## Layout
 
 The window follows the "Layout rules" of the layout sketches with `u` = 8 pt at
 100 % zoom.
 
-- Frames are set on each control's alignment rectangle, the part AppKit draws,
-  so a push button's shadow margin does not count toward a row's height or a
+- Set frames on a control's alignment rectangle, the part AppKit draws, so a
+  push button's shadow margin does not count toward a row's height or a
   column's edge.
 - The content view is flipped (y down); each program's `Widgets::layout` sets
-  every frame at each size change and zoom. The layout also runs once when the
-  window shows, since at the default size no resize reaches the content view
-  after the layout is installed.
-- Receive: labels right-aligned in one column; fields from one edge to the
-  button column, the port field after a `:` and the square staging clear
-  button inside the field column; Browse, Receive at Startup, Generate Key
-  and the Allow from error (system red, hidden while there is none) starting
-  the button column; the table taking the rest of the height; Receive
-  and Stop one width at the right of the log buttons, on their own row once
-  both groups do not fit; the status row last.
+  every frame at each size change and zoom, and once when the window shows.
+- Receive: labels right-aligned in one column; fields to the button column, the
+  port field after a `:`; Browse, Receive at Startup, Generate Key and the
+  Allow from error in the button column; Receive and Stop at the right of the
+  log buttons, on their own row once both groups do not fit.
 - Send: the port field and Sessions end at the field column's edge, Show Key
-  and Enter Key sit in the button column. Details, the action row (Send and
-  Cancel one width at the right) and the status row are laid from the bottom,
-  and the tabs take the rest. Each tab page is a flipped view that lays out
-  its own controls when the tab view sizes it.
+  and Enter Key sit in the button column; Details, the action row and the
+  status row are laid from the bottom, and the tabs take the rest.
 - The least window size keeps every control inside, the table four rows high
   and the fingerprint field wide enough for `catalog::SAMPLE_FINGERPRINT`.
-- Zoom sets the system font at 13 pt times the zoom on every control and
-  scales `u`, the button icons (16 pt at 100 %), the table rows and the table
-  headers; the window then lays out once and grows to its least size,
-  keeping its top left.
-- `widgets` keeps every zoomed control and button icon in a list a zoom
-  walks. The lists hold each control weakly, so they keep nothing alive,
-  and a zoom sets the font of every live control, including one out of its
-  view at that moment. A sheet's end and the ordered quit call
-  `widgets::forget` on their window, so a later zoom skips its controls
-  while the window outlives its owner. A label built to measure text
-  (`widgets::probe`) never enters the list.
+- `widgets` holds every zoomed control weakly in a list a zoom walks. A sheet's
+  end and the ordered quit call `widgets::forget` on their window.
 - Text buttons and drop-downs draw the flexible push bezel, which spans the
-  row height; the push bezel keeps AppKit's fixed height inside a taller
-  frame. A button's icon stays beside its text when the button is wider than
-  the text.
+  row height; the push bezel keeps AppKit's fixed height.
 - AppKit has no public wait cursor, so the busy display is a small spinning
-  indicator in the status row while the busy count is above zero or an open
-  ran in the last second.
+  indicator in the status row.
 
 ## Send table
 
@@ -190,53 +140,38 @@ in send order.
 | Change | Table call |
 |---|---|
 | Insert, removal | `insertRowsAtIndexes:`, `removeRowsAtIndexes:`, which keep the selection |
-| Removal of more than 1,000 rows | `change::take` on the copy, then a reload: `removeRowsAtIndexes:` also unwinds the selection of each removed row, and the controller renders the selection next. The removed rows are freed on a `Site::ViewRender` worker, started on a later turn: freeing 100,000 on the UI thread measured 17 to 83 ms (release build, `macos-15-intel`) |
-| Move | `change::reorder` on the copy, then a reload of the moved span only; AppKit redraws only that span's rows on screen (0.1 ms at 100,000 rows, measured on `macos-15-intel`) |
+| Removal of more than 1,000 rows | `change::take` on the copy, then a reload; the removed rows are freed on a worker, since freeing 100,000 on the UI thread took up to 83 ms (measured) |
+| Move | `change::reorder` on the copy, then a reload of the moved span only |
 
-A sending row's Progress cell is an `NSLevelIndicatorCell` (the delegate's
-`tableView:dataCellForTableColumn:row:`); the other cells are text, and a cut
-one shows its full text on hover.
+A sending row's Progress cell is an `NSLevelIndicatorCell`; the other cells are
+text.
 
 ### Row drag and drops
 
 - Rows drag within the table only: the drag source allows Move inside the
   program and nothing outside, and the drag carries a private pasteboard type.
-- Every drop lands between rows (`setDropRow:dropOperation:` with Above),
-  where AppKit draws the drop line and scrolls near the edges.
-- A drop of the table's own rows moves them through the controller's `drag`;
-  files and folders from Finder queue at the drop position through
-  `add_paths`.
+- Every drop lands between rows and goes to the controller: the table's own
+  rows through `drag`, files and folders from Finder through `add_paths`.
 - Key field (`sys::DropField`), both programs: the first file dropped while
-  the field is enabled goes through `keydrop` to the controller's
-  `set_key_file`.
+  the field is enabled goes to the controller's `set_key_file`.
 
 ## Received log
 
-- The Received log is a cell-based `NSTableView` over the view's copy of the
-  rows in id order, so a removal finds its rows by binary search and a landing
-  appends one row (`insertRowsAtIndexes:`).
-- A cell's tooltip is its full text, and a cut cell also expands on hover.
-- `MacTime` formats landing times with Foundation's local offset for each
-  date, so a daylight saving change applies to the rows after it.
-- The staging field shows the default beside the landing folder as its
-  placeholder. The clear button, and Delete or Backspace in the field (the
-  field editor's `deleteBackward:` and `deleteForward:`), return a chosen
-  folder to it.
+The Received log is a cell-based `NSTableView` over the view's copy of the rows
+in id order. `MacTime` uses the local offset of each date, so a daylight saving
+change applies to the rows after it. The clear button, Delete and Backspace
+return the staging field to its default.
 
 ## Theme
 
 - Light and Dark set the application's appearance to Aqua and Dark Aqua;
   System clears it, so the program follows a system switch while running.
-- UI icons are template images, which AppKit inks for the appearance and fades
-  while disabled.
-- The connection dot is drawn again when the content view's effective
-  appearance changes.
+- UI icons are template images, which AppKit inks for the appearance. The
+  connection dot is drawn again when the appearance changes.
 - A field's placeholder is an attributed string in `secondaryLabelColor`
-  (`sys::placeholder`), set again in the new font at each zoom. Its own
-  paragraph style cuts it at the end with an ellipsis: the field's line
-  break mode does not reach an attributed placeholder. On the field
-  in Dark it reads 4.6:1, `placeholderTextColor` 2.1:1 (measured on the
-  macOS 15 runners).
+  (`sys::placeholder`), set again in the new font at each zoom:
+  `placeholderTextColor` reads only 2.1:1 in Dark (measured). It needs its own
+  paragraph style for the ellipsis.
 
 ## Accessibility
 
@@ -244,17 +179,15 @@ one shows its full text on hover.
   tooltip of `labels::tooltip` in the macOS key form; a disabled control's
   help and tooltip are its reason.
 - AppKit shows no tooltip over a disabled control, so a disabled control holds
-  a plain subview covering it that carries the reason, hidden while the
-  control is enabled; it is not an accessibility element.
+  a plain subview covering it that carries the reason; it is not an
+  accessibility element.
 - A field is titled by its visible label (`accessibilityTitleUIElement`).
 - An announcement (a new Received row) sets the status line and posts
   `NSAccessibilityAnnouncementRequestedNotification` at medium priority.
 - The connection indicator's word has the name `catalog::connection_name`
-  ("Receiver: Listening"); a change the controller announces is announced the
-  same way. The dot is not an accessibility element.
+  ("Receiver: Listening"), and its changes are announced the same way.
 - A Send table row reads as its cells: file, size, state and, while sending,
-  the Progress level indicator with its value from 0 to 1.
-  `Table::accessibility_row` (`sys::ax`) reads a row back for the tests.
+  the Progress level indicator.
 
 ## Startup and ordered quit
 
@@ -262,11 +195,10 @@ one shows its full text on hover.
 the logger, loads the settings and profiles, builds and shows the window and
 runs `NSApplication`.
 
-- `applicationDidFinishLaunching:` activates the program and makes the window
-  key: an activation before the run loop starts leaves a program started from
-  a terminal behind the terminal.
-- When the program is still not active 150 ms later (macOS 14 and later refuse
-  it while the terminal is active), it activates the Dock, then itself again.
+- Activate the program in `applicationDidFinishLaunching:`, not before: an
+  earlier activation leaves a program started from a terminal behind the
+  terminal. When macOS 14 or later refuses it, the program activates the Dock,
+  then itself again.
 
 | Stop path | Runs | Exit code |
 |---|---|---|

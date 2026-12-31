@@ -15,9 +15,24 @@ takes `BIN`, the binaries a macOS host built. Commands are in [Archives](../docs
 | `build/java/` | The disk image writer, package `io.github.ajdailey.qlogg.dist.dmg` ([macOS disk images](#macos-disk-images)) |
 | `linux/nfpm.yaml`, `linux/*.desktop`, `linux/prerm.sh` | The `.deb` and `.rpm` configuration, the two desktop entries and the removal script |
 | `macos/qconvoy-send.plist`, `macos/qconvoy-receive.plist` | Each bundle's `Info.plist`, with `@VERSION@` for the release number |
-| `windows/qconvoy.nsi`, `windows/service.nsh`, `windows/run.nsh`, `windows/plugins.nsh`, `windows/environment.nsh`, `windows/temp.nsh`, `windows/limited.nsh`, `windows/path.ps1` | The setup of both Windows targets, its Receive service component, its hidden command runner, its arm64 plugin folder clean-up, the environment its PowerShell gets, its temporary folder, its start of programs, a replaced install's uninstaller included, without administrator rights and its `Path` editor ([Windows setup](docs/windows-setup.md)) |
+| `windows/qconvoy.nsi`, `windows/uninstall.nsi`, `windows/*.nsh`, `windows/path.ps1` | The setup of both Windows targets and its parts (table below) |
 | `icons/` | `qconvoy.ico`, `qconvoy-receive.ico`, `qconvoy.icns` and `qconvoy-receive.icns`, rendered from the SVGs ([Icons](#icons)) |
 | `systemd/qconvoy-receive.service`, `qconvoy.sysusers`, `qconvoy.tmpfiles` | The receive service's unit, its `qconvoy` account and `/var/lib/qconvoy`; the packages install them, not enabled, and `qconvoy service install` writes them under `/etc` without a package |
+
+The setup's sources ([Windows setup](docs/windows-setup.md)):
+
+| File in `windows/` | Holds |
+|---|---|
+| `qconvoy.nsi` | The setup and its uninstaller, `uninstall-worker.exe` |
+| `uninstall.nsi` | `uninstall.exe`, which runs a copy of `uninstall-worker.exe` and returns its exit code |
+| `service.nsh` | The Receive service component |
+| `run.nsh` | The hidden command runner |
+| `plugins.nsh` | The arm64 plugin folder clean-up |
+| `environment.nsh` | The environment its PowerShell gets |
+| `temp.nsh` | The temporary folder |
+| `limited.nsh` | The start of a program without administrator rights |
+| `stderr.nsh` | A message to standard error, for `qconvoy.nsi` and `uninstall.nsi` |
+| `path.ps1` | The `Path` editor |
 
 The scripts live in `scripts/`:
 
@@ -60,13 +75,11 @@ system's GTK 4.12 or later. Toolchain detail is in
 
 ## Installers and packages
 
-`InstallerArt.java` renders `hicolor/<n>x<n>/apps/<name>.png` of `qconvoy.svg`
-and `qconvoy-receive.svg` (16 to 512 px), and from `qconvoy.svg` the NSIS
-bitmaps `welcome-<scale>.bmp` (164 x 314 at 100%) and `header-<scale>.bmp`
-(150 x 57 at 100%) at 100, 125, 150, 175, 200, 250 and 300%, each dimension
-`(size * scale + 50) / 100`, plus `art.nsh`, which defines the scale list, the
-100% widths and the background colors for `qconvoy.nsi`. The images hold no
-text, so host fonts do not change them.
+`InstallerArt.java` renders the hicolor PNGs of `qconvoy.svg` and
+`qconvoy-receive.svg` (16 to 512 px), and from `qconvoy.svg` the NSIS bitmaps
+`welcome-<scale>.bmp` and `header-<scale>.bmp` at 100 to 300%, plus `art.nsh`,
+which defines the scales, widths and background colors for `qconvoy.nsi`. The
+images hold no text, so host fonts do not change them.
 
 | Output | Tool | Contents |
 |---|---|---|
@@ -77,11 +90,9 @@ text, so host fonts do not change them.
 ### Windows setup
 
 `qconvoy.nsi` builds one setup for both Windows targets, with three choices:
-all users (`/MACHINE`, `$PROGRAMFILES64\QConvoy`, `HKLM`), the current user
-(`/USER`, `$LOCALAPPDATA\Programs\QConvoy`, `HKCU`) and portable (`/PORTABLE`,
-`portable.txt` only). Elevation, upgrades, refusals and exit codes, the
-package marker, uninstall and the bitmaps are in
-[Windows setup](docs/windows-setup.md).
+all users (`/MACHINE`), the current user (`/USER`) and portable (`/PORTABLE`).
+Folders, elevation, upgrades, refusals and exit codes, uninstall and the
+bitmaps are in [Windows setup](docs/windows-setup.md).
 
 ### Linux packages
 
@@ -131,13 +142,10 @@ the root folder's custom-icon flag set. The writer in `build/java` is QLogg's
 (`DmgImage`, `HfsPlusVolume`, `BTree`, `Udif`, `Entry`), compiled with
 `javac` on each run:
 
-- It uses no `hdiutil`, `mkfs.hfsplus` or libdmg-hfsplus: libdmg-hfsplus dates
-  every catalog record with the current time and adds files in `readdir`
-  order, so its images differ between builds.
+- Do not replace it with libdmg-hfsplus, whose images differ between builds.
 - Names must be printable ASCII without `:`.
 - Every owner is 99, which macOS maps to the user viewing the volume, and
   every mode is 755 or 644 from the owner-execute bit.
-- The image has no background picture or icon layout (`.DS_Store`).
 
 QConvoy carries no unit tests of the writer; `check-dmg.sh` checks the mounted
 image on macOS ([CI bundle check](TESTING.md#ci-bundle-check)).
@@ -149,18 +157,12 @@ a git tree) unless it is set, and every stored time comes from it:
 
 - `archive.py` writes entries in name order with that time, owner 0, and mode
   0755 for an executable or `.exe` file and 0644 otherwise.
-- `nfpm`, `makensis` and `DmgImage` store file times, so `package.sh` dates
-  its work folder before `nfpm` runs and the bundles before `DmgImage`, and
-  `windows-setup.sh` its copies before `makensis`. `nfpm.yaml` sets that time
-  and umask 022 for the files outside the stage, and gives each `/usr/bin` link
-  mode `0777`: without it the entry takes the mode of its target on the build
-  host, 0 where it is absent.
-- `windows-setup.sh` copies the stage and the bitmaps and writes
-  `LICENSE.txt` with CRLF line endings; `nsis-files.py` sorts the setup's
-  file lists.
-- `DmgImage` sorts the volume's entries by name, dates every record and the
-  volume, and derives the HFS+ volume UUID and the UDIF segment ID from the
-  SHA-256 of the volume.
+- `nfpm`, `makensis` and `DmgImage` store file times, so `package.sh` and
+  `windows-setup.sh` date their inputs first. `nfpm.yaml` must give each
+  `/usr/bin` link mode `0777`, or the entry takes the mode of its target on the
+  build host.
+- `nsis-files.py` sorts the setup's file lists. `DmgImage` sorts and dates the
+  volume's entries and derives its UUIDs from the volume's SHA-256.
 - The Windows link writes no PDB and passes `/Brepro`, which puts a content
   hash in place of the PE timestamp.
 

@@ -54,12 +54,9 @@ The Windows-only functions:
 
 - `rename_replace`: `rename_no_replace` with `MOVEFILE_REPLACE_EXISTING`.
   Both pass absolute `\\?\` paths, so `MAX_PATH` does not apply.
-- `identity`: `FileIdInfo` from the handle (volume serial number and file id);
-  `link_count`: `nNumberOfLinks` from `GetFileInformationByHandle`.
-- `sync_dir`: `FlushFileBuffers` on a directory handle opened with
-  `FILE_FLAG_BACKUP_SEMANTICS` and write access.
-- `set_sparse`: `FSCTL_SET_SPARSE` through `DeviceIoControl`; fails on a file
-  system without sparse files.
+- `identity` (volume serial number and file id) and `link_count` of a handle.
+- `sync_dir`: flushes a directory handle.
+- `set_sparse`: fails on a file system without sparse files.
 
 ## Stop requests
 
@@ -79,15 +76,10 @@ the handler of CTRL_CLOSE, CTRL_LOGOFF or CTRL_SHUTDOWN returns, and at its own
 limit regardless (5 s for CTRL_CLOSE), so work after `finished` can be cut
 off.
 
-Two helpers serve tests:
-
-- `request_stop` delivers a request to another process: a signal on Unix,
-  CTRL_BREAK on Windows to a process started in a new process group on the
-  same console.
-- `ConsoleChild` starts a process on a Windows pseudoconsole; `close_console`
-  closes it, and the console host sends the process CTRL_CLOSE. The caller
-  must read `output` to the end on its own thread, or the console host blocks
-  on a full pipe.
+Two helpers serve tests: `request_stop` delivers a request to another process,
+and `ConsoleChild` starts one on a Windows pseudoconsole that `close_console`
+closes. The caller must read `output` to the end on its own thread, or the
+console host blocks on a full pipe.
 
 ## Receive service
 
@@ -162,9 +154,7 @@ root with systemd absent.
   component. Under `ProtectSystem=strict` systemd bind-mounts each
   `ReadWritePaths=` entry separately, so a rename between two entries fails
   with `EXDEV` and the receiver's placement probe stops the unit.
-- `state` reads `systemctl show` (`ActiveState`, `SubState`, `MainPID`,
-  `Result`); `manager_log` reads the unit's journal since a time with
-  `journalctl -u`.
+- `state` reads `systemctl show`; `manager_log` reads the unit's journal.
 - Every file `install` writes, the binary copy included, is listed in
   `/etc/qconvoy/service-files`; `remove` runs `systemctl disable --now` and
   deletes those.
@@ -176,9 +166,8 @@ off and restores the terminal mode on every return. Every buffer that held the
 line is zeroized, and the returned `Zeroizing<String>` is zeroized on drop. It
 returns `Ok(None)` when the process has no terminal.
 
-- Unix: reads without blocking, waits up to 50 ms between reads, and returns
-  `Interrupted` once the caller's cancel check is true. Where `poll` reports
-  `POLLNVAL` for the terminal, the wait is a 50 ms sleep.
+- Unix: returns `Interrupted` within 50 ms once the caller's cancel check is
+  true.
 - Windows: the console read blocks until Enter; the check runs before and
   after it.
 
@@ -205,14 +194,11 @@ before writing the key.
 | Test | Covers |
 |---|---|
 | `crates/qconvoy-cli/tests/stop.rs` | The stop paths, through the `qconvoy` binary |
-| `tests/stop_listener.rs` | One listener per process, a request, a wake and a timeout (Unix), the `request_stop` refusals, each event's name; `ConsoleChild` quoting has a unit test |
-| `service/linux/tests.rs` | Tarball and package installs and removal in a temporary root with a recording `Ops`: files, modes, owners, command order, refused paths leaving nothing behind |
-| `tests/prompt_pty.rs` (Linux, macOS) | `read_hidden` on a pseudo-terminal: echo off and restored, no echo of the key, Ctrl+D, `InvalidData`, `Interrupted`, `Ok(None)` without a terminal |
-| `dump` module tests | `disable`, then the setting read back (`getrlimit`, `PR_GET_DUMPABLE`, `GetErrorMode`) |
-| `file` unit tests | A FIFO (Unix) or named pipe (Windows) without a writer refused inside 2 s, a directory, a device and, on Unix, a socket |
+| `tests/stop_listener.rs` | One listener per process, a request, a wake and a timeout (Unix) |
+| `service/linux/tests.rs` | Installs and removal in a temporary root with a recording `Ops`: files, modes, owners, command order, refused paths leaving nothing behind |
+| `tests/prompt_pty.rs` (Linux, macOS) | `read_hidden` on a pseudo-terminal: no echo of the key, echo restored, cancel, no terminal |
+| `dump` module tests | `disable`, then the setting read back |
+| `file` unit tests | A FIFO or named pipe, a directory, a device and a socket refused at once |
 
-Each `prompt_pty` wait fails after 20 s, and a watchdog aborts the binary
-with the case's name after 60 s. CI's bundle job runs the Windows service
-(`check-service.ps1`) and the Linux one (`check-linux-packages.sh`) on the
-real service managers. The Windows modules compile only on Windows and are
-checked by the Windows CI jobs.
+CI's bundle job runs the Windows service (`check-service.ps1`) and the Linux
+one (`check-linux-packages.sh`) on the real service managers.

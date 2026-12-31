@@ -246,11 +246,15 @@ folder.
 | Disk image | Drag the newer apps onto Applications and replace the old ones |
 | Portable copy | Extract the newer archive over the folder |
 
-An upgrade keeps the settings. When a QConvoy program runs from the install
-folder, setup shows `QConvoy is running from <folder>`: close every QConvoy
-window and command, then select **Retry**. When another program holds a file
-in the folder open, setup names the file; close that program and select
-**Retry**. **Cancel** leaves QConvoy as it is.
+An upgrade keeps the settings. Windows setup stops while a file it must
+replace is in use:
+
+| Setup shows | Cause | Action |
+|---|---|---|
+| `QConvoy is running from <folder>` | A QConvoy program runs from the install folder | Close every QConvoy window and command, then select **Retry** |
+| The name of a file in the folder | Another program holds the file open | Close that program, then select **Retry** |
+
+**Cancel** leaves QConvoy as it is.
 
 ## Start QConvoy
 
@@ -287,7 +291,7 @@ QConvoy Send and QConvoy Receive share these parts:
 
 | Indicator | QConvoy Send | QConvoy Receive |
 |---|---|---|
-| Grey | Not connected | Stopped |
+| Gray | Not connected | Stopped |
 | Amber | Connecting | Starting |
 | Green | Connected | Listening |
 | Red | Failed: the message says why | Failed: the message says why |
@@ -305,9 +309,6 @@ QConvoy Send and QConvoy Receive share these parts:
 - **Help > Command-Line Options** (`Ctrl+F1` (macOS: `Cmd+F1`)) shows the
   program's options.
 
-Linux menus show modifiers in GTK's order: `Shift+Ctrl+T` for
-`Ctrl+Shift+T`.
-
 ![Command Palette filtered by prof: the profile commands and a Connect entry for each profile](images/guide/palette.png)
 
 ### Use QConvoy with the keyboard or a screen reader
@@ -318,7 +319,7 @@ Linux menus show modifiers in GTK's order: `Shift+Ctrl+T` for
 - `Shift+F10` or the Menu key opens a table's context menu at the focused
   row. On Windows and Linux they also open a text field's menu at the caret.
 - Each control has a name for screen readers. Orca on Linux does not speak
-  changes of the status line or the indicator
+  changes of the status message or the indicator
   ([Known issues](#known-issues)).
 
 ## Create and share a key
@@ -405,7 +406,7 @@ outside is added at the line. Removing a row never deletes the file.
    connections at once (1 to 4, 2 by default).
 2. To stop, select **File > Cancel** (`Ctrl+.` (macOS: `Cmd+.`)). **File >
    Send** then sends the Canceled rows again, each from its last confirmed
-   chunk.
+   part.
 
 The status message shows the counts, for example `Sending 2 of 7 - 3 landed,
 0 failed`, and ends with `Done - <n> landed, <n> failed, <n> canceled, <n>
@@ -442,14 +443,17 @@ log lines naming the file. **Edit > Show in Folder** (`Ctrl+Shift+F` (macOS:
 
 ### Start the receiver
 
+**Note:** On Windows, the first time QConvoy Receive listens on an address
+other than `127.0.0.1`, Windows Defender Firewall prompts for it; see
+[Known issues](#known-issues).
+
 1. In QConvoy Receive, enter **Listen address** (`0.0.0.0`, every interface,
    by default) and its port (7655 by default).
 2. Optional: in **Allow from**, enter the sender addresses and prefixes that
    may connect, separated by commas, such as `192.0.2.10, 198.51.100.0/24,
    2001:db8::/32`. Leave it empty to allow any address. An entry that is not
    an address or prefix is named beside the field, and **File > Receive** is
-   unavailable until you correct it. `::ffff:192.0.2.0/24` is also refused,
-   because it covers every IPv4 address: enter `192.0.2.0/24`.
+   unavailable until you correct it.
 3. Select **Landing folder**, where received files are saved.
 4. Optional: select **Staging folder**, which holds files while they arrive.
    It must be on the same disk as the landing folder. Without one, QConvoy
@@ -468,10 +472,6 @@ over IPv6 as `::ffff:<IPv4 address>`.
 
 The fields are disabled while the receiver runs. **File > Stop** (`Ctrl+.`
 (macOS: `Cmd+.`)) stops it after the file being saved.
-
-On Windows, the first time QConvoy Receive listens on an address other than
-`127.0.0.1`, Windows Defender Firewall prompts for it; see
-[Known issues](#known-issues).
 
 ### Find received files
 
@@ -506,6 +506,17 @@ needs administrator rights.
   under Program Files.
 - Linux: run `sudo qconvoy service install --generate-key --start`.
 
+These options change the command:
+
+| Option | Effect |
+|---|---|
+| `--port <n>` | Changes the port |
+| `--landing <dir>` | Changes the landing folder |
+| `--allow <addr[/len]>` | Limits the senders to these addresses and prefixes, as **Allow from** does; repeat it, or separate entries with commas. Without it, the command keeps the list in the service's `qconvoy.toml` when one is there, and says so |
+| `--generate-key` | Keeps the key in the service's settings folder when one is there, and prints its fingerprint; otherwise generates a key |
+| `--new-key`, in place of `--generate-key` | Generates a key and replaces the existing one; the output names the old fingerprint. Copy the new key to every sender |
+| `--key-file <file>`, in place of `--generate-key` | Installs the key in that file |
+
 The command prints the key's fingerprint and the file to copy to the senders:
 
 | | Windows | Linux |
@@ -518,20 +529,13 @@ The command prints the key's fingerprint and the file to copy to the senders:
 **Verification:** `sc query QConvoyReceive` (Windows) or `systemctl status
 qconvoy-receive` (Linux) shows the service running.
 
-`--port <n>` and `--landing <dir>` change the port and the landing folder.
-`--allow <addr[/len]>`, repeated or with entries separated by commas, limits
-the senders to those addresses and prefixes, as **Allow from** does. Without
-`--allow`, the command keeps the list in the service's `qconvoy.toml` when one
-is there, and says so. To accept any address again, remove the service and
-install it with `--allow ::/0`, or delete the `allow` line from that file and
-restart the service.
-`--generate-key` keeps the key in the service's settings folder when one is
-there, and prints its fingerprint; otherwise it generates a key.
-`--new-key` generates a key and replaces the existing one; the output names
-the old fingerprint. `--key-file <file>` installs the key in that file
-instead. `qconvoy service remove` stops and removes the service and
-keeps its settings, key and landing folder. The service's options, folders and
-refusals are in `docs/command-line.md` at `github.com/ajdailey/qconvoy`.
+To accept any address again, remove the service and install it with
+`--allow ::/0`, or delete the `allow` line from the service's `qconvoy.toml`
+and restart the service.
+
+`qconvoy service remove` stops and removes the service and keeps its settings,
+key and landing folder. The service's options, folders and refusals are in
+`docs/command-line.md` at `github.com/ajdailey/qconvoy`.
 
 ## Delivery and the landing folder
 
@@ -638,6 +642,8 @@ part way through and be sent incomplete.
 
 2. Rename each finished file into `outgoing`.
 
+The sender handles the files in the folder as follows:
+
 - A file is sent once its size and modification time are the same in two
   scans 2 seconds apart. Names starting with `.` are skipped.
 - A file that changes after it was offered does not land; the sender retries
@@ -687,9 +693,6 @@ first mode that applies:
 | Portable | `portable.txt` or `qconvoy.toml` is beside the program | The program's folder |
 | Per-user | Otherwise | Windows `%APPDATA%\QConvoy`; Linux `$XDG_CONFIG_HOME/qconvoy`, by default `~/.config/qconvoy`; macOS `~/Library/Application Support/QConvoy` |
 
-Either portable file selects portable mode, whatever it holds;
-`qconvoy-send.toml` or `qconvoy-receive.toml` beside the program does not.
-
 Each start of QConvoy Send or QConvoy Receive is a separate process. Two
 copies of one program write the same files, and the last write wins.
 
@@ -715,11 +718,6 @@ you correct it. When a profile or the fields at the last quit hold a setting
 QConvoy Receive does not know and no list, the field shows
 `unknown-setting:<name>`. Enter the addresses, or clear the field to allow any
 address.
-
-On Linux in explicit and portable mode, QConvoy Send and QConvoy Receive put
-the shader cache in `cache/shaders` unless `MESA_SHADER_CACHE_DIR` or
-`__GL_SHADER_DISK_CACHE_PATH` is set. Under the home folder they then create
-only an empty `~/.config/ibus/bus` folder.
 
 ### Move a portable installation
 
@@ -876,21 +874,11 @@ repository describes, not through **Report an Issue**.
 
 ### Known issues
 
-- Windows: the first time `qconvoy.exe` or QConvoy Receive listens on an
-  address other than `127.0.0.1`, Windows Defender Firewall prompts for that
-  program. Allowing it adds broad TCP and UDP inbound rules for the program.
-  QConvoy uses TCP only: in
-  **Windows Defender Firewall with Advanced Security > Inbound Rules**, limit
-  the TCP rules to the listening port and the senders' addresses and delete
-  the UDP rules. A standard user needs an administrator to allow the prompt.
-  The receive service adds its own rule, `QConvoyReceive`, for its port only.
-- macOS: `qconvoy`, QConvoy Send and QConvoy Receive started from a terminal
-  app reach other computers on the local network only while that app has
-  Local Network permission (**System Settings > Privacy & Security > Local
-  Network**). Without it, a connection to a local address fails with `No
-  route to host`, and the error names that setting.
-- Linux: Orca does not speak changes of the status line or the connection
-  indicator.
+| Platform | Problem | Action |
+|---|---|---|
+| Windows | The first time `qconvoy.exe` or QConvoy Receive listens on an address other than `127.0.0.1`, Windows Defender Firewall prompts for that program. Allowing it adds broad TCP and UDP inbound rules for the program. The receive service adds its own rule, `QConvoyReceive`, for its port only | QConvoy uses TCP only: in **Windows Defender Firewall with Advanced Security > Inbound Rules**, limit the TCP rules to the listening port and the senders' addresses and delete the UDP rules. A standard user needs an administrator to allow the prompt |
+| macOS | `qconvoy`, QConvoy Send and QConvoy Receive started from a terminal app reach other computers on the local network only while that app has Local Network permission. Without it, a connection to a local address fails with `No route to host`, and the error names that setting | Allow the terminal app in **System Settings > Privacy & Security > Local Network** |
+| Linux | Orca does not speak changes of the status message or the connection indicator | None |
 
 ## Uninstall QConvoy
 
@@ -910,7 +898,12 @@ package repository, delete `/etc/apt/sources.list.d/ajdailey.sources` and
 Uninstalling keeps the settings folder, and the receive service's settings,
 key and landing folder. Installing the receive service again keeps that key,
 so senders keep working, and the list of allowed senders. The port and landing
-folder are the ones you give, or the defaults. To remove every file QConvoy wrote, delete:
+folder are the ones you give, or the defaults.
+
+**Warning:** The landing folder holds the files you received. Copy the ones you
+need before you delete it.
+
+To remove every file QConvoy wrote, delete:
 
 - the settings folder ([Find the settings folder](#find-the-settings-folder));
 - the landing and staging folders;

@@ -84,10 +84,8 @@ Each cask:
 `qconvoy` follows GitHub's latest release; `qconvoy@beta` follows every
 release tag, pre-releases included. A file already at a later version is left
 as it is, so publishing an older release never downgrades one. The script
-clones the tap, writes only QConvoy's two casks, commits as Adam Dailey with a
-one-line subject (`Update qconvoy and qconvoy@beta to 0.1.0`) and pushes to
-`main`; an unchanged file pushes nothing, and a push that loses a race with
-another app's push rebases and retries.
+writes only QConvoy's two casks and pushes one commit to `main`; an unchanged
+file pushes nothing.
 
 Step `Push the casks` reads the `HOMEBREW_TAP_TOKEN` repository secret and ends
 with a notice, passing, when it is missing. A release published before the

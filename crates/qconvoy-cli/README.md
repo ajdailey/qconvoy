@@ -78,14 +78,11 @@ shutdown. From a console, and on Linux and macOS, `service run` exits 2.
   exit 2 and nothing installed. The file's other values are not kept.
 - Writes the installed key to `export_file` (`sender.key`) on every install,
   `--key-file` included, so it never holds a key other than `key_file`'s.
-- With `--start`, `service/watch.rs` samples `Host::state` 20 times, 250 ms
-  apart. A sample not running, or running another process than the first,
-  exits 1 with the state and a reason line: the last ERROR line the receiver
-  wrote to the log file since the start, else from `Host::manager_log` the
-  last ERROR line, the first line naming a failure, or the last line.
-- `service::report` writes a failed command's lines to stderr ahead of the
-  failure, not to stdout: PowerShell's `2>&1` merges two streams out of
-  order.
+- With `--start`, `service/watch.rs` samples `Host::state` for 5 s. A service
+  that stops or restarts meanwhile exits 1 with the state and a reason line
+  from the receiver's log file, else from `Host::manager_log`.
+- `service::report` must write a failed command's lines to stderr, not stdout:
+  PowerShell's `2>&1` merges two streams out of order.
 
 `src/service/tests.rs` runs the commands against a recording `Host` on every
 platform, and on Linux against `Linux` under a temporary root.
@@ -115,13 +112,10 @@ for all of them at once for up to 10 s:
 `Run::release` and returns; nothing calls `std::process::exit`.
 
 - `Run::release` releases a Windows console handler held on CTRL_CLOSE,
-  CTRL_LOGOFF or CTRL_SHUTDOWN. Windows ends the process when that handler
-  returns, so the release is the last step, and the exit status after one of
-  these events is whichever comes first: 0xC000013A
-  (`STATUS_CONTROL_C_EXIT`) from Windows, or the code above.
-- The key prompt polls for a stop request every 50 ms on Unix. On Windows the
-  console read cannot be interrupted, so a stop request during the prompt
-  takes effect after Enter.
+  CTRL_LOGOFF or CTRL_SHUTDOWN. It must be the last step, since Windows ends the
+  process when that handler returns; the exit status after one of these events
+  is then 0xC000013A (`STATUS_CONTROL_C_EXIT`) or the code above.
+- On Windows a stop request during the key prompt takes effect after Enter.
 
 ## Watched directory and links
 
@@ -163,11 +157,7 @@ A later line counts the rate-limited lines left out.
 - Each line is one unbuffered append, so a crash loses no written line. A
   line break inside a message is written as `\u{a}`.
 - On Unix the log directory is created 0700 and the file 0600.
-- At 10 MiB the file is renamed to `<name>.1` and a new one started. A failed
-  rename writes one WARN line, keeps appending and is retried after another
-  1 MiB.
-- The file handle is locked only to clone or swap it, never across a write or
-  the rename.
+- At 10 MiB the file is renamed to `<name>.1` and a new one started.
 
 ## Testing
 
@@ -178,11 +168,9 @@ with the test's name:
 | Suite | Covers |
 |---|---|
 | `tests/cli.rs` | Version, help, `keygen`, `fingerprint`, files and folders landing, `--save`, a watched directory; on Linux, a running receiver is not dumpable |
-| `tests/exits.rs` | Each exit code for a bad key, option (an `--allow` entry included), path or configuration (an `allow` entry and an unknown setting included), with the file left in place by every command; `--save`, `--debug` and `--max-file-size`; on Unix a watch and a receiver exiting 0 on SIGTERM |
-| `tests/stop.rs` | Unix: SIGINT, SIGTERM and SIGHUP stop a receiver with exit 0, and SIGINT a sender in its handshake with exit 4. Windows: CTRL_BREAK and a closed pseudoconsole stop a receiver with exit 0, each skipped when the runner cannot provide the console |
+| `tests/exits.rs` | Each exit code, with the configuration file left in place by every command |
+| `tests/stop.rs` | Unix: SIGINT, SIGTERM and SIGHUP. Windows: CTRL_BREAK and a closed pseudoconsole, each skipped when the runner cannot provide the console |
 
-Each stop test waits for the process to exit, checks the code and that stderr
-has no "still running" line, then removes its directory, which fails on
-Windows while a handle is open. CTRL_C cannot be delivered to one child
-process, and CTRL_LOGOFF and CTRL_SHUTDOWN need a real session end; these
-three are not tested.
+Each stop test checks the exit code, that no thread was still running and that
+no handle keeps its directory. CTRL_C, CTRL_LOGOFF and CTRL_SHUTDOWN are not
+tested.

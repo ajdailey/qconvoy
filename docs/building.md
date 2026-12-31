@@ -48,16 +48,11 @@ scripts/package-upgrade.sh [TAG]  # .deb and .rpm receive service upgrade from r
   `DIR`, and Semgrep into a Python virtual environment in
   `DIR/../lib/qconvoy-semgrep`; `scripts/install-nightly.sh` installs the
   nightly.
-- Semgrep runs with metrics and the version check off; traced under
-  `strace`, its scan and test runs made no network connection.
+- Semgrep runs with metrics and the version check off.
 - `scripts/fuzz.sh` keeps a fuzz input that crashed a target in
   `fuzz/regressions/<target>/`, and `cargo test` replays it.
 - `scripts/slow-tests.sh` ends with `scripts/gui-release.sh`, which runs in
-  a release build the display cases whose 100 ms bound is asserted only
-  there: the row-cap cases (on Windows also Add Folder of 100,000 files),
-  Licenses on Windows and Linux, a zoom on Windows and macOS, Received log
-  Select All on macOS and Linux, and on Linux the GTK palette and switcher,
-  under `xvfb-run`.
+  a release build the display cases whose 100 ms bound is asserted only there.
 
 ### Third-party licenses
 
@@ -68,26 +63,21 @@ Licenses, and `package.sh` puts it in every package.
 
 `scripts/third-party.sh` writes it from `Cargo.lock`:
 
-- `cargo tree -e normal,no-proc-macro`, per program and target in
-  `scripts/third-party-targets`, lists the crates; dev, build and proc-macro
-  dependencies are left out.
+- `cargo tree` lists the crates per program and target in
+  `scripts/third-party-targets`; dev, build and proc-macro dependencies are
+  left out.
 - `cargo-about` (`scripts/about.toml`) reads the license texts from the crate
-  sources with `--frozen`, so no text depends on a repository fetch.
+  sources with `--frozen`.
 - `scripts/third-party.py` formats the result and adds the Rust standard
   library and, for the Linux CLI, the toolchain's musl libc. The musl version
   is set there; check it against `musl-toolchain.sh` in rust-lang/rust when
   `rust-toolchain.toml` changes.
 
-`scripts/licenses/` holds texts the crate packages lack, each with a
-`clarify` entry in `about.toml`, and `SOURCES` names each file's upstream URL
-and commit:
-
-- the objc2 crates' upstream license, which their packages do not carry;
-- musl's `COPYRIGHT`;
-- the aws-lc-rs and aws-lc-sys `LICENSE` files, split into one text per
-  license, since cargo-about would repeat the combined file once per license.
-  `third-party.py` fails with `the LICENSE of <crate> ... is not the one split
-  in scripts/licenses` when a new version's `LICENSE` differs.
+`scripts/licenses/` holds texts the crate packages lack or cargo-about cannot
+split (objc2, musl, aws-lc), each with a `clarify` entry in `about.toml`;
+`SOURCES` names each file's upstream URL and commit. `third-party.py` fails with
+`the LICENSE of <crate> ... is not the one split in scripts/licenses` when a new
+aws-lc version's `LICENSE` differs.
 
 The Windows programs link the static C runtime under Microsoft's
 redistribution terms and get no entry (assumed, not reviewed by counsel).
@@ -160,11 +150,10 @@ What the test logs is in
 ### Soak
 
 `scripts/soak.sh` runs a release-built `qconvoy` on one Linux host for
-`QCONVOY_SOAK_MINUTES` (default 1440). A producer writes random files under a
-dot name and renames them into a `send --watch` folder; the sender reaches the
-receiver through a loopback proxy; a consumer hashes and removes each landed
-file. `QCONVOY_SOAK_BIN` names a binary instead of building one, and `TMPDIR`
-picks the disk the folders are on.
+`QCONVOY_SOAK_MINUTES` (default 1440): a `send --watch` folder that keeps
+filling, a receiver behind a loopback proxy, and a consumer that hashes and
+removes each landed file. `QCONVOY_SOAK_BIN` names a binary instead of building
+one, and `TMPDIR` picks the disk the folders are on.
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -180,11 +169,8 @@ picks the disk the folders are on.
 An interval of 0 turns its event off, except `QCONVOY_SOAK_SAMPLE_MIN`, which
 must be over 0. The output folder holds:
 
-- `samples.csv`: per process RSS, threads, descriptor table size, open
-  descriptors and TCP sockets; the staging, records, outbox and log folder
-  sizes; files waiting and landed. The open descriptor count needs root:
-  `qconvoy` clears its dumpable flag, so another user cannot read
-  `/proc/<pid>/fd`.
+- `samples.csv`: memory, threads, descriptors and sockets per process, folder
+  sizes, and files waiting and landed. The open descriptor count needs root.
 - `events.log`, both logs, and the `produced.txt` and `landed.txt` manifests
   (SHA-256 and name).
 - `report.txt`, comparing the mean of each column over the first and the last
@@ -216,18 +202,9 @@ every send. It also runs under Git Bash on Windows.
 | `QCONVOY_BENCH_BIN` | none | A `qconvoy` binary to run; without it, a release build of `qconvoy-cli` |
 
 Each run lands under names of its own, so a remote landing folder keeps every
-run's files. The header gives the version, `uname -srm`, the peer and the
-source folder with its file system type. A run is the wall time from starting
-`qconvoy send` to its exit, connection and handshake included; MiB is 2^20
-bytes. Another timer, such as PowerShell's `Measure-Command`, compares only
-when it times the same span:
-
-```text
-run large 1 1 files 1024.0 MiB 2.155 s 475.2 MiB/s 0.5 files/s
-run small 1 1000 files 3.9 MiB 359.494 s 0.0 MiB/s 2.8 files/s
-result large 1024 MiB median 486.1 MiB/s
-result small 1000 x 4 KiB median 2.8 files/s
-```
+run's files. A run is the wall time from starting `qconvoy send` to its exit,
+connection and handshake included; MiB is 2^20 bytes. The script prints a line
+per run and the median of each set.
 
 ## GUI tests
 
@@ -241,12 +218,10 @@ frontend crate, which is empty on the other platforms.
 | macOS | `qconvoy-mac` | The Rust toolchain and Xcode's command line tools | `crates/qconvoy-mac/tests/gui.rs`: windows in the logged-in session; CI's macOS `test` and `coverage` runners or a Mac, never a container |
 
 `scripts/test.sh` runs `cargo test --workspace`, on Linux through
-`scripts/xvfb.sh`: under `xvfb-run` on a 1280x1024x24 screen with
-`WAYLAND_DISPLAY` unset, so the display tests open no window on the desktop.
-`check.sh` runs the tests through it, and `coverage.sh`, `repeat-test.sh`,
-`repeat-gui.sh` and `gui-release.sh` wrap their runs in `xvfb.sh` too; each
-fails when `xvfb-run` is missing. A `cargo test` without a display skips each
-display case and prints the reason.
+`scripts/xvfb.sh`: under `xvfb-run` with `WAYLAND_DISPLAY` unset, so the display
+tests open no window on the desktop. Every script that runs display tests does
+the same and fails when `xvfb-run` is missing. A `cargo test` without a display
+skips each display case and prints the reason.
 
 Clippy for the Windows targets runs on Linux with the cross toolchain's C
 compiler and archiver for `aws-lc-sys`:
@@ -272,19 +247,13 @@ pass, with the display tests on a private `xvfb-run` server.
 
 `scripts/coverage.sh [FILE]` runs `cargo test --workspace` under
 cargo-llvm-cov and writes an lcov report (default
-`target/coverage/lcov.info`). It leaves out test files and `tests/`
-directories, the test-only modules (`testutil.rs`, `testdir.rs`, `testkit.rs`,
-`fuzzing.rs`, `loopback.rs`) and the vector generator
-(`qconvoy-proto/src/vectors/`); inline `#[cfg(test)]` modules stay in. The
-`fuzz/` crate is outside the workspace and is not measured.
+`target/coverage/lcov.info`). It leaves out test files, test-only modules and
+the vector generator; inline `#[cfg(test)]` modules stay in. The `fuzz/` crate
+is outside the workspace and is not measured.
 
 The badge is the line coverage of the workspace crates merged over CI's
-Linux, Windows and macOS reports, each frontend crate measured on its own
-platform, rounded down to one decimal. `coverage-badge.py` counts the lcov
-`DA` records: a line once when any report instruments it, and as covered when
-any report ran it. cargo-llvm-cov's own line summary counts more lines per
-file, so for a single report it reads lower than the badge. CI enforces no
-coverage floor.
+Linux, Windows and macOS reports: `coverage-badge.py` counts a line as covered
+when any report ran it. CI enforces no coverage floor.
 
 ## Archives
 
@@ -340,10 +309,9 @@ What each package holds is in [packaging](../packaging/README.md).
 | Linux desktop programs | `zig cc` for glibc 2.35 | zig against glibc 2.35 and the GTK 4 libraries of `scripts/gtk-sysroot.txt`, no `pkg-config` |
 | Windows programs | zig's clang as clang-cl, CRT and SDK headers from xwin | `rust-lld` against the CRT and SDK from xwin, `+crt-static` |
 
-`+crt-static` links the C runtime into the Windows programs, so they need no
-Visual C++ Redistributable. The Linux desktop programs run on glibc 2.35 or
-later with the host's GTK 4; the build host's GTK takes no part. How each
-format is made reproducible is in
+The Windows programs need no Visual C++ Redistributable. The Linux desktop
+programs run on glibc 2.35 or later with the host's GTK 4; the build host's GTK
+takes no part. How each format is made reproducible is in
 [packaging](../packaging/README.md#reproducible-output); checking a build
 against a CI run's hashes is in [ci.md](ci.md#rebuild-and-compare).
 
@@ -365,23 +333,16 @@ Fetching the CRT and SDK accepts the Microsoft license at
 <https://go.microsoft.com/fwlink/?LinkId=2086102> (`xwin --accept-license`).
 
 `aws-lc-sys`, the update check's TLS crypto in the desktop programs, compiles
-AWS-LC with the `cc` crate through these compilers and takes its pregenerated
-bindings for all six targets, so it needs no CMake, bindgen or libclang.
-`build.sh` keeps its output reproducible and self-contained:
+AWS-LC through these compilers and needs no CMake, bindgen or libclang.
+`build.sh` keeps its output reproducible and self-contained; keep each of these:
 
-- On `x86_64-pc-windows-msvc` aws-lc-sys assembles with a host `nasm` when
-  one runs, whose objects depend on its version and carry a timestamp.
-  `build.sh` puts `scripts/cross/aws-lc/` first on `PATH`, whose `nasm`
-  fails, so the prebuilt NASM objects aws-lc-sys ships are linked.
-- aws-lc-sys maps its source path out of `__FILE__` for gcc and clang but not
-  clang-cl, so for the Windows targets `build.sh` passes `-ffile-prefix-map`
-  for the Cargo home and target directory through `CFLAGS_<triple>`.
-- aws-lc-sys compiles jitterentropy at `-O0`, where `zig cc` adds UBSan
-  checks and links zig's UBSan runtime. For the Linux desktop programs
-  `build.sh` passes `-fno-sanitize=undefined` through `CFLAGS_<triple>`, and
-  fails if either binary still contains UBSan's message text.
-- `AWS_LC_SYS_USE_SYSTEM=0`: an AWS-LC that `OPENSSL_DIR` or `pkg-config`
-  names is never linked.
+- `scripts/cross/aws-lc/` first on `PATH`, whose `nasm` fails: a host `nasm`
+  would put a timestamp in the Windows x86_64 objects.
+- `-ffile-prefix-map` for the Windows targets, since aws-lc-sys leaves its
+  source path in the output with clang-cl.
+- `-fno-sanitize=undefined` for the Linux desktop programs, since `zig cc` adds
+  the UBSan runtime at `-O0`; `build.sh` fails if a binary still holds it.
+- `AWS_LC_SYS_USE_SYSTEM=0`, so a host's AWS-LC is never linked.
 
 ## Container build
 
@@ -405,24 +366,17 @@ on `PATH`.
 | `scripts/container.sh clean` | Empties `dist/` |
 
 - On Windows with Docker Desktop, `scripts\container.bat` takes the same
-  commands from cmd or PowerShell. A double-clicked `container.bat` waits for
-  a key before its window closes; a run from cmd or PowerShell never waits.
-- Both scripts stamp the image's `io.github.ajdailey.qconvoy.dockerfile-sha256`
-  label, when they build it, with the SHA-256 of `docker/Dockerfile` followed
-  by each file `docker/Dockerfile.dockerignore` admits, and print a note when
-  the label differs or is missing, as on an image a plain `docker compose
-  build` made. `--rebuild` refreshes the image; nothing rebuilds on its own.
-- In a linked worktree, whose `.git` file names a directory outside the bind
-  mount, both scripts mount the repository's git directory read-only at
-  `/git` and set `GIT_DIR` and `GIT_WORK_TREE`, so `git ls-files` in
-  `check.sh` reads the worktree.
+  commands from cmd or PowerShell.
+- Both scripts label the image with a hash of `docker/Dockerfile` and the files
+  it takes in, and print a note when the label differs or is missing.
+  `--rebuild` refreshes the image; nothing rebuilds on its own.
+- In a linked worktree both scripts mount the repository's git directory
+  read-only and set `GIT_DIR` and `GIT_WORK_TREE`.
 - `QCONVOY_CONTAINER_DRYRUN=1` prints the output directory, that hash and the
   `docker compose` lines, and runs nothing.
 - On Linux the container runs as the calling user, so files in `dist/` belong
-  to that user. `container.sh` first runs `chmod -R a+rwX` as root on the
-  three cache volumes, so a volume that a root run or an older image left
-  root-owned stays writable. `container.bat` runs the container as root, and
-  Docker Desktop maps the ownership of files in the bind mounts.
+  to that user. `container.bat` runs the container as root, and Docker Desktop
+  maps the ownership of files in the bind mounts.
 
 ## Screenshots
 
@@ -432,14 +386,9 @@ the user guide's images under Xvfb from generated mock files (Linux);
 committed images.
 
 - The `shots` test of `qconvoy-gtk` draws them, and does nothing without
-  `QCONVOY_SCREENSHOTS`. QConvoy Send sends the mock files with a fixed mock
-  key to QConvoy Receive on `127.0.0.1`: three land, and two hold their
-  sessions open at a fixed byte count.
-- Landing times, the sender's port and the caret are fixed and the XDG
-  directories point into the run's temp directory, so repeated runs on one
-  host write identical files (verified, three runs). The host's GTK, fonts and
-  SVG loader decide the pixels; without the loader (`librsvg2-common`) the
-  buttons draw no icons.
+  `QCONVOY_SCREENSHOTS`. Its times, sizes and folders are fixed, so repeated
+  runs on one host write identical files. The host's GTK, fonts and SVG loader
+  (`librsvg2-common`) decide the pixels.
 - `scripts/screenshots.sh installer [<run-id>]` runs separately: it needs `gh`
   and network, and copies the user guide's Windows setup pages from the
   `installer-screenshots-windows-x86_64` artifact of a CI run, by default the

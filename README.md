@@ -285,7 +285,7 @@ QConvoy trusts the local accounts that can write its directories:
 |---|---|
 | `crates/<crate>/README.md`, `TESTING.md` | The crate's design, contracts and tests, with links to its topic documents under `crates/<crate>/docs/`; the GTK, Win32 and AppKit frontends keep their tests in `TESTING.md` |
 | [`packaging/README.md`](packaging/README.md) | Portable archives, setup, packages, disk images, reproducible output, signing hooks, icons |
-| [`packaging/TESTING.md`](packaging/TESTING.md) | The setup file list test and the CI bundle check |
+| [`packaging/TESTING.md`](packaging/TESTING.md) | The setup file list test, the package upgrade test and the CI bundle check |
 | [`docs/user-guide.md`](docs/user-guide.md) | The user guide |
 | [`docs/command-line.md`](docs/command-line.md) | Usage lines, exit statuses |
 | [`docs/installing.md`](docs/installing.md) | Each download, Windows setup choices, silent setup and exit codes, Homebrew trust, switching package repositories |

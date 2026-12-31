@@ -54,31 +54,21 @@ returns its result as a message; the frontend's `Dispatcher` passes the
 message to the controller's `handle` on the UI thread. No worker waits on the
 UI thread.
 
-`Tasks::start` takes a `Site`. A `Shows::Busy` site raises the busy count
-before the thread starts; a guard lowers it when the thread ends, a panic and
-a refused start included, then posts the program's busy message so the view
-re-renders the busy cursor. A result is posted before its busy message, so a
-result handler still sees its own busy count raised. The test
-`every_site_is_listed_and_started` fails when a `Site` is added, its display
-changes, or no code starts it, and when a file other than `tasks.rs` calls
-`spawn`. Clippy `disallowed_methods` keeps thread creation inside `Workers`.
+`Tasks::start` takes a `Site`, whose `Shows` says how the site is displayed:
+`Busy` raises the busy count, `Progress` is a send session whose rows show
+progress, `Upkeep` shows nothing. A guard lowers the count when the thread ends,
+a panic and a refused start included. The test
+`every_site_is_listed_and_started` fails when a `Site` is added or changed
+without its table row, or when a file other than `tasks.rs` calls `spawn`.
+Clippy `disallowed_methods` keeps thread creation inside `Workers`.
 
-| Shows | Sites |
-|---|---|
-| Busy | add files and folders, queue text, key reads and writes, Test Connection, receiver start and stop, Generate and Export Key, Export and Import Profile, Export CLI Configuration, Check for Updates |
-| Progress | each session of a send batch (rows show progress) |
-| Upkeep | Text tab file removal, settings and profile writes, the check at startup, the watchdog thread, the debug log file, the log folder for Open Log Folder, work a view hands over after its window shows |
+A running batch or receiver is not counted busy. Work stopped on its own (the
+batch, each row's delivery, the receiver, an add, a Test Connection) runs on a
+`Run`, a child `Workers` owner. Cancel cancels the run and bumps the operation's
+generation; a result of an older generation is dropped. Key reads, batches and
+receivers carry generations the same way.
 
-A running batch or receiver is not counted busy. Work stopped on its own runs
-on a `Run`, a child `Workers` owner: the batch, each row's delivery, the
-receiver, an add or a Test Connection. Cancel cancels the run and bumps the
-operation's generation; a result of an older generation is dropped. Key
-reads, batches and receivers carry generations the same way.
-
-Every key load (a key file read, a typed or pasted key, a written key file)
-goes through `Base::key_loaded` or `Base::key_failed`. A successful load
-replaces a key error on the status line with Ready; a status set after the
-error stays.
+Every key load goes through `Base::key_loaded` or `Base::key_failed`.
 
 `Tasks::close` refuses new work, cancels the owner and every live run, then
 joins all of them inside one bound. A controller's `close(bound)` publishes
@@ -99,45 +89,28 @@ the frontend runs the ordered quit and exits nonzero.
 `start_watchdog` starts the watchdog thread, which posts a `Probe` every
 250 ms through a closure the frontend supplies. A probe still waiting 100 ms
 after its post logs a WARN with the innermost open label, or names an empty
-breadcrumb (time in the toolkit or the OS), and logs its total delay at INFO
-once it runs. The breadcrumb's slots are atomics, so the watchdog thread reads
-them while the UI thread runs.
+breadcrumb (time in the toolkit or the OS).
 
 A frontend that can see its loop wait builds the probe with
-`Probe::with_waiting` and reports each wake to `Probe::woke`. A probe
-outstanding while the loop waits is the OS's delay in waking the thread, or a
-loop mode that runs no posted task, not a stall: no WARN, and lateness counts
-from the later of the post and the last wake. A wait whose wake is not reported
-counts as ended at the first check that finds the loop awake, so time the loop
-may have waited between two checks never counts. macOS does this; Win32 and GTK
-use `Probe::default`, whose lateness counts from the post.
+`Probe::with_waiting` and reports each wake to `Probe::woke`, so a late wake
+from the OS, or a loop mode that runs no posted task, logs no stall. macOS does
+this; Win32 and GTK use `Probe::default`, whose lateness counts from the post.
 
-`watchdog::record` counts every task stall and late-probe WARN of the process
-and keeps the newest 256 lines of each `Kind`. Display tests take a
-`record::Mark` and read `record::since` it: the log ring holds 500 lines, so a
-stall read back from it is evicted by later lines, and a ring length taken
-before a case stops growing once the ring is full.
+Display tests read stalls from `watchdog::record`, which counts every stall and
+late-probe WARN of the process, never from the 500-line log ring, which evicts
+them.
 
-`parts::begin` opens a part record for a UI task and `parts::mark` ends one
-part (dialog creation, layout, theme, show, the close's worker join). Each
-frontend's `Shell::with` and `Shell::run` open one for every task. The record
-is logged at INFO beside the stall WARN when the task passed 100 ms, else at
-DEBUG, and kept in `parts::recent`, a ring of 256 lines. A record past 100 ms
-is also kept in `parts::slow`, which later lines do not evict.
-
-The Win32, GTK and AppKit display tests print `parts::report` at the end of a
-run, for `scripts/repeat-gui.sh`: the ring, each slow line the ring evicted,
-and each task stall the watchdog `record` kept, behind `stall: `.
+`parts::begin` and `parts::mark` time the parts of a UI task (dialog creation,
+layout, theme, show, worker join). The record is logged beside the stall WARN,
+and `parts::slow` keeps those past 100 ms. The display tests print
+`parts::report` at the end of a run, for `scripts/repeat-gui.sh`.
 
 ## Send
 
-Table order is send order: the batch keeps a queue equal to the Queued rows in
-table order, and each free session (1 to 4) takes the topmost one. The moves
-and a drag are model operations on the selection; a row in transfer moves in
-the table and keeps its transfer. Remove Selected skips rows in transfer;
-Delete removes them too and cancels their delivery first. Neither deletes a
-source file. Either sets the status line to the number removed, Ready over an
-empty table, or the batch counts while a batch runs.
+Table order is send order: each free session (1 to 4) takes the topmost Queued
+row. A row in transfer moves in the table and keeps its transfer. Remove
+Selected skips rows in transfer; Delete removes them too and cancels their
+delivery first. Neither deletes a source file.
 
 | Row state | Set when |
 |---|---|
@@ -154,11 +127,9 @@ while a row is Queued or Canceled; it returns Canceled rows to Queued, and the
 outbox's message id resumes each from its last confirmed chunk. Failed,
 Outcome unknown and Landed rows are not sent again.
 
-File > Export CLI Configuration writes the host and port, sessions and key
-file as a `qconvoy.toml` `[send]` section for the CLI's `--config`. The key
-file path is absolute, since the CLI resolves a relative one against its own
-base. The key itself is never written: a key entered as text with no file is
-left out, and the CLI then reads `QCONVOY_KEY` or prompts.
+File > Export CLI Configuration writes a `qconvoy.toml` `[send]` section for the
+CLI's `--config`, with an absolute key file path, since the CLI resolves a
+relative one against its own base. The key itself is never written.
 
 The Text tab queues at most 1 MiB as one row, written to a new owner-only file
 under `<settings>/text/` and offered as `text-YYYYMMDD-HHMMSS.txt` (UTC). The
@@ -169,37 +140,22 @@ Add Files and Add Folder walk on a worker through `sender::collect` and stop
 at 100,000 rows (`MAX_ROWS`). An add is ignored while another add or a Test
 Connection runs. The controller inserts an add in chunks, one per UI task, so
 the loop paints and takes input between chunks; Cancel drops the chunks not
-yet inserted and keeps the rows already in the table. Chunk sizes
-(`send::pace`):
+yet inserted and keeps the rows already in the table.
 
-- The first chunk is `ADD_FIRST` (5) rows.
-- Each later chunk is the rows that fit in `ADD_TASK` (5 ms) at a time per
-  row that drops to a faster task's at once and rises by half per slower
-  task, at most twice the previous chunk and `ADD_CHUNK` (2,000).
-- A task's time includes waits for a CPU: at a load average of 20 to 50 on 8
-  cores, tasks of 3 ms of work took 50 ms (measured, debug build, Linux).
-  Sized from the last task alone, chunks fell to one row and an add of
-  100,000 rows took 219 s.
-- GTK builds widgets for about 200 rows when an add fills an empty table,
-  0.6 to 1.3 ms of work per row (same measurement), so those chunks stay a
-  few rows each.
+`send::pace` sizes each chunk to fit `ADD_TASK` (5 ms). Do not size a chunk from
+the last task alone: a task's time includes waits for a CPU, and on a loaded
+host the chunks fall to one row.
 
-Send table view updates:
+Every view update must cost what it changes, not the table's length:
 
 - `SendView` receives each change alone (`send::change`): inserted rows,
   removed index ranges, a move as the new order in index ranges, and one
   changed row by index.
-- A move rotates or splices the moving rows in place and copies no unmoved
-  row; a copy cost 12 to 16 ms at 100,000 rows (measured, release build,
-  Linux). `change::reorder` moves up to four blocks of a view's copy in place
-  and rebuilds the changed span for more.
+- A move works in place; a copy of 100,000 rows cost 12 to 16 ms (measured).
 - A refresh passes `set_controls` and `set_commands` only the states that
   changed since its last call.
-- The selection is kept as sorted indices, and each row-dependent enablement
-  scan stops at its first match.
-- Remove of every row takes the whole table without an index list. A removal
-  of `ADD_CHUNK` rows or more is freed on the Text tab file worker: freeing
-  100,000 rows on the UI thread measured 9 to 39 ms (debug build, Linux).
+- A removal of `ADD_CHUNK` rows or more is freed on a worker, since freeing
+  100,000 rows on the UI thread took up to 39 ms (measured, debug build).
 
 ## Receive
 
@@ -221,17 +177,13 @@ The receiver runs on its own `Run`:
 - Switching profile stops the receiver, and asks first while
   `Receiver::transfers` is above zero.
 - With Receive at Startup on, the receiver starts once the key is read.
-- The status line's count of authenticated sessions is read again at each
-  landing and at each `ReceiveMsg::Transfers`, which
-  `Receiver::watch_transfers` posts when a session authenticates or ends.
-- After a failed start the status line keeps the reason.
+- The status line shows the count of authenticated sessions; after a failed
+  start it keeps the reason.
 
-The Received log keeps the newest 10,000 rows in id order, so selecting and
-finding a row is a binary search. Landed names are escaped before they reach
-the view. The From column is the sender's address, empty for a landing
-finished at start from its landing record. Times come from the frontend's
-`LocalTime`. Show in Folder and Copy Path are `Request`s the view carries out;
-the controller never opens a received file.
+The Received log keeps the newest 10,000 rows in id order. Landed names are
+escaped before they reach the view. The From column is empty for a landing
+finished at start from its landing record. Show in Folder and Copy Path are
+`Request`s the view carries out; the controller never opens a received file.
 
 Generate Key and Export Key write owner-only files and never replace an
 existing file, even after a chooser confirmed the replacement. Export Key is
@@ -241,8 +193,7 @@ enabled only while a valid key is loaded.
 
 Each controller computes a `Connection` after every change and passes it to
 `WindowView::set_connection` when it differs from the one shown. Every change
-after the first state shown is announced, including those the operator's own
-commands cause: Narrator speaks the focus move a command makes, not the state.
+after the first state shown is announced.
 
 | State | Dot | Send | Receive |
 |---|---|---|---|
@@ -251,14 +202,11 @@ commands cause: Narrator speaks the focus move a command makes, not the state.
 | `Up` | green | a delivery connected, sending, or waiting on a retry with its session up | listening |
 | `Failed` | red | the last test failed; a delivery lost its connection and waits to retry; a batch ended with a failed row and never connected | the last start failed |
 
-While a delivery waits to retry without a session, the status line shows its
-error and wait (`catalog::send_retry_wait`) in place of the counts. While one
-waits after a failed source read (`SendEvent::Retrying` `source`), the line is
-the row's escaped name, error and wait (`catalog::source_retry_wait`), with or
-without a session, and the indicator does not turn `Failed`. A batch that
-connected ends `Idle` even when rows failed; the status line carries the
-counts. `Connection::rgb` gives each dot color for Light and Dark at 3:1 or
-more against both frontends' window backgrounds (unit test).
+While a delivery waits to retry without a session, or after a failed source
+read, the status line shows its error and wait in place of the counts; a failed
+source read does not turn the indicator `Failed`. A batch that connected ends
+`Idle` even when rows failed. `Connection::rgb` gives each dot color for Light
+and Dark at 3:1 or more against the window backgrounds (unit test).
 
 ## Settings and profiles
 
@@ -279,10 +227,9 @@ not select portable mode. Each program has its own files there:
 - There is no single instance: two copies of one program write the same
   settings file, and the last write wins.
 
-Each file has one `Flush`: a change publishes a snapshot, and one upkeep
-writer waits 250 ms, writes the latest snapshot and repeats while snapshots
-arrive. Close cancels the wait and writes the latest snapshot inside the close
-bound. A failed write is logged and shown on the status line.
+Each file has one `Flush`, which writes the latest snapshot after 250 ms on an
+upkeep worker. Close writes the latest snapshot inside the close bound. A
+failed write is logged and shown on the status line.
 
 Profiles:
 
@@ -303,18 +250,16 @@ Profiles:
 `[last]` holds the fields at close in the profile's stored form and at launch
 replaces the selected profile's fields. `Base::new` clears the selection when
 the profile's fields differ, so the switcher never names a profile the fields
-do not match. Each value is read alone: a value of the wrong type takes its
-default with a warning, and the profile checks then apply.
+do not match. A value of the wrong type takes its default with a warning.
 
 Manage Profiles runs Rename, Delete, Export and Import through
-`manage_profile(index, command)`, which does nothing when
-`manage_state(command, Some(index))` is disabled: Rename, Delete and Export
-need a row in the list, Import room in it.
+`manage_profile`, which does nothing when `manage_state` disables the
+command.
 
 In portable and explicit mode `launch::confine_caches` points
 `MESA_SHADER_CACHE_DIR` and `__GL_SHADER_DISK_CACHE_PATH` at
-`<settings>/cache/shaders`, unless the environment sets them, even empty; the
-GTK frontend calls it before the toolkit or any thread starts.
+`<settings>/cache/shaders`, unless the environment sets them; the GTK
+frontend calls it before the toolkit or any thread starts.
 
 ## Keymap and catalog
 
@@ -331,23 +276,34 @@ drop and whose `Debug` shows no text.
 
 ## Command palette, tooltips and accessible names
 
-`palette::entries` lists every menu command in menu order with its menu path
-(`View > Theme`), its keys in the platform's form and its enabled state from
-`command_state`, then one `Connect: <name>` (Send) or `Receive: <name>`
-(Receive) entry per profile. `palette::filter` keeps entries whose name holds
-the typed characters in order, ignoring case and blanks, else whose menu path
-and name do; rows sort by score (1 per character, 3 more right after the
-previous match, 5 more at a word start), then enabled first, then menu order.
-`run_entry` runs a command through `command`, which ignores a disabled one, or
-switches profile. Cut, Copy, Paste and Select All act on the focused field, so
-the frontend runs them itself.
+`palette::entries` lists every menu command in menu order, then one `Connect:
+<name>` (Send) or `Receive: <name>` (Receive) entry per profile.
+`palette::filter` keeps entries that hold the typed characters in order; rows
+sort by score, then enabled first, then menu order. `run_entry` runs a command
+through `command`, which ignores a disabled one, or switches profile. Cut,
+Copy, Paste and Select All act on the focused field, so the frontend runs them
+itself.
 
-`labels::label` gives each control and window part its accessible name (also
-a field's visible label) and hint from the catalog; `labels::tooltip` is the
-disabled reason's text, or the hint followed by the command's keys. The key
-field's hint says its text is never shown or read aloud. A test fails when a
-control in `SendControl::ALL`, `ReceiveControl::ALL` or `Part::ALL` lacks a
-name or hint, or two share a name.
+`labels::label` gives each control and window part its accessible name and
+hint; `labels::tooltip` is the disabled reason's text, or the hint followed by
+the command's keys. The key field's hint says its text is never shown or read
+aloud. A test fails when a control or part lacks a name or hint, or two share a
+name.
+
+## Focus handoff
+
+Each frontend moves the focus when a render disables the focused control, in
+its `focus` module:
+
+1. to the first enabled control `enablement::takeovers` lists (Receive and
+   Stop, and Send and Cancel, to each other; Cancel to Test Connection when
+   Send is off);
+2. else forward, as Tab moves it;
+3. then to the first takeover at the first later render that enables it,
+   while the focus has not moved.
+
+The takeovers are found among all the window's controls, since a render
+carries only the changed states.
 
 ## Logging
 
@@ -355,17 +311,14 @@ name or hint, or two share a name.
 settings load. WARN and above go to stderr. INFO and above go to a ring of the
 last 500 lines that Help > Show Log reads; a listener the frontend sets runs on
 the logging thread after each line and must not log. Send's Copy Details
-appends the last 20 ring lines that hold the row's file name as a whole word
-(`logs::naming`).
+appends the last 20 ring lines that name the row's file (`logs::naming`).
 
 Each of these runs on an upkeep worker:
 
-- Help > Debug Log File calls `Logs::set_debug_file`. The first time it
-  creates `<settings>/logs` and opens `<program>-<pid>.log` (owner-only on
-  Unix); QConvoy's crates then log at DEBUG there, others at INFO. Turning it
-  off stops the writes and keeps the file open.
-- Help > Open Log Folder creates `<settings>/logs` the same way before it
-  opens it; a failure goes to the status line.
+- Help > Debug Log File opens `<settings>/logs/<program>-<pid>.log` (owner-only
+  on Unix); QConvoy's crates then log at DEBUG there, others at INFO. Turning
+  it off stops the writes and keeps the file open.
+- Help > Open Log Folder creates `<settings>/logs` before it opens it.
 - At each startup, `qconvoy-*.log` files in `<settings>/logs` older than 7
   days are deleted.
 
@@ -390,10 +343,8 @@ offers the hybrid post-quantum group X25519MLKEM768 first:
 - At most 3 redirects, 8 s for the whole request, a body of up to 1 MiB.
 - Each request builds its own `ureq` agent and drops it on return, so no
   connection stays open after the check.
-- A failure is reported through the catalog: `could not reach the update
-  server (<cause>)` for a name lookup, connect or timeout error, `could not
-  make a secure connection to the update server (<cause>)` for a TLS error,
-  and `the update server returned an error (HTTP status <n>)`.
+- A failure is reported through the catalog as unreachable, no secure
+  connection, or an HTTP status.
 
 A tag that does not parse as `vX.Y.Z` or `vX.Y.Z-rcN` (`continuous`
 among them) is skipped, and so is a draft. Release notes are escaped line by
@@ -402,41 +353,32 @@ parsed tag. This build's version is `QCONVOY_VERSION` at build time (CI sets
 it from a `v*` tag), else the crate version.
 
 A manual check opens `Ask::Update` with its result, a failure included, and
-the two update options, which the dialog changes through `set_update_options`.
-A channel change sends `Request::CloseUpdate`, which closes the dialog showing
-the old channel's result, and checks the new channel; a check still running is
-superseded and its result dropped by generation. The check at startup opens
-the dialog only for a newer release and logs the rest. A failed check logs a
-WARN naming the channel, the endpoint path and the error
-(`update::failure_log`); the WARN and the dialog show the error escaped and cut
-at 200 characters (`update::excerpt`).
+the two update options. A channel change closes the dialog
+(`Request::CloseUpdate`) and checks the new channel. The check at startup opens
+the dialog only for a newer release and logs the rest. The WARN of a failed
+check and the dialog show the error escaped and cut at 200 characters
+(`update::excerpt`).
 
-Each check reads the package marker on its worker (`update::installed`):
-`package.txt` beside the binaries, holding `apt` or `yum`, read up
-to 64 bytes. A package-managed install (`Install::Managed`) is told to update
-through its package manager and gets no Open Release Page. Nothing is
-downloaded. Tests use a fake `Fetch` and make no outbound call.
+Each check reads the package marker (`update::installed`): `package.txt`
+beside the binaries, holding `apt` or `yum`, read up to 64 bytes. A
+package-managed install is told to update through its package manager and gets
+no Open Release Page. Nothing is downloaded. Tests use a fake `Fetch` and make
+no outbound call.
 `scripts/check-mvc.sh` fails when the CLI's dependency tree holds an HTTP or
 TLS client.
 
 ## About
 
-`About::new` assembles the dialog's title (`QConvoy Send 0.1.0`), the fixed
-lines (description, `https://github.com/ajdailey/qconvoy`, copyright, license)
-and the runtime facts: version, OS name, version and architecture, toolkit,
-settings directory and mode. The frontend supplies the OS version and toolkit
-in `Startup::runtime`. `details` is the Copy Details text and holds no key
-material. `about::licenses` returns `LICENSE` and `NOTICE`, compiled into the
-binary. Help > Report an Issue opens
-`https://github.com/ajdailey/qconvoy/issues`.
+`About::new` assembles the dialog's title, the fixed lines and the runtime
+facts; the frontend supplies the OS version and toolkit in `Startup::runtime`.
+`details` is the Copy Details text and holds no key material.
+`about::licenses` returns `LICENSE` and `NOTICE`, compiled into the binary.
 
 ## Tests
 
 `cargo test -p qconvoy-app` drives both controllers against recording fake
 views, which fail any call off the UI thread or after dispose, scripted
-engines, and `ManualDispatcher`, which fails a drain from a second thread.
-`lifecycle_tests` closes each controller right after starting each operation,
-runs a seeded random sequence of actions before a close, and moves a 9 MiB
-file between the two controllers over loopback. The seed prints first;
-`QCONVOY_APP_STRESS_SEED` replays it and `QCONVOY_APP_STRESS_ROUNDS` sets the
-rounds (default 20).
+engines, and `ManualDispatcher`. `lifecycle_tests` closes each controller right
+after starting each operation and runs a seeded random sequence of actions. The
+seed prints first; `QCONVOY_APP_STRESS_SEED` replays it and
+`QCONVOY_APP_STRESS_ROUNDS` sets the rounds (default 20).

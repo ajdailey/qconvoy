@@ -23,23 +23,16 @@ documented control themes where Windows has one, `sys::dark` and
 | Pop-up menus | `SetPreferredAppMode` force dark, then `FlushMenuThemes` | Force light, then `FlushMenuThemes` |
 | Windows, labels, fields | `WM_CTLCOLOR*` from the dark palette | System colors |
 
-- A list view's rows take `DarkMode_Explorer` and show column separators:
-  `DarkMode_ItemsView`, which draws none, leaves the scroll bars light
-  (measured).
-- A multi-line edit takes `DarkMode_Explorer` rather than `DarkMode_CFD`,
-  which has no dark scroll bar.
+- A list view's rows take `DarkMode_Explorer`: `DarkMode_ItemsView` leaves the
+  scroll bars light. A multi-line edit takes it too, since `DarkMode_CFD` has no
+  dark scroll bar.
 - The default theme is `SetWindowTheme` with no name, which also clears the
-  dark theme of a control created dark, so a field built at a dark start draws
-  light after Dark to Light.
-- `sys::cue` paints an empty edit's cue itself in both themes: the edit
-  draws its own cue `#575757` under every theme (2:1 on `#2b2b2b`, measured
-  on Windows 11), takes no `WM_CTLCOLOREDIT` color for it, and draws none in
-  a read-only edit such as Staging folder. A cue wider than the field ends in
-  an ellipsis (`DT_END_ELLIPSIS`), as a label's `SS_ENDELLIPSIS` does.
-- A light list gets the system colors explicitly: with `CLR_DEFAULT` an empty
-  list drew black.
-- Every menu item and button takes its icon in the new ink from the window's
-  icon cache ([Icons](../README.md#icons)).
+  dark theme of a control created dark.
+- `sys::cue` paints an empty edit's cue itself in both themes: the edit draws
+  its own at 2:1 on the dark field (measured), and none in a read-only edit
+  such as Staging folder.
+- A light list needs the system colors set explicitly: with `CLR_DEFAULT` an
+  empty list draws black.
 
 ## Undocumented interfaces
 
@@ -54,18 +47,14 @@ document. The uxtheme functions are loaded from System32 by ordinal.
 | `AllowDarkModeForWindow` | 133, from 17763 | Scroll bars | Scroll bars stay light |
 
 The bar keeps its native `HMENU`, so keys, mnemonics and Narrator are
-unchanged. `sys::menubar` draws each item hot, open or disabled, with the
-mnemonic underline unless the keyboard cue is off, in the DC and font Windows
-passes at the window's DPI.
+unchanged.
 
 ## Dialog colors
 
 Every `form::Dialog` takes the palette and UI icons of `theme::Current`, so a
-switch reaches an open dialog in the `theme-dialogs` task, and each control in
-it takes the theme of the table above. About keeps the program icon variant it
-opened with; check box text keeps the light look.
+switch reaches an open dialog. About keeps the program icon variant it opened
+with; check box text keeps the light look.
 
 The file choosers (`IFileDialog`) follow Windows' app mode, not the program's
-theme: uxtheme's preferred app mode, and `DarkMode_Explorer` with the dark title
-bar on the open chooser's windows, leave it unchanged (measured on the x64
-Windows CI runner, 20 opens per case).
+theme; neither uxtheme's preferred app mode nor a dark theme on their windows
+changes that (measured).

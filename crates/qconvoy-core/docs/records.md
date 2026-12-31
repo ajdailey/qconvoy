@@ -28,32 +28,22 @@ The index maps an id to its log, offset and length by linear probing over
 32-byte slots:
 
 - `Records::open` creates it as a sparse file with twice `max_landed_records`
-  in slots, rounded up to a power of two (2,097,152 slots, 64 MiB at the
-  default 1,000,000).
-- An insert that would fill more than half the slots doubles the index by
-  rewriting it under the index lock, blocking every lookup meanwhile. Only
-  more ids than the cap reach it: logs kept under a higher cap, or landings
-  accepted together just under the cap.
-- `Records::open` fills the index from the logs in batches of 65,536 entries,
-  touching each 4 KiB block once per batch: 1,000,000 records take 1.5 s on
-  ext4 (measured).
-- The index is never synced and never read at start, so a crash or a restore
-  cannot leave it stale. It is removed when its store drops; pruning removes
-  index files other stores left.
+  in slots, rounded up to a power of two (64 MiB at the default 1,000,000), and
+  fills it from the logs. An insert past half the slots doubles it under the
+  index lock.
+- It is never synced and never read at start, so a crash or a restore cannot
+  leave it stale.
 - A slot's position is a BLAKE3 hash of the id keyed with bytes drawn at open,
   so ids a peer chooses do not build long probe runs.
-- A lookup reads one or two 4 KiB index blocks, then the entry; an id not
-  landed reads no log. Process memory holds one summary per log and per
-  damaged hour, not per record.
+- Process memory holds one summary per log and per damaged hour, not per
+  record.
 
 Two locks are held across I/O, as exceptions to no lock across I/O: the log
-lock across an append and its sync (landing thread and pruning only), and the
-index lock across index block reads and slot writes (a lookup takes its read
-side). Lock order: logs, then index.
+lock across an append and its sync, and the index lock across index block reads
+and slot writes. Lock order: logs, then index.
 
-`Records::open` does not change a log; `Receiver::bind` opens the records only
-after it takes the staging lock. Another process reads a landed record with
-`records::landed_in`, which scans the id's hour without an index.
+`Receiver::bind` opens the records only after it takes the staging lock.
+Another process reads a landed record with `records::landed_in`.
 
 A receiver ignores one-file landed records (`landed/<id>`) of earlier builds
 and pruning removes them: an id an earlier build landed lands again when
@@ -62,32 +52,25 @@ re-offered within 7 days.
 ### Offer lookup
 
 The landing thread writes the landed record, removes the id's registry slot,
-then removes its landing record. `receiver::lookup` reads in the reverse
+then removes its landing record. `receiver::lookup` must read in the reverse
 order: the registry and the landing record, then the landed record, then the
-resume record. A re-offer that finds no slot and no landing record then finds
-the landed record of a landing that ended between its reads, so it is
-answered "landed earlier" or `IN_PROGRESS`. An offer whose records begin a
-transfer claims the id and reads them again under the claim
-(`receiver::claim`), so a landing that ends between the lookup and `Begin`
-is answered the same way and the id never lands twice.
+resume record. An offer whose records begin a transfer claims the id and reads
+them again under the claim (`receiver::claim`). A landing that ends between the
+reads is then answered "landed earlier" or `IN_PROGRESS`, and the id never
+lands twice.
 
 ### Staging directory lock
 
-Records stay in the staging directory in every settings mode, so they follow
-the staged data, and two receivers on one landing directory with one staging
-directory would share them. `Receiver::bind` takes an exclusive lock on
-`<staging>/records/lock` (`File::try_lock`) and fails when another receiver
-holds it. The landing thread releases the lock when it ends. Two receivers on
-one landing directory need two staging directories; each then keeps its own
-landed records, so duplicate detection does not span them.
+`Receiver::bind` takes an exclusive lock on `<staging>/records/lock` and fails
+when another receiver holds it. Two receivers on one landing directory need two
+staging directories; each then keeps its own landed records, so duplicate
+detection does not span them.
 
 ### Crash behavior
 
-`durable::write_atomic` writes resume and landing records: it removes a stale
-`<record>.tmp`, creates it with `create_new`, so a link planted under that
-name is not followed, writes and syncs it, renames it over the record and
-syncs the directory. A crash leaves the previous record or the new one. A torn
-`.tmp` file is ignored and removed by pruning.
+`durable::write_atomic` writes resume and landing records, so a crash leaves
+the previous record or the new one. It creates its temporary file with
+`create_new`, so a link planted under that name is not followed.
 
 `Records::open` scans every landed log and checks every entry:
 
@@ -102,11 +85,10 @@ that tears that sector damages the previous entry, which the next start reads
 as an append cut short, and that id can land again. QConvoy does not detect
 this.
 
-`durable::remove` syncs the directory after a removal; `remove_unsynced` does
-not. The resume and landing records of a landed id are removed without the
-sync, so a crash can leave either. Recovery removes a landing record left
-this way, with the resume record; a resume record alone stays until pruning.
-An offer of the id is answered from the landed record first.
+The resume and landing records of a landed id are removed without a directory
+sync, so a crash can leave either. Recovery removes a leftover landing record;
+a leftover resume record stays until pruning. An offer of the id is answered
+from the landed record first.
 
 | Record fails its check or parse | Effect |
 |---|---|
@@ -142,12 +124,7 @@ the retry succeeds is answered "landed earlier"; the sender sees
 ### Intact prefix
 
 `staging::prefix_intact` holds when the resume record reads back with a valid
-check line and the staging file opens and is at least as long as the confirmed
-chunks. It runs after a staging failure and at every `OFFER`; when it fails,
-the staged data and record are discarded and the transfer starts from chunk 0.
-Content damage inside the prefix is not checked: it fails at `DIGEST` with
-`HASH_MISMATCH`, which saves a second read of the staged data at `OFFER`.
-
-`Staging::begin` truncates the staging file to the first chunk, or to the file
-size when every chunk is confirmed, so a resume never pads the file to the
-chunk boundary.
+check line and the staging file is at least as long as the confirmed chunks. It
+runs after a staging failure and at every `OFFER`; when it fails, the staged
+data and record are discarded and the transfer starts from chunk 0. Content
+damage inside the prefix fails at `DIGEST` with `HASH_MISMATCH`.

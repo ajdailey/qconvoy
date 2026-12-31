@@ -24,17 +24,17 @@ identity, write-through renames and the directory flush.
 | `receiver::lookup` | The records an `OFFER` is resolved against, read in the reverse order of the landing thread's writes |
 | `receiver::claim` | The claim of an offered id before its offer is resolved, and the second read under it |
 | `receiver::handshakes` | The handshake caps, the cause of a failed handshake, the WARN rate limits |
-| `receiver::describe` | The cause in a not-admitted or failed-handshake line: a phrase from the receiver's side, then the reason name in parentheses (`the sender holds a different key (AUTH_FAILED)`) |
+| `receiver::describe` | The cause in a not-admitted or failed-handshake line: a phrase, then the reason name in parentheses |
 | `receiver::stoplog` | The INFO line for each session a stop ends |
 | `receiver::registry` | Which session owns each id in flight, and its open staging file |
 | `allow` | `AllowList`: IPv4 and IPv6 addresses and prefixes, matched against a peer's canonical address (an IPv4-mapped peer matches its IPv4 entries); empty admits every address; an IPv6 prefix with host bits set that covers the IPv4-mapped range (`::ffff:192.0.2.0/24`) is an error; at most 1024 entries; an entry that does not parse in the configuration file sets `Loaded::bad_allow` |
-| `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync` runs the sync every 2048 chunks and the resume record update on the file's sync thread |
+| `staging` | `Staging`: chunk writes, the incremental hash, `prefix_intact`; `staging::sync`, the sync thread of a file |
 | `landing` | The landing thread: the landing record, placement, the landed record, crash recovery, the retry of a placed landing left unrecorded |
 | `placement` | `Placement::place`, create-only; `probe` chooses the mode and checks directory sync |
-| `records` | Landed records in an append-only log per id hour with an on-disk hash index (`records::landed`, `index`, `scan`, `entry`); resume and landing records, one checked text file per id; pruning |
+| `records` | Landed records in an append-only log per id hour with an on-disk hash index; resume and landing records, one checked text file per id; pruning |
 | `sender` | `send`: items over N sessions, retry with backoff, outcomes and events |
 | `sender::link` | `Link`: one connection, `deliver` of one file, the second-read prefix hash |
-| `sender::describe` | Operator text for a session end, a refusal and a failed attempt: a phrase, then the reason name in parentheses (`the file is larger than the receiver accepts (TOO_LARGE)`); a session end that repeats the attempt's reason is left out |
+| `sender::describe` | Operator text for a session end, a refusal and a failed attempt: a phrase, then the reason name in parentheses |
 | `sender::window` | `RetryWindow`: how long one file is retried without progress ([Sender retry window](#sender-retry-window)) |
 | `sender::verify` | The end-of-file and stamp check before `DIGEST`, the source hash compared with the `ACK` hash |
 | `sender::outbox` | Pending message ids by source path and stamp, and the landed mark until the source is removed, kept across sender restarts |
@@ -49,8 +49,8 @@ identity, write-through renames and the directory flush.
 | `oplog` | The INFO lines for a transfer's start and resume, on both sides |
 | `logfile` | Log lines, the appended log file with its roll at 10 MiB, the owner-only log directory and the 7-day prune, for the CLI and the GUI programs |
 | `source` | `FileId` and `Stamp`; opening a source file only while it is the file chosen, and removing it only while it matches the stamp sent |
-| `durable` | File creation (every file the crate creates), owner-only directories, atomic replace, rename, no-replace rename and remove with the held-file retry, directory sync, capped reads |
-| `platform` | Directory sync, rename, no-replace rename and remove, key-file permission check, private file and directory creation, the staging file open, the log file, positional reads and writes, opening without following a link, file identity, the per-user settings directory, the connect-error hint, per platform |
+| `durable` | Every file creation, owner-only directories, atomic replace, rename and removal, with the held-file retry; directory sync, capped reads |
+| `platform` | Each call that differs by platform, behind one trait |
 | `fuzzing` | Fuzz target bodies for records and the settings file; test and fuzz builds only |
 
 ## Threads
@@ -59,16 +59,12 @@ identity, write-through renames and the directory flush.
 
 - A task receives the owner's `CancelToken`.
 - `Workers::close` refuses new tasks, cancels the token and waits for every
-  task at once inside one bound.
-- A task enters the live set before the closed flag is checked, so a task
-  started during `close` is refused or waited on, never missed.
-- A task's exit guard removes it from the live set on every exit path; a
-  panic is recorded by name (`take_panicked`).
-- Each new task's thread joins every finished thread before it runs the
-  task: an unjoined thread keeps its stack mapped, and a receiver or a
-  `send --watch` starts threads per file. `Workers::spawn` never joins: a
-  finished thread can still be exiting in the OS, and on a loaded Windows
-  runner that join measured 100 ms on the UI thread.
+  task at once inside one bound. A task started during `close` is refused or
+  waited on.
+- A panic is recorded by name (`take_panicked`).
+- `Workers::spawn` must never join a thread: the join can hold up the UI
+  thread. Each new task's thread joins the finished ones, so a receiver or a
+  `send --watch`, which start threads per file, keep no dead thread's stack.
 
 | Thread | Count | Waits on |
 |---|---|---|
@@ -79,46 +75,39 @@ identity, write-through renames and the directory flush.
 | `send-N` | `SenderSettings::sessions` | its socket and the backoff wait |
 | `prefix-hash` | one per resumed transfer | the source file |
 
-A session thread blocks at most one tick on its socket or the landing
-reply, so it notices cancellation, displacement and its deadline within 50 ms,
-and sends `ACK` or `NAK` as soon as the landing thread replies. Writes block
-for at most the 60 s blocked-write deadline.
+A session thread blocks at most one tick on its socket or the landing reply,
+so it notices cancellation, displacement and its deadline within 50 ms. Writes
+block for at most the 60 s blocked-write deadline.
 
-Hashing and syncing on the session thread:
-
-- Chunks are hashed as they arrive.
-- For a resumed transfer, `Staging::catch_up` hashes the staged prefix back
-  from the file in 8 MiB slices between reads; new chunks are hashed from the
-  file until the catch-up reaches them.
-- After `DIGEST` the session thread finishes the catch-up, compares the hash,
-  waits for the sync in flight and syncs the staging file; the landing thread
-  then places the file and records the id. Only placement is serialized
-  across sessions.
-- Every 2048 chunks the session thread hands the written chunk count to the
-  file's `staging-sync` thread, which runs `sync_data` and then writes the
-  resume record. At most one sync is in flight; the next request waits.
-- A failed sync fails the next chunk write or tick with `STAGING_FAILED`.
-- Closing a staging file waits for its sync in flight, so a displaced
-  session's record write cannot follow the new session's `Staging::begin`.
+- Chunks are hashed as they arrive. `Staging::catch_up` hashes a resumed prefix
+  back from the file between reads.
+- Every 2048 chunks the file's `staging-sync` thread runs `sync_data` and then
+  writes the resume record, never the other way round. At most one sync is in
+  flight, and a failed one ends the session with `STAGING_FAILED`.
+- After `DIGEST` the session thread compares the hash and syncs the staging
+  file; the landing thread then places the file and records the id. Only
+  placement is serialized across sessions.
+- Closing a staging file must wait for its sync in flight, or a displaced
+  session's record write can follow the new session's `Staging::begin`.
 
 ## Displacement
 
 `Registry` holds one slot per id in flight: the owning session, a landing flag
-and the open `Staging`. A session writes its staging file only while it owns
-the slot, under the slot lock. An offer that begins a transfer claims the
-slot before it is resolved (`receiver::claim`): the claim makes the new
-session the owner and closes the old staging file under that lock, so the
-displaced session has stopped writing before the new session sends `ACCEPT`.
-The displaced session sees the change on its next tick or write and ends with
-`ERROR` `DISPLACED`. A slot that is landing is never claimed, displaced or
-discarded: the offer is answered `IN_PROGRESS` and the landing keeps its
-staging file. `Registry::discard` removes staged data only for the slot's
-owner and does nothing for an id with no slot, so a late discard from a
-displaced session leaves the id's staging file and resume record in place; a
-session discards data that failed its hash before it releases the slot. The
-slot lock is held across staging I/O, an exception
-to "no lock across I/O"; the `receiver::registry` module doc lists the
-operations it covers and the lock order.
+and the open `Staging`.
+
+- A session writes its staging file only while it owns the slot, under the slot
+  lock.
+- An offer that begins a transfer claims the slot before it is resolved
+  (`receiver::claim`), which closes the old staging file, so the displaced
+  session has stopped writing before the new one sends `ACCEPT`. The displaced
+  session ends with `ERROR` `DISPLACED`.
+- A slot that is landing is never claimed, displaced or discarded: the offer is
+  answered `IN_PROGRESS`.
+- `Registry::discard` removes staged data only for the slot's owner. A session
+  discards data that failed its hash before it releases the slot.
+- The slot lock is held across staging I/O, an exception to "no lock across
+  I/O"; the `receiver::registry` module doc lists the operations it covers and
+  the lock order.
 
 ## Placement
 
@@ -128,22 +117,17 @@ on an existing landed name, and the landing thread tries the next candidate.
 
 | Mode | Used when | Operation | Names after a crash |
 |---|---|---|---|
-| `Rename` | the no-replace rename works between the two directories and refuses an existing target | `qconvoy_sys::file::rename_no_replace`: Linux `renameat2(RENAME_NOREPLACE)`, macOS `renameatx_np(RENAME_EXCL)`, Windows `MoveFileExW(MOVEFILE_WRITE_THROUGH)` without `MOVEFILE_REPLACE_EXISTING` | the staging name or the landed name |
-| `Link` | that rename is `Unsupported` (`EINVAL`, `ENOSYS`, `EOPNOTSUPP`, `ENOTSUP`; Windows `ERROR_INVALID_FUNCTION`, `ERROR_NOT_SUPPORTED`) or replaced the probe's target, and a hard link works | `hard_link(staging, landed)`, then remove the staging name | both, between the two calls |
+| `Rename` | the no-replace rename works between the two directories and refuses an existing target | `qconvoy_sys::file::rename_no_replace` | the staging name or the landed name |
+| `Link` | that rename is `Unsupported` or replaced the probe's target, and a hard link works | `hard_link(staging, landed)`, then remove the staging name | both, between the two calls |
 
-- `probe` then syncs the landing, staging and record directories and logs the
-  mode at INFO.
 - `Receiver::bind` fails when neither operation works (different file systems,
   or neither call supported) or a directory sync fails.
-- A `placement` test asserts `Rename` on each test platform's temp directory.
-  Other file systems are assumed: `Rename` on ext4, xfs, btrfs, APFS and NTFS;
-  `Link` on NFS, whose client rejects `RENAME_NOREPLACE`.
+- `Rename` is tested on each test platform's temp directory. Other file systems
+  are assumed: `Rename` on ext4, xfs, btrfs, APFS and NTFS; `Link` on NFS.
 - Before placement the landing thread compares the staging file with the
-  identity (Unix: device and inode; Windows: volume serial number and file id)
-  and length `Staging::sync_all` took after the hash check. On a difference it
-  logs an error, keeps the staged data and answers `NAK` `LANDING_FAILED`,
-  which the sender retries as a resume. Recovery at startup places without the
-  check.
+  identity and length `Staging::sync_all` took after the hash check. On a
+  difference it keeps the staged data and answers `NAK` `LANDING_FAILED`, which
+  the sender retries as a resume. Recovery at startup places without the check.
 - Once the file is under its landed name, a failure to remove the staging name
   is logged and the landing completes; it is never repeated under another
   name.
@@ -167,31 +151,24 @@ lock, crash recovery and the intact prefix check are in
 
 The accept thread admits a connection before it counts the connection or
 starts a thread for it ([`PROTOCOL.md` Admission
-block](../../PROTOCOL.md#admission-block)). A connection from outside a
-non-empty `ReceiverSettings::allow` is closed first, with no reply, before
-the pending list or any count, and logged as a failed admission.
-`receiver::admission::Gate` sets each accepted socket nonblocking, since Linux
-does not pass the listener's mode to an accepted socket, and reads the 40-byte
-first flight:
+block](../../PROTOCOL.md#admission-block)), and never waits on a peer. In
+order:
 
-- A connection whose 40 bytes have not arrived waits in the pending list, read
-  every 10 ms, until they arrive or the 2 s first-flight deadline closes it
-  with no reply. The list holds `MAX_PENDING` (256); a new connection at the
-  bound closes the oldest.
-- A complete flight is checked by `AdmissionKey::check`, then its tag against
-  the replay cache, which keeps each admitted tag until the block's time plus
-  10 minutes. At `MAX_REPLAY` (65,536) tags the cache drops expired ones; if
-  none has expired, the connection closes with no reply.
-- A refused flight gets its refusing receiver preamble in one nonblocking
-  write, then a write-side shutdown and close. The accept thread never waits
-  on a peer.
-- An admitted connection meets the connection and handshake caps, then gets a
-  `session-N` thread with its sender preamble and accept time. The 10 s
-  handshake deadline runs from accept.
+1. A connection from outside a non-empty `ReceiverSettings::allow` is closed
+   with no reply, before the pending list or any count, and logged as a failed
+   admission.
+2. `receiver::admission::Gate` holds a connection whose 40 bytes have not
+   arrived in the pending list until the 2 s first-flight deadline closes it
+   with no reply. A new connection at the bound closes the oldest.
+3. `AdmissionKey::check` checks a complete flight, then its tag is looked up in
+   the replay cache, which keeps each admitted tag until the block's time plus
+   10 minutes. A full cache with no expired tag closes the connection with no
+   reply.
+4. A refused flight gets its refusing receiver preamble and is closed.
+5. An admitted connection meets the connection and handshake caps, then gets a
+   `session-N` thread. The 10 s handshake deadline runs from accept.
 
-`Link::connect` writes the preamble and the admission block, timed by the
-sender's clock, in one write. `Conn::finish` waits up to 1 s for the peer's
-end of stream only after the connection wrote something.
+The sizes are in [Bounds](#bounds).
 
 ## Shutdown
 
@@ -202,9 +179,7 @@ end of stream only after the connection wrote something.
 2. Each session thread in `RECEIVING`, `AWAITING_DIGEST` or `IDLE` sends
    `ERROR` `SHUTTING_DOWN` and retains its staged data. A session waiting on
    the landing thread waits for the outcome, sends `ACK` or `NAK`, then
-   `SHUTTING_DOWN`. Before `SHUTTING_DOWN`, an authenticated session logs
-   one INFO line (`receiver::stoplog`): the peer address, the files landed in
-   that session, and the id mid-transfer or `idle`.
+   `SHUTTING_DOWN`. An authenticated session logs one INFO line first.
 3. The landing thread lands every queued job and exits when the last session
    has dropped its job sender.
 4. A sender before `DIGEST` sends `ABORT` with retain and reports
@@ -212,8 +187,6 @@ end of stream only after the connection wrote something.
    `ItemOutcome::Unknown`. Both keep the id in the outbox.
 
 `close` returns `StillRunning` with the thread names when the bound expires.
-Staging files close when their `Staging` drops; every confirmed chunk is
-already synced.
 
 ## Caller contracts
 
@@ -255,18 +228,11 @@ already synced.
   the directories the threads use.
 - Escape peer-supplied text with `escape::escape`, and a path another user
   may have named with `escape::path`, before it reaches a log or a screen.
-  `escape::path` prints each separator as one character; a backslash inside
-  a Unix file name is doubled. `ItemOutcome::Landed` names are escaped
-  already.
+  `ItemOutcome::Landed` names are escaped already.
 - Show the item's path beside an `ItemOutcome::Failed`, `Unknown` or
-  `SendEvent::Retrying` reason: the reason names the operation that failed
-  (`open: <error>`) and omits the path. A `collect` error carries its own
-  path: `<path>: <operation>: <error>`. `SendEvent::Retrying` `source` is
-  true when reading the source failed, false for the connection or the
-  receiver.
-- Match a refusal on its reason name in parentheses, not on its phrase:
-  `describe_refusal` gives `refused: <phrase> (<NAME>)`, and `unknown reason
-  0x<code>` for a code version 1 does not define.
+  `SendEvent::Retrying` reason, which omits it. A `collect` error carries its
+  own path.
+- Match a refusal on its reason name in parentheses, not on its phrase.
 - Remove or rename a file another program may hold with `durable::remove` or
   `durable::rename`.
 - `keyfile::load_key` takes the key file, then `QCONVOY_KEY`, then the prompt
@@ -292,12 +258,10 @@ already synced.
   record, its path and the sender's address; `peer` is `None` for a landing
   finished at start from its landing record.
 - `clock::random_key` returns a `Zeroizing` array.
-- `Receiver::transfers` returns a handle to the count of authenticated
-  sessions; a GUI asks the user to confirm before stopping a receiver while
-  it is above zero.
-- `Receiver::watch_transfers`, set before `start`, is called on the session's
-  thread with the new count when a session authenticates and takes a slot, and
-  when one ends, a dropped connection included.
+- `Receiver::transfers` counts the authenticated sessions; a GUI asks the user
+  to confirm before stopping a receiver while it is above zero.
+  `Receiver::watch_transfers`, set before `start`, reports each change on the
+  session's thread.
 
 ## Settings directory
 
@@ -321,36 +285,30 @@ already synced.
 
 ## Socket options and free space
 
-`wire::Conn::new` sets `TCP_NODELAY`, `SO_KEEPALIVE` with a 30 s idle time, a
-10 s probe interval and 3 probes (through `socket2`), a 60 s write timeout
-and the tick read timeout.
+`wire::Conn::new` sets the socket options that `PROTOCOL.md` recommends, the 60 s
+write timeout and the tick read timeout.
 
-At `OFFER` the receiver passes the bytes available to this process on the
-staging file system (`fs4::available_space`), so a file larger than the free
-space is answered `NAK` `INSUFFICIENT_SPACE`. A failed query is logged and
-allows any size; a full disk then fails as `STAGING_FAILED`.
+At `OFFER` a file larger than the free space on the staging file system is
+answered `NAK` `INSUFFICIENT_SPACE`. A failed query is logged and allows any
+size; a full disk then fails as `STAGING_FAILED`.
 
 ## Held files on Windows
 
 On Windows a rename or removal fails while another process (a scanner, an
-indexer) holds the file. `durable::rename` and `durable::remove` retry such a
-failure every 50 ms for up to 2 s; on Unix they try once. Every rename and
-removal in the crate goes through them.
+indexer) holds the file. Every rename and removal in the crate must go through
+`durable::rename` and `durable::remove`, which retry such a failure for up to
+2 s; on Unix they try once.
 
-On Windows every rename, placement included, uses `MoveFileExW` with
-`MOVEFILE_WRITE_THROUGH`, and directory sync is `FlushFileBuffers` on a handle
-opened with `FILE_FLAG_BACKUP_SEMANTICS`. Their cost and whether the flush
-persists the directory entries are not measured.
+On Windows every rename, placement included, is written through
+(`MOVEFILE_WRITE_THROUGH`), and directory sync is `FlushFileBuffers` on a
+directory handle. Their cost and whether the flush persists the directory
+entries are not measured.
 
 ## Local Network hint on macOS
 
-`Link::connect` appends `platform::connect_hint` to a failed connect's error,
-which reaches the sender's retry reason, the CLI log and the Send row. For a
-local-network address (private or link-local IPv4, link-local or unique local
-IPv6, either mapped; not loopback) and the error `EHOSTUNREACH`, which macOS
-returns for an app the user has not allowed, `Platform::local_connect_hint` on
-macOS names System Settings > Privacy & Security > Local Network. Linux and
-Windows give no hint.
+On macOS a failed connect to a local-network address with `EHOSTUNREACH`, the
+error macOS returns for an app without Local Network permission, names that
+setting (`platform::connect_hint`). Linux and Windows give no hint.
 
 ## Bounds
 
@@ -378,14 +336,11 @@ log, per record or per read.
 
 ### Failure WARN lines
 
-| Line | Causes |
-|---|---|
-| `<peer>: not admitted: <cause>` | `the sender holds a different key (AUTH_FAILED)`, `a copy of an earlier connection's first message (AUTH_FAILED)`, `<phrase> (CLOCK_SKEW)`, `<phrase> (VERSION_UNSUPPORTED)`, `not a QConvoy sender`, `the address is not in the allow list`, `the connection did not send its first message within 2 seconds`, `closed for a newer connection; 256 connections were already waiting to start`, `this receiver admitted 65536 connections in the last 10 minutes, as many as it checks for copies`, `connection closed` |
-| `<peer>: handshake failed: <cause>` | the cleartext refusal sent as `<phrase> (<NAME>)` (`AUTH_FAILED`, `MALFORMED_FRAME`, `TIMEOUT`), else `refusal from the sender`, `handshake error` or `connection closed` |
-| `<peer>: closed at accept: <limit>` | a connection or handshake limit |
-
-After the minute one line counts the suppressed lines. A stop logs no failure
-for the handshakes it ends.
+The two failure lines are `<peer>: not admitted: <cause>` and `<peer>:
+handshake failed: <cause>`; `receiver::describe` holds the causes. A connection
+or handshake limit logs `<peer>: closed at accept: <limit>`. After the minute
+one line counts the suppressed lines. A stop logs no failure for the
+handshakes it ends.
 
 ### Sender retry window
 
@@ -404,63 +359,36 @@ hung test.
 
 | Suite | Guards |
 |---|---|
-| `tests/transfer.rs` | sizes around the chunk and sync boundaries, collisions, duplicates and `ID_CONFLICT`, the landed-record cap, a replaced source, wrong key, resume with no refused landing and no restart from chunk 0, `HASH_MISMATCH` then restart, displacement, staging failure with the prefix kept (Unix) |
-| `tests/lifecycle.rs` | receiver stop mid-transfer and resume, the stop's INFO line, landing recovery reported with no sender, sender cancel and outbox reuse, a cancel after `DIGEST` with no outcome (unknown, not canceled), the staging directory lock |
-| `tests/recovery.rs` | landing recovery from each state a crash and a consumer leave, and `IN_PROGRESS` until a placed landing is recorded |
-| `tests/source_safety.rs` | removal of a landed source only when unchanged, a "landed earlier" conflict, a failed removal finished by the next run |
-| `tests/refusals.rs` | refusals with and without retry, the `retry_for` bound, unreachable and wrong peers, damaged records, cancel during connect and retry wait, session-end text |
-| `tests/allow.rs` | a connection from outside the allow list closed with no reply and no session, its WARN lines within the failure rate; one from inside it admitted |
-| `tests/admission.rs` | `AUTH_FAILED`, replay and `CLOCK_SKEW` at admission, the 2 s first-flight close, keyed connects reaching `WELCOME` within 1 s during a flood (not on macOS) |
-| `tests/limits.rs` | connection and handshake caps, the handshake deadline, the WARN rate limits, a landed name with no free suffix |
-| `tests/sources.rs` | `collect` errors and cancel, `hash_file`, deleted, unreadable and locked (Windows) sources |
-| `tests/sessions.rs` | the authenticated-session count and watcher after a clean end and a killed sender process |
-| `tests/stress.rs` | receiver and sender stopped in random order and restarted until each file lands once; no thread, busy count, panic or (Linux) descriptor left |
+| `tests/transfer.rs` | sizes around the chunk and sync boundaries, collisions, duplicates, resume, displacement, staging failure |
+| `tests/lifecycle.rs` | receiver stop and resume, sender cancel and outbox reuse, the staging directory lock |
+| `tests/recovery.rs` | landing recovery from each state a crash and a consumer leave |
+| `tests/source_safety.rs` | removal of a landed source only when unchanged |
+| `tests/refusals.rs` | refusals with and without retry, the `retry_for` bound, wrong peers, damaged records |
+| `tests/allow.rs` | the allow list: no reply and no session from outside it |
+| `tests/admission.rs` | admission refusals, the first-flight close, keyed connects during a flood (not on macOS) |
+| `tests/limits.rs` | connection and handshake caps, the handshake deadline, the WARN rate limits |
+| `tests/sources.rs` | `collect`, deleted, unreadable and locked (Windows) sources |
+| `tests/sessions.rs` | the authenticated-session count and watcher |
+| `tests/stress.rs` | random stops and restarts until each file lands once, with nothing left running |
 | `tests/slow.rs` | ignored: a 3 GiB transfer with a cut halfway, and two deadline measurements |
 
 Cases that hold connections from 127.0.0.2 and up do not run on macOS, which
-configures 127.0.0.1 only. The staging-failure case makes the resume directory
-read-only; it returns early when the process can still write there (root), and
-is Unix-only because a read-only Windows directory still allows file creation.
+configures 127.0.0.1 only. The staging-failure case is Unix-only and returns
+early as root.
 
-`tests/common` supplies, one module per group:
-
-- `proxy.rs`, a proxy that cuts the first connection after a byte count, and
-  names its first failure in the assertion message;
-- `silent.rs`, `Silent`, a fake receiver that runs the receiver session to
-  `OFFER` or `DIGEST`, then holds the connection open or closes it without
-  an outcome;
-- `raw.rs`, `Raw`, a sender driven frame by frame;
-- `rx.rs`, a receiver on an ephemeral port, and `Rx::probe`, its tasks and
-  staged files logged every interval;
-- `logs.rs`, `log_to_stderr`, every record at DEBUG with the elapsed time
-  and thread name;
-- `events.rs`, `Events`, the sender's events, and `assert_resumed_cleanly`,
-  which fails a resume test whose sender retried after a refused landing or
-  resent from chunk 0, either of which still lands the file;
-- `files.rs` (temp directories, generated files) and `watchdog.rs` (aborts
-  a hung test with its name).
+`tests/common` holds the shared fixtures: a proxy that cuts a connection, fake
+and frame-by-frame peers, a receiver on an ephemeral port, event and log
+capture, and the watchdog. Use `events::assert_resumed_cleanly` in a resume
+test: a sender that retried after a refused landing, or resent from chunk 0,
+still lands the file.
 
 `tests/stress.rs` prints its seed first. `QCONVOY_STRESS_SEED` replays a seed
 and `QCONVOY_STRESS_ITERATIONS` sets the rounds: 3 in the gate, 40 in
 `scripts/slow-tests.sh`.
 
-Unit tests:
-
-- `records`: entry round trip and check, torn and damaged logs, pruning, index
-  growth checked against a map, a start above a lowered cap.
-- `landing`: `Lander` under both placements, including a name created between
-  check and placement and a staging file changed after verification.
-- `placement`, `outbox`, `logfile`: the probe's choice, the landed mark, a
-  failed roll.
-- `durable`, `source`, `keyfile`: held files (Windows), link-safe opens, the
-  owner-only key file.
-- `receiver::lookup`: a test hook pauses a lookup between its reads while a
-  landing ends; the offer must read as landed or in progress.
-- `receiver::claim`: a test hook pauses between the lookup and the claim
-  while another session's landing ends, answered "landed earlier" with one
-  file landed, or starts, answered `IN_PROGRESS` with that landing intact.
-  A discard for an id with no slot removes neither its staging file nor its
-  resume record.
+Unit tests sit beside each module. `receiver::lookup` and `receiver::claim`
+carry test hooks that pause between their reads, for the races with a landing
+that ends or starts meanwhile.
 
 An ignored test measures the index rebuild from 1,000,000 entries:
 
