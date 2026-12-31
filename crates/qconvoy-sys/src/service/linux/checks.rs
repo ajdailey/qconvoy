@@ -4,7 +4,7 @@
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use super::{Linux, STATE};
 use crate::service::{State, unit_path_ok};
@@ -54,17 +54,25 @@ impl Linux {
     /// `top`, or one of them is group- or world-writable. The same goes for the
     /// file a link leads to.
     pub(super) fn user_writable(&self, file: &Path, top: &Path) -> io::Result<bool> {
-        for start in [file, &fs::canonicalize(file)?] {
+        Ok(self.only_roots(file, top)?.is_none())
+    }
+
+    /// The file that `file` leads to, without a link in its path, when only root
+    /// can change it: `None` when [`Self::user_writable`]. Only root can make
+    /// the returned path name another file.
+    pub(super) fn only_roots(&self, file: &Path, top: &Path) -> io::Result<Option<PathBuf>> {
+        let real = fs::canonicalize(file)?;
+        for start in [file, &real] {
             for path in start.ancestors() {
                 if self.ops.owner(path)? != 0 || fs::metadata(path)?.mode() & 0o022 != 0 {
-                    return Ok(true);
+                    return Ok(None);
                 }
                 if path == top {
                     break;
                 }
             }
         }
-        Ok(false)
+        Ok(Some(real))
     }
 }
 

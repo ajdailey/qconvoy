@@ -87,9 +87,9 @@ impl Ops for Manager {
     }
 
     fn output(&self, program: &str, _args: &[&str]) -> io::Result<String> {
-        if let Some(program) = program.strip_prefix('/') {
+        if program.starts_with('/') {
             // A mock program holds what it prints for --version.
-            return std::fs::read_to_string(self.0.lock().unwrap().root.join(program));
+            return std::fs::read_to_string(program);
         }
         Ok(if self.0.lock().unwrap().running {
             "ActiveState=active\nSubState=running\nMainPID=7\nResult=success\n".into()

@@ -487,3 +487,54 @@ fn a_link_is_followed_only_where_only_root_can_make_one() {
     );
     assert!(!disk.join("other").exists());
 }
+
+#[test]
+fn the_version_query_runs_the_program_without_a_link_in_its_path() {
+    let root = Root::new("version");
+    fs::set_permissions(&root.0, fs::Permissions::from_mode(0o755)).unwrap();
+    let exe = root.0.join("qconvoy");
+    fs::write(&exe, b"mock binary").unwrap();
+    let fake = Fake {
+        root: root.0.clone(),
+        out: "qconvoy 0.0.1\n".into(),
+        ..Fake::default()
+    };
+    let linux = Linux::new(root.0.clone(), Box::new(fake.clone()));
+    let landing = Path::new("/var/lib/qconvoy/landing");
+    let staging = linux.staging(landing).unwrap();
+    linux.install(&spec(&exe, landing, &staging)).unwrap();
+
+    // The unit names the program through two links, and not as the copy.
+    for dir in ["opt/pub", "srv/link", "srv/prog"] {
+        linux.dir_plain(&Path::new("/").join(dir)).unwrap();
+    }
+    fs::rename(
+        root.0.join("usr/local/bin/qconvoy"),
+        root.0.join("srv/prog/q"),
+    )
+    .unwrap();
+    symlink("../../srv/link/mid", root.0.join("opt/pub/bin")).unwrap();
+    symlink("../prog", root.0.join("srv/link/mid")).unwrap();
+    let unit = root.0.join("etc/systemd/system/qconvoy-receive.service");
+    fs::write(&unit, unit_text("/opt/pub/bin/q")).unwrap();
+    let record = root.0.join("etc/qconvoy/service-files");
+    let listed = fs::read_to_string(&record).unwrap();
+    fs::write(&record, listed.replace(&format!("{COPY}\n"), "")).unwrap();
+
+    fake.log.lock().unwrap().clear();
+    let system = fs::canonicalize("/usr/bin/true").unwrap();
+    let program = linux.update(&system, None).unwrap().program.unwrap();
+    assert_eq!(program.old, Path::new("/opt/pub/bin/q"));
+    assert_eq!(program.old_version.as_deref(), Some("0.0.1"));
+    let real = fs::canonicalize(&root.0).unwrap().join("srv/prog/q");
+    assert_eq!(
+        *fake.log.lock().unwrap(),
+        [format!("{} --version", real.display())]
+    );
+
+    // A folder that another user can change, behind the links.
+    fs::set_permissions(root.0.join("srv/prog"), fs::Permissions::from_mode(0o775)).unwrap();
+    let program = linux.update(&system, None).unwrap().program.unwrap();
+    assert_eq!(program.old_version, None);
+    assert_eq!(fake.log.lock().unwrap().len(), 1, "not run");
+}

@@ -211,8 +211,9 @@ it. On Windows setup replaces the program, and `update` returns nothing.
 | The unit in `/etc` names another program | The unit names the running one, which only root can change; any other is refused |
 | The unit is a package's | Refused |
 
-- `update` runs the old program as root for its version, only when root alone
-  can change it and every folder above it. Else the version is unknown.
+- `update` runs the old program as root for its version, by its path without
+  links and only when root alone can change it and every folder above it. Else
+  the version is unknown.
 - The two refusals keep a `qconvoy.toml` from reaching a program that ignores
   one of its settings, such as `allow`.
 - The unit, `sysusers.d`, `tmpfiles.d` and `landing.conf` files that

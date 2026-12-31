@@ -96,14 +96,11 @@ impl Linux {
                 "the service runs {named}, which qconvoy service install did not write; replace that file with this qconvoy and restart the service"
             )));
         };
-        // The version query runs the old program as root.
-        let writable = self.user_writable(&self.at(&old), &self.root);
+        // The version query runs the old program as root, by the path that was
+        // checked: a link in `old` can lead elsewhere by then.
+        let real = self.only_roots(&self.at(&old), &self.root);
         let program = Program {
-            old_version: if writable.unwrap_or(true) {
-                None
-            } else {
-                self.version(&named)
-            },
+            old_version: real.ok().flatten().and_then(|real| self.version(&real)),
             old,
             new: PathBuf::from(&new),
             content,
@@ -146,8 +143,8 @@ impl Linux {
     }
 
     /// The version `program --version` prints.
-    fn version(&self, program: &str) -> Option<String> {
-        let text = self.ops.output(program, &["--version"]).ok()?;
+    fn version(&self, program: &Path) -> Option<String> {
+        let text = self.ops.output(program.to_str()?, &["--version"]).ok()?;
         let version = text.lines().next()?.strip_prefix("qconvoy ")?;
         let plain = |c: char| c.is_ascii_alphanumeric() || ".+-~".contains(c);
         (!version.is_empty() && version.len() <= 64 && version.chars().all(plain))
