@@ -1,8 +1,9 @@
 //! The Receive window's Allow from row: typed text reaches the controller,
 //! an entry that does not parse shows its error beside the field and
 //! disables Receive, and the row is saved and restored with the fields.
-//! Every placeholder of both programs reads at 4.5:1 or more on its field in
-//! Light and Dark, and one wider than its field ends in an ellipsis.
+//! Every placeholder of both programs, the error texts and the About link read
+//! at 4.5:1 or more in Light and Dark, and a placeholder wider than its field
+//! ends in an ellipsis.
 
 use gtk4::prelude::*;
 use gtk4::{gdk, graphene};
@@ -75,10 +76,10 @@ fn relative_luminance([r, g, b]: [u8; 3]) -> f64 {
     0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 }
 
-/// The contrast of `entry`'s placeholder as `window` draws it now: the
+/// The contrast of `entry`'s text as `window` draws it now: the
 /// most common pixel inside the entry is the field, and the pixel farthest
-/// from it in luminance is the placeholder's color.
-fn placeholder_contrast(window: &gtk4::Window, entry: &gtk4::Widget) -> f64 {
+/// from it in luminance is the text's color.
+fn text_contrast(window: &gtk4::Window, entry: &gtk4::Widget) -> f64 {
     settle(window);
     let (width, height) = (window.width(), window.height());
     let snap = gtk4::Snapshot::new();
@@ -137,7 +138,7 @@ fn assert_placeholders(window: &gtk4::Window, what: &str) -> Vec<String> {
         if !entry.text().is_empty() || !entry.is_drawable() {
             continue;
         }
-        let ratio = placeholder_contrast(window, &w);
+        let ratio = text_contrast(window, &w);
         println!("  {what} placeholder {shown:?}: {ratio:.2}:1");
         assert!(
             ratio >= 4.5,
@@ -202,5 +203,53 @@ pub fn a_long_staging_placeholder_ends_in_an_ellipsis() {
             "{theme}: {shown:?} is not ellipsized"
         );
         WidgetExt::activate_action(window, "win.theme", Some(&"light".to_variant())).unwrap();
+    }
+}
+
+/// The error label, the entry in error and the About link, drawn as full
+/// blocks, whose pixels are the ink without a glyph's anti-aliasing. The same
+/// window throughout, so each follows the switch.
+pub fn errors_and_the_link_read_at_4_5_to_1_across_a_theme_switch() {
+    let f = fixture("recv-ink");
+    let w = &f.app.w;
+    let window: &gtk4::Window = f.app.frame.window.upcast_ref();
+    let blocks = "\u{2588}".repeat(4);
+    w.allow.set_text(&blocks);
+    settle(window);
+    assert!(w.allow_error.is_visible());
+    w.allow_error.set_text(&blocks);
+    let reads = |top: &gtk4::Window, what: &str, widget: &gtk4::Widget| {
+        let ratio = text_contrast(top, widget);
+        println!("  {what}: {ratio:.2}:1");
+        assert!(ratio >= 4.5, "{what} reads {ratio:.2}:1");
+    };
+    for theme in ["light", "dark", "light"] {
+        WidgetExt::activate_action(window, "win.theme", Some(&theme.to_variant())).unwrap();
+        reads(
+            window,
+            &format!("{theme} error"),
+            w.allow_error.upcast_ref(),
+        );
+        reads(
+            window,
+            &format!("{theme} entry in error"),
+            w.allow.upcast_ref(),
+        );
+        WidgetExt::activate_action(window, "win.about", None).unwrap();
+        let about = gtk4::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk4::Window>().ok())
+            .find(|w| w.transient_for().as_ref() == Some(window))
+            .expect("About opens");
+        let mut all = Vec::new();
+        descendants(about.upcast_ref(), &mut all);
+        let link = all
+            .into_iter()
+            .find_map(|w| w.downcast::<gtk4::LinkButton>().ok())
+            .expect("the project link");
+        link.set_label(&blocks);
+        reads(&about, &format!("{theme} link"), link.upcast_ref());
+        about.close();
+        drain();
     }
 }

@@ -11,6 +11,7 @@ pub mod droptarget;
 pub mod edits;
 mod event;
 pub mod gdi;
+pub mod links;
 pub mod listener;
 pub mod menu;
 pub mod menubar;

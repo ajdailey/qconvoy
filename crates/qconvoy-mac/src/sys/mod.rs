@@ -10,6 +10,7 @@ mod delegates;
 mod drop;
 #[cfg(feature = "test-input")]
 mod exceptions;
+pub mod ink;
 pub mod placeholder;
 #[cfg(feature = "test-input")]
 mod pointer;

@@ -217,6 +217,8 @@ the dim style only, and tooltips on hover (`query-tooltip`).
   `/proc/<pid>/root`), as both programs do at start; System then reads and
   follows GNOME's `org.gnome.desktop.interface color-scheme`. Where that
   schema is not installed, System is Light.
+- `qconvoy_app::ink` colors the error texts and the project link through CSS:
+  the theme's own colors read under 4.5:1 in Dark.
 - A switch reinks every UI icon. The zoom is a CSS font size on the program's
   windows.
 

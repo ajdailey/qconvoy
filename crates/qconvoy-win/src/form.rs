@@ -11,6 +11,7 @@ use qconvoy_app::parts;
 use crate::layout::{self, Metrics, Width};
 use crate::sys::controls::{self, Kind, Tips};
 use crate::sys::gdi::Font;
+use crate::sys::links;
 use crate::sys::query;
 use crate::sys::window::{self, ColorKind, Event};
 use crate::sys::{Handler, Hwnd};
@@ -257,6 +258,8 @@ impl Dialog {
             Event::Color { dc, control, kind } => {
                 let kind = if controls::is_edit(*control) {
                     ColorKind::Edit
+                } else if links::is_link(*control) {
+                    ColorKind::Link
                 } else {
                     *kind
                 };

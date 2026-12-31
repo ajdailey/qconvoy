@@ -197,6 +197,7 @@ pub fn system_color(index: SysColor) -> u32 {
         SysColor::Window => COLOR_WINDOW,
         SysColor::Text => COLOR_WINDOWTEXT,
         SysColor::GrayText => COLOR_GRAYTEXT,
+        SysColor::HotLight => COLOR_HOTLIGHT,
     };
     // SAFETY: plain call.
     unsafe { GetSysColor(i) }
@@ -213,6 +214,8 @@ pub enum SysColor {
     Text,
     /// Disabled text.
     GrayText,
+    /// A link.
+    HotLight,
 }
 
 /// The height of a 3D border (`SM_CYEDGE`, 2 px at 96 DPI) at `dpi`.

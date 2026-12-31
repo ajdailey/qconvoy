@@ -196,7 +196,7 @@ impl Widgets {
         let remove = command(frame, CommandId::RemoveSelected, Icon::Remove);
         let delete = command(frame, CommandId::DeleteRows, Icon::Clear);
         let hint = widgets::cut_label(catalog::DROP_HINT);
-        hint.setTextColor(Some(&sys::placeholder::hint_color()));
+        hint.setTextColor(Some(&sys::ink::hint_color()));
         let files_page = page(&[&scroll, &add_files, &add_folder, &remove, &delete, &hint]);
 
         let (text_scroll, text) = text_view(true);

@@ -30,6 +30,7 @@ pub mod dispatch;
 pub mod enablement;
 pub mod fields;
 pub mod flush;
+pub mod ink;
 pub mod keymap;
 pub mod labels;
 pub mod last;

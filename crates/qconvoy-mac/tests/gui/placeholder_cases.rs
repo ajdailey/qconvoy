@@ -1,26 +1,28 @@
-//! Every placeholder and hint label of both programs, drawn, reads at 4.5:1 or
-//! more on what is behind it across theme switches and stays apart from
-//! ordinary text. A placeholder wider than its field is cut at the end.
+//! Every placeholder, hint label, error, link and status text of both programs,
+//! drawn, reads at 4.5:1 or more on what is behind it across theme switches, and
+//! a colored one stays apart from ordinary text. A placeholder wider than its field is cut at the end.
 
 use std::cell::Cell;
 use std::collections::HashMap;
 
 use block2::RcBlock;
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAttributedStringNSStringDrawing, NSColor,
-    NSColorRenderingIntent, NSColorSpace, NSLineBreakMode, NSTextField, NSWindow, NSWorkspace,
+    NSAppearance, NSAppearanceCustomization, NSAttributedStringNSStringDrawing, NSButton, NSColor,
+    NSColorRenderingIntent, NSColorSpace, NSLineBreakMode, NSTextField, NSView, NSWindow,
+    NSWorkspace,
 };
 use objc2_foundation::NSString;
+use qconvoy_app::about::PROJECT_URL;
 use qconvoy_app::keymap::CommandId;
 use qconvoy_mac::sys;
 
 use super::harness::*;
 use super::plumbing_cases::find;
 
-/// The least contrast of a hint with what is behind it.
+/// The least contrast of a text with what is behind it.
 const MIN: f64 = 4.5;
 
-/// The least contrast between ordinary text and a hint. AppKit's own
+/// The least contrast between ordinary text and a colored one. AppKit's own
 /// `secondaryLabelColor` reads 1.4:1 with Increase Contrast.
 const APART: f64 = 1.5;
 
@@ -68,7 +70,7 @@ fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 /// The pixels of `window` 4 pt inside `field`'s edges, so inside a bezel, each
 /// color with its count.
-fn pixels(window: &NSWindow, field: &NSTextField) -> HashMap<[u8; 4], usize> {
+fn pixels(window: &NSWindow, field: &NSView) -> HashMap<[u8; 4], usize> {
     let content = window.contentView().expect("a content view");
     let bounds = content.bounds();
     let rep = content
@@ -130,14 +132,14 @@ fn common(counts: &HashMap<[u8; 4], usize>, but: Option<[u8; 4]>, under: [f64; 3
     }
 }
 
-/// Draws `field`'s hint through `draw` with no text, then as full blocks,
+/// Draws `field`'s text through `draw` with no text, then as full blocks,
 /// whose pixels are the ink without a glyph's anti-aliasing, and checks the ink
-/// against the pixels behind it, against `color` and against `text`, the color
-/// of ordinary text there. The window's bitmap leaves the window background
+/// against the pixels behind it, against `color` and, unless `color` is that
+/// itself, against `text`, the color of ordinary text there. The window's bitmap leaves the window background
 /// transparent.
 fn reads(
     window: &NSWindow,
-    field: &NSTextField,
+    field: &NSView,
     draw: impl Fn(Option<&str>),
     color: &NSColor,
     text: &NSColor,
@@ -152,14 +154,24 @@ fn reads(
     let ink = common(&pixels(window, field), Some(fill.key), base).color;
     // The color the program set, perhaps before the theme switch.
     let own = over(resolved(&appearance, color), fill.color);
-    let off = ratio(own, ink);
-    assert!(off < 1.05, "{what}: drawn {off:.2}:1 off its color");
-    let text = over(resolved(&appearance, text), fill.color);
+    let ordinary = resolved(&appearance, text);
+    let plain = resolved(&appearance, color) == ordinary;
+    let text = over(ordinary, fill.color);
     let (reads, apart) = (ratio(ink, fill.color), ratio(ink, text));
+    // AppKit draws its translucent label color, and with Increase Contrast a
+    // button's tint, more strongly than set.
+    let set = ratio(own, fill.color);
+    assert!(
+        reads > set / 1.05,
+        "{what}: {reads:.2}:1, its color {set:.2}:1"
+    );
     let behind = fill.color.map(|v| (v * 255.0).round());
     println!("  {what}: {reads:.2}:1 on {behind:?}, {apart:.2}:1 to ordinary text");
     assert!(reads >= MIN, "{what} reads {reads:.2}:1");
-    assert!(apart >= APART, "{what}: {apart:.2}:1 to ordinary text");
+    assert!(
+        plain || apart >= APART,
+        "{what}: {apart:.2}:1 to ordinary text"
+    );
 }
 
 /// [`reads`] for `field`'s placeholder, with the field empty for the check.
@@ -181,7 +193,7 @@ fn check(window: &NSWindow, field: &NSTextField, what: &str) {
     field.setStringValue(&entered);
 }
 
-/// [`reads`] for a hint label.
+/// [`reads`] for a label.
 fn check_label(window: &NSWindow, label: &NSTextField, what: &str) {
     assert!(!label.isHiddenOrHasHiddenAncestor(), "{what} label shows");
     let shown = label.stringValue();
@@ -197,16 +209,42 @@ fn check_label(window: &NSWindow, label: &NSTextField, what: &str) {
     label.setStringValue(&shown);
 }
 
-/// Checks each placeholder and hint label of both windows, and the placeholder
-/// of the two filter dialogs.
+/// [`reads`] for the project link of the About sheet.
+fn check_link(f: &Fixture, what: &str) {
+    (f.app.frame.run)(CommandId::About);
+    let about = sheet(&f.app.frame.window).expect("About opens");
+    let link = find::<NSButton>(&about)
+        .into_iter()
+        .find(|b| b.title().to_string() == PROJECT_URL)
+        .expect("the project link");
+    let color = link.contentTintColor().expect("a link color");
+    reads(
+        &about,
+        &link,
+        |t| link.setTitle(&NSString::from_str(t.unwrap_or(""))),
+        &color,
+        &NSColor::labelColor(),
+        &format!("{what} link"),
+    );
+    end_sheets(&f.app.frame.window);
+}
+
+/// Checks each placeholder, hint, error and status label of both windows, the
+/// About link and the placeholder of the two filter dialogs.
 fn check_all(f: &Fixture, s: &SendFixture, what: &str) {
     let (r, w) = (&f.app.frame.window, &f.app.w);
     for field in [&*w.port, &*w.allow, &*w.staging] {
         check(r, field, &format!("Receive, {what},"));
     }
-    for label in [&*w.cap, &*w.no_open] {
+    let status = &f.app.frame;
+    let status = [&*status.indicator.word, &*status.status];
+    for label in [&*w.cap, &*w.no_open, &*w.allow_error]
+        .into_iter()
+        .chain(status)
+    {
         check_label(r, label, &format!("Receive, {what},"));
     }
+    check_link(f, &format!("Receive, {what},"));
     let (window, w) = (&s.app.frame.window, &s.app.w);
     check(window, &w.port, &format!("Send, {what},"));
     check_label(window, &w.hint, &format!("Send, {what},"));
@@ -225,7 +263,7 @@ fn check_all(f: &Fixture, s: &SendFixture, what: &str) {
     }
 }
 
-pub fn every_hint_reads_at_4_5_to_1() {
+pub fn every_colored_text_reads_at_4_5_to_1() {
     let f = fixture("recv-cue");
     let s = send_fixture("send-cue");
     let landing = f.dir.path().join("in");
@@ -240,6 +278,17 @@ pub fn every_hint_reads_at_4_5_to_1() {
             "the Staging folder placeholder",
         )
     });
+    let window = &f.app.frame.window;
+    assert!(sys::type_text(window, &f.app.w.allow, "192.0.2.300"));
+    wait_for(|| {
+        holds(
+            f.app.w.allow_error.isHidden(),
+            false,
+            "the Allow from error hidden",
+        )
+    });
+    // The field's editor covers it while it has the focus.
+    window.makeFirstResponder(None);
     let strong = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast();
     println!("  Increase Contrast is {strong}");
     // The same windows throughout, so each hint follows the switch.

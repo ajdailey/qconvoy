@@ -12,9 +12,10 @@ use std::rc::Rc;
 
 use objc2::Message;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSButton, NSColor, NSControl, NSMenuItem, NSScrollView, NSTextField, NSView};
+use objc2_app_kit::{NSButton, NSControl, NSMenuItem, NSScrollView, NSTextField, NSView};
 use objc2_foundation::NSSize;
 use qconvoy_app::catalog;
+use qconvoy_app::ink::Ink;
 use qconvoy_app::keymap::{CommandId, Program, display};
 use qconvoy_app::labels::{self, Control, Part};
 use qconvoy_app::receive::{MAX_LOG, ReceiveControl};
@@ -149,7 +150,7 @@ impl Widgets {
         crate::sys::placeholder::set(&allow, Some(catalog::ALLOW_ANY));
         allow.setTag(tag::ALLOW);
         let allow_error = widgets::cut_label("");
-        allow_error.setTextColor(Some(&NSColor::systemRedColor()));
+        allow_error.setTextColor(Some(&sys::ink::color(Ink::Error)));
         allow_error.setHidden(true);
         let landing = widgets::read_only();
         let browse_landing = plain_button(
@@ -204,7 +205,7 @@ impl Widgets {
         heading.setFont(Some(&widgets::font(Weight::Bold)));
         widgets::zoomed(&heading, Weight::Bold);
         let cap = widgets::label(&catalog::received_cap(MAX_LOG));
-        cap.setTextColor(Some(&sys::placeholder::hint_color()));
+        cap.setTextColor(Some(&sys::ink::hint_color()));
         let (scroll, table) = table::new(&COLUMNS);
         table.setAllowsMultipleSelection(true);
         widgets::describe(&table, Control::Part(Part::ReceivedLog));
@@ -214,7 +215,7 @@ impl Widgets {
         let copy_path = command_button(frame, CommandId::CopyPath, Some(Icon::Copy));
         let remove = command_button(frame, CommandId::RemoveFromLog, Some(Icon::Remove));
         let no_open = widgets::cut_label(catalog::NO_OPEN_HINT);
-        no_open.setTextColor(Some(&sys::placeholder::hint_color()));
+        no_open.setTextColor(Some(&sys::ink::hint_color()));
         let receive = command_button(frame, CommandId::Receive, Some(Icon::Reload));
         let stop = command_button(frame, CommandId::Stop, Some(Icon::Stop));
 

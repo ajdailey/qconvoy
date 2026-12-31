@@ -7,6 +7,7 @@ use objc2_app_kit::{NSButtonType, NSControlStateValueOff, NSControlStateValueOn,
 use objc2_foundation::NSString;
 use qconvoy_app::about::{self, About, PROJECT_URL};
 use qconvoy_app::catalog;
+use qconvoy_app::ink::Ink;
 use qconvoy_app::prefs::Channel;
 use qconvoy_app::view::{Answer, UpdateAsk};
 
@@ -31,7 +32,7 @@ pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
                 }
             });
             link.setBordered(false);
-            link.setContentTintColor(Some(&objc2_app_kit::NSColor::linkColor()));
+            link.setContentTintColor(Some(&crate::sys::ink::color(Ink::Link)));
             view(&link)
         } else {
             view(&widgets::label(line))

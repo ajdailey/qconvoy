@@ -1,20 +1,21 @@
 //! The Receive window's Allow from row: typed text reaches the controller,
 //! an entry that does not parse shows its error at the start of the button
-//! column and disables Receive. Every cue text of both programs reads at
-//! 4.5:1 or more on its field in Light and Dark, and one wider than its field
-//! ends in an ellipsis.
+//! column and disables Receive. Every cue text of both programs, the error and
+//! the About link read at 4.5:1 or more in Light and Dark, and a cue wider than
+//! its field ends in an ellipsis.
 
 use std::time::Duration;
 
 use qconvoy_app::catalog;
 use qconvoy_app::enablement::Reason;
+use qconvoy_app::keymap::CommandId;
 use qconvoy_app::prefs::Theme;
 use qconvoy_win::sys::{Hwnd, cue, dark};
 
 use super::harness::*;
 use super::layout_cases::rect;
 
-pub const CASES: [(&str, fn()); 3] = [
+pub const CASES: [(&str, fn()); 4] = [
     (
         "the_allow_row_shows_an_entry_error_and_disables_receive",
         the_allow_row_shows_an_entry_error_and_disables_receive,
@@ -22,6 +23,10 @@ pub const CASES: [(&str, fn()); 3] = [
     (
         "every_cue_reads_at_4_5_to_1_in_both_themes",
         every_cue_reads_at_4_5_to_1_in_both_themes,
+    ),
+    (
+        "the_error_and_the_link_read_at_4_5_to_1_across_a_theme_switch",
+        the_error_and_the_link_read_at_4_5_to_1_across_a_theme_switch,
     ),
     (
         "a_long_staging_cue_ends_in_an_ellipsis",
@@ -80,10 +85,10 @@ fn relative_luminance(rgb: u32) -> f64 {
     0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
 }
 
-/// The contrast of `edit`'s cue: its most common pixel is the field, and
-/// the pixel farthest from it in luminance is the cue's color.
-fn cue_contrast(edit: Hwnd) -> f64 {
-    let (_, pixels) = dark::client_pixels(edit).expect("the field draws");
+/// The contrast of `control`'s text: its most common pixel is the background,
+/// and the pixel farthest from it in luminance is the text's color.
+fn text_contrast(control: Hwnd) -> f64 {
+    let (_, pixels) = dark::client_pixels(control).expect("the control draws");
     let mut counts = std::collections::HashMap::new();
     for p in &pixels {
         *counts.entry(*p).or_insert(0usize) += 1;
@@ -109,7 +114,7 @@ fn assert_cues(window: Hwnd, what: &str) -> Vec<String> {
         {
             continue;
         }
-        let ratio = cue_contrast(edit);
+        let ratio = text_contrast(edit);
         println!("  {what} cue {shown:?}: {ratio:.2}:1");
         assert!(ratio >= 4.5, "{what} cue {shown:?} reads {ratio:.2}:1");
         read.push(shown);
@@ -134,6 +139,41 @@ fn every_cue_reads_at_4_5_to_1_in_both_themes() {
         );
         let s = send_fixture_with("cue", theme);
         assert_cues(s.app.frame.window, &format!("Send {theme:?}"));
+    }
+}
+
+/// The error text and the About link, in one window through the switches.
+fn the_error_and_the_link_read_at_4_5_to_1_across_a_theme_switch() {
+    let f = fixture_with("ink", Theme::Light);
+    let (w, frame) = (&f.app.w, &f.app.frame);
+    w.allow.set_text("192.0.2.300");
+    wait_for(|| holds(w.allow_error.text().is_empty(), false, "no entry error"));
+    let reads = |control: Hwnd, what: &str| {
+        let ratio = text_contrast(control);
+        println!("  {what}: {ratio:.2}:1");
+        assert!(ratio >= 4.5, "{what} reads {ratio:.2}:1");
+    };
+    for id in [
+        CommandId::ThemeLight,
+        CommandId::ThemeDark,
+        CommandId::ThemeLight,
+    ] {
+        f.app.run_command(id);
+        drain(frame);
+        reads(w.allow_error, &format!("{id:?} error"));
+        reads(frame.indicator.word, &format!("{id:?} connection word"));
+        f.app.run_command(CommandId::About);
+        let opened = || frame.dialogs.borrow().iter().copied().find(|d| d.exists());
+        wait_for(|| holds(opened().is_some(), true, "About opened"));
+        let about = opened().expect("About opened");
+        let link = about
+            .children()
+            .into_iter()
+            .find(|c| c.class().eq_ignore_ascii_case("SysLink"))
+            .expect("the project link");
+        reads(link, &format!("{id:?} link"));
+        about.close();
+        drain(frame);
     }
 }
 

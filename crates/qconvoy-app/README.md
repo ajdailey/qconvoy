@@ -24,6 +24,7 @@ It has no GUI dependency (`scripts/check-mvc.sh`) and no `unsafe`
 | `receive::log` | The Received log ring of 10,000 rows |
 | `receive::engine` | `ReceiveEngine`; `CoreReceive` over `qconvoy_core::receiver` |
 | `view` | `WindowView`, `SendView`, `ReceiveView`, dialogs (`Ask`, `Answer`) and requests |
+| `ink` | `Ink`, the colors of error texts and links |
 | `connection` | `Connection`, the connection indicator's state, and its dot colors |
 | `tasks` | `Tasks`, the one start path for workers, the busy count and `Site`, the start-site table |
 | `dispatch` | `Dispatcher`, the path from a worker to the UI thread; `ManualDispatcher` for tests |

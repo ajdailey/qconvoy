@@ -31,7 +31,7 @@ Unit and display tests of `qconvoy-gtk`. Crate overview:
 |---|---|
 | `send_cases.rs` | Send enablement, keymap, theme, focus return, context menus, row drag, announcements, the ordered quit, the palette and switcher at 256 profiles |
 | `receive_cases.rs` | Receive fields, key read and drop, the Received log at its cap, a loopback receiver, a handler for every command, Manage Profiles |
-| `allow_cases.rs` | The Allow from error and disabled Receive; placeholder contrast in both themes; a long placeholder's ellipsis |
+| `allow_cases.rs` | The Allow from error and disabled Receive; the contrast of placeholders, error texts and the link in both themes; a long placeholder's ellipsis |
 | `focus_cases.rs` | The focus handoff |
 | `layout_cases.rs` | The layout rules at 100 % and 150 % zoom and at the least size |
 | `indicator_cases.rs` | The connection indicator |

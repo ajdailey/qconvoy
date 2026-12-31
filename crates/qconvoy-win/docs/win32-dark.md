@@ -21,6 +21,7 @@ documented control themes where Windows has one, `sys::dark` and
 | Tab strip | Painted by `sys::dark` | The control's own drawing |
 | Menu bar and the line under it | Painted by `sys::menubar`, then `DrawMenuBar` | Subclass removed, then `DrawMenuBar` |
 | Pop-up menus | `SetPreferredAppMode` force dark, then `FlushMenuThemes` | Force light, then `FlushMenuThemes` |
+| Project link in About | `#6cb0ff`, 7.2:1 on the window, through `LIS_DEFAULTCOLORS` (`sys::links`) | `COLOR_HOTLIGHT` |
 | Windows, labels, fields | `WM_CTLCOLOR*` from the dark palette | System colors |
 
 - A list view's rows take `DarkMode_Explorer`: `DarkMode_ItemsView` leaves the

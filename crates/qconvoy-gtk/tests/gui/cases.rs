@@ -37,7 +37,7 @@ pub fn main() -> ExitCode {
     if let Some(settings) = gtk4::Settings::default() {
         settings.set_gtk_enable_animations(false);
     }
-    let cases: [(&str, fn()); 37] = [
+    let cases: [(&str, fn()); 38] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_frame",
@@ -114,6 +114,10 @@ pub fn main() -> ExitCode {
         (
             "every_placeholder_reads_at_4_5_to_1_in_both_themes",
             allow_cases::every_placeholder_reads_at_4_5_to_1_in_both_themes,
+        ),
+        (
+            "errors_and_the_link_read_at_4_5_to_1_across_a_theme_switch",
+            allow_cases::errors_and_the_link_read_at_4_5_to_1_across_a_theme_switch,
         ),
         (
             "a_long_staging_placeholder_ends_in_an_ellipsis",

@@ -80,8 +80,8 @@ pub fn main() -> ExitCode {
             allow_cases::the_allow_row_shows_an_entry_error_and_disables_receive,
         ),
         (
-            "every_hint_reads_at_4_5_to_1",
-            placeholder_cases::every_hint_reads_at_4_5_to_1,
+            "every_colored_text_reads_at_4_5_to_1",
+            placeholder_cases::every_colored_text_reads_at_4_5_to_1,
         ),
         (
             "a_long_staging_placeholder_is_cut_at_the_end",

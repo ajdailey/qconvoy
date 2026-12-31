@@ -8,7 +8,8 @@
 //! is read and followed instead; without either, System is light. GTK 4.12
 //! itself reads no color scheme.
 //!
-//! The zoom is a CSS font size on the program's windows.
+//! The zoom is a CSS font size on the program's windows, and [`Ink`] colors
+//! their error texts and links: GTK's own read under 4.5:1 in Dark.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -16,6 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
+use qconvoy_app::ink::Ink;
 use qconvoy_app::prefs::Theme;
 
 use crate::wake::Waker;
@@ -32,6 +34,7 @@ pub struct ThemeFollow {
     waker: RefCell<Option<Waker>>,
     gnome: RefCell<Option<gio::Settings>>,
     zoom: gtk4::CssProvider,
+    inks: gtk4::CssProvider,
 }
 
 const NAMESPACE: &str = "org.freedesktop.appearance";
@@ -47,17 +50,29 @@ fn scheme_is_dark(v: &glib::Variant) -> Option<bool> {
     v.get::<u32>().map(|n| n == 1)
 }
 
+/// The colors of error texts, an entry's included, and of links.
+fn ink_css(dark: bool) -> String {
+    format!(
+        "window.qconvoy label.error, window.qconvoy entry.error {{ color: {}; }} \
+         window.qconvoy button.link {{ color: {}; }}",
+        Ink::Error.css(dark, false),
+        Ink::Link.css(dark, false)
+    )
+}
+
 impl ThemeFollow {
     /// Starts following the desktop; `on_change` receives the resolved
     /// darkness after each change. Call after GTK is initialized.
     pub fn new(on_change: impl Fn(bool) + 'static) -> Rc<ThemeFollow> {
-        let zoom = gtk4::CssProvider::new();
+        let (zoom, inks) = (gtk4::CssProvider::new(), gtk4::CssProvider::new());
         if let Some(display) = gdk::Display::default() {
-            gtk4::style_context_add_provider_for_display(
-                &display,
-                &zoom,
-                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-            );
+            for provider in [&zoom, &inks] {
+                gtk4::style_context_add_provider_for_display(
+                    &display,
+                    provider,
+                    gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+                );
+            }
         }
         let follow = Rc::new(ThemeFollow {
             theme: Cell::new(Theme::System),
@@ -67,6 +82,7 @@ impl ThemeFollow {
             waker: RefCell::new(None),
             gnome: RefCell::new(None),
             zoom,
+            inks,
         });
         let weak = Rc::downgrade(&follow);
         gio::DBusProxy::for_bus(
@@ -198,6 +214,7 @@ impl ThemeFollow {
         if let Some(settings) = gtk4::Settings::default() {
             settings.set_gtk_application_prefer_dark_theme(dark);
         }
+        self.inks.load_from_string(&ink_css(dark));
         if let Some(on_change) = self.on_change.borrow().as_ref() {
             on_change(dark);
         }

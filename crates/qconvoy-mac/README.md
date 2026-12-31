@@ -172,11 +172,15 @@ return the staging field to its default.
   one: macOS gives that icon no margin, so it looks larger than its neighbors.
 - A field's placeholder is an attributed string (`sys::placeholder`), set again
   in the new font at each zoom, with its own paragraph style for the ellipsis.
-- Placeholders and the hint labels (`cap` and `no_open` in Receive, `hint` in
-  Send) use `sys::placeholder::hint_color`: an opaque gray per appearance,
-  Increase Contrast included, that reads at 4.5:1 or more on a field, the
-  window and a tab page. `placeholderTextColor` and `secondaryLabelColor` read
-  less.
+- `sys::ink` holds the text colors that read at 4.5:1 or more on a field, the
+  window and a tab page, one opaque shade per appearance, Increase Contrast
+  included. AppKit's own colors for these texts read less.
+
+  | Color | Used by |
+  |---|---|
+  | `hint_color` | Placeholders and the hint labels: `cap` and `no_open` in Receive, `hint` in Send |
+  | `color(Ink::Error)` | The Allow from error |
+  | `color(Ink::Link)` | The project link in About |
 
 ## Accessibility
 

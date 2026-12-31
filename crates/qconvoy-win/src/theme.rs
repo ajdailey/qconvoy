@@ -16,6 +16,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use qconvoy_app::ink::Ink;
 use qconvoy_app::parts;
 use qconvoy_app::prefs::Theme;
 
@@ -135,8 +136,10 @@ impl Palette {
     pub fn color(&self, dc: Dc, kind: ColorKind, dim: bool) -> Option<isize> {
         if !self.dark {
             return match kind {
-                ColorKind::Static | ColorKind::Button => {
-                    let text = if dim {
+                ColorKind::Static | ColorKind::Button | ColorKind::Link => {
+                    let text = if kind == ColorKind::Link {
+                        gdi::system_color(SysColor::HotLight)
+                    } else if dim {
                         gdi::system_color(SysColor::GrayText)
                     } else {
                         gdi::system_color(SysColor::Text)
@@ -151,6 +154,12 @@ impl Palette {
         match kind {
             ColorKind::Static | ColorKind::Button => {
                 gdi::set_colors(dc, text, DARK_BG);
+                Some(self.background.reply())
+            }
+            ColorKind::Link => {
+                // GDI takes `0x00BBGGRR`.
+                let link = Ink::Link.rgb(true, false).swap_bytes() >> 8;
+                gdi::set_colors(dc, link, DARK_BG);
                 Some(self.background.reply())
             }
             ColorKind::Edit | ColorKind::List => {

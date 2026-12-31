@@ -71,6 +71,8 @@ pub struct Mods {
 pub enum ColorKind {
     /// A static control or a read-only edit.
     Static,
+    /// A SysLink.
+    Link,
     /// An edit control.
     Edit,
     /// A list box, a combo box list.

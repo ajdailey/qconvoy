@@ -142,6 +142,9 @@ pub fn create(parent: Hwnd, kind: Kind, id: u16, text: &str) -> Hwnd {
         )
     };
     let hwnd = made.map_or(Hwnd::NONE, Hwnd::of);
+    if kind == Kind::Link {
+        super::links::parent_colors(hwnd);
+    }
     if kind == Kind::Table {
         let ex = LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP | LVS_EX_INFOTIP;
         hwnd.send(LVM_SETEXTENDEDLISTVIEWSTYLE, ex as usize, ex as isize);

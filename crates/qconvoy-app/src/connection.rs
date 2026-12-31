@@ -50,7 +50,7 @@ impl Connection {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn luminance(rgb: u32) -> f64 {
@@ -65,7 +65,8 @@ mod tests {
         0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
     }
 
-    fn contrast(a: u32, b: u32) -> f64 {
+    /// The WCAG contrast of `a` and `b`.
+    pub(crate) fn contrast(a: u32, b: u32) -> f64 {
         let (x, y) = (luminance(a), luminance(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
