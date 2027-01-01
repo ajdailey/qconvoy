@@ -128,7 +128,7 @@ impl Change for Other {
         Err(unsupported())
     }
 
-    fn finish(&self) -> io::Result<()> {
+    fn finish(&self, _used: Option<&[PathBuf]>) -> io::Result<()> {
         Err(unsupported())
     }
 }

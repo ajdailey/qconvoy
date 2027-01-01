@@ -412,7 +412,7 @@ impl Host for Linux {
             // Without it, `finish` undoes the installation.
             let _ = fs::remove_file(self.record());
         }
-        if let (Err(e), Ok(notes)) = (self.finish(), &mut result) {
+        if let (Err(e), Ok(notes)) = (self.finish(None), &mut result) {
             notes.push(format!("could not delete {}: {e}", saved.dir.display()));
         }
         result

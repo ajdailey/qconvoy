@@ -5,7 +5,7 @@
 use std::fs;
 use std::io;
 use std::os::windows::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ use windows_sys::Win32::System::Services::{
     SERVICE_CHANGE_CONFIG, SERVICE_QUERY_CONFIG, SERVICE_START,
 };
 
+use super::paths::in_use;
 use super::saved::{ACTIVE, GRANTED, INSTALLING, Saved, delete, delete_new};
 use super::windows::{
     ACCOUNT, EDIT, READ, Windows, registered_exe, rule_add, rule_delete, rule_exists,
@@ -102,11 +103,14 @@ const ACTIONS: u32 = SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG | SERVICE_STAR
 const SAVED_SDDL: &str = "O:BAD:P(A;OICI;FA;;;BA)";
 
 /// Takes the service account's access to the folders that were there back, and
-/// deletes the empty ones that the installation or change created. `root` is the
-/// settings folder.
-fn folders_back(saved: &Saved, root: &Path) -> io::Result<()> {
+/// deletes the empty ones that the installation or change created, except those
+/// in `used`. `root` is the settings folder.
+fn folders_back(saved: &Saved, root: &Path, used: Option<&[PathBuf]>) -> io::Result<()> {
     if let Some(granted) = saved.read(GRANTED)? {
         for dir in granted.lines().map(Path::new) {
+            if in_use(dir, used) {
+                continue;
+            }
             match windows_path::open(dir, root, EDIT, false) {
                 Ok(Some(folder)) => windows_acl::revoke(&folder, RECEIVE_SERVICE_SID)?,
                 Ok(None) => {}
@@ -117,6 +121,9 @@ fn folders_back(saved: &Saved, root: &Path) -> io::Result<()> {
         }
     }
     for dir in saved.created()? {
+        if in_use(&dir, used) {
+            continue;
+        }
         if let Ok(Some(folder)) = windows_path::open(&dir, root, READ | DELETE, false) {
             let _ = windows_path::delete_empty(&folder);
         }
@@ -152,14 +159,14 @@ impl Windows {
         let result = saved.mark(INSTALLING, "\n").and_then(|()| steps());
         match result {
             Ok(mut notes) => {
-                if let Err(e) = self.finish() {
+                if let Err(e) = self.finish(None) {
                     notes.push(format!("could not delete {}: {e}", saved.dir.display()));
                 }
                 Ok(notes)
             }
             Err(e) => {
                 // `steps` deleted the registration and the rule.
-                if folders_back(&saved, &self.paths()?.settings_dir).is_ok() {
+                if folders_back(&saved, &self.paths()?.settings_dir, Some(&[])).is_ok() {
                     let _ = saved.delete();
                 }
                 Err(e)
@@ -380,11 +387,12 @@ impl Change for Windows {
             }
             saved.put_back(key)?;
         }
-        folders_back(&saved, &self.paths()?.settings_dir)?;
+        // The settings put back name none of them.
+        folders_back(&saved, &paths.settings_dir, Some(&[]))?;
         saved.put_back(&config)
     }
 
-    fn finish(&self) -> io::Result<()> {
+    fn finish(&self, used: Option<&[PathBuf]>) -> io::Result<()> {
         let saved = self.saved()?;
         let new = saved.has(INSTALLING);
         let complete = if new { complete()? } else { saved.has(CONFIG) };
@@ -393,11 +401,12 @@ impl Change for Windows {
             // The service account can hold the settings folder, not this one.
             sync_dir(&saved.dir)?;
         } else {
+            let used = if new { Some([].as_slice()) } else { used };
             if new {
                 unregister()?;
                 let _ = rule_delete();
             }
-            folders_back(&saved, &self.paths()?.settings_dir)?;
+            folders_back(&saved, &self.paths()?.settings_dir, used)?;
         }
         self.restarts_back(&saved)?;
         retry(|| saved.delete())

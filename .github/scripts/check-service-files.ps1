@@ -3,6 +3,7 @@
 # A qconvoy.toml or receive.key that the service's account wrote is not used: after an interrupted
 # change the administrator's come back, after an interrupted installation and over an installed
 # service the command names the file and changes nothing, and the documented commands make it usable.
+# The folders that an interrupted change recorded stay when the installed service uses them.
 # Each check starts without a service; all run, and the script fails when one did.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
@@ -116,6 +117,26 @@ Invoke-Check "a change over a qconvoy.toml of the service's account was refused 
   if ($LASTEXITCODE -ne 0) { throw "icacls /grant exited $LASTEXITCODE" }
   Invoke-QConvoy 0 @('service', 'install', '--start', '--port', '7751') | Out-Null
   Assert-Receives 7751 $in
+}
+
+foreach ($mark in @('created', 'granted')) {
+  Invoke-Check "the folders that an interrupted change $mark stayed as they were when the installed service used them" {
+    Install-Service
+    $before = Get-Permissions $in
+    if ($mark -eq 'created') {
+      New-Record @{ active = '' } $in.ToUpperInvariant()
+    } else {
+      New-Record @{ active = ''; granted = "$($in.ToUpperInvariant())`n" } $cut
+    }
+    Invoke-QConvoy 0 @('service', 'install') | Out-Null
+    if (Test-Path -LiteralPath $saved) { throw 'the record stayed' }
+    if (Test-Path -LiteralPath $cut) { throw "$cut stayed" }
+    foreach ($path in @($in, "$in.staging")) {
+      if (-not (Test-Path -LiteralPath $path)) { throw "$path is gone" }
+    }
+    if ((Get-Permissions $in) -cne $before) { throw "the permissions of $in changed from $before to $(Get-Permissions $in)" }
+    Assert-Receives 7750 $in
+  }
 }
 
 Invoke-Uninstall

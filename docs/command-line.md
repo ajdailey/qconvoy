@@ -109,7 +109,7 @@ The service may not start until then. `service remove` cleans up in the same way
 
 | Interrupted | The next `service install` |
 |---|---|
-| A change | Puts the old settings back, deletes empty folders the interrupted command created, then makes the change you give |
+| A change | Puts the old settings back, deletes empty folders that the interrupted command created and the service does not use, then makes the change you give |
 | A first installation | Removes the unfinished service, then installs it again. For options you do not give, it uses the key, port, landing folder and allow list that are already in the service's folder |
 
 If the old settings cannot be put back, the message names the folder to delete.

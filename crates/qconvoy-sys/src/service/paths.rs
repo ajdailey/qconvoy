@@ -1,6 +1,10 @@
 //! Path checks the service installers share, as text so every platform tests
 //! them.
 
+#[cfg(any(windows, target_os = "linux"))]
+use std::fs;
+#[cfg(any(windows, target_os = "linux"))]
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// `<landing>.staging` beside `landing`, the receiver's default staging
@@ -9,6 +13,38 @@ pub fn beside(landing: &Path) -> PathBuf {
     let mut name = landing.file_name().unwrap_or_default().to_os_string();
     name.push(".staging");
     landing.with_file_name(name)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+/// `path` with the links and the spelling of its longest existing part
+/// resolved.
+pub fn resolved(path: &Path) -> io::Result<PathBuf> {
+    for there in path.ancestors() {
+        match fs::canonicalize(there) {
+            Ok(real) => {
+                let rest = path.strip_prefix(there).map_err(io::Error::other)?;
+                // A join with an empty path adds a separator.
+                return Ok(real.components().chain(rest.components()).collect());
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::ErrorKind::NotFound.into())
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+/// True when the folder `dir` is one of `used` or above one, also by another
+/// name, and when that cannot be read.
+pub fn in_use(dir: &Path, used: Option<&[PathBuf]>) -> bool {
+    let Some(used) = used else {
+        return true;
+    };
+    let Ok(dir) = resolved(dir) else {
+        return !used.is_empty();
+    };
+    used.iter()
+        .any(|used| resolved(used).map_or(true, |used| used.starts_with(&dir)))
 }
 
 /// True when the Windows path `path` names an entry strictly inside the
@@ -79,5 +115,36 @@ mod tests {
         ] {
             assert!(!unit_path_ok(Path::new(bad)), "{bad}");
         }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_folder_is_in_use_by_any_name_and_when_a_used_one_is_below_it() {
+        let dir = std::env::temp_dir().join(format!("qconvoy-in-use-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("a/b")).unwrap();
+        fs::create_dir(dir.join("c")).unwrap();
+        let used = [dir.join("a/b"), dir.join("a/missing")];
+        for (name, expected) in [
+            ("a", true),
+            ("a/b", true),
+            ("a/../a/b", true),
+            ("a/missing", true),
+            ("a/b/c", false),
+            ("c", false),
+        ] {
+            assert_eq!(in_use(&dir.join(name), Some(&used)), expected, "{name}");
+        }
+        assert!(!in_use(&dir.join("a"), Some(&[])));
+        assert!(in_use(&dir.join("c"), None));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("a"), dir.join("link")).unwrap();
+            assert!(in_use(&dir.join("a/b"), Some(&[dir.join("link/b")])));
+            assert!(in_use(&dir.join("link/b"), Some(&used)));
+        }
+        #[cfg(windows)]
+        assert!(in_use(&dir.join("A").join("B"), Some(&used)));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

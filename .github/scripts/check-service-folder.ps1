@@ -4,7 +4,7 @@
 # An install ended early is undone by the next command, its folders included, which uses the key and
 # settings that are there; a complete service stays, also one that release 0.1.0 installed since
 # then. The commands of 0.1.0 and this version run after an install or a change was ended at several
-# moments. A landing folder is refused when a junction leads to it, and accepted on a volume that is
+# moments; the service that 0.1.0 installed into the same folder since then keeps it. A landing folder is refused when a junction leads to it, and accepted on a volume that is
 # mounted in a folder. A second service command is refused, also in another session. The service's
 # account cannot rename its folder or change its permissions.
 # The service that release 0.1.0 installed runs on after this setup and after each change, with its
@@ -345,6 +345,8 @@ function Get-InstallCommand([string[]] $Arguments) {
 
 $points = 12
 $next = Join-Path $work 'next'
+# The landing and staging folder, which must be there, with their permissions.
+function Get-FolderPermissions { (@($next, "$next.staging") | ForEach-Object { "$_ $(Get-Permissions $_)" }) -join "`n" }
 $cuts = 0
 foreach ($kind in @('install', 'change')) {
   $first = if ($kind -eq 'install') { @('--generate-key', '--port', '7746', '--landing', $next) } else { @('--new-key', '--port', '7746', '--landing', $next) }
@@ -363,9 +365,12 @@ foreach ($kind in @('install', 'change')) {
       Write-Host "== $when, older: $older"
       if ($older) {
         Invoke-With $oldExe @('service', 'remove') | Out-Null
-        Invoke-With $oldExe @('service', 'install', '--generate-key', '--port', '7747') | Out-Null
+        Invoke-With $oldExe @('service', 'install', '--generate-key', '--port', '7747', '--landing', $next) | Out-Null
+        $given = Get-FolderPermissions
         $text = Invoke-With $newExe @('service', 'install')
         if ($text -like '*service was removed*') { throw "$when the service of $old was removed: $text" }
+        $now = Get-FolderPermissions
+        if ($now -cne $given) { throw "$when the folders of the service of $old changed from`n$given`nto`n$now" }
         $port = 7747
       } else {
         $text = Invoke-With $newExe (Get-InstallCommand @('service', 'install'))

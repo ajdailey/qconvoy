@@ -193,3 +193,46 @@ fn an_install_after_a_crash_and_a_removal_that_leaves_the_record_works() {
         });
     }
 }
+
+/// An older version that removes the service and installs it into [`FIRST`]
+/// leaves the record of the crash, which names the folders it uses now.
+#[test]
+fn the_folders_of_a_service_that_an_older_version_installed_after_a_crash_stay() {
+    let reinstalled = |r: &Rig| {
+        let root = r.dir.path().join("root");
+        let record = root.join("etc/qconvoy/service-change");
+        let aside = r.dir.path().join("record");
+        let recorded = std::fs::rename(&record, &aside).is_ok();
+        if r.host.installed().unwrap() {
+            r.host.remove(&r.exe).unwrap();
+        }
+        // It refuses a program that an unfinished installation left, and
+        // says to delete it.
+        let _ = std::fs::remove_file(root.join("usr/local/bin/qconvoy"));
+        let older = ServiceArgs {
+            generate_key: true,
+            start: true,
+            port: Some(7802),
+            allow: Some(AllowList::parse("192.0.2.2").unwrap()),
+            ..landing(FIRST)
+        };
+        command(&older, None, &r.exe, &r.host, FAST).unwrap();
+        if recorded {
+            std::fs::rename(&aside, &record).unwrap();
+        }
+    };
+    for new in [false, true] {
+        crashes_then(
+            new,
+            reinstalled,
+            |_, _| plain(),
+            |what, root, _, _| {
+                for dir in ["srv/deep/first", "srv/deep/first/.qconvoy-staging"] {
+                    assert!(root.join(dir).is_dir(), "{what}: {dir}");
+                }
+                let toml = std::fs::read_to_string(root.join("etc/qconvoy/qconvoy.toml"));
+                assert!(toml.unwrap().contains(":7802"), "{what}");
+            },
+        );
+    }
+}

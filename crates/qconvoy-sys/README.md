@@ -257,7 +257,10 @@ it. On Windows setup replaces the program, and `update` returns nothing.
   what has their names, a folder included. On Linux only root can create a file
   there, and `check_file` accepts all.
 - `finish` deletes the empty folders that the record names when the change had not
-  reached `hold`, and keeps those of a complete one.
+  reached `hold`, and keeps those of a complete one. The caller passes the
+  folders of the installed service: one of these, or one above it, stays with its
+  access, since an older version can have installed a service there after the
+  crash. `None`, for settings that cannot be read, keeps every folder.
 - `Host::install` records a new installation in the saved folder too, under the
   mark `new-install`, before the registration and the first folder. `finish`
   keeps a complete service, also one that another version installed since then,

@@ -5,7 +5,7 @@
 use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use super::checks::check_dirs;
@@ -14,6 +14,7 @@ use super::{
     COPY, LANDING_CONF, Linux, NEW_COPY, Owner, RECORD, SETTINGS, STATE, listed, sync_parent,
 };
 use crate::file::open_or_create_no_follow;
+use crate::service::paths::in_use;
 use crate::service::saved::{ACTIVE, INSTALLING, Saved, delete, delete_new};
 use crate::service::{CONFIG, Change, Host, Lock, Pending, UNIT_NAME, Update, busy, same_config};
 
@@ -104,9 +105,13 @@ impl Linux {
         Ok(())
     }
 
-    /// Deletes the empty folders that the installation or change created.
-    fn folders_back(&self, saved: &Saved) -> io::Result<()> {
+    /// Deletes the empty folders that the installation or change created and
+    /// that are not in `used`.
+    fn folders_back(&self, saved: &Saved, used: Option<&[PathBuf]>) -> io::Result<()> {
         for dir in saved.created()? {
+            if in_use(&dir, used) {
+                continue;
+            }
             if let Ok(dir) = dir.strip_prefix(&self.root) {
                 let _ = self.remove_empty(&Path::new("/").join(dir));
             }
@@ -291,11 +296,12 @@ impl Change for Linux {
         }
         saved.put_back(&self.at(&paths.key_file))?;
         saved.put_back(&self.at(&paths.export_file))?;
-        self.folders_back(&saved)?;
+        // The settings put back name none of them.
+        self.folders_back(&saved, Some(&[]))?;
         saved.put_back(&config)
     }
 
-    fn finish(&self) -> io::Result<()> {
+    fn finish(&self, used: Option<&[PathBuf]>) -> io::Result<()> {
         // Removes only an empty folder.
         if let Some(dir) = Path::new(LANDING_CONF).parent() {
             let _ = fs::remove_dir(self.at(dir));
@@ -310,11 +316,16 @@ impl Change for Linux {
             saved.keep_created()?;
             sync_parent(&saved.dir.join(INSTALLING))?;
         } else {
+            let used = if new.is_some() {
+                Some([].as_slice())
+            } else {
+                used
+            };
             if let Some(files) = new {
                 self.delete(&listed(&files));
                 self.delete_copy(&saved)?;
             }
-            self.folders_back(&saved)?;
+            self.folders_back(&saved, used)?;
         }
         self.forget_program(&saved)?;
         saved.delete()

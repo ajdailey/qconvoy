@@ -13,6 +13,7 @@ use qconvoy_core::clock::random_key;
 use qconvoy_core::config::{self, Config, MAX_CONFIG};
 use qconvoy_core::durable::read_capped;
 use qconvoy_core::keyfile;
+use qconvoy_core::receiver::default_staging_dir;
 use qconvoy_core::settings::CONFIG_FILE;
 use qconvoy_proto::key::Psk;
 use qconvoy_sys::service::{Host, Paths, Program, State, Update};
@@ -319,7 +320,7 @@ pub(super) fn change(
         .into(),
     );
     lines.extend(host.port_note(plan.port.map_or(old.port, |(_, new)| new)));
-    if let Err(e) = host.finish() {
+    if let Err(e) = finish(host, paths) {
         lines.push(format!(
             "could not delete the old settings and key in {}: {e}; delete the folder",
             paths.saved_dir.display()
@@ -449,11 +450,33 @@ impl Run<'_> {
         } else {
             text.push_str(" and the service is stopped, as before");
         }
-        if let Err(e) = host.finish() {
+        if let Err(e) = finish(host, self.paths) {
             text.push_str(&format!("; could not delete {saved}: {e}"));
         }
         text
     }
+}
+
+/// [`Change::finish`](qconvoy_sys::service::Change::finish) with the folders of
+/// the installed service.
+fn finish(host: &dyn Host, paths: &Paths) -> io::Result<()> {
+    let used = if host.installed()? {
+        used(host, paths)
+    } else {
+        Some(Vec::new())
+    };
+    host.finish(used.as_deref())
+}
+
+/// The folders that the settings name; `None` when they cannot be read.
+fn used(host: &dyn Host, paths: &Paths) -> Option<Vec<PathBuf>> {
+    let config = settings(host, paths).ok()?;
+    let landing = paths.settings_dir.join(config.receive.landing_dir?);
+    let staging = match config.receive.staging_dir {
+        Some(dir) => paths.settings_dir.join(dir),
+        None => default_staging_dir(&landing),
+    };
+    Some(vec![host.local(&landing), host.local(&staging)])
 }
 
 /// Undoes a change that a crash cut short, or deletes what a complete one
@@ -499,7 +522,7 @@ pub(super) fn recover(
             Err(e) => line.push_str(&format!("; the service did not start: {e}")),
         }
     }
-    host.finish().map_err(fail)?;
+    finish(host, paths).map_err(fail)?;
     if installed && !host.installed().map_err(fail)? {
         line = "an earlier service install did not finish; its service was removed".into();
     }

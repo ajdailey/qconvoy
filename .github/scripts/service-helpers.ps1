@@ -121,8 +121,8 @@ function Get-Permissions([string] $Path) {
   $sddl.Replace('D:PAI', 'D:P')
 }
 
-# Writes the record that an install ended early by a crash leaves: $Marks by name, and $Folder,
-# which it creates, with its staging folder.
+# Writes the record that an install ended early by a crash leaves: $Marks by name, and $Folder with
+# its staging folder, which it creates when they are missing.
 function New-Record([hashtable] $Marks, [string] $Folder) {
   $saved = Join-Path $data 'service-change'
   New-Item -ItemType Directory -Path $saved | Out-Null
@@ -131,7 +131,7 @@ function New-Record([hashtable] $Marks, [string] $Folder) {
   Set-Acl -LiteralPath $saved -AclObject $acl
   foreach ($mark in $Marks.Keys) { [IO.File]::WriteAllText((Join-Path $saved $mark), $Marks[$mark]) }
   [IO.File]::WriteAllText((Join-Path $saved 'created'), "$Folder`n$Folder.staging`n")
-  New-Item -ItemType Directory -Path $Folder, "$Folder.staging" | Out-Null
+  New-Item -ItemType Directory -Force -Path $Folder, "$Folder.staging" | Out-Null
 }
 
 function Assert-Undone([string] $Folder, [string] $When) {

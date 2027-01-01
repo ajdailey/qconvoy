@@ -419,7 +419,7 @@ fn an_edited_file_and_a_second_command_are_refused() {
     let e = r.host.hold(&old).unwrap_err();
     assert!(e.to_string().contains("changed while"), "{e}");
     r.host.restore().unwrap();
-    r.host.finish().unwrap();
+    r.host.finish(None).unwrap();
     assert_eq!(std::fs::read(&toml).unwrap(), b"[receive]\n");
 
     // A handle to the settings folder, which the service account can open,

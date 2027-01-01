@@ -40,7 +40,7 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
 | `check-service.ps1` | Windows | The Receive service component of the setup ([below](#check-serviceps1)) |
 | `check-service-change.ps1`, `check-service-change.sh` | Windows; Linux, from `check-linux-packages.sh` | Changes to an installed receive service ([below](#check-service-changeps1-and-check-service-changesh)) |
-| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user and its permissions, a landing folder below a junction, a second command at the same time, installs and changes that are ended early, and the service of release 0.1.0 upgraded and changed, and named when that release's uninstaller removed it and then refused |
+| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user and its permissions, a landing folder below a junction, a second command at the same time, installs and changes that are ended early, also with release 0.1.0 installed into the same folder since then, and the service of release 0.1.0 upgraded and changed, and named when that release's uninstaller removed it and then refused |
 | `check-service-files.ps1` | Windows | Which settings, key and landing folder the service commands use ([below](#check-service-filesps1)) |
 | `check-service-refused.ps1` | Windows | The receive service after a setup or an uninstall that refuses or is canceled ([below](#check-service-refusedps1)) |
 | `check-service-upgrade.ps1` | Windows | The receive service after a setup that changes no service value ([below](#check-service-upgradeps1)) |
@@ -229,6 +229,8 @@ and once with the package's.
   neither.
 - Over an installed service, a change exits 2 and changes nothing until the
   commands in `docs/command-line.md` were run.
+- The folders that an interrupted change created or opened to the service stay
+  when the installed service uses them, and an unused one goes.
 
 ### check-service-refused.ps1
 

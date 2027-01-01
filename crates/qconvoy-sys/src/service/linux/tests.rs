@@ -422,7 +422,7 @@ fn a_parent_swapped_for_a_link_leads_no_install_or_undo_elsewhere() {
     assert!(linux.folders(landing, &staging).is_err());
     fs::create_dir(other.join("in.staging")).unwrap();
     linux.restore().unwrap();
-    linux.finish().unwrap();
+    linux.finish(None).unwrap();
     assert_eq!(listing(&other), before, "after the undo");
     fs::remove_dir(other.join("in.staging")).unwrap();
     reset();
@@ -432,7 +432,7 @@ fn a_parent_swapped_for_a_link_leads_no_install_or_undo_elsewhere() {
     linux.folders(landing, &staging).unwrap();
     assert_eq!(mode(&state.join("a/in.staging")), 0o750);
     linux.restore().unwrap();
-    linux.finish().unwrap();
+    linux.finish(None).unwrap();
     assert!(!state.join("a").exists());
 
     // `remove` deletes nothing under a landing directory.
@@ -561,7 +561,7 @@ fn the_copy_of_an_unfinished_install_is_deleted_only_when_it_is_that_file_and_do
     let copy = cut_short(&root, &linux, &exe);
     let bin = copy.parent().unwrap().to_path_buf();
     fs::write(bin.join(".qconvoy.service-new"), b"mock").unwrap();
-    linux.finish().unwrap();
+    linux.finish(None).unwrap();
     assert_eq!(fs::read_dir(&bin).unwrap().count(), 0);
 
     // Another program, in the same inode or in a new one.
@@ -571,7 +571,7 @@ fn the_copy_of_an_unfinished_install_is_deleted_only_when_it_is_that_file_and_do
             fs::remove_file(&copy).unwrap();
         }
         fs::write(&copy, b"another mock program").unwrap();
-        linux.finish().unwrap();
+        linux.finish(None).unwrap();
         assert_eq!(fs::read(&copy).unwrap(), b"another mock program");
         fs::remove_file(&copy).unwrap();
     }
@@ -584,7 +584,7 @@ fn the_copy_of_an_unfinished_install_is_deleted_only_when_it_is_that_file_and_do
         ..Fake::default()
     };
     let linux = Linux::new(root.0.clone(), Box::new(fake));
-    linux.finish().unwrap();
+    linux.finish(None).unwrap();
     assert!(!root.0.join("etc/qconvoy/service-change").exists());
     let landing = Path::new("/var/lib/qconvoy/landing");
     let staging = linux.staging(landing).unwrap();

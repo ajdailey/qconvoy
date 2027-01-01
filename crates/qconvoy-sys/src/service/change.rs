@@ -95,8 +95,11 @@ pub trait Change {
     /// stops the service first when the change stopped or started it.
     fn restore(&self) -> io::Result<()>;
 
-    /// Deletes the replaced program and the saved folder.
-    fn finish(&self) -> io::Result<()>;
+    /// Deletes the replaced program and the saved folder. `used` are the folders
+    /// of the installed service, `None` when its settings cannot be read; a
+    /// record of an unfinished change can name one, which another version's
+    /// installation uses since then. Such a folder keeps its access and stays.
+    fn finish(&self, used: Option<&[PathBuf]>) -> io::Result<()>;
 }
 
 /// The lock of a `service` command, with the settings folder it checked.
