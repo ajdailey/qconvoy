@@ -21,5 +21,8 @@ toml.workspace = true
 unicode-general-category.workspace = true
 zeroize.workspace = true
 
+[target.'cfg(unix)'.dev-dependencies]
+rustix.workspace = true
+
 [lints]
 workspace = true

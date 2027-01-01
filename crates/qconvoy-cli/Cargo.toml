@@ -20,5 +20,8 @@ qconvoy-proto.workspace = true
 qconvoy-sys.workspace = true
 zeroize.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix.workspace = true
+
 [lints]
 workspace = true

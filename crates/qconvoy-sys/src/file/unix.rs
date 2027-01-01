@@ -65,6 +65,8 @@ mod tests {
     use std::io::Read;
     use std::time::{Duration, Instant};
 
+    use rustix::fs::mkfifoat;
+
     use super::*;
 
     struct Dir(std::path::PathBuf);
@@ -98,8 +100,7 @@ mod tests {
     fn a_fifo_without_a_writer_is_refused_at_once() {
         let d = dir("fifo");
         let path = d.0.join("key.fifo");
-        let made = std::process::Command::new("mkfifo").arg(&path).status();
-        assert!(made.unwrap().success());
+        mkfifoat(CWD, &path, Mode::RUSR).unwrap();
         let start = Instant::now();
         let err = open_regular(&path).unwrap_err();
         assert!(

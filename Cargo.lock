@@ -1339,6 +1339,7 @@ dependencies = [
  "qconvoy-core",
  "qconvoy-proto",
  "qconvoy-sys",
+ "rustix",
  "zeroize",
 ]
 
@@ -1352,6 +1353,7 @@ dependencies = [
  "log",
  "qconvoy-proto",
  "qconvoy-sys",
+ "rustix",
  "serde",
  "socket2",
  "toml",

@@ -8,6 +8,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::sync::{Arc, Mutex};
 
 use qconvoy_sys::service::{Change, Linux, Ops, Owner};
+use rustix::fs::{CWD, Mode, mkfifoat};
 
 use super::*;
 
@@ -256,8 +257,9 @@ fn a_log_that_is_no_regular_file_does_not_hold_up_the_undo() {
     let root = r.dir.path().join("root");
     let log = root.join("var/log/qconvoy/qconvoy.log");
     std::fs::create_dir_all(log.parent().unwrap()).unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&log).status();
-    assert!(made.unwrap().success());
+    // Not with a process: between fork and exec it holds the lock files of the
+    // tests that run beside this one.
+    mkfifoat(CWD, &log, Mode::RUSR | Mode::WUSR).unwrap();
     {
         let mut m = r.manager.0.lock().unwrap();
         m.fail_at = Some(m.calls + 6);

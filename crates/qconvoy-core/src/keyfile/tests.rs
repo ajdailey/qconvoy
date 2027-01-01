@@ -57,10 +57,11 @@ fn only_the_receive_service_account_is_exempt_from_the_read_warning() {
 #[cfg(unix)]
 #[test]
 fn a_fifo_key_path_fails_at_once_without_a_writer() {
+    use rustix::fs::{CWD, Mode, mkfifoat};
+
     let dir = TempDir::new("key");
     let path = dir.path().join("k.fifo");
-    let made = std::process::Command::new("mkfifo").arg(&path).status();
-    assert!(made.unwrap().success());
+    mkfifoat(CWD, &path, Mode::RUSR).unwrap();
     let start = std::time::Instant::now();
     let err = read_key_file(&path).unwrap_err();
     assert!(start.elapsed() < std::time::Duration::from_secs(2));

@@ -283,12 +283,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_fifo_in_place_of_the_file_is_refused_without_blocking() {
+        use rustix::fs::{CWD, Mode, mkfifoat};
+
         let dir = TempDir::new("src");
         let path = dir.path().join("fifo");
-        let made = std::process::Command::new("mkfifo").arg(&path).status();
-        if !made.is_ok_and(|s| s.success()) {
-            return;
-        }
+        mkfifoat(CWD, &path, Mode::RUSR).unwrap();
         assert!(is_replaced(&identify(&path).unwrap_err()));
     }
 }

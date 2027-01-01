@@ -121,6 +121,7 @@ mod linux {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     use qconvoy_sys::service::Change;
+    use rustix::fs::{CWD, Mode, mkfifoat};
 
     use super::super::linux::{Rig, every_change, rig, tree};
     use super::*;
@@ -384,8 +385,7 @@ mod linux {
                 }
                 "a pipe" => {
                     std::fs::remove_file(&copy).unwrap();
-                    let made = std::process::Command::new("mkfifo").arg(&copy).status();
-                    assert!(made.unwrap().success());
+                    mkfifoat(CWD, &copy, Mode::RUSR).unwrap();
                     chmod(&copy, mode);
                 }
                 _ => chmod(&root.join(at), mode),
