@@ -43,7 +43,7 @@ Function ${UN}EndPlugins
     System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_DELETE_DIR", w "$PLUGINSDIR")'
     Call ${UN}ClearEnvironment
     ; Directory.Delete does not recurse through a reparse point.
-    StrCpy $0 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Wait-Process -Id $$env:QCONVOY_PLUGINS_PID -Timeout 60 -ErrorAction SilentlyContinue; foreach ($$i in 1..150) { try { [IO.Directory]::Delete($$env:QCONVOY_DELETE_DIR, $$true) } catch {}; if (-not [IO.Directory]::Exists($$env:QCONVOY_DELETE_DIR)) { break }; Start-Sleep -Milliseconds 200 }"`
+    StrCpy $0 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "${IMPORT_MODULES}; Wait-Process -Id $$env:QCONVOY_PLUGINS_PID -Timeout 60 -ErrorAction SilentlyContinue; foreach ($$i in 1..150) { try { [IO.Directory]::Delete($$env:QCONVOY_DELETE_DIR, $$true) } catch {}; if (-not [IO.Directory]::Exists($$env:QCONVOY_DELETE_DIR)) { break }; Start-Sleep -Milliseconds 200 }"`
     ; A zeroed STARTUPINFOW and PROCESS_INFORMATION.
     System::Alloc 104
     Pop $2

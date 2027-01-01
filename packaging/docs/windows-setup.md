@@ -405,6 +405,11 @@ folder that PowerShell loads, or a file it writes:
 | `PSModulePath` | The Windows folder's modules |
 | `PSModuleAnalysisCachePath` | The machine's value; removed without one |
 
+Each command starts with `${IMPORT_MODULES}`, which loads the modules it needs.
+Without it PowerShell looks through every module for the first command, which
+takes 10 to 50 s on a computer whose module cache does not hold them. The
+install folder and the temporary folders stay until then.
+
 ## Uninstall
 
 - `scripts/nsis-files.py` writes `files.nsh`, the lists of installed files and

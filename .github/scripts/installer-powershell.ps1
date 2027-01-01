@@ -1,7 +1,9 @@
 # Dot-sourced by check-installer.ps1. The PowerShell of an elevated all-users setup and uninstall
-# loads no module from a folder PSModulePath names in their environment. When PowerShell cannot
-# start, the uninstall still removes everything through cmd.exe; when cmd.exe cannot start either,
-# only uninstall.exe stays, which its message names. Uses $powershell from installer-elevated.ps1.
+# loads no module from a folder PSModulePath names in their environment, and does not look through
+# every module for a command, which would write the system's PSModuleAnalysisCachePath. When
+# PowerShell cannot start, the uninstall still removes everything through cmd.exe; when cmd.exe
+# cannot start either, only uninstall.exe stays, which its message names. Uses $powershell from
+# installer-elevated.ps1.
 
 # Modules exporting the commands the PowerShell of setup and the uninstall calls, one of them with a
 # name of its own. Each logs its name when it loads; the commands do nothing.
@@ -14,6 +16,8 @@ foreach ($name in @('Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Uti
   Set-Content -LiteralPath (Join-Path $modules "$name\$name.psm1") -Value ($lines + 'Export-ModuleMember -Function *')
 }
 $savedModules = $env:PSModulePath
+$savedCache = [Environment]::GetEnvironmentVariable('PSModuleAnalysisCachePath', 'Machine')
+$moduleCache = Join-Path $work 'module-cache'
 $temp = @(Get-TempCopies)
 try {
   $env:PSModulePath = $modules
@@ -21,18 +25,24 @@ try {
   if (-not (Test-Path -LiteralPath $moduleLog)) { throw "a PowerShell with PSModulePath $modules loaded no module from it (exit $($process.ExitCode))" }
   Write-Output "a PowerShell with PSModulePath set to the test's modules loaded: $((Get-Content -LiteralPath $moduleLog) -join '; ')"
   Remove-Item -LiteralPath $moduleLog
+  [Environment]::SetEnvironmentVariable('PSModuleAnalysisCachePath', $moduleCache, 'Machine')
+  $since = Get-Date
   $code = Invoke-Setup @('/S', '/MACHINE')
   if ($code -ne 0) { throw "setup /S /MACHINE with PSModulePath set exited $code" }
   $process = Start-Wait (Join-Path $machineDir 'uninstall.exe') @('/S')
   if ($process.ExitCode -ne 0) { throw "uninstall /S with PSModulePath set exited $($process.ExitCode)" }
   Wait-Until { (Test-Path -LiteralPath $moduleLog) -or -not (Test-Path -LiteralPath $machineDir) } "uninstall /S with PSModulePath set left $machineDir"
   if (Test-Path -LiteralPath $moduleLog) { throw "PowerShell of setup or the uninstall loaded a module PSModulePath named: $((Get-Content -LiteralPath $moduleLog) -join '; ')" }
+  # PowerShell can write its cache as it ends.
+  Wait-Until { @(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since }).Count -eq 0 } 'a PowerShell of setup or the uninstall did not end'
+  if (Test-Path -LiteralPath $moduleCache) { throw 'a PowerShell of setup or the uninstall looked through every module for a command' }
 } finally {
   $env:PSModulePath = $savedModules
+  [Environment]::SetEnvironmentVariable('PSModuleAnalysisCachePath', $savedCache, 'Machine')
 }
 Assert-NoTempCopy $temp 'setup and uninstall /S with PSModulePath set'
 if (Test-Path -LiteralPath $moduleLog) { throw "PowerShell that deleted a temporary folder loaded a module PSModulePath named: $((Get-Content -LiteralPath $moduleLog) -join '; ')" }
-Write-Output 'PASS: no PowerShell of an elevated setup and uninstall loaded a module from the folder PSModulePath named in their environment'
+Write-Output 'PASS: no PowerShell of an elevated setup and uninstall loaded a module from the folder PSModulePath named in their environment, or looked through every module for a command'
 
 # Runs $Action while no process can start each of $Programs: Windows starts the missing program that
 # the Debugger value names instead, and fails.

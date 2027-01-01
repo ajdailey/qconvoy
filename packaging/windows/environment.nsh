@@ -1,5 +1,6 @@
 ; ClearEnvironment and un.ClearEnvironment, included by qconvoy.nsi and
-; uninstall.nsi. Call one before each PowerShell start.
+; uninstall.nsi. Call one before each PowerShell start, and begin its command
+; with ${IMPORT_MODULES}.
 ;
 ; An elevated run has the user's environment, which an unelevated program of
 ; the same user can write (HKCU\Environment). What these variables name can
@@ -11,12 +12,15 @@
 ;   PSModulePath                 module folders; unset, it starts with one in
 ;                                the user's Documents
 ;   PSModuleAnalysisCachePath    a file PowerShell writes; unset, one under
-;                                LOCALAPPDATA. Do not set it to NUL: with no
-;                                cache each PowerShell start examines every
-;                                module, which takes 10 s or more.
+;                                LOCALAPPDATA
 ;   SystemRoot, windir, SystemDrive, ProgramData
 ;                                the start of paths, such as the DLL paths of
 ;                                COM classes in the registry
+
+; The modules with the commands that setup's PowerShell calls. For a command of a
+; module not loaded, PowerShell looks through every module in PSModulePath, which
+; takes 10 to 50 s when its module cache does not hold them.
+!define IMPORT_MODULES "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility"
 
 !macro CLEAR_PREFIX PREFIX
   ${If} $5 == 0

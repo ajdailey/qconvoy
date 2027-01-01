@@ -151,7 +151,7 @@ What they prove:
 | Not in place | `uninstall.exe` returns the real exit code: 7 with QConvoy Send running, then 0 with the folder removed |
 | Elevated setup and uninstall | A process of the same user without administrator rights (`rename-copies.ps1`) can neither rename a temporary folder nor write into it; no PowerShell loads a profiler named by `COR_PROFILER_PATH` |
 | No folder | With a deny ACE on Program Files (`folder-access.cs`), setup and `uninstall.exe` exit 2 with their message and load plugin DLLs from System32 alone; with one on System32 too, they load none |
-| PowerShell modules | No PowerShell of setup or the uninstall loads a module from the folder `PSModulePath` names |
+| PowerShell modules | No PowerShell of setup or the uninstall loads a module from the folder `PSModulePath` names, or looks through the modules for a command: with a new `PSModuleAnalysisCachePath`, none writes that file |
 | PowerShell environment | PowerShell of setup and the uninstall gets the system's Windows folders and module variables and no .NET runtime variable; a program that writes its environment to a file runs in its place. Each run starts exactly the PowerShells expected on its architecture |
 | PowerShell blocked | The uninstall removes everything through `cmd.exe`, the `Path` entry included; with `cmd.exe` blocked too, it deletes its copy and names the `uninstall.exe` that stays |
 | Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them. The elevated setup that the type page starts gets `/ALLOW=` whole |
