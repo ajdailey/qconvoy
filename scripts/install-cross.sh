@@ -47,10 +47,20 @@ tar -xzf xwin.tar.gz --strip-components=1 "${xwin}/xwin"
 # fetched its own.
 mkdir -p cache/dl
 cp vsman.json "cache/dl/pkg_manifest_$(basename "$(dirname "$XWIN_VSMAN_URL")").vsman"
-./xwin --accept-license --log-level warn --http-retry 5 --cache-dir cache \
-    --manifest channel.json --crt-version "$XWIN_CRT_VERSION" \
-    --sdk-version "$XWIN_SDK_VERSION" --arch x86_64,aarch64 \
-    splat --output "$dir/xwin"
+splat() {
+    ./xwin --accept-license --log-level warn --http-retry 5 --cache-dir cache \
+        --manifest channel.json --crt-version "$XWIN_CRT_VERSION" \
+        --sdk-version "$XWIN_SDK_VERSION" --arch x86_64,aarch64 \
+        splat --output "$dir/xwin"
+}
+# xwin sometimes ends with "File exists" while it links the SDK headers. splat
+# moves files out of cache/unpack, so the second try unpacks the packages in
+# cache/dl again; xwin checks each one's SHA-256.
+splat || {
+    echo "install-cross: xwin failed; unpacking the packages once more" >&2
+    rm -rf "$dir/xwin" cache/unpack
+    splat
+}
 manifests=(cache/dl/*.vsman)
 [[ ${#manifests[@]} -eq 1 ]] || {
     echo "install-cross: xwin did not read the pinned package manifest" >&2
