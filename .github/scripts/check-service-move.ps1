@@ -353,6 +353,7 @@ Invoke-Check "setup into another folder left the service of a third folder's qco
   $service = Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'"
   $command = $service.PathName.Replace("$dir\", "$other\")
   if ((Invoke-CimMethod -InputObject $service -MethodName Change -Arguments @{ PathName = $command }).ReturnValue -ne 0) { throw "the service's command did not change" }
+  Get-Rule | Set-NetFirewallRule -Program (Join-Path $other 'qconvoy.exe')
   $before = Get-Service-State
   $to = Get-Other
   $result = Invoke-Setup @('/S', '/MACHINE', "/D=$to")
