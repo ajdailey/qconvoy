@@ -221,7 +221,7 @@ impl Plan {
         if key_arg.is_none() && !args.new_key && !args.generate_key {
             return Ok(());
         }
-        let old = old_key(host, paths, &old.key_file)
+        let old = old_key(host, &old.key_file)
             .unwrap_or_else(|| Err(format!("{} is missing", old.key_file.display())));
         let new = match key_arg {
             Some(path) => {

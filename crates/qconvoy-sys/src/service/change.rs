@@ -35,10 +35,10 @@ pub trait Change {
     /// access to the settings folder.
     fn lock(&self) -> io::Result<Lock>;
 
-    /// Refuses `file`, a settings or key file in the settings folder, when an
-    /// account other than an administrator can have written it: Windows lets
-    /// the service account create files there. A missing file is no error. Runs
-    /// under [`Self::lock`], before the file is read.
+    /// Refuses the settings or key file `file` when it is in the settings folder
+    /// and an account other than an administrator can have written it: Windows
+    /// lets the service account create files there. A missing file is no error.
+    /// Runs under [`Self::lock`], before the file is read.
     fn check_file(&self, file: &Path) -> io::Result<()>;
 
     /// Creates the saved folder, readable by administrators only, and

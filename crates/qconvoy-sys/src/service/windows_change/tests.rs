@@ -43,3 +43,25 @@ fn whatever_has_the_name_of_a_settings_file_is_deleted_and_a_link_target_stays()
     assert!(place.symlink_metadata().is_err());
     assert_eq!(fs::read(target.join("mock.txt")).unwrap(), b"mock");
 }
+
+#[test]
+fn a_file_is_in_the_settings_folder_in_any_spelling() {
+    let dir = Dir::new("inside");
+    let root = dir.0.join("Mock Settings");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(dir.0.join("other")).unwrap();
+    for made in [false, true] {
+        let key = root.join("mock.key");
+        if made {
+            fs::write(&key, "mock").unwrap();
+        }
+        let upper = PathBuf::from(key.display().to_string().to_uppercase());
+        let around = dir.0.join(r"other\..\Mock Settings\mock.key");
+        for file in [key, upper, around] {
+            assert!(inside(&root, &file).unwrap(), "{}", file.display());
+        }
+    }
+    for file in ["mock.key", r"other\mock.key", "Mock Settings2"] {
+        assert!(!inside(&root, &dir.0.join(file)).unwrap(), "{file}");
+    }
+}

@@ -158,11 +158,12 @@ This happens when an editor replaces the file instead of changing it. To use the
 file:
 
 1. Check every setting in it.
-2. From an administrator command prompt, limit who can change it:
+2. From an administrator command prompt, limit who can change it.
+   `*S-1-5-32-544` stands for the Administrators group in every language:
 
    ```bat
-   icacls C:\ProgramData\QConvoy\qconvoy.toml /setowner Administrators
-   icacls C:\ProgramData\QConvoy\qconvoy.toml /inheritance:r /grant:r Administrators:F "NT SERVICE\QConvoyReceive:R"
+   icacls C:\ProgramData\QConvoy\qconvoy.toml /setowner *S-1-5-32-544
+   icacls C:\ProgramData\QConvoy\qconvoy.toml /inheritance:r /grant:r *S-1-5-32-544:F "NT SERVICE\QConvoyReceive:R"
    ```
 
 3. Run `service install` again.

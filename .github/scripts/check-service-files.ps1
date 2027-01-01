@@ -113,9 +113,9 @@ Invoke-Check "a change over a qconvoy.toml of the service's account was refused 
   [IO.File]::WriteAllText($toml, $settings)
   $text = Invoke-QConvoy 2 @('service', 'install', '--port', '7751')
   if (-not $text.Contains("$toml can be changed by accounts other than Administrators and SYSTEM")) { throw "service install over a replaced file wrote $text" }
-  icacls.exe $toml /setowner Administrators | Out-Null
+  icacls.exe $toml /setowner '*S-1-5-32-544' | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "icacls /setowner exited $LASTEXITCODE" }
-  icacls.exe $toml /inheritance:r /grant:r 'Administrators:F' 'NT SERVICE\QConvoyReceive:R' | Out-Null
+  icacls.exe $toml /inheritance:r /grant:r '*S-1-5-32-544:F' 'NT SERVICE\QConvoyReceive:R' | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "icacls /grant exited $LASTEXITCODE" }
   Invoke-QConvoy 0 @('service', 'install', '--start', '--port', '7751') | Out-Null
   Assert-Receives 7751 $in

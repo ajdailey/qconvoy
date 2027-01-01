@@ -223,9 +223,7 @@ fn install_new(
     watch: Watch,
 ) -> Result<Vec<String>, Failure> {
     // Read before `host.install` replaces it.
-    let old = folder
-        .then(|| old_key(host, paths, &paths.key_file))
-        .flatten();
+    let old = folder.then(|| old_key(host, &paths.key_file)).flatten();
     let resumes = resumed && matches!(old, Some(Ok(_)));
     if key_file.is_none() && !args.generate_key && !args.new_key && !resumes {
         return Err(Failure(
@@ -370,18 +368,15 @@ fn install_new(
 }
 
 /// The key at `path`; `None` when no file is there, the error text when one
-/// is there but does not read as a key, or when [`Host`] refuses it. A key
-/// outside the settings folder is where an administrator put it.
-fn old_key(host: &dyn Host, paths: &Paths, path: &Path) -> Option<Result<Psk, String>> {
+/// is there but does not read as a key, or when [`Host`] refuses it.
+fn old_key(host: &dyn Host, path: &Path) -> Option<Result<Psk, String>> {
     let file = host.local(path);
     if let Err(e) = file.symlink_metadata()
         && e.kind() == std::io::ErrorKind::NotFound
     {
         return None;
     }
-    if path.starts_with(&paths.settings_dir)
-        && let Err(e) = host.check_file(&file)
-    {
+    if let Err(e) = host.check_file(&file) {
         return Some(Err(e.to_string()));
     }
     Some(

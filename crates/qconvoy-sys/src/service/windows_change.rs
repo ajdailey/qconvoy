@@ -17,10 +17,10 @@ use windows_sys::Win32::System::Services::{
     SERVICE_CHANGE_CONFIG, SERVICE_QUERY_CONFIG, SERVICE_START,
 };
 
-use super::paths::in_use;
+use super::paths::{in_use, is_under, resolved};
 use super::saved::{ACTIVE, GRANTED, INSTALLING, Saved, delete, delete_new};
 use super::windows::{
-    ACCOUNT, EDIT, READ, Windows, registered_exe, rule_add, rule_delete, rule_exists,
+    ACCOUNT, EDIT, READ, Windows, plain, registered_exe, rule_add, rule_delete, rule_exists,
     rule_mismatch, rule_port, unregister,
 };
 use super::windows_folder::{self, Changers};
@@ -94,6 +94,23 @@ fn is_folder(place: &Path) -> bool {
     place
         .symlink_metadata()
         .is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0)
+}
+
+/// [`Saved::put_back`] over a folder too.
+fn put_back(saved: &Saved, place: &Path) -> io::Result<()> {
+    if is_folder(place) {
+        clear(place)?;
+    }
+    saved.put_back(place)
+}
+
+/// True when `file` is in the folder `root`, in any spelling. What `file` itself
+/// links to does not matter.
+fn inside(root: &Path, file: &Path) -> io::Result<bool> {
+    let Some(parent) = file.parent() else {
+        return Ok(false);
+    };
+    Ok(is_under(&plain(root), &plain(file)) || resolved(parent)?.starts_with(resolved(root)?))
 }
 
 /// Access to read and write the restart actions; setting a restart needs
@@ -254,7 +271,10 @@ impl Change for Windows {
     }
 
     fn check_file(&self, file: &Path) -> io::Result<()> {
-        windows_folder::trusted_file(file).map(drop)
+        if inside(&self.paths()?.settings_dir, file)? {
+            windows_folder::trusted_file(file)?;
+        }
+        Ok(())
     }
 
     fn begin(&self, active: bool) -> io::Result<()> {
@@ -384,14 +404,11 @@ impl Change for Windows {
             let _ = rule_delete();
         }
         for key in [&paths.key_file, &paths.export_file] {
-            if is_folder(key) {
-                clear(key)?;
-            }
-            saved.put_back(key)?;
+            put_back(&saved, key)?;
         }
         // The settings put back name none of them.
         folders_back(&saved, &paths.settings_dir, Some(&[]))?;
-        saved.put_back(&config)
+        put_back(&saved, &config)
     }
 
     fn finish(&self, used: Option<&[PathBuf]>) -> io::Result<()> {
