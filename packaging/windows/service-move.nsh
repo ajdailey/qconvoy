@@ -7,6 +7,56 @@
 ; does the old uninstaller run: each version's leaves a service alone that runs
 ; another folder's qconvoy.exe.
 
+; In the service's key: the folder MoveService last moved it to. The value counts
+; only while the service runs from that folder.
+!define MOVED_TO "MovedTo"
+
+; Sets $0 to the folder of the all-users install, or to "". A setup that ended
+; after the service moved left the Installed apps entry with the old folder, or
+; without one: the new folder is then the install's.
+Function ReadMachineDir
+  Push $1
+  Push $INSTDIR
+  ReadRegStr $0 HKLM "${SERVICE_KEY}" "${MOVED_TO}"
+  StrCpy $1 0
+  ${If} $0 != ""
+    StrCpy $INSTDIR $0
+    Call ServiceIsHere
+    Pop $1
+  ${EndIf}
+  ${If} $1 != 1
+    ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
+  ${EndIf}
+  Pop $INSTDIR
+  Pop $1
+FunctionEnd
+
+; Names the folder of a registered service that runs from another folder than
+; $INSTDIR: setup did not update its qconvoy.exe.
+Function ReportOtherService
+  ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
+  ${If} $Mode != machine
+  ${OrIf} $SvcExists != 1
+  ${OrIf} $0 == ""
+    Return
+  ${EndIf}
+  Call ServiceIsHere
+  Pop $1
+  ${If} $1 == 1
+    Return
+  ${EndIf}
+  ; "<folder>\qconvoy.exe" service run
+  StrCpy $1 $0 1
+  ${If} $1 == '"'
+    StrCpy $0 $0 "" 1
+    System::Call `shlwapi::StrCSpnW(w r0, w '"') i .r1`
+    StrCpy $0 $0 $1
+  ${EndIf}
+  ${GetParent} $0 $0
+  Push "the receive service runs from $0, and this setup did not update it. To update it, run setup again for that folder: /D=$0"
+  Call ReportText
+FunctionEnd
+
 ; Sets $SvcMoves to 1 when the registered service moves with the install in the
 ; folder $0, else to 0. It runs from that folder, or already from $INSTDIR after
 ; a setup that ended early. An unfinished one without a key moves only when the
@@ -54,6 +104,8 @@ Function MoveService
   StrCpy $1 '"$INSTDIR\qconvoy.exe" service install --moved-from "$0"$1'
   Pop $0
   DetailPrint "Moving the receive service"
+  ; Before the move, so that no end of setup leaves a moved service without it.
+  WriteRegStr HKLM "${SERVICE_KEY}" "${MOVED_TO}" "$INSTDIR"
   Call RunServiceInstall
   ${If} $2 == 0
     StrCpy $SvcWasRunning 0

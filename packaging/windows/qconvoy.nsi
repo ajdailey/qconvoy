@@ -713,7 +713,7 @@ Function ApplyModeDir
     Return
   ${EndIf}
   ${If} $Mode == machine
-    ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
+    Call ReadMachineDir
     ${If} $0 == ""
       StrCpy $0 "$PROGRAMFILES64\QConvoy"
     ${EndIf}
@@ -777,7 +777,7 @@ Function .onInit
   ; when elevated, else the current user. Silent and unelevated, always the
   ; current user.
   ${If} $Mode == ""
-    ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
+    Call ReadMachineDir
     ReadRegStr $1 HKCU "${USER_UNINSTKEY}" "InstallLocation"
     ${If} $0 != ""
     ${AndIf} $IsAdmin == 1
@@ -1198,6 +1198,7 @@ Section "-QConvoy"
   Call EditPath
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   Call RefreshService
+  Call ReportOtherService
   Call StartService
 SectionEnd
 

@@ -3,10 +3,11 @@
 # the folder of qconvoy.exe and what a switch or the page changes. Also:
 # - with a qconvoy.toml, an address or a service command that refuses, setup exits 6 and everything
 #   stays in the old folder;
-# - setup that ends early during the change or after the old uninstaller is finished by the next one;
+# - setup that ends early during the change, or before or after the old uninstaller, is finished by the
+#   next one without /D=, and setup into the old folder names the folder of the service;
 # - an old uninstaller that refuses: setup exits 4 and names the folder that is left;
 # - an unfinished installation without a key, also with a qconvoy.toml that is too large, and
-#   the service of a third folder;
+#   the service of a third folder, which setup names;
 # - release 0.1.0 as the install that moves. Downloads it.
 # The cases move one install between two folders. All run, and the script fails when one did.
 # Run with pwsh as an administrator from the repository root, on a desktop, with no QConvoy
@@ -203,6 +204,51 @@ function Invoke-Ended([scriptblock] $Until) {
   $to
 }
 
+# Ends setup into the other folder after the service moved and before the old uninstaller runs: while
+# uninstall.exe is replaced, Windows starts a wait in its place.
+function Invoke-EndedBeforeUninstall {
+  $options = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\uninstall.exe'
+  New-Item -Path $options -Force | Out-Null
+  Set-ItemProperty $options -Name Debugger -Value "`"$env:SystemRoot\System32\cmd.exe`" /d /c ping.exe -n 600 127.0.0.1 & rem"
+  try {
+    Invoke-Ended { Get-Process PING -ErrorAction SilentlyContinue }
+  } finally {
+    Remove-Item -LiteralPath $options
+    Stop-Process -Name PING -Force -ErrorAction SilentlyContinue
+  }
+}
+
+# Fails unless the service, in its state $Before, runs from $To while the entry names $From.
+function Assert-Between([string] $From, [string] $To, [string] $Before, [string] $When) {
+  $now = Get-Service-State
+  if ($now -cne $Before) { throw "$When changed the service from`n$Before`nto`n$now" }
+  $command = (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").PathName
+  $location = (Get-ItemProperty $entry).InstallLocation
+  if (-not $command.StartsWith("`"$To\qconvoy.exe`" ") -or $location -ne $From) { throw "$When left the service running $command and registered $location" }
+}
+
+foreach ($again in $false, $true) {
+  $what = if ($again) { 'after setup into the old folder, which named the folder of the service' } else { 'without /D=' }
+  Invoke-Check "a move that ended before the old uninstaller was finished by the next setup $what" {
+    Set-Service-Up $plain 'Running'
+    $before = Get-Service-State
+    $from = $dir
+    $to = Invoke-EndedBeforeUninstall
+    if ((Get-Service QConvoyReceive).Status -ne 'Running') { Start-Service QConvoyReceive }
+    Assert-Between $from $to $before 'setup that ended early'
+    if ($again) {
+      $result = Invoke-Setup @('/S', '/MACHINE', "/D=$from")
+      Write-Host "setup exited $($result.Code): $($result.Err)"
+      if ($result.Code -ne 0 -or -not "$($result.Err)".Contains("the receive service runs from $to, and this setup did not update it") -or -not "$($result.Err)".Contains("/D=$to")) { throw "setup into the old folder exited $($result.Code): $($result.Err)" }
+      Assert-Between $from $to $before 'setup into the old folder'
+    }
+    Invoke-Quiet @()
+    Use-Folder $to
+    Assert-Moved $to $before 'the next setup'
+    Assert-Receives $port $landing
+  }
+}
+
 Invoke-Check 'setup that ended early after the old uninstaller left the service complete, and the next setup finished the move' {
   Set-Service-Up $plain 'Running'
   $before = Get-Service-State
@@ -214,7 +260,9 @@ Invoke-Check 'setup that ended early after the old uninstaller left the service 
   }
   $now = Get-Service-State
   if ($now -cne $before) { throw "setup that ended early changed the service from`n$before`nto`n$now" }
-  Invoke-Quiet @("/D=$to")
+  # Without /MACHINE too: the Installed apps entry is gone.
+  $result = Invoke-Setup @('/S')
+  if ($result.Code -ne 0 -or $result.Err) { throw "the next setup exited $($result.Code): $($result.Err)" }
   Use-Folder $to
   # The ended setup had no time to delete the old uninstaller.
   $from = Get-Other
@@ -227,6 +275,11 @@ Invoke-Check 'setup that ended early during the change of the service was finish
   Set-Service-Up $plain 'Running'
   $before = Get-Service-State
   $to = Invoke-Ended { Test-Path -LiteralPath (Join-Path $data 'service-change\qconvoy.toml') }
+  Invoke-Quiet @()
+  # The service can have been in either folder; the install must be in the same one.
+  $location = (Get-ItemProperty $entry).InstallLocation
+  $command = (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").PathName
+  if (-not $command.StartsWith("`"$location\qconvoy.exe`" ")) { throw "the next setup registered $location and left the service running $command" }
   Invoke-Quiet @("/D=$to")
   Use-Folder $to
   if ((Get-Service QConvoyReceive).Status -ne 'Running') { Start-Service QConvoyReceive }
@@ -292,7 +345,7 @@ Invoke-Check 'setup read no value from a qconvoy.toml that is too large' {
   }
 }
 
-Invoke-Check "setup into another folder left the service of a third folder's qconvoy.exe alone" {
+Invoke-Check "setup into another folder left the service of a third folder's qconvoy.exe alone and named that folder; setup into it took the service along" {
   Set-Service-Up $plain 'Stopped'
   New-Item -ItemType Directory -Path $other | Out-Null
   Copy-Item -LiteralPath $qconvoy -Destination $other
@@ -301,11 +354,19 @@ Invoke-Check "setup into another folder left the service of a third folder's qco
   if ((Invoke-CimMethod -InputObject $service -MethodName Change -Arguments @{ PathName = $command }).ReturnValue -ne 0) { throw "the service's command did not change" }
   $before = Get-Service-State
   $to = Get-Other
-  Invoke-Quiet @("/D=$to")
+  $result = Invoke-Setup @('/S', '/MACHINE', "/D=$to")
+  Write-Host "setup exited $($result.Code): $($result.Err)"
+  if ($result.Code -ne 0 -or -not "$($result.Err)".Contains("the receive service runs from $other, and this setup did not update it")) { throw "setup exited $($result.Code): $($result.Err)" }
   Use-Folder $to
   $now = Get-Service-State
   if ($now -cne $before -or (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").PathName -cne $command) { throw "setup changed the service from`n$before`nto`n$now" }
-  & (Join-Path $other 'qconvoy.exe') service remove | Out-Null
+  Invoke-Quiet @("/D=$other")
+  Use-Folder $other
+  Assert-Moved $other $before 'setup into the third folder'
+  # The next case starts from one of the two folders.
+  Invoke-Quiet @("/D=$first")
+  Use-Folder $first
+  Assert-Moved $first $before 'setup back into the first folder'
 }
 
 # The page shows no value that setup does not read, and a field left as it is keeps the value.

@@ -186,8 +186,13 @@ and refusals.
 - Setup into another folder moves the service too, with or without `/SERVICE`.
   The service keeps all its settings, its key, its firewall rule and its startup
   type. If setup cannot move the service, QConvoy stays in the old folder.
-- If a move is interrupted, for example by a power loss, run setup again with the
-  same folder. If the old folder is still there afterward, delete it.
+- If a move is interrupted, for example by a power loss, run setup again. It
+  completes the move, or updates QConvoy in the old folder if the service had not
+  moved yet. If both folders are there afterward, delete the one that QConvoy does
+  not use.
+- If the service runs from another folder than the one you install into, setup names
+  that folder and does not update the service. To update it, run setup for that
+  folder.
 - Without administrator rights, QConvoy Receive's **File > Receive at
   Startup** starts the receiver at sign-in instead.
 

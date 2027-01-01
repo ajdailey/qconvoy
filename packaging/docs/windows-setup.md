@@ -165,7 +165,8 @@ type, permissions, firewall rule limits, `qconvoy.toml` and key stay.
 1. `ServiceMoves` finds that the service runs the replaced install's `qconvoy.exe`,
    or already this folder's after a setup that ended early.
 2. Setup writes the new files.
-3. `MoveService` runs `"<new folder>\qconvoy.exe" service install --moved-from
+3. `MoveService` writes the new folder as `MovedTo` in the service's registry key
+   and runs `"<new folder>\qconvoy.exe" service install --moved-from
    "<old folder>"` with the changed options. `qconvoy` checks the settings, the key
    and the options before it changes anything, then points the service and its
    firewall rule at the new program in one change that it can undo.
@@ -178,7 +179,13 @@ type, permissions, firewall rule limits, `qconvoy.toml` and key stay.
 | `service install` refuses, or fails and undoes its change | Deletes the new files, starts the old service if it ran, exits 6 |
 | The undo fails too | Completes in the new folder, where the service is, and exits 6 |
 | The old uninstaller does not exit 0 | Completes, names the old folder, removes its `Path` entry and exits 4 |
-| Setup ends early | The next setup into the same folder completes the move |
+| Setup ends before the service moves | The old install and its service are as they were. The next setup without `/D=` updates them there |
+| Setup ends after the service moved | The next setup without `/D=` takes the new folder and completes the move |
+
+`ReadMachineDir` gives the folder of the all-users install: `MovedTo` while the
+service runs from there, else `InstallLocation`. Do not write `InstallLocation`
+before the old uninstaller has run: with another folder there, that of 0.1.0 takes
+its install for the current user's and deletes that entry and its shortcuts.
 
 - `--moved-from` is for setup alone and is not in `qconvoy --help`. `service
   install` refuses a service of another folder without it, so that a second copy
@@ -186,7 +193,9 @@ type, permissions, firewall rule limits, `qconvoy.toml` and key stay.
 - An unfinished service without a key moves only with `/SERVICE` or the section
   selected. Otherwise the old uninstaller removes it, and setup names the command
   that installs it from the new folder.
-- A service of a third folder is left alone.
+- A service that runs from another folder than the install, for example after
+  `/D=<old folder>`, is left alone. `ReportOtherService` names its folder and the
+  `/D=` that updates it, and the exit code stays 0.
 
 ## Switches
 

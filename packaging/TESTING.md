@@ -272,8 +272,8 @@ file.
 - With equal values, with and without `/SERVICE`, setup sets the permissions of
   the service's folder. Settings, keys, rule, start type and state stay, for a
   running and a stopped service.
-- The service of another folder's `qconvoy.exe` is left alone, an unfinished one
-  without a key too.
+- The service of another folder's `qconvoy.exe` is left alone and its folder named,
+  an unfinished one without a key too.
 - An unfinished installation is finished with the key and settings that are
   there.
 - One without a key gets a new key with `/SERVICE`, with and without `/PORT=`,
@@ -298,15 +298,17 @@ state must be as before, apart from the folder of `qconvoy.exe`.
   them too. With `/PORT=` the port alone changes.
 - An unknown setting, a bad address, and another service command at the same time:
   setup exits 6, and the install and the service stay in the old folder.
-- Setup ended early, during the change of the service and after the old
-  uninstaller: the next setup completes the move.
+- Setup ended early: during the change of the service, before the old uninstaller
+  and after it. The next setup without `/D=` takes the folder of the service and
+  completes the move. Setup into the old folder names the folder of the service.
 - An old uninstaller that refuses: setup exits 4 and names the old folder, and the
   service runs from the new one.
 - An unfinished service without a key: removed without `/SERVICE`, with the command
   that installs it named, and finished with `/SERVICE`.
 - With a `qconvoy.toml` over 1 MiB, and one over 2000 lines, that command names no
   value of the file.
-- The service of a third folder stays as it is.
+- The service of a third folder stays as it is, and setup names the folder. Setup
+  into that folder takes the service along.
 - The service page shows a value that setup does not read blank, and keeps it.
 - Release 0.1.0 as the install that moves, also when its uninstaller refuses.
 

@@ -4,7 +4,7 @@
 # /SERVICE. It finishes an installation that was cut short with the key and settings that are there.
 # For one without a key, /SERVICE and the pages make the key; without them setup names the command.
 # Where the command refuses, setup exits 0, or 6 when a value changes, names the reason, and leaves
-# the service and its settings as they were. A service of another folder is left alone. Run with pwsh as an administrator from the repository root with no
+# the service and its settings as they were. A service of another folder is left alone and its folder named. Run with pwsh as an administrator from the repository root with no
 # QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
@@ -72,7 +72,7 @@ function Set-Command([string] $Path) {
 $command = (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").PathName
 Set-Command $command.Replace($dir, $other)
 $cleared = Clear-Permissions
-$null = Invoke-Upgrade @() 0 ''
+$null = Invoke-Upgrade @() 0 "the receive service runs from $other, and this setup did not update it"
 if ((Get-Permissions $data) -cne $cleared) { throw "setup changed the folder of another folder's service to $(Get-Permissions $data)" }
 Set-Command $command
 Remove-Item -Recurse -Force -LiteralPath $other
@@ -174,7 +174,7 @@ $before = Clear-Key
 New-Item -ItemType Directory -Path $other | Out-Null
 Copy-Item -LiteralPath $qconvoy -Destination $other
 Set-Command $command.Replace($dir, $other)
-$null = Invoke-Upgrade @('/SERVICE') 0 ''
+$null = Invoke-Upgrade @('/SERVICE') 0 "the receive service runs from $other, and this setup did not update it"
 Set-Command $command
 Remove-Item -Recurse -Force -LiteralPath $other
 if ((Get-Unfinished) -cne $before) { throw "setup /SERVICE over another folder's unfinished install changed`n$before`nto`n$(Get-Unfinished)" }
