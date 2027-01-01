@@ -19,6 +19,7 @@ use crate::args::{ServiceAction, ServiceArgs};
 use crate::usage::{self, DEFAULT_PORT, Exit};
 
 mod change;
+mod installed;
 mod watch;
 
 /// Why a `service` command stopped: the exit code, the message, and the
@@ -255,7 +256,7 @@ fn install_new(
     let config_file = paths.settings_dir.join(CONFIG_FILE);
     // Read before `host.install` replaces it. A file that a receiver would
     // refuse stops the install: its list would be lost.
-    let config = folder.then(|| change::settings(host, paths));
+    let config = folder.then(|| installed::settings(host, paths));
     let kept_config = match config {
         Some(Ok(config)) => config,
         Some(Err(why)) if args.allow.is_none() => {
