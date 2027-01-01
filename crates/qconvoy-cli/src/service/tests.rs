@@ -448,7 +448,8 @@ fn the_reason_is_the_receivers_last_error_since_the_start() {
             "{before} ERROR [main] qconvoy: an earlier run\n\
              {after} INFO  [main] qconvoy: receiving\n\
              {after} ERROR [main] qconvoy: placement probe: staging and landing must be on one file system\x1b[2J\u{3164}\n\
-             {after} WARN  [main] qconvoy: stopping\n"
+             {after} WARN  [main] qconvoy: stopping\n\
+             qconvoy: a mock line that starts with no time ERROR [\n"
         ),
     )
     .unwrap();
@@ -610,7 +611,7 @@ fn the_log_line_of_a_failure_follows_the_message() {
     let failed = report(Err(Failure(Exit::Failed, "mock".into(), Vec::new(), log)));
     assert_eq!(
         failed.stderr,
-        "qconvoy: mock\nmock ERROR [x] address in use\n"
+        "qconvoy: mock\nFrom the service's log: mock ERROR [x] address in use\n"
     );
 }
 

@@ -38,7 +38,8 @@ pub struct Report {
 /// The lines on stdout after a success. After a failure every line goes to
 /// stderr, the completed steps first: two streams merged by a reader such as
 /// PowerShell's `2>&1` lose their relative order. Each text is one line, a line
-/// break in it escaped: it can hold a name that another account chose.
+/// break in it escaped: it can hold a name that another account chose. The log
+/// line says where it is from, because the service's account writes the log.
 pub fn report(result: Result<Vec<String>, Failure>) -> Report {
     let text = |lines: &[String]| {
         let lines = lines.iter().map(|l| escape::line(l) + "\n");
@@ -52,7 +53,7 @@ pub fn report(result: Result<Vec<String>, Failure>) -> Report {
         },
         Err(Failure(exit, message, mut lines, reason)) => {
             lines.push(format!("qconvoy: {message}"));
-            lines.extend(reason);
+            lines.extend(reason.map(|line| format!("From the service's log: {line}")));
             Report {
                 exit,
                 stdout: String::new(),

@@ -53,7 +53,10 @@ pub fn reason(log: &Path, since: SystemTime, manager: &[String]) -> Option<Strin
     let since = utc(since);
     let logged = tail(log).ok().and_then(|text| {
         text.lines()
-            .filter(|l| l.get(..since.len()).is_some_and(|t| t >= since.as_str()))
+            .filter(|l| {
+                l.get(..since.len())
+                    .is_some_and(|t| is_time(t) && t >= since.as_str())
+            })
             .rfind(|l| l.contains(ERROR))
             .map(str::to_string)
     });
@@ -62,6 +65,16 @@ pub fn reason(log: &Path, since: SystemTime, manager: &[String]) -> Option<Strin
         .or_else(|| manager.iter().find(|l| l.contains("Failed")).cloned())
         .or_else(|| manager.last().cloned())?;
     Some(escape::line(&line))
+}
+
+/// True for text in the form of [`utc`].
+fn is_time(text: &str) -> bool {
+    let form = utc(SystemTime::UNIX_EPOCH);
+    text.len() == form.len()
+        && text.bytes().zip(form.bytes()).all(|(t, f)| match f {
+            b'0'..=b'9' => t.is_ascii_digit(),
+            _ => t == f,
+        })
 }
 
 /// The last [`LOG_TAIL`] bytes of `path` from the first whole line. The

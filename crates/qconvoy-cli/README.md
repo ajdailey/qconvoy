@@ -95,7 +95,8 @@ the reason for exit 2 is in the service's log.
   PowerShell's `2>&1` merges two streams out of order.
 - `service::report` passes each text through `escape::line`, a line break in it
   included: a link target, a setting and the log's last error can hold text of
-  another account. Give the log line as `Failure`'s last field, not in the message.
+  another account. Give the log line as `Failure`'s last field, not in the message:
+  `report` writes "From the service's log:" before it.
 
 `install` and `remove` call `Host::lock` before any access to the settings
 folder. When it refuses the folder, `install` ends with exit 1, and `remove`
