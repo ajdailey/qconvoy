@@ -190,6 +190,22 @@ Invoke-Check "folders of the service's account with the temporary names of the s
   }
 }
 
+Invoke-Check "a folder with such a name that denies Administrators was named, and the documented commands deleted it" {
+  Install-Service
+  Stop-Service QConvoyReceive
+  $folder = "$toml.new"
+  Invoke-AsService @("mkdir `"$folder`"", ">`"$folder\mock.txt`" echo mock", "icacls `"$folder`" /inheritance:r /grant `"NT SERVICE\QConvoyReceive:(OI)(CI)F`" /deny *S-1-5-32-544:(OI)(CI)F") | Out-Null
+  $text = Invoke-QConvoy 1 @('service', 'install', '--port', '7751')
+  Write-Host $text
+  if (-not $text.Contains($folder)) { throw "service install wrote $text" }
+  sc.exe stop QConvoyReceive | Out-Null
+  $commands = "takeown /a /f $folder && icacls $folder /reset && rd /s /q $folder"
+  cmd.exe /d /c $commands | Write-Host
+  if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $folder)) { throw "the commands exited $LASTEXITCODE and left $folder" }
+  Invoke-QConvoy 0 @('service', 'install', '--start', '--port', '7751') | Out-Null
+  Assert-Receives 7751 $in
+}
+
 foreach ($mark in @('created', 'granted')) {
   Invoke-Check "the folders that an interrupted change $mark stayed as they were when the installed service used them" {
     Install-Service

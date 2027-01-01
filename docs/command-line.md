@@ -185,6 +185,19 @@ A new installation with `--allow` replaces the file instead. A `receive.key` tha
 such an account owns or can change counts as unusable: `--generate-key` makes a
 new key.
 
+`service install` exits 1 with `Access is denied` when the folder holds a
+subfolder named like one of its temporary files, such as `qconvoy.toml.new`, that
+Administrators cannot open. QConvoy makes no such subfolder. To delete it, run
+these commands from an administrator command prompt with the path that the message
+names, then run `service install` again:
+
+```bat
+sc stop QConvoyReceive
+takeown /a /f C:\ProgramData\QConvoy\qconvoy.toml.new
+icacls C:\ProgramData\QConvoy\qconvoy.toml.new /reset
+rd /s /q C:\ProgramData\QConvoy\qconvoy.toml.new
+```
+
 A stop from the Windows service manager, or SIGTERM from systemd, finishes
 saving the file in progress before the service exits.
 
