@@ -230,9 +230,10 @@ The sizes are in [Bounds](#bounds).
 - Escape peer-supplied text with `escape::escape`, and a path another user
   may have named with `escape::path`, before it reaches a log or a screen. Pass a
   message that holds such text, escaped or not, through `escape::line`.
-  - Characters that print as nothing or a blank are escaped too, so an emoji with
-    U+FE0F or U+200D shows `\u{fe0f}` or `\u{200d}`. File names on disk keep
-    them.
+  - Characters that print as nothing or a blank are escaped too, U+200D in an
+    emoji included. File names on disk keep them.
+  - U+FE0F stays directly after a character that it turns into an emoji
+    (`escape/emoji.rs`), and is escaped elsewhere.
   `ItemOutcome::Landed` names are escaped already.
 - Show the item's path beside an `ItemOutcome::Failed`, `Unknown` or
   `SendEvent::Retrying` reason, which omits it. A `collect` error carries its

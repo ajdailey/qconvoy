@@ -2,10 +2,12 @@
 
 use std::path::{Component, MAIN_SEPARATOR, Path};
 
+mod emoji;
+
 /// `bytes` as printable text: invalid UTF-8 as `\xNN`, control and format
 /// characters, the Unicode line and paragraph separators and the characters
-/// that print as nothing or a blank as `\u{N}`, backslash doubled. An emoji
-/// that ends in U+FE0F keeps its first character.
+/// that print as nothing or a blank as `\u{N}`, backslash doubled. U+FE0F stays
+/// directly after a character that it turns into an emoji.
 pub fn escape(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len());
     push_escaped(&mut out, bytes, true);
@@ -22,14 +24,17 @@ pub fn line(text: &str) -> String {
 
 fn push_escaped(out: &mut String, bytes: &[u8], double_backslash: bool) {
     for chunk in bytes.utf8_chunks() {
+        let mut after_base = false;
         for c in chunk.valid().chars() {
             match c {
+                '\u{fe0f}' if after_base => out.push(c),
                 '\\' if double_backslash => out.push_str("\\\\"),
                 c if is_control_or_format(c) || is_blank(c) => {
                     out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
                 }
                 c => out.push(c),
             }
+            after_base = emoji::is_base(c);
         }
         for b in chunk.invalid() {
             out.push_str(&format!("\\x{b:02x}"));
@@ -134,10 +139,6 @@ mod tests {
             let want = if expected { &escaped } else { &text };
             assert_eq!(&line(&text), want, "U+{n:04X}");
         }
-        assert_eq!(
-            escape("\u{2764}\u{fe0f}.txt".as_bytes()),
-            "\u{2764}\\u{fe0f}.txt"
-        );
     }
 
     #[test]
