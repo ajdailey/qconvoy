@@ -5,7 +5,8 @@
 # settings that are there; a complete service stays, also one that release 0.1.0 installed since
 # then. The commands of 0.1.0 and this version run after an install or a change was ended at several
 # moments. A landing folder is refused when a junction leads to it, and accepted on a volume that is
-# mounted in a folder. The service's account cannot rename its folder or change its permissions.
+# mounted in a folder. A second service command is refused, also in another session. The service's
+# account cannot rename its folder or change its permissions.
 # The service that release 0.1.0 installed runs on after this setup and after each change, with its
 # settings and key, and its folder and files get the permissions of a new install. Setup reports the
 # service that the uninstaller of 0.1.0 removed before it refused. Downloads the release.
@@ -234,6 +235,39 @@ Invoke-QConvoy 0 @('service', 'install') | Out-Null
 Assert-Kept 'after a service command'
 Assert-Receives 7740 "$real\in"
 Write-Output "PASS: a landing folder below a junction was refused with its real path, and the service's account changed what is in its folder and not the folder"
+
+# One service command at a time, for the whole computer: SYSTEM runs one in session 0 while this
+# session holds the lock, and after it.
+Add-Type -Path (Join-Path $PSScriptRoot 'command-lock.cs')
+$task = 'qconvoy-command-lock'
+$ran = Join-Path $work 'task.txt'
+$code = Join-Path $work 'task.code'
+$line = Join-Path $work 'task.cmd'
+Set-Content -LiteralPath $line -Value @('@echo off', "`"$qconvoy`" service install >`"$ran`" 2>&1", ">`"$code.new`" echo %ERRORLEVEL%", "ren `"$code.new`" task.code")
+Register-ScheduledTask -TaskName $task -User 'NT AUTHORITY\SYSTEM' -Action (New-ScheduledTaskAction -Execute $env:ComSpec -Argument "/d /c `"$line`"") | Out-Null
+function Invoke-Task {
+  Remove-Item -LiteralPath $code -ErrorAction SilentlyContinue
+  Start-ScheduledTask -TaskName $task
+  $deadline = (Get-Date).AddSeconds(120)
+  while (-not (Test-Path -LiteralPath $code)) {
+    if ((Get-Date) -gt $deadline) { throw 'the scheduled task did not end within 120 s' }
+    Start-Sleep -Milliseconds 200
+  }
+  "$((Get-Content -LiteralPath $code -Raw).Trim()) $(Get-Content -LiteralPath $ran -Raw)"
+}
+$session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+try {
+  $held = [CommandLock]::new()
+  try {
+    $text = Invoke-QConvoy 1 @('service', 'install')
+    if ($text -notlike '*another qconvoy service command is running*') { throw "with the lock held, service install wrote $text" }
+    $text = Invoke-Task
+    if ($text -notlike '1 *another qconvoy service command is running*') { throw "with the lock held in session $session, service install in session 0 wrote $text" }
+  } finally { $held.Dispose() }
+  $text = Invoke-Task
+  if ($text -notlike '0 *') { throw "without the lock, service install in session 0 wrote $text" }
+} finally { Unregister-ScheduledTask -TaskName $task -Confirm:$false }
+Write-Output "PASS: while session $session held the lock, a service command in session 0 was refused"
 
 # A volume without a drive letter, mounted in a folder.
 $disk = Join-Path $work 'mock.vhdx'

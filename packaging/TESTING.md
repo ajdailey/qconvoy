@@ -40,7 +40,7 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
 | `check-service.ps1` | Windows | The Receive service component of the setup ([below](#check-serviceps1)) |
 | `check-service-change.ps1`, `check-service-change.sh` | Windows; Linux, from `check-linux-packages.sh` | Changes to an installed receive service ([below](#check-service-changeps1-and-check-service-changesh)) |
-| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user and its permissions, a landing folder below a junction, installs and changes that are ended early, and the service of release 0.1.0 upgraded and changed, and named when that release's uninstaller removed it and then refused |
+| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user and its permissions, a landing folder below a junction, a second command at the same time, installs and changes that are ended early, and the service of release 0.1.0 upgraded and changed, and named when that release's uninstaller removed it and then refused |
 | `check-service-refused.ps1` | Windows | The receive service after a setup or an uninstall that refuses or is canceled ([below](#check-service-refusedps1)) |
 | `check-service-update.sh` | Linux, from `check-linux-packages.sh` | Updates of an earlier release's receive service ([below](#check-service-updatesh)) |
 | `setup-pages.ps1` | Windows | None: finds and presses the buttons of setup's pages, for `installer-split-token.ps1` and `check-service-refused.ps1` |
