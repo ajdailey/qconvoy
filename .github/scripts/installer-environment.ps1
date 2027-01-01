@@ -2,28 +2,41 @@
 # They start cmd.exe by its full path with the switches that set aside the user's settings. It and
 # qconvoy.exe get the Windows folders of the system, whatever the environment of setup names. While
 # the cases run, Windows starts a program that writes its command line and environment to a file in
-# place of each. The number of starts is exact: a run that starts none where one belongs fails.
+# place of each. The number of starts is exact: a run that starts none where one belongs fails. A
+# start outside the job of this script (new-windows.cs) is not one of setup's and does not count.
 $envDir = Join-Path $work 'environment'
 New-Item -ItemType Directory -Path $envDir | Out-Null
 $envSource = @'
 using System;
 using System.Collections;
 using System.IO;
+using System.Runtime.InteropServices;
 
 public static class WriteEnvironment {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr OpenJobObjectW(uint access, bool inherit, string name);
+    [DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool inside);
+
+    // True only when Windows says so.
+    static bool IsOutside() {
+        // JOB_OBJECT_QUERY
+        IntPtr job = OpenJobObjectW(4, false, @"@JOB@");
+        bool inside;
+        return job != IntPtr.Zero && IsProcessInJob(new IntPtr(-1), job, out inside) && !inside;
+    }
+
     public static int Main() {
         string name = @"@DIR@\" + Guid.NewGuid().ToString("N");
         using (StreamWriter file = new StreamWriter(name + ".tmp")) {
             file.WriteLine(Environment.CommandLine);
             foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables()) { file.WriteLine(entry.Key + "=" + entry.Value); }
         }
-        File.Move(name + ".tmp", name + ".txt");
+        File.Move(name + ".tmp", name + (IsOutside() ? ".other" : ".txt"));
         return 0;
     }
 }
 '@
 $envProgram = Join-Path $envDir 'write-environment.exe'
-Set-Content -LiteralPath (Join-Path $envDir 'environment.cs') -Value $envSource.Replace('@DIR@', $envDir)
+Set-Content -LiteralPath (Join-Path $envDir 'environment.cs') -Value $envSource.Replace('@DIR@', $envDir).Replace('@JOB@', [RunJob]::Name)
 & (Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$envProgram" "$envDir\environment.cs"
 if ($LASTEXITCODE -ne 0) { throw "csc exited $LASTEXITCODE" }
 
@@ -49,6 +62,9 @@ $problems = @()
 try {
   foreach ($name in $created) { New-Item "$options\$name" | Out-Null }
   foreach ($name in $replaced) { Set-ItemProperty "$options\$name" -Name Debugger -Value "`"$envProgram`"" }
+  # One that the WMI service starts does not count.
+  $null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd.exe /d /c mock' }
+  Wait-Until { Test-Path -Path "$envDir\*.other" } 'the unrelated cmd.exe was not set apart'
   foreach ($run in @(@($setup, @('/S', '/MACHINE'), 'setup', $setupStarts), @((Join-Path $machineDir 'uninstall.exe'), @('/S'), 'the uninstall', $uninstallStarts))) {
     foreach ($name in $given.Keys) { [Environment]::SetEnvironmentVariable($name, $given[$name]) }
     try {
@@ -84,6 +100,7 @@ try {
 # therefore left.
 foreach ($entry in @(Get-TempCopies | Where-Object { $temp -notcontains $_ -and (Test-Path -LiteralPath $_) })) { Remove-Folder $entry }
 if (Test-Path -LiteralPath $machineDir) { Remove-Folder $machineDir }
+foreach ($file in @(Get-ChildItem -LiteralPath $envDir -Filter '*.other')) { Write-Output "started by another program: $(Get-Content -LiteralPath $file.FullName -TotalCount 1)" }
 $late = @(Get-ChildItem -LiteralPath $envDir -Filter '*.txt').Count
 if ($late -gt 0) { $problems += "$late more programs started" }
 if ($problems.Count -gt 0) { throw ($problems -join '. ') }

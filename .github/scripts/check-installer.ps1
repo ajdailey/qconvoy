@@ -49,6 +49,8 @@ if ($count -ne 2 * $scales.Count) { throw "$setup holds $count welcome and heade
 Write-Output "PASS: setup holds the welcome and header bitmaps at $($scales -join ', ')% with the expected sizes"
 
 . (Join-Path $PSScriptRoot 'installer-helpers.ps1')
+Add-Type -Path (Join-Path $PSScriptRoot 'new-windows.cs')
+[RunJob]::Start()
 
 $level = Get-ExecutionLevel $setup
 if ($level -ne 'asInvoker') { throw "setup requests $level, expected asInvoker" }
