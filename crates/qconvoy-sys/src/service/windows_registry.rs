@@ -65,6 +65,26 @@ pub(super) fn value(key: &str, value: &str) -> io::Result<String> {
     expanded(text(&buffer))
 }
 
+/// True for a folder from the root of a drive, such as `C:\ProgramData`, without
+/// a variable in it.
+fn is_full_folder(text: &str) -> bool {
+    matches!(text.as_bytes(), [drive, b':', b'\\', _, ..] if drive.is_ascii_alphabetic())
+        && !text.contains('%')
+}
+
+/// [`value`] for a value that names a folder; an error when it is not
+/// [`is_full_folder`].
+pub(super) fn folder(key: &str, name: &str) -> io::Result<String> {
+    let text = value(key, name)?;
+    if is_full_folder(&text) {
+        return Ok(text);
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("{name} in HKLM\\{key} is \"{text}\", not the full path of a folder"),
+    ))
+}
+
 struct Key(HKEY);
 
 impl Drop for Key {
@@ -166,6 +186,33 @@ mod tests {
         }
         let profiles = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
         assert!(!value(profiles, "ProgramData").unwrap().contains('%'));
+        assert_eq!(
+            folder(profiles, "ProgramData").unwrap(),
+            value(profiles, "ProgramData").unwrap()
+        );
+        let edition = folder(
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "CurrentBuild",
+        );
+        assert_eq!(edition.unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn a_folder_value_is_a_full_path_without_a_variable() {
+        assert!(is_full_folder(r"C:\ProgramData"));
+        for text in [
+            "",
+            "C:",
+            r"C:\",
+            "C:mock",
+            "ProgramData",
+            r"\ProgramData",
+            r"\\mock\share",
+            r"%MOCK%\x",
+            r"C:\%MOCK%",
+        ] {
+            assert!(!is_full_folder(text), "{text:?}");
+        }
     }
 
     #[test]

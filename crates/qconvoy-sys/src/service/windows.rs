@@ -67,7 +67,7 @@ pub(super) fn wide_str(text: &str) -> Vec<u16> {
 }
 
 fn program_data() -> io::Result<PathBuf> {
-    windows_registry::value(
+    windows_registry::folder(
         r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList",
         "ProgramData",
     )
@@ -112,10 +112,13 @@ fn netsh(args: &[&str]) -> io::Result<()> {
     if out.status.success() {
         Ok(())
     } else {
+        // One line: a message shows a line break as its code.
+        let text = String::from_utf8_lossy(&out.stdout);
+        let words: Vec<&str> = text.split_whitespace().collect();
         Err(io::Error::other(format!(
             "netsh {}: {}",
             args.first().unwrap_or(&""),
-            String::from_utf8_lossy(&out.stdout).trim()
+            words.join(" ")
         )))
     }
 }
@@ -212,7 +215,7 @@ pub(super) fn registered_exe(exe: &Path) -> io::Result<Option<String>> {
 /// administrators can change it.
 pub(super) fn installed_exe(exe: &Path) -> io::Result<PathBuf> {
     let exe = fs::canonicalize(exe)?;
-    let program_files = windows_registry::value(
+    let program_files = windows_registry::folder(
         r"SOFTWARE\Microsoft\Windows\CurrentVersion",
         "ProgramFilesDir",
     )?;
