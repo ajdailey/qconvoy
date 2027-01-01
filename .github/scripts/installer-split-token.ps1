@@ -2,9 +2,9 @@
 # setup and uninstall of an install for that user start every program in its folder without
 # administrator rights, the uninstaller's exit code and message reach the elevated caller, and an
 # all-users install and uninstall keep them. The elevated setup that the type page starts gets the
-# switches of the first one, /ALLOW= included. installer-current-user.ps1 runs its cases with the
-# same account. The runner's own account has no split token, so the other cases cover an elevated
-# run without one.
+# switches of the first one, /ALLOW= included. installer-output.ps1 and
+# installer-current-user.ps1 run their cases with the same account. The runner's own account has no
+# split token, so the other cases cover an elevated run without one.
 
 # Replaces a program in the install folder. Appends "<name> admin=<True|False>" to log.txt.
 $mockSource = @'
@@ -234,6 +234,7 @@ try {
   Remove-Item -Recurse -Force -LiteralPath (Join-Path $env:ProgramData 'QConvoy')
   Write-Output 'PASS: the elevated setup that the type page starts got /ALLOW= whole, and the service got its list'
 
+  . (Join-Path $PSScriptRoot 'installer-output.ps1')
   . (Join-Path $PSScriptRoot 'installer-current-user.ps1')
 } finally {
   & net.exe user $account /delete | Out-Null

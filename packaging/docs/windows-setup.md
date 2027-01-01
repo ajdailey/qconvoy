@@ -356,8 +356,7 @@ A current-user install or a portable copy is in a folder the user can write, so
 an elevated run must not change it, or start a program there, with administrator
 rights. A process with the elevated half of a split token (`HasSplitToken`,
 `TokenElevationTypeFull`) runs itself again with `LimitedToken`, waits, and exits
-with the second run's exit code. The second run gets its standard output and
-error (`StartProgram`, `start.nsh`).
+with the second run's exit code.
 
 | Program | When | Second run |
 |---|---|---|
@@ -370,6 +369,16 @@ error (`StartProgram`, `start.nsh`).
   (`CreateRestrictedToken`, `LUA_TOKEN`). The current user is therefore the
   account setup runs as: with another administrator's password in the UAC
   prompt, that administrator.
+- The second run gets no handle to the caller's console. Its standard output and
+  error are two anonymous pipes (`output.nsh`), which the first run reads while it
+  waits (`StartProgram`, `start.nsh`) and writes to its own standard output and
+  error, or to the calling console, once the second run has ended.
+  - The first run must do nothing with the text but write it. It keeps the first
+    16384 bytes of each stream and leaves out control characters other than line
+    ends.
+  - It must not wait for the end of a pipe: a program that the second run left
+    running can hold one open.
+  - It must not attach to a console while the second run is running.
 - Setup must change nothing before `RunLimited`.
 - Setup's second run is a copy in the first run's `$PLUGINSDIR`, readable by
   signed-in accounts and writable by administrators only: the limited token may

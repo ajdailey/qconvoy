@@ -122,6 +122,7 @@ order, each against no installed QConvoy:
 | `installer-outside-program-files.ps1` | All-users installs outside Program Files |
 | `installer-standard-user.ps1` | A standard user |
 | `installer-split-token.ps1` | An administrator account with a split token |
+| `installer-output.ps1` | What the start without administrator rights writes, run by `installer-split-token.ps1` with its account |
 | `installer-current-user.ps1` | Elevated setup for the current user and portable, run by `installer-split-token.ps1` with its account |
 | `installer-portable.ps1` | Portable installs, their refusals, the portable zip |
 | `installer-release.ps1` | Upgrades from and back to release 0.1.0 |
@@ -155,6 +156,7 @@ What they prove:
 | PowerShell blocked | The uninstall removes everything through `cmd.exe`, the `Path` entry included; with `cmd.exe` blocked too, it deletes its copy and names the `uninstall.exe` that stays |
 | Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them. The elevated setup that the type page starts gets `/ALLOW=` whole |
 | Elevated setup for the current user | The account, not Administrators, owns every file, shortcut and the registry key, for a silent run and the pages; a folder only administrators can write exits 2; exit code 8 and its message come through; a setup file only administrators can read installs; a scheduled task with a stored password, whose token is not split, installs with administrator rights; the `Path` changed is that of the account setup runs as; a quoted `/D=` exits 2 before setup starts again |
+| Output without administrator rights | What the second start of setup or `uninstall.exe` writes reaches the elevated caller once, on the same stream, through pipes and on a console, with the exit code. The second start holds two pipes and no other handle, and is not attached to the caller's console. The first start ends, and keeps the exit code, when the second writes nothing, more than the limit or control characters, or leaves a program running that holds the pipe |
 | Uninstall by another administrator | It removes the files, exits 0, changes no `Path` and names the entries that stay, on standard error and on its finish page, but not with `_?=`; the account that installed clears them with an install without `/D=` and an uninstall, also after an install with `/D=`; the uninstalling account's own install elsewhere keeps its entry and shortcuts, and its own uninstall says nothing, also when started by its short name |
 | Standard user | Installs for itself unelevated; `/USER` with another user's profile variables exits 3 and `/MACHINE` exits 5 |
 | Portable | `/PORTABLE` writes no registry entry or shortcut, and an install over it keeps `portable.txt` and `qconvoy.toml` |

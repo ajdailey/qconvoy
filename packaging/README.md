@@ -41,6 +41,7 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `temp.nsh` | The temporary folder |
 | `limited.nsh` | The token without administrator rights, and when it is needed |
 | `start.nsh` | The start of a program with that token, or this process's own |
+| `output.nsh` | The pipes that bring back what a program started with that token writes |
 | `stderr.nsh` | A message to standard error, for `qconvoy.nsi` and `uninstall.nsi` |
 
 The scripts live in `scripts/`:

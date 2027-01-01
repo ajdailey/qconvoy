@@ -1,4 +1,4 @@
-// ChildHandles for installer-uninstall.ps1 and installer-no-folder.ps1, compiled with Add-Type.
+// ChildHandles for check-installer.ps1, compiled with Add-Type.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -8,6 +8,10 @@ using System.Text;
 public class ChildProcess {
     public string Image;
     public string[] Handles;
+    // GetFileType of each File handle: 1 disk, 2 character device, such as a console, 3 pipe.
+    public int[] Types;
+    // Whether the process was seen attached to this process's console.
+    public bool Attached;
 }
 
 // Runs a program under the debugger API and records the handles each process it starts holds
@@ -53,6 +57,8 @@ public static class ChildHandles {
     static extern int GetFinalPathNameByHandleW(IntPtr h, StringBuilder path, int size, int flags);
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool SetHandleInformation(IntPtr h, int mask, int flags);
+    [DllImport("kernel32.dll")]
+    static extern uint GetConsoleProcessList([Out] int[] pids, uint count);
     [DllImport("ntdll.dll")]
     static extern int NtQueryInformationProcess(IntPtr process, int cls, IntPtr info, int size, out int needed);
     [DllImport("ntdll.dll")]
@@ -76,8 +82,8 @@ public static class ChildHandles {
     }
 
     // "<value> <type>", plus the path of a disk file. The name of any other type is not read:
-    // the query can block on a synchronous pipe.
-    static string Describe(IntPtr process, IntPtr value) {
+    // the query can block on a synchronous pipe. Adds GetFileType of a File handle to types.
+    static string Describe(IntPtr process, IntPtr value, List<int> types) {
         IntPtr dup;
         // 2 DUPLICATE_SAME_ACCESS
         if (!DuplicateHandle(process, value, GetCurrentProcess(), out dup, 0, false, 2)) return value.ToString("x") + " (duplicate error " + Marshal.GetLastWin32Error() + ")";
@@ -87,8 +93,12 @@ public static class ChildHandles {
             // 2 ObjectTypeInformation: a UNICODE_STRING first.
             string type = NtQueryObject(dup, 2, info, 1024, out needed) == 0
                 ? Marshal.PtrToStringUni(Marshal.ReadIntPtr(info, IntPtr.Size), Marshal.ReadInt16(info) / 2) : "?";
-            // 1 FILE_TYPE_DISK
-            if (type == "File" && GetFileType(dup) == 1) type += " " + FilePath(dup);
+            if (type == "File") {
+                int kind = GetFileType(dup);
+                types.Add(kind);
+                // 1 FILE_TYPE_DISK
+                if (kind == 1) type += " " + FilePath(dup);
+            }
             return value.ToString("x") + " " + type;
         } finally {
             Marshal.FreeHGlobal(info);
@@ -101,7 +111,7 @@ public static class ChildHandles {
     // length: for a process with no handle, Windows returns success and a length of 16 and writes
     // no count (measured on windows-11-arm).
     // Null when the process is not a child of one of parents.
-    static List<string> Snapshot(int pid, HashSet<long> parents) {
+    static List<string> Snapshot(int pid, HashSet<long> parents, List<int> types) {
         List<string> handles = new List<string>();
         // 0x0440 PROCESS_QUERY_INFORMATION | PROCESS_DUP_HANDLE
         IntPtr process = OpenProcess(0x0440, false, pid);
@@ -123,7 +133,7 @@ public static class ChildHandles {
                         handles.Add("snapshot of " + needed + " bytes");
                         return handles;
                     }
-                    for (int i = 0; i < count; i++) handles.Add(Describe(process, Marshal.ReadIntPtr(info, 2 * IntPtr.Size + i * entry)));
+                    for (int i = 0; i < count; i++) handles.Add(Describe(process, Marshal.ReadIntPtr(info, 2 * IntPtr.Size + i * entry), types));
                     return handles;
                 } finally {
                     Marshal.FreeHGlobal(info);
@@ -135,12 +145,14 @@ public static class ChildHandles {
     }
 
     // Runs cmd, waits up to seconds for it and every process it starts to exit, sets exit to
-    // its exit code, and returns the processes it started itself, and those a temporary
-    // uninstall-worker.exe it started starts, with their handles. A process has exited at its
+    // its exit code, and returns the processes it started itself, and those an uninstall.exe or a
+    // temporary uninstall-worker.exe among them starts, with their handles. A process has exited at its
     // exit debug event or once its process handle is signaled: on windows-11-arm, a process at
     // times exits with no exit debug event.
     public static List<ChildProcess> Run(string cmd, int seconds, out int exit) {
         List<ChildProcess> children = new List<ChildProcess>();
+        Dictionary<int, ChildProcess> running = new Dictionary<int, ChildProcess>();
+        int[] attached = new int[256];
         Dlls.Clear();
         STARTUPINFO si = new STARTUPINFO();
         si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
@@ -161,16 +173,22 @@ public static class ChildHandles {
         try {
             do {
                 if (DateTime.UtcNow > deadline) {
-                    List<string> running = new List<string>();
-                    foreach (int p in live.Keys) running.Add(p + " " + images[p]);
+                    List<string> late = new List<string>();
+                    foreach (int p in live.Keys) late.Add(p + " " + images[p]);
                     TerminateProcess(pi.hProcess, 1);
-                    throw new TimeoutException(cmd + " did not exit within " + seconds + " s; running: " + string.Join(", ", running.ToArray()));
+                    throw new TimeoutException(cmd + " did not exit within " + seconds + " s; running: " + string.Join(", ", late.ToArray()));
                 }
                 if (!WaitForDebugEvent(ev, 1000)) {
                     foreach (int p in new List<int>(live.Keys)) {
                         if (WaitForSingleObject(live[p], 0) == 0) { CloseHandle(live[p]); live.Remove(p); }
                     }
                     continue;
+                }
+                // 0 without a console; more than the array holds writes nothing.
+                uint count = GetConsoleProcessList(attached, (uint)attached.Length);
+                for (int i = 0; i < count && count <= attached.Length; i++) {
+                    ChildProcess one;
+                    if (running.TryGetValue(attached[i], out one)) one.Attached = true;
                 }
                 int code = Marshal.ReadInt32(ev), pid = Marshal.ReadInt32(ev, 4), tid = Marshal.ReadInt32(ev, 8);
                 // 0x00010002 DBG_CONTINUE; 0x80010001 DBG_EXCEPTION_NOT_HANDLED
@@ -185,13 +203,16 @@ public static class ChildHandles {
                         live[pid] = own;
                         started = true;
                         images[pid] = file == IntPtr.Zero ? "?" : FilePath(file);
-                        List<string> handles = pid == pi.dwProcessId ? null : Snapshot(pid, parents);
+                        List<int> types = new List<int>();
+                        List<string> handles = pid == pi.dwProcessId ? null : Snapshot(pid, parents, types);
                         if (handles != null) {
                             ChildProcess child = new ChildProcess();
                             child.Image = images[pid];
                             child.Handles = handles.ToArray();
+                            child.Types = types.ToArray();
                             children.Add(child);
-                            if (child.Image.EndsWith("\\uninstall-worker.exe", StringComparison.OrdinalIgnoreCase)) parents.Add(pid);
+                            running[pid] = child;
+                            if (child.Image.EndsWith("\\uninstall-worker.exe", StringComparison.OrdinalIgnoreCase) || child.Image.EndsWith("\\uninstall.exe", StringComparison.OrdinalIgnoreCase)) parents.Add(pid);
                         }
                     } finally {
                         if (file != IntPtr.Zero) CloseHandle(file);
@@ -200,6 +221,7 @@ public static class ChildHandles {
                     // EXIT_PROCESS_DEBUG_EVENT.
                     IntPtr own;
                     if (live.TryGetValue(pid, out own)) { CloseHandle(own); live.Remove(pid); }
+                    running.Remove(pid);
                 } else if (code == 6) {
                     // LOAD_DLL_DEBUG_EVENT: hFile first; close it.
                     IntPtr file = Marshal.ReadIntPtr(ev, 16);
