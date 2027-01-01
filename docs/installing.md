@@ -140,6 +140,7 @@ reason to standard error, without a UAC prompt:
 | 2 | A current-user or portable folder that the account cannot write without administrator rights | Choose a folder the account can write |
 | 2 | An unknown switch, a switch without its value, a value on a switch that takes none, a switch after `/D=`, a `/D=` folder in quotation marks, or a value with a space and no quotation marks. Nothing changed | Correct the switch the message names |
 | 2 | A bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, a `/KEYFILE=` file that does not exist, or an `/ALLOW=` that is empty or without `/SERVICE` | Correct the switches |
+| 2 | With `/SERVICE`, over an installed receive service: the port in its `qconvoy.toml` is not a number from 1 to 65535, or the landing folder holds a quotation mark. Nothing changed | Correct the file that the message names |
 | 2 | Uninstall only: the command line is too long. Nothing changed | Shorten it to the length the message names |
 | 2 | Uninstall only: `uninstall-worker.exe` is missing from the folder | Run setup again into the folder, then the uninstaller |
 | 2 | Setup or the uninstaller could not continue without administrator rights | Run it without administrator rights, from the account that uses QConvoy |

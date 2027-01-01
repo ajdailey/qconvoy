@@ -330,7 +330,9 @@ Function HasQuote
 FunctionEnd
 
 ; Sets $R9 to a refusal when the landing folder or the key file holds a double
-; quote, which would end its argument.
+; quote, which would end its argument. The registered service's own landing
+; folder passes: only a run that changes the service checks it
+; (CheckServiceOptions).
 Function CheckQuotes
   ${If} $SvcLanding != $SvcOldLanding
     StrCpy $R7 $SvcLanding
@@ -370,11 +372,13 @@ Function CheckSwitches
     ${EndIf}
     IntOp $1 $1 + 1
   ${Loop}
-  StrCpy $R7 $SvcPort
-  Call HasQuote
-  ${If} $R8 == 1
-    StrCpy $R9 "/PORT= takes a number from 1 to 65535."
-    Return
+  ${If} $SvcPort != $SvcOldPort
+    StrCpy $R7 $SvcPort
+    Call HasQuote
+    ${If} $R8 == 1
+      StrCpy $R9 "/PORT= takes a number from 1 to 65535."
+      Return
+    ${EndIf}
   ${EndIf}
   Call CheckQuotes
 FunctionEnd

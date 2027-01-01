@@ -106,9 +106,14 @@ components page, after the folder page and skipped for portable.
     instead: `ServiceChanges` passes `--generate-key --start`, or the page's
     choices, as for a new service, and only the changed port and landing folder.
     Another folder's service is left alone.
-- Setup must not compare or write the settings itself: it reads `qconvoy.toml`
-  only to fill the page, and a value it cannot read shows blank and is kept
+- Setup must not compare or write the settings itself: it reads the port and the
+  landing folder from `qconvoy.toml` only to fill the page and to pass them on
+  when it moves the install. A value it cannot read shows blank and is kept
   unless edited.
+- `CheckServiceOptions` checks the port and the landing folder before anything
+  changes, also those of `qconvoy.toml`. Setup refuses a port that is no number
+  from 1 to 65535 and a folder with a quotation mark, in a message box on the page
+  and with exit 2 in a silent `/SERVICE` run, and names the file.
 - A failure shows the output in a message box, which says when the service is
   installed but not running.
 - The page has no allow list field. `/ALLOW=` becomes `--allow "<value>"`, for a
@@ -125,10 +130,11 @@ components page, after the folder page and skipped for portable.
   `/KEYFILE=` (none keeps an existing `receive.key` or generates one),
   `/ALLOW=` and Start the service now. For a registered service it changes the switches given
   and starts nothing that was stopped. Silent exits, each with the reason on standard error:
-  - 2: `/SERVICE` for the current user or portable, a `/PORT=` outside 1 to
-    65535, a `/KEYFILE=` file that does not exist, an `/ALLOW=` that is empty
-    or without `/SERVICE`, or a `CheckSwitches` refusal, which an interactive
-    setup shows in a message box. [Switches](#switches) has the others.
+  - 2: `/SERVICE` for the current user or portable, a port outside 1 to 65535, a
+    landing folder with a quotation mark, a `/KEYFILE=` file that does not
+    exist, an `/ALLOW=` that is empty or without `/SERVICE`, or a
+    `CheckSwitches` refusal, which an interactive setup shows in a message box.
+    [Switches](#switches) has the others.
   - 6 (`SERVICE_EXIT`): `service install` failed, after the files are
     installed. A failed change leaves the old service, running if it ran.
     `RefreshService` has its own rule above.

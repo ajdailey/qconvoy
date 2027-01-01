@@ -5,12 +5,14 @@
 
 ; Sets $SvcOldPort and $SvcOldLanding from the registered service's
 ; qconvoy.toml, "" for a value that does not read, and $SvcIsRunning. They are
-; what the page shows and what a choice is compared with: setup passes on a
-; changed value only, and "qconvoy service install" reads the file itself.
+; what the page shows and what a choice is compared with: over a registered
+; service setup passes on a changed value only, and "qconvoy service install"
+; reads the file itself. CheckServiceOptions checks them before setup uses them.
 Function ReadInstalledService
   SetShellVarContext all
   ClearErrors
   ReadINIStr $1 "$APPDATA\QConvoy\qconvoy.toml" "receive" "address"
+  Call CutComment
   StrCpy $2 0
   ${Do}
     IntOp $2 $2 - 1
@@ -34,7 +36,10 @@ Function ReadInstalledService
   ${If} $3 != 0
     System::Call "kernel32::MultiByteToWideChar(i 65001, i 0, p r2, i -1, w .r1, i ${NSIS_MAX_STRLEN}) i .r3"
     ${If} $3 != 0
-      StrCpy $SvcOldLanding $1
+      Call CutComment
+      StrCpy $0 $1
+      Call CutBackslash
+      StrCpy $SvcOldLanding $0
     ${EndIf}
   ${EndIf}
   System::Free $2
@@ -47,6 +52,63 @@ Function ReadInstalledService
   ${OrIf} $SvcState == ${SERVICE_RUNNING}
     StrCpy $SvcIsRunning 1
   ${EndIf}
+FunctionEnd
+
+; Takes the quotes and the comment off the value $1, as in "0.0.0.0:7655" # mock.
+; ReadINIStr takes off only quotes around the whole value.
+Function CutComment
+  Push $2
+  Push $3
+  Push $4
+  StrCpy $2 $1 1
+  ${If} $2 == '"'
+  ${OrIf} $2 == "'"
+    StrCpy $3 0
+    ${Do}
+      IntOp $3 $3 + 1
+      StrCpy $4 $1 1 $3
+      ${If} $4 == ""
+        ${Break}
+      ${EndIf}
+    ${LoopUntil} $4 == $2
+    ${If} $4 != ""
+      IntOp $4 $3 + 1
+      StrCpy $4 $1 "" $4
+      ${Do}
+        StrCpy $2 $4 1
+        ${If} $2 != " "
+        ${AndIf} $2 != "$\t"
+          ${Break}
+        ${EndIf}
+        StrCpy $4 $4 "" 1
+      ${Loop}
+      ${If} $2 == "#"
+        IntOp $3 $3 - 1
+        StrCpy $1 $1 $3 1
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  Pop $4
+  Pop $3
+  Pop $2
+FunctionEnd
+
+; Takes the trailing backslashes off the folder $0, except the one of a drive
+; root such as D:\.
+Function CutBackslash
+  Push $1
+  ${Do}
+    StrCpy $1 $0 1 -1
+    ${If} $1 != "\"
+      ${Break}
+    ${EndIf}
+    StrCpy $1 $0 2 -2
+    ${If} $1 == ":\"
+      ${Break}
+    ${EndIf}
+    StrCpy $0 $0 -1
+  ${Loop}
+  Pop $1
 FunctionEnd
 
 ; Sets $0 to 1 when the registered service runs qconvoy.exe from $INSTDIR or
@@ -69,31 +131,44 @@ Function ServiceIsOurs
   ${EndIf}
 FunctionEnd
 
-; Sets $R9 to why the service options cannot be used, or to "". A registered
-; service's own values pass. Strips a trailing backslash from the landing
-; folder, which would otherwise escape the closing quote of its argument.
+; Sets $R9 to why the service options cannot be used, or to "". The registered
+; service's own port and landing folder are checked too: setup passes them on when
+; it moves the install. One that could not be read is "" and passes, because
+; ServiceChanges leaves it out. Call it before anything changes.
 Function CheckServiceOptions
   StrCpy $R9 ""
+  SetShellVarContext all
+  StrCpy $3 "$APPDATA\QConvoy\qconvoy.toml"
+  SetShellVarContext current
   ${If} $SvcExists != 1
   ${OrIf} $SvcPort != $SvcOldPort
+  ${OrIf} $SvcPort != ""
     ; A number reads back unchanged through IntOp.
     IntOp $1 $SvcPort + 0
     ${If} "$1" != "$SvcPort"
     ${OrIf} $SvcPort < 1
     ${OrIf} $SvcPort > 65535
-      StrCpy $R9 "the port must be a number from 1 to 65535, not $SvcPort."
+      ${If} $SvcExists == 1
+      ${AndIf} $SvcPort == $SvcOldPort
+        StrCpy $R9 "the port in $3 is not a number from 1 to 65535. Correct the file, then run setup again."
+      ${Else}
+        StrCpy $R9 "the port must be a number from 1 to 65535, not $SvcPort."
+      ${EndIf}
       Return
     ${EndIf}
   ${EndIf}
-  ${If} $SvcExists != 1
-  ${OrIf} $SvcLanding != $SvcOldLanding
-    ${Do}
-      StrCpy $1 $SvcLanding 1 -1
-      ${If} $1 != "\"
-        ${Break}
-      ${EndIf}
-      StrCpy $SvcLanding $SvcLanding -1
-    ${Loop}
+  ${If} $SvcExists == 1
+  ${AndIf} $SvcLanding == $SvcOldLanding
+    StrCpy $R7 $SvcLanding
+    Call HasQuote
+    ${If} $R8 == 1
+      StrCpy $R9 "the landing folder in $3 holds a quotation mark. Correct the file, then run setup again."
+      Return
+    ${EndIf}
+  ${Else}
+    StrCpy $0 $SvcLanding
+    Call CutBackslash
+    StrCpy $SvcLanding $0
     ${If} $SvcLanding == ""
       StrCpy $R9 "choose a landing folder."
       Return
@@ -138,7 +213,13 @@ Function ServiceChanges
   ${If} $SvcLanding != ""
     ${If} $5 == 0
     ${OrIf} $SvcLanding != $SvcOldLanding
-      StrCpy $1 '$1 --landing "$SvcLanding"'
+      StrCpy $0 $SvcLanding 1 -1
+      ${If} $0 == "\"
+        ; A drive root: "\\" before the quote, or the backslash would escape it.
+        StrCpy $1 '$1 --landing "$SvcLanding\"'
+      ${Else}
+        StrCpy $1 '$1 --landing "$SvcLanding"'
+      ${EndIf}
     ${EndIf}
   ${EndIf}
   ${If} $5 == 1
