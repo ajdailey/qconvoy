@@ -4,6 +4,8 @@
 # setup names. While the cases run, Windows starts a program that writes its command line and environment to a file in
 # place of each. The number of starts is exact: a run that starts none where one belongs fails. A
 # start outside the job of this script (new-windows.cs) is not one of setup's and does not count.
+# Then the command lines of cmd.exe run with a variable for every text in them that cmd.exe could take
+# for a variable's name.
 $envDir = Join-Path $work 'environment'
 New-Item -ItemType Directory -Path $envDir | Out-Null
 $envSource = @'
@@ -62,6 +64,7 @@ $setupStarts = if ($arm) { 'install, plugins' } else { 'install' }
 $uninstallStarts = if ($arm) { 'finish, plugins, plugins, remove' } else { 'finish, remove' }
 $install = "`"$machineDir\qconvoy.exe`" service install --port 7655 --landing `"$env:ProgramData\QConvoy\landing`" --generate-key --start"
 $problems = @()
+$lines = @()
 try {
   foreach ($name in $created) { New-Item "$options\$name" | Out-Null }
   foreach ($name in $replaced) { Set-ItemProperty "$options\$name" -Name Debugger -Value "`"$envProgram`"" }
@@ -110,6 +113,34 @@ if (Test-Path -LiteralPath $machineDir) { Remove-Folder $machineDir }
 foreach ($file in @(Get-ChildItem -LiteralPath $envDir -Filter '*.other')) { Write-Output "started by another program: $(Get-Content -LiteralPath $file.FullName -TotalCount 1)" }
 $late = @(Get-ChildItem -LiteralPath $envDir -Filter '*.txt').Count
 if ($late -gt 0) { $problems += "$late more programs started" }
-if ($problems.Count -gt 0) { throw ($problems -join '. ') }
 Assert-NoTempCopy $temp 'setup and the uninstall with another environment'
+
+# cmd.exe replaces %name% and !name!, and the part before a colon is then the name.
+$names = @()
+foreach ($line in $lines | Sort-Object -Unique) {
+  if (@($line.ToCharArray() -eq '%').Count -gt 1) { $problems += "more than one percent sign in $line" }
+  foreach ($mark in '%', '!') {
+    $names += @($line -split $mark | Select-Object -Skip 1 | ForEach-Object { ($_ -split ':')[0] } | Where-Object { $_ -and $_ -notmatch '^QCONVOY_\w+$' -and $_ -notlike '*=*' })
+  }
+}
+$names = @($names | Sort-Object -Unique)
+Write-Output "variables named like a part of the command lines: [$($names -join '], [')]"
+if ($names.Count -eq 0) { $problems += 'the command lines gave no name' }
+foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, 'mock') }
+try {
+  foreach ($run in @(@($setup, @('/S', '/MACHINE')), @((Join-Path $machineDir 'uninstall.exe'), @('/S')))) {
+    $process = Start-Wait $run[0] $run[1] $err
+    if ($process.ExitCode -ne 0) { throw "$($run[0]) with these variables exited $($process.ExitCode): $(Get-Content -LiteralPath $err -Raw)" }
+  }
+} finally {
+  foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $null) }
+}
+try {
+  Wait-Until { -not (Test-Path -LiteralPath $machineDir) } "uninstall /S with these variables left $machineDir"
+  Assert-NoTempCopy $temp 'setup and uninstall /S with these variables'
+} catch {
+  $problems += "$_"
+}
+if ($problems.Count -gt 0) { throw ($problems -join '. ') }
 Write-Output "PASS: an elevated setup and uninstall started no PowerShell, and cmd.exe by its full path, and it and qconvoy.exe got the system's $($folders -join ', ') from an environment that held others"
+Write-Output "PASS: setup installed in $machineDir with the landing folder and the shortcuts in the system's folders, and variables named like a part of the cmd.exe command lines changed nothing"

@@ -430,13 +430,17 @@ with the second run's exit code.
 install folder and the uninstaller's copy. Do not use PowerShell: it starts slowly
 on arm64.
 
-Start `cmd.exe` with `${CMD_EXE}` (`cmd.nsh`) and after `PrepareCmd`:
+Start `cmd.exe` after `PrepareCmd` and with a command line that the macro `CMD_LINE`
+(`cmd.nsh`) makes. The macro stops the build for a command line with more than one
+percent sign: `cmd.exe` takes the text between two for the name of a variable. Keep
+values out of the command line too:
 
 | Setting of the user | Why it changes nothing |
 |---|---|
 | `COMSPEC`, `Path`, `PATHEXT` | `cmd.exe` and each program it runs start by full path |
 | `AutoRun`, `EnableExtensions`, `DelayedExpansion` of the Command Processor | `/d`, `/e:on` and `/v:on` |
 | A folder name with `!`, `^`, `&` or `%` | It is in an environment variable, read as `!NAME!`, which `cmd.exe` does not parse |
+| A variable with any name | The command line has one `%`, and a pair of `!` only around a name that setup sets |
 | The `DisableCMD` policy | `PrepareCmd` reports it, and `cmd.exe` is not started: it would wait for a key |
 
 `CMD_DELETE_DIR` tries to delete the folder 50 times as fast as `ping.exe` starts,

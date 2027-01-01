@@ -40,7 +40,7 @@ Function ${UN}EndPlugins
     System::Alloc 24
     Pop $3
     ${If} $1 == 1
-      StrCpy $0 `${CMD_EXE} "${CMD_DELETE_DIR}"`
+      !insertmacro CMD_LINE $0 `${CMD_DELETE_DIR}`
       ; No inherited handle, CREATE_NO_WINDOW, in $TEMP so no folder it would
       ; delete is its working folder.
       System::Call 'kernel32::CreateProcessW(p 0, w r0, p 0, p 0, i 0, i 0x08000000, p 0, w "$TEMP", p r2, p r3) i .r1'

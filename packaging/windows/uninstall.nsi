@@ -184,7 +184,7 @@ Function Finish
   ${If} $1 == 1
     ; "start" shows a message box for a file that is missing. A space before the
     ; ")" would become part of the folder after _?=.
-    StrCpy $0 `${CMD_EXE} "(if exist "!QCONVOY_FINISH_COPY!" start "" /b /wait "!QCONVOY_FINISH_COPY!" !QCONVOY_FINISH_ARGS!)& ${CMD_DELETE_DIR}"`
+    !insertmacro CMD_LINE $0 `(if exist "!QCONVOY_FINISH_COPY!" start "" /b /wait "!QCONVOY_FINISH_COPY!" !QCONVOY_FINISH_ARGS!)& ${CMD_DELETE_DIR}`
     StrCpy $1 0
     Call StartProgram
   ${Else}
