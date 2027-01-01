@@ -446,10 +446,13 @@ its process exits. `ping.exe` makes the pauses.
 ## Windows folders
 
 `SetWindowsFolders` (`environment.nsh`) runs right after `UseSafeTemp` in setup,
-the uninstaller and `uninstall.exe`. It sets `SystemRoot`, `windir`, `SystemDrive`
-and `ProgramData` to the folders Windows reports, for the program and every
+the uninstaller and `uninstall.exe`. It sets `SystemRoot`, `windir`, `SystemDrive`,
+`ProgramData`, `ALLUSERSPROFILE` and `PUBLIC` to the folders Windows reports, for
+the program and every
 program it starts. Windows loads COM classes and socket DLLs from registry paths
-that start with these variables.
+that start with these variables, and takes the landing folder and the all-users
+shortcut folders from them. `qconvoy service` does not use the environment:
+`windows_registry.rs` puts the folders Windows reports into what it reads.
 
 ## Uninstall
 

@@ -4,7 +4,8 @@
 # change the administrator's come back, after an interrupted installation and over an installed
 # service the command names the file and changes nothing, and the documented commands make it usable.
 # The folders that an interrupted change recorded stay when the installed service uses them.
-# The commands replace a folder that has the temporary name of a file they write.
+# The commands use the system's Windows folders, whatever the environment names, and replace a folder
+# that has the temporary name of a file they write.
 # The settings folder, a folder above it, a drive root and every name of the service in the settings
 # folder are refused as landing folder. Another folder in the settings folder is accepted with the
 # permissions of the default landing folder.
@@ -121,6 +122,23 @@ Invoke-Check "a change over a qconvoy.toml of the service's account was refused 
   if ($LASTEXITCODE -ne 0) { throw "icacls /grant exited $LASTEXITCODE" }
   Invoke-QConvoy 0 @('service', 'install', '--start', '--port', '7751') | Out-Null
   Assert-Receives 7751 $in
+}
+
+Invoke-Check 'service install and remove used the system folders, whatever folders the environment named' {
+  $mock = Join-Path $work 'mock-env'
+  New-Item -ItemType Directory -Path "$mock\ProgramData" | Out-Null
+  $names = @('SystemDrive', 'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC', 'ProgramFiles')
+  $environment = @{}
+  foreach ($name in $names) { $environment[$name] = [Environment]::GetEnvironmentVariable($name) }
+  foreach ($arguments in @(@('service', 'install', '--generate-key', '--start', '--port', '7750', '--allow', '127.0.0.1'), @('service', 'remove'))) {
+    foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $mock) }
+    try { $text = Invoke-QConvoy 0 $arguments } finally { foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $environment[$name]) } }
+    if ($text.Contains($mock)) { throw "qconvoy $arguments wrote $text" }
+    $left = @(Get-ChildItem -LiteralPath $mock -Recurse -Force -Name)
+    if ($left.Count -ne 1) { throw "qconvoy $arguments left [$($left -join ', ')] in $mock" }
+    if ($arguments -contains 'install') { Assert-Receives 7750 (Join-Path $data 'landing') }
+  }
+  Assert-NoService 'service remove'
 }
 
 Invoke-Check "folders of the service's account with the temporary names of the service's files did not stop an install or a change" {

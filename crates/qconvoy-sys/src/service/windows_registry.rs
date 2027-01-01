@@ -7,11 +7,11 @@ use std::ptr;
 
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, REG_SZ, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
-    RegCloseKey, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+    HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, REG_SZ, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ,
+    RRF_RT_REG_SZ, RegCloseKey, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
 };
 
-use super::windows::wide_str;
+use super::windows::{wide_str, windows_dir};
 
 /// The most values of a key that are read.
 const MAX_VALUES: u32 = 65_536;
@@ -27,7 +27,22 @@ fn text(buffer: &[u16]) -> String {
     String::from_utf16_lossy(buffer.get(..len).unwrap_or_default())
 }
 
-/// A `REG_SZ` or `REG_EXPAND_SZ` value under `HKLM\key`, expanded.
+/// `text` with `%SystemDrive%` or `%SystemRoot%` at its start replaced by the
+/// folder Windows reports: the environment of an elevated program can name others.
+fn expanded(text: String) -> io::Result<String> {
+    let Some((name, rest)) = text.strip_prefix('%').and_then(|t| t.split_once('%')) else {
+        return Ok(text);
+    };
+    let drive = name.eq_ignore_ascii_case("SystemDrive");
+    if !drive && !name.eq_ignore_ascii_case("SystemRoot") {
+        return Ok(text);
+    }
+    let root = windows_dir()?.display().to_string();
+    let folder = if drive { root.get(..2) } else { Some(&*root) };
+    Ok(format!("{}{rest}", folder.unwrap_or_default()))
+}
+
+/// A `REG_SZ` or `REG_EXPAND_SZ` value under `HKLM\key`, [`expanded`].
 pub(super) fn value(key: &str, value: &str) -> io::Result<String> {
     let (k, v) = (wide_str(key), wide_str(value));
     let mut buffer = vec![0u16; 1024];
@@ -38,7 +53,7 @@ pub(super) fn value(key: &str, value: &str) -> io::Result<String> {
             HKEY_LOCAL_MACHINE,
             k.as_ptr(),
             v.as_ptr(),
-            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
             ptr::null_mut(),
             buffer.as_mut_ptr().cast(),
             &mut bytes,
@@ -47,7 +62,7 @@ pub(super) fn value(key: &str, value: &str) -> io::Result<String> {
     if status != ERROR_SUCCESS {
         return Err(failure(status));
     }
-    Ok(text(&buffer))
+    expanded(text(&buffer))
 }
 
 struct Key(HKEY);
@@ -126,6 +141,31 @@ mod tests {
         assert!(read(4096).contains(&system));
         assert!(read(4).iter().all(|text| text.len() <= 4));
         assert!(values(r"SOFTWARE\QConvoyMock", 4096, |_| {}).is_err());
+    }
+
+    #[test]
+    fn a_value_starts_with_the_folders_windows_reports() {
+        let root = value(
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "SystemRoot",
+        )
+        .unwrap();
+        let drive = &root[..2];
+        for (text, want) in [
+            (
+                r"%SystemDrive%\ProgramData",
+                format!(r"{drive}\ProgramData"),
+            ),
+            (r"%systemroot%\mock", format!(r"{root}\mock")),
+            (r"C:\mock%SystemDrive%", r"C:\mock%SystemDrive%".into()),
+            (r"%TEMP%\mock", r"%TEMP%\mock".into()),
+            ("%", "%".into()),
+        ] {
+            let got = expanded(text.into()).unwrap();
+            assert!(got.eq_ignore_ascii_case(&want), "{got} {want}");
+        }
+        let profiles = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
+        assert!(!value(profiles, "ProgramData").unwrap().contains('%'));
     }
 
     #[test]

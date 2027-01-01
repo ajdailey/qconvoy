@@ -22,7 +22,9 @@ use windows_sys::Win32::System::Services::{
     DeleteService, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING,
     SERVICE_STOP_PENDING, SERVICE_STOPPED, StartServiceW,
 };
-use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+use windows_sys::Win32::System::SystemInformation::{
+    GetSystemDirectoryW, GetSystemWindowsDirectoryW,
+};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 use super::names::{self, CONFIG, SAVED};
@@ -75,7 +77,20 @@ fn program_data() -> io::Result<PathBuf> {
 fn system_dir() -> io::Result<PathBuf> {
     let mut buffer = [0u16; 260];
     // SAFETY: `buffer` holds 260 characters, the length passed.
-    let len = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), 260) } as usize;
+    let len = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), 260) };
+    folder(&buffer, len)
+}
+
+/// The Windows folder; not from the environment.
+pub(super) fn windows_dir() -> io::Result<PathBuf> {
+    let mut buffer = [0u16; 260];
+    // SAFETY: `buffer` holds 260 characters, the length passed.
+    let len = unsafe { GetSystemWindowsDirectoryW(buffer.as_mut_ptr(), 260) };
+    folder(&buffer, len)
+}
+
+fn folder(buffer: &[u16], len: u32) -> io::Result<PathBuf> {
+    let len = len as usize;
     match buffer.get(..len) {
         Some(chars) if len > 0 => Ok(PathBuf::from(String::from_utf16_lossy(chars))),
         _ => Err(io::Error::last_os_error()),

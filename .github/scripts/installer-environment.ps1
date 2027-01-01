@@ -1,7 +1,7 @@
 # Dot-sourced by check-installer.ps1. An elevated all-users setup and uninstall start no PowerShell.
 # They start cmd.exe by its full path with the switches that set aside the user's settings. It and
-# qconvoy.exe get the Windows folders of the system, whatever the environment of setup names. While
-# the cases run, Windows starts a program that writes its command line and environment to a file in
+# qconvoy.exe get the Windows folders of the system, and setup uses those, whatever the environment of
+# setup names. While the cases run, Windows starts a program that writes its command line and environment to a file in
 # place of each. The number of starts is exact: a run that starts none where one belongs fails. A
 # start outside the job of this script (new-windows.cs) is not one of setup's and does not count.
 $envDir = Join-Path $work 'environment'
@@ -42,8 +42,8 @@ if ($LASTEXITCODE -ne 0) { throw "csc exited $LASTEXITCODE" }
 
 # What setup and the uninstaller get.
 $given = @{}
-$folders = @('SystemRoot', 'windir', 'SystemDrive', 'ProgramData')
-foreach ($name in $folders + @('COMSPEC', 'PATHEXT', 'Path')) { $given[$name] = Join-Path $work "mock-$name" }
+$folders = @('SystemRoot', 'windir', 'SystemDrive', 'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC')
+foreach ($name in $folders + @('ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'COMSPEC', 'PATHEXT', 'Path')) { $given[$name] = Join-Path $work "mock-$name" }
 $cmdLine = "`"$([Environment]::GetFolderPath('System'))\cmd.exe`" /d /e:on /v:on /s /c "
 
 $options = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
@@ -53,11 +53,14 @@ $err = Join-Path $work 'environment.err'
 $temp = @(Get-TempCopies)
 $savedEnvironment = @{}
 foreach ($name in $given.Keys) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
-# The starts of each run, sorted: "remove" is qconvoy.exe, "finish" ends the uninstall, and "plugins"
-# deletes a plugin folder, on arm64 only; there the uninstaller and uninstall.exe start one each.
+$shortcuts = @($links | ForEach-Object { Join-Path ([Environment]::GetFolderPath('CommonPrograms')) $_; Join-Path $commonDesktop $_ })
+# The starts of each run, sorted: "install" and "remove" are qconvoy.exe, "finish" ends the uninstall,
+# and "plugins" deletes a plugin folder, on arm64 only; there the uninstaller and uninstall.exe start
+# one each.
 $arm = $env:TARGET -like '*aarch64'
-$setupStarts = if ($arm) { 'plugins' } else { '' }
+$setupStarts = if ($arm) { 'install, plugins' } else { 'install' }
 $uninstallStarts = if ($arm) { 'finish, plugins, plugins, remove' } else { 'finish, remove' }
+$install = "`"$machineDir\qconvoy.exe`" service install --port 7655 --landing `"$env:ProgramData\QConvoy\landing`" --generate-key --start"
 $problems = @()
 try {
   foreach ($name in $created) { New-Item "$options\$name" | Out-Null }
@@ -65,7 +68,7 @@ try {
   # One that the WMI service starts does not count.
   $null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd.exe /d /c mock' }
   Wait-Until { Test-Path -Path "$envDir\*.other" } 'the unrelated cmd.exe was not set apart'
-  foreach ($run in @(@($setup, @('/S', '/MACHINE'), 'setup', $setupStarts), @((Join-Path $machineDir 'uninstall.exe'), @('/S'), 'the uninstall', $uninstallStarts))) {
+  foreach ($run in @(@($setup, @('/S', '/MACHINE', '/SERVICE', '/DESKTOP'), 'setup', $setupStarts), @((Join-Path $machineDir 'uninstall.exe'), @('/S'), 'the uninstall', $uninstallStarts))) {
     foreach ($name in $given.Keys) { [Environment]::SetEnvironmentVariable($name, $given[$name]) }
     try {
       $process = Start-Wait $run[0] $run[1] $err
@@ -80,10 +83,11 @@ try {
     while (($files = @(Get-ChildItem -LiteralPath $envDir -Filter '*.txt')).Count -lt $count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
     $starts = @()
     foreach ($file in $files) {
-      $command, $lines = @(Get-Content -LiteralPath $file.FullName)
-      $starts += if ($command.EndsWith('\qconvoy.exe" service remove')) { 'remove' } elseif (-not $command.Contains($cmdLine)) { $command } elseif ($command.Contains('!QCONVOY_FINISH_COPY!')) { 'finish' } elseif ($command.Contains('!QCONVOY_DELETE_DIR!')) { 'plugins' } else { $command }
+      $command, $variables = @(Get-Content -LiteralPath $file.FullName)
+      if ($command.Contains($cmdLine)) { $lines += $command }
+      $starts += if ($command.EndsWith('\qconvoy.exe" service remove')) { 'remove' } elseif ($command.EndsWith($install)) { 'install' } elseif (-not $command.Contains($cmdLine)) { $command } elseif ($command.Contains('!QCONVOY_FINISH_COPY!')) { 'finish' } elseif ($command.Contains('!QCONVOY_DELETE_DIR!')) { 'plugins' } else { $command }
       foreach ($name in $folders) {
-        $got = @($lines | Where-Object { $_ -like "$name=*" }) -join ', '
+        $got = @($variables | Where-Object { $_ -like "$name=*" }) -join ', '
         if ($got -ne "$name=$([Environment]::GetEnvironmentVariable($name))") { $problems += "$command of $($run[2]) got [$got]" }
       }
       Remove-Item -LiteralPath $file.FullName
@@ -91,6 +95,9 @@ try {
     $starts = @($starts | Sort-Object) -join ', '
     if ($starts -ne $run[3]) { $problems += "$($run[2]) started [$starts], expected [$($run[3])]" }
     Write-Output "$($run[2]) started [$starts] and no PowerShell"
+    $there = @($shortcuts | Where-Object { Test-Path -LiteralPath $_ })
+    $expected = if ($run[2] -eq 'setup') { $shortcuts } else { @() }
+    if ($there.Count -ne @($expected).Count) { $problems += "after $($run[2]) there are the shortcuts [$($there -join ', ')], expected [$($expected -join ', ')]" }
   }
 } finally {
   foreach ($name in $replaced) { Remove-ItemProperty "$options\$name" -Name Debugger -ErrorAction SilentlyContinue }

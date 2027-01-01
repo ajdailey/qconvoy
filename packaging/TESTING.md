@@ -155,7 +155,7 @@ What they prove:
 | No folder | With a deny ACE on Program Files (`folder-access.cs`), setup and `uninstall.exe` exit 2 with their message and load plugin DLLs from System32 alone; with one on System32 too, they load none |
 | Clean-up | With PowerShell blocked, another `COMSPEC`, `PATHEXT`, `Path` and `SystemRoot`, and `AutoRun` and the other Command Processor values set, setup and the uninstall exit 0, every folder goes within 60 s, and no window of a program that the script started, directly or not, shows. Folders with `!`, `^`, `&` and brackets in their names go too, as the install folder and as `%TEMP%` |
 | `cmd.exe` blocked | Blocked, or switched off by the `DisableCMD` policy: the uninstall deletes its copy and names the `uninstall.exe` that stays |
-| Programs started | Setup and the uninstall start no PowerShell, and exactly the `cmd.exe` and `qconvoy.exe` runs expected on their architecture; `cmd.exe` by full path and with its switches, both with the system's Windows folders. A program that writes its command line and environment to a file runs in place of each, and a start by another program of the host does not count |
+| Programs started | Setup and the uninstall start no PowerShell, and exactly the `cmd.exe` and `qconvoy.exe` runs expected on their architecture; `cmd.exe` by full path and with its switches, both with the system's Windows folders. The landing folder and the shortcuts are in the system's folders too. A program that writes its command line and environment to a file runs in place of each, and a start by another program of the host does not count |
 | Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them. The elevated setup that the type page starts gets `/ALLOW=` whole |
 | Elevated setup for the current user | The account, not Administrators, owns every file, shortcut and the registry key, for a silent run and the pages; a folder only administrators can write exits 2; exit code 8 and its message come through; a setup file only administrators can read installs; a scheduled task with a stored password, whose token is not split, installs with administrator rights; the `Path` changed is that of the account setup runs as; a quoted `/D=` exits 2 before setup starts again |
 | Output without administrator rights | What the second start of setup or `uninstall.exe` writes reaches the elevated caller once, on the same stream, through pipes and on a console, with the exit code. The second start holds two pipes and no other handle, and is not attached to the caller's console. The first start ends, and keeps the exit code, when the second writes nothing, more than the limit or control characters, or leaves a program running that holds the pipe |
@@ -230,6 +230,8 @@ and once with the package's.
   neither.
 - Over an installed service, a change exits 2 and changes nothing until the
   commands in `docs/command-line.md` were run.
+- `service install` and `service remove` use the system's folders with another
+  `SystemDrive`, `ProgramData`, `ALLUSERSPROFILE`, `PUBLIC` and `ProgramFiles`.
 - Folders of the service's account with the names `qconvoy.toml.new`,
   `receive.key.new` and `sender.key.new` do not stop an install or a change.
 - The folders that an interrupted change created or opened to the service stay
