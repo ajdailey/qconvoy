@@ -28,7 +28,7 @@ fn a_move_takes_the_steps_of_an_update_and_keeps_the_file() {
         moved_from: Some(PathBuf::from("/mock2")),
         ..plain()
     };
-    let Failure(_, text, _) =
+    let Failure(_, text, ..) =
         command(&a, None, Path::new("/other/qconvoy"), &host, FAST).unwrap_err();
     assert!(text.contains("runs another qconvoy"), "{text}");
     assert_eq!(steps(&host), Vec::<String>::new());
@@ -55,7 +55,7 @@ fn the_program_is_checked_again_after_an_undo() {
             assert!(ran.contains(&"write_program".into()), "{result:?}");
             continue;
         }
-        let Failure(_, text, lines) = result.unwrap_err();
+        let Failure(_, text, lines, _) = result.unwrap_err();
         assert!(text.contains("runs another qconvoy"), "{text}");
         assert!(lines[0].contains("its old settings are back"), "{lines:?}");
         assert_eq!(ran, ["restore", "finish"]);

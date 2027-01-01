@@ -30,7 +30,7 @@ fn a_new_install_takes_nothing_from_a_refused_file() {
     assert!(got.config.contains("/srv/other"), "{}", got.config);
 
     host.planted = Some("qconvoy.toml");
-    let Failure(exit, text, _) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Usage);
     assert!(
         text.contains("mock qconvoy.toml; check what it holds")
@@ -65,7 +65,7 @@ fn a_refused_key_is_replaced_by_generate_key_and_not_used_without_an_option() {
         held: false,
         active: false,
     });
-    let Failure(exit, text, _) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Usage);
     assert!(text.contains("takes one of --key-file"), "{text}");
     command(&args(true, false), None, exe(), &host, FAST).unwrap();
@@ -84,7 +84,7 @@ fn a_change_refuses_settings_that_others_can_change() {
             ..plain()
         },
     ] {
-        let Failure(exit, text, _) = command(&a, None, exe(), &host, FAST).unwrap_err();
+        let Failure(exit, text, ..) = command(&a, None, exe(), &host, FAST).unwrap_err();
         assert_eq!(exit, Exit::Usage);
         assert_eq!(
             text,
@@ -99,16 +99,16 @@ fn a_change_refuses_settings_that_others_can_change() {
 fn a_report_escapes_what_other_accounts_named() {
     let lines = vec!["left C:\\mock\u{3164}".to_string()];
     let message = "service install: C:\\mock is a link or junction; without it, the path of the folder is C:\\in\u{fe0f}\nsecond line\u{1b}[2J";
-    let report = crate::service::report(Err(Failure(Exit::Usage, message.into(), lines)));
+    let report = crate::service::report(Err(Failure(Exit::Usage, message.into(), lines, None)));
     assert_eq!(
         report.stderr,
-        "left C:\\mock\\u{3164}\nqconvoy: service install: C:\\mock is a link or junction; without it, the path of the folder is C:\\in\\u{fe0f}\nsecond line\\u{1b}[2J\n"
+        "left C:\\mock\\u{3164}\nqconvoy: service install: C:\\mock is a link or junction; without it, the path of the folder is C:\\in\\u{fe0f}\\u{a}second line\\u{1b}[2J\n"
     );
 
     let (dir, host) = installed("chk-address", vec![running(4)]);
     let text = OTHER.replace("0.0.0.0:7999", "0.0.0.0:x\\n\\u3164");
     std::fs::write(dir.path().join("qconvoy.toml"), text).unwrap();
-    let Failure(_, text, _) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
+    let Failure(_, text, ..) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
     assert!(
         text.contains("address 0.0.0.0:x\\u{a}\\u{3164} has no usable port"),
         "{text}"

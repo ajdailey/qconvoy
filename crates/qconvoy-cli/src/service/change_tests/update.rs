@@ -100,7 +100,7 @@ fn a_failed_update_puts_the_old_program_back_and_a_refused_one_changes_nothing()
     let (_dir, mut host) = installed("upd-fail", vec![running(4), stopped(), running(5)]);
     host.update = Some(program("/mock/qconvoy", Some("0.0.1"), "/mock/qconvoy"));
     host.fail = vec!["write_program"];
-    let Failure(exit, text, _) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert_eq!(
         text,
@@ -110,7 +110,7 @@ fn a_failed_update_puts_the_old_program_back_and_a_refused_one_changes_nothing()
 
     let (_dir, mut host) = installed("upd-refuse", vec![running(4)]);
     host.update = None;
-    let Failure(exit, text, _) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert_eq!(
         text,
@@ -251,7 +251,7 @@ mod linux {
         let bin = root.join("usr/local/bin");
         // A folder in the place of the kept program, which no link replaces.
         std::fs::create_dir(bin.join(".qconvoy.service-old")).unwrap();
-        let Failure(_, text, _) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
+        let Failure(_, text, ..) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
         assert!(text.contains("update the program: "), "{text}");
         assert!(
             text.contains("the old program and settings are back and the service runs"),
@@ -437,7 +437,7 @@ mod linux {
             allow: Some(AllowList::parse("192.0.2.77").unwrap()),
             ..plain()
         };
-        let Failure(exit, text, _) = command(&a, None, &r.exe, &r.host, FAST).unwrap_err();
+        let Failure(exit, text, ..) = command(&a, None, &r.exe, &r.host, FAST).unwrap_err();
         assert_eq!(exit, Exit::Failed);
         assert_eq!(
             text,
@@ -466,7 +466,7 @@ mod linux {
         let before = tree(&root);
 
         // A user can change the mock program.
-        let Failure(_, text, _) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
+        let Failure(_, text, ..) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
         assert!(
             text.contains(
                 "the service runs /opt/mock/qconvoy, which qconvoy service install did not write"

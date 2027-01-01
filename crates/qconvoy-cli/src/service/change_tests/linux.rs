@@ -337,7 +337,7 @@ fn a_damaged_record_stops_the_undo_and_the_service_can_still_be_removed() {
             .unwrap();
         std::fs::write(etc.join("service-change").join(name), damage).unwrap();
         let before = tree(&r.dir.path().join("root"));
-        let Failure(exit, text, _) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
+        let Failure(exit, text, ..) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
         assert_eq!(exit, Exit::Failed);
         assert!(text.contains(&format!("{name} is damaged; run")), "{text}");
         assert_eq!(tree(&r.dir.path().join("root")), before, "{name}");
@@ -431,7 +431,7 @@ fn an_edited_file_and_a_second_command_are_refused() {
     let file = r.dir.path().join("root/run/qconvoy-service.lock");
     let mode = file.metadata().unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600, "root only");
-    let Failure(exit, text, _) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&plain(), None, &r.exe, &r.host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert!(text.contains("another qconvoy service command"), "{text}");
     drop(lock);

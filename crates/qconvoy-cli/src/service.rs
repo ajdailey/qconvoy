@@ -22,10 +22,10 @@ mod change;
 mod installed;
 mod watch;
 
-/// Why a `service` command stopped: the exit code, the message, and the
-/// lines from the steps that completed.
+/// Why a `service` command stopped: the exit code, the message, the lines from
+/// the steps that completed, and the log line that explains it.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Failure(pub Exit, pub String, pub Vec<String>);
+pub struct Failure(pub Exit, pub String, pub Vec<String>, pub Option<String>);
 
 /// What a `service` command writes to the standard streams.
 #[derive(Debug, PartialEq, Eq)]
@@ -37,12 +37,12 @@ pub struct Report {
 
 /// The lines on stdout after a success. After a failure every line goes to
 /// stderr, the completed steps first: two streams merged by a reader such as
-/// PowerShell's `2>&1` lose their relative order. Each line is escaped: it can
-/// hold a name that another account chose.
+/// PowerShell's `2>&1` lose their relative order. Each text is one line, a line
+/// break in it escaped: it can hold a name that another account chose.
 pub fn report(result: Result<Vec<String>, Failure>) -> Report {
     let text = |lines: &[String]| {
-        let lines = lines.iter().flat_map(|text| text.split('\n'));
-        lines.map(|l| escape::line(l) + "\n").collect::<String>()
+        let lines = lines.iter().map(|l| escape::line(l) + "\n");
+        lines.collect::<String>()
     };
     match result {
         Ok(lines) => Report {
@@ -50,16 +50,20 @@ pub fn report(result: Result<Vec<String>, Failure>) -> Report {
             stdout: text(&lines),
             stderr: String::new(),
         },
-        Err(Failure(exit, message, lines)) => Report {
-            exit,
-            stdout: String::new(),
-            stderr: text(&lines) + &text(&[format!("qconvoy: {message}")]),
-        },
+        Err(Failure(exit, message, mut lines, reason)) => {
+            lines.push(format!("qconvoy: {message}"));
+            lines.extend(reason);
+            Report {
+                exit,
+                stdout: String::new(),
+                stderr: text(&lines),
+            }
+        }
     }
 }
 
 fn failed(what: &str, e: impl std::fmt::Display) -> Failure {
-    Failure(Exit::Failed, format!("{what}: {e}"), Vec::new())
+    Failure(Exit::Failed, format!("{what}: {e}"), Vec::new(), None)
 }
 
 /// How `install --start` samples the started service.
@@ -120,6 +124,7 @@ pub fn command(
             Exit::Usage,
             "service takes install or remove".into(),
             Vec::new(),
+            None,
         )),
     }
 }
@@ -134,6 +139,7 @@ fn need_elevated(host: &dyn Host, action: &str) -> Result<(), Failure> {
             "service {action} needs an elevated prompt: run it with sudo, or from a command prompt opened with Run as administrator"
         ),
         Vec::new(),
+        None,
     ))
 }
 
@@ -204,9 +210,9 @@ fn with_lines(
             lines.extend(more);
             Ok(lines)
         }
-        Err(Failure(exit, text, more)) => {
+        Err(Failure(exit, text, more, reason)) => {
             lines.extend(more);
-            Err(Failure(exit, text, lines))
+            Err(Failure(exit, text, lines, reason))
         }
     }
 }
@@ -239,6 +245,7 @@ fn install_new(
             "a new receive service takes one of --key-file <file>, --generate-key or --new-key"
                 .into(),
             Vec::new(),
+            None,
         ));
     }
     let old_fingerprint = old.as_ref().map(|key| match key {
@@ -249,8 +256,8 @@ fn install_new(
     // settings does not cut off the senders that hold it; `--new-key` does not.
     let (psk, warnings, kept) = match (key_file, old) {
         (Some(path), _) => {
-            let (psk, warnings) =
-                keyfile::read_key_file(path).map_err(|e| Failure(Exit::Key, e.0, Vec::new()))?;
+            let (psk, warnings) = keyfile::read_key_file(path)
+                .map_err(|e| Failure(Exit::Key, e.0, Vec::new(), None))?;
             (psk, warnings, false)
         }
         (None, Some(Ok(psk))) if !args.new_key => (psk, Vec::new(), true),
@@ -273,6 +280,7 @@ fn install_new(
                     "service install: {why}; nothing was installed. Correct the file, or give --allow to replace its allow list"
                 ),
                 Vec::new(),
+                None,
             ));
         }
         _ => Config::default(),
@@ -363,12 +371,9 @@ fn install_new(
             .and_then(|()| watch::watch(host, watch.samples, watch.poll));
         if let Err(state) = started {
             let manager = host.manager_log(since).unwrap_or_default();
-            let mut text = format!("installed, but the receive service is not running: {state}");
-            if let Some(line) = watch::reason(&paths.log_file, since, &manager) {
-                text.push('\n');
-                text.push_str(&line);
-            }
-            return Err(Failure(Exit::Failed, text, lines));
+            let text = format!("installed, but the receive service is not running: {state}");
+            let reason = watch::reason(&paths.log_file, since, &manager);
+            return Err(Failure(Exit::Failed, text, lines, reason));
         }
         lines.push("started the receive service".into());
     }
@@ -442,7 +447,12 @@ fn remove(exe: &Path, host: &dyn Host) -> Result<Vec<String>, Failure> {
             lines.extend(more);
             Ok(lines)
         }
-        Err(e) => Err(Failure(Exit::Failed, format!("service remove: {e}"), lines)),
+        Err(e) => Err(Failure(
+            Exit::Failed,
+            format!("service remove: {e}"),
+            lines,
+            None,
+        )),
     }
 }
 

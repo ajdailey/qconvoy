@@ -29,6 +29,7 @@ pub(super) fn unusable(what: impl std::fmt::Display) -> Failure {
         Exit::Usage,
         format!("service install: {what}; nothing was changed"),
         Vec::new(),
+        None,
     )
 }
 
@@ -213,7 +214,7 @@ impl Plan {
         let new = match key_arg {
             Some(path) => {
                 let (psk, warnings) = keyfile::read_key_file(path)
-                    .map_err(|e| Failure(Exit::Key, e.0, Vec::new()))?;
+                    .map_err(|e| Failure(Exit::Key, e.0, Vec::new(), None))?;
                 self.lines.extend(warnings);
                 Some(psk)
             }
@@ -349,11 +350,7 @@ impl Run<'_> {
             // It can hold a file the changed service landed.
             text.push_str(&format!("; {} stays", dir.display()));
         }
-        if let Some(line) = reason {
-            text.push('\n');
-            text.push_str(&line);
-        }
-        Err(Failure(Exit::Failed, text, Vec::new()))
+        Err(Failure(Exit::Failed, text, Vec::new(), reason))
     }
 
     fn steps(&self, plan: &Plan) -> Result<Vec<String>, String> {

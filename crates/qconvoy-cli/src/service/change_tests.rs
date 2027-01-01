@@ -212,7 +212,7 @@ fn the_key_options_replace_or_keep_the_key_and_no_output_holds_one() {
             .any(|l| l.starts_with("replaced an unusable key")),
         "{lines:?}"
     );
-    let Failure(exit, _, _) =
+    let Failure(exit, ..) =
         command(&plain(), Some(Path::new("/no/such")), exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Key);
 }
@@ -312,7 +312,7 @@ fn a_failure_at_each_step_puts_the_old_service_back_and_names_the_step() {
     ] {
         let (_dir, mut host) = installed("chg-fail", vec![running(4), stopped(), running(5)]);
         host.fail = vec![step];
-        let Failure(exit, text, lines) = command(&a, None, exe(), &host, FAST).unwrap_err();
+        let Failure(exit, text, lines, _) = command(&a, None, exe(), &host, FAST).unwrap_err();
         assert_eq!(exit, Exit::Failed);
         assert_eq!(
             text,
@@ -328,7 +328,7 @@ fn a_failure_at_each_step_puts_the_old_service_back_and_names_the_step() {
 
     let (_dir, mut host) = installed("chg-nostart", vec![running(4), stopped()]);
     host.fail = vec!["start"];
-    let Failure(_, text, _) = command(&a, None, exe(), &host, FAST).unwrap_err();
+    let Failure(_, text, ..) = command(&a, None, exe(), &host, FAST).unwrap_err();
     assert_eq!(
         text,
         "service install: the changed service is not running: mock start failure; the old settings are back, but the service does not run: mock start failure"
@@ -336,7 +336,7 @@ fn a_failure_at_each_step_puts_the_old_service_back_and_names_the_step() {
 
     let (_dir, mut host) = installed("chg-begin", vec![running(4)]);
     host.fail = vec!["begin"];
-    let Failure(_, text, _) = command(&a, None, exe(), &host, FAST).unwrap_err();
+    let Failure(_, text, ..) = command(&a, None, exe(), &host, FAST).unwrap_err();
     assert!(text.contains("save the installed settings"), "{text}");
     assert_eq!(steps(&host), ["begin true"], "nothing to undo");
 }
@@ -352,12 +352,13 @@ fn a_changed_service_that_does_not_run_is_undone() {
         vec![running(4), stopped(), stopped(), running(5)],
     );
     host.manager = vec!["mock ERROR [x] address in use".into()];
-    let Failure(exit, text, _) = command(&a, None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, _, line) = command(&a, None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert_eq!(
         text,
-        "service install: the changed service is not running: stopped, exit code 0; the old settings are back and the service runs\nmock ERROR [x] address in use"
+        "service install: the changed service is not running: stopped, exit code 0; the old settings are back and the service runs"
     );
+    assert_eq!(line.as_deref(), Some("mock ERROR [x] address in use"));
     assert!(steps(&host).ends_with(&["restore".into(), "start false".into(), "finish".into()]));
 
     // A new landing folder the changed service used stays, and is named.
@@ -367,14 +368,14 @@ fn a_changed_service_that_does_not_run_is_undone() {
     };
     let (dir, mut host) = installed("chg-stays", vec![running(4), stopped(), running(5)]);
     host.makes = Some(dir.path().join("new"));
-    let Failure(_, text, _) = command(&landing, None, exe(), &host, FAST).unwrap_err();
+    let Failure(_, text, ..) = command(&landing, None, exe(), &host, FAST).unwrap_err();
     let shown = Path::new("/svc/new").display().to_string();
     assert!(text.ends_with(&format!("; {shown} stays")), "{text}");
 
     // One that was stopped is not started by the undo.
     let start = ServiceArgs { start: true, ..a };
     let (_dir, host) = installed("chg-run-stopped", vec![stopped()]);
-    let Failure(_, text, _) = command(&start, None, exe(), &host, FAST).unwrap_err();
+    let Failure(_, text, ..) = command(&start, None, exe(), &host, FAST).unwrap_err();
     assert!(
         text.ends_with("the old settings are back and the service is stopped, as before"),
         "{text}"
@@ -390,7 +391,7 @@ fn a_failed_undo_names_what_is_left() {
     };
     let (_dir, mut host) = installed("chg-undo", vec![running(4), stopped()]);
     host.fail = vec!["register", "restore"];
-    let Failure(exit, text, _) = command(&a, None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&a, None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     let saved = Path::new("/svc").join("service-change");
     assert!(
@@ -423,14 +424,14 @@ fn an_unusable_configuration_or_value_exits_2_and_changes_nothing() {
     ] {
         let (dir, host) = installed("chg-bad", vec![running(4)]);
         std::fs::write(dir.path().join("qconvoy.toml"), content).unwrap();
-        let Failure(exit, text, _) = command(&port, None, exe(), &host, FAST).unwrap_err();
+        let Failure(exit, text, ..) = command(&port, None, exe(), &host, FAST).unwrap_err();
         assert_eq!(exit, Exit::Usage, "{content}: {text}");
         assert!(text.contains("nothing was changed"), "{text}");
         assert_eq!(steps(&host), Vec::<String>::new());
     }
     let (dir, host) = installed("chg-missing", vec![running(4)]);
     std::fs::remove_file(dir.path().join("qconvoy.toml")).unwrap();
-    let Failure(exit, text, _) = command(&port, None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&port, None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Usage, "{text}");
 
     let (_dir, host) = installed("chg-refused", vec![running(4)]);
@@ -438,11 +439,11 @@ fn an_unusable_configuration_or_value_exits_2_and_changes_nothing() {
         landing: Some(PathBuf::from("/srv/refused")),
         ..port.clone()
     };
-    let Failure(exit, text, _) = command(&refused, None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&refused, None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Usage);
     assert!(text.contains("mock refusal"), "{text}");
     let other = Path::new("/other/qconvoy");
-    let Failure(exit, text, _) = command(&port, None, other, &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&port, None, other, &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert!(text.contains("runs another qconvoy"), "{text}");
     assert_eq!(steps(&host), Vec::<String>::new());
@@ -468,7 +469,7 @@ fn an_interrupted_change_is_undone_before_the_next_command() {
     let (_dir, mut host) = installed("chg-cannot", vec![stopped()]);
     host.pending = pending(true);
     host.fail = vec!["restore"];
-    let Failure(exit, text, _) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     let folder = Path::new("/svc").join("service-change");
     assert!(
@@ -521,7 +522,7 @@ fn a_signal_during_any_step_does_not_cut_a_change_short() {
             installed("chg-signal-undo", vec![running(4), stopped(), running(5)]);
         host.during = Some(("restore", signals[n % signals.len()]));
         host.fail = vec!["commit"];
-        let Failure(_, text, _) = uninterrupted(&a, None, exe(), &host, FAST).unwrap_err();
+        let Failure(_, text, ..) = uninterrupted(&a, None, exe(), &host, FAST).unwrap_err();
         assert!(
             text.ends_with("the old settings are back and the service runs"),
             "{text}"

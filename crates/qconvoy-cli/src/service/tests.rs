@@ -392,14 +392,16 @@ fn start_fails_when_the_service_stops_or_restarts_in_the_window() {
             ],
             ..Fake::default()
         };
-        let Failure(exit, text, lines) =
+        let Failure(exit, text, lines, reason) =
             command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
         assert_eq!(exit, Exit::Failed);
         assert_eq!(
             text,
-            format!(
-                "installed, but the receive service is not running: {shown}\nqconvoy-receive.service: Failed with result 'exit-code'."
-            )
+            format!("installed, but the receive service is not running: {shown}")
+        );
+        assert_eq!(
+            reason.as_deref(),
+            Some("qconvoy-receive.service: Failed with result 'exit-code'.")
         );
         assert!(
             lines.iter().any(|l| l.starts_with("key fingerprint")),
@@ -461,17 +463,18 @@ fn the_reason_is_the_receivers_last_error_since_the_start() {
         states: vec![start_failed],
         ..Fake::default()
     };
-    let Failure(_, text, _) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
+    let Failure(.., line) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
     assert!(
-        text.ends_with("one file system\\u{1b}[2J\\u{3164}"),
-        "{text}"
+        line.as_ref()
+            .is_some_and(|l| l.ends_with("one file system\\u{1b}[2J\\u{3164}")),
+        "{line:?}"
     );
 }
 
 #[test]
 fn install_without_elevation_or_a_usable_key_changes_nothing() {
     let host = Fake::default();
-    let Failure(exit, text, _) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, text, ..) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert!(text.contains("needs an elevated prompt"), "{text}");
     let missing = Path::new("/no/such/mock.key");
@@ -479,10 +482,10 @@ fn install_without_elevation_or_a_usable_key_changes_nothing() {
         elevated: true,
         ..Fake::default()
     };
-    let Failure(exit, _, _) =
+    let Failure(exit, ..) =
         command(&args(false, false), Some(missing), exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Key);
-    let Failure(exit, text, _) =
+    let Failure(exit, text, ..) =
         command(&args(false, false), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Usage);
     assert!(text.contains("takes one of --key-file"), "{text}");
@@ -504,7 +507,7 @@ fn remove_is_a_no_op_without_a_service_and_needs_elevation_with_one() {
         installed: true,
         ..Fake::default()
     };
-    let Failure(exit, _, _) = command(&remove, None, exe(), &host, FAST).unwrap_err();
+    let Failure(exit, ..) = command(&remove, None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Failed);
     assert!(!*host.removed.lock().unwrap());
     let host = Fake {
@@ -559,7 +562,8 @@ fn a_failure_writes_every_line_to_stderr_in_step_order() {
         report(Err(Failure(
             Exit::Failed,
             "not running".into(),
-            lines.clone()
+            lines.clone(),
+            None
         ))),
         Report {
             exit: Exit::Failed,
@@ -574,6 +578,16 @@ fn a_failure_writes_every_line_to_stderr_in_step_order() {
             stdout: "firewall rule\nkey fingerprint mock\n".into(),
             stderr: String::new(),
         }
+    );
+}
+
+#[test]
+fn the_log_line_of_a_failure_follows_the_message() {
+    let log = Some("mock ERROR [x] address in use".to_string());
+    let failed = report(Err(Failure(Exit::Failed, "mock".into(), Vec::new(), log)));
+    assert_eq!(
+        failed.stderr,
+        "qconvoy: mock\nmock ERROR [x] address in use\n"
     );
 }
 
@@ -690,7 +704,7 @@ fn install_keeps_the_allow_list_of_the_kept_configuration() {
         "[receive]\nalow = [\"192.0.2.1\"]\n",
     ] {
         std::fs::write(&file, content).unwrap();
-        let Failure(exit, text, lines) = run(&args(true, false)).unwrap_err();
+        let Failure(exit, text, lines, _) = run(&args(true, false)).unwrap_err();
         assert_eq!((exit, lines), (Exit::Usage, Vec::new()), "{content}");
         assert!(text.contains(&file.display().to_string()), "{text}");
         assert!(host.got.lock().unwrap().is_none(), "{content}");
@@ -699,7 +713,7 @@ fn install_keeps_the_allow_list_of_the_kept_configuration() {
     // Unreadable as a file on every platform.
     std::fs::remove_file(&file).unwrap();
     std::fs::create_dir(&file).unwrap();
-    let Failure(exit, text, _) = run(&args(true, false)).unwrap_err();
+    let Failure(exit, text, ..) = run(&args(true, false)).unwrap_err();
     assert_eq!(exit, Exit::Usage);
     assert!(text.contains("cannot read"), "{text}");
 }
@@ -826,7 +840,7 @@ fn without_a_settings_folder_nothing_is_read_from_it() {
 
     let (_dir, mut host) = kept_settings("svc-lost-folder", true);
     host.installed = true;
-    let Failure(exit, text, _) =
+    let Failure(exit, text, ..) =
         command(&args(false, false), None, exe(), &host, FAST).unwrap_err();
     assert_eq!(exit, Exit::Usage);
     assert!(text.contains("folder /svc is missing; run"), "{text}");
@@ -868,7 +882,7 @@ fn a_refused_settings_folder_stops_an_install_and_a_removal_leaves_it() {
             }),
             ..Fake::default()
         };
-        let Failure(exit, text, _) =
+        let Failure(exit, text, ..) =
             command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
         assert_eq!(exit, Exit::Failed);
         assert_eq!(text, "service install: mock refusal");

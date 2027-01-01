@@ -164,6 +164,13 @@ fn a_link_at_any_level_is_refused_with_the_real_folder_and_nothing_is_created() 
     let e = walk(&dir.at(r"lost\in"), true).unwrap_err();
     assert!(e.to_string().contains("is a link or junction"), "{e}");
     assert!(!dir.at("gone").exists());
+
+    fs::create_dir(dir.at("lines")).unwrap();
+    turn(&dir.at("lines"), Some(Path::new("C:\\mock\nsecond line"))).unwrap();
+    let e = walk(&dir.at("lines"), false).unwrap_err().to_string();
+    assert!(e.ends_with(r"folder is C:\mock\u{a}second line"), "{e}");
+    turn(&dir.at("lines"), None).unwrap();
+
     assert_eq!((count(&real), count(&real.join("sub"))), (1, 0));
 
     // A new installation and a change take the same walk.

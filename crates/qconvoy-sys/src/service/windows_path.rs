@@ -146,6 +146,20 @@ pub(super) fn delete_empty(file: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// `path` for a message. Another account chose the target of a link, which can hold
+/// a line break.
+fn one_line(path: &Path) -> String {
+    let mut text = String::new();
+    for c in path.display().to_string().chars() {
+        if c.is_control() {
+            text.extend(c.escape_unicode());
+        } else {
+            text.push(c);
+        }
+    }
+    text
+}
+
 /// The target of a link at `shown`, and a volume's own path for a volume that is
 /// mounted there. `rest` is what the caller's path has below the link.
 fn leads_to(shown: &Path, rest: &Path) -> Option<PathBuf> {
@@ -227,7 +241,10 @@ pub(super) fn open(
             let Some(root) = mounted(&at, &shown, want) else {
                 let real = leads_to(&shown, &names.collect::<PathBuf>());
                 let real = real.map(|real| {
-                    format!("; without it, the path of the folder is {}", real.display())
+                    format!(
+                        "; without it, the path of the folder is {}",
+                        one_line(&real)
+                    )
                 });
                 let why = format!("is a link or junction{}", real.unwrap_or_default());
                 return Err(invalid(&shown, &why));
