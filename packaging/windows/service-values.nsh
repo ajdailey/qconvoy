@@ -1,6 +1,12 @@
 ; The installed service's port and landing folder, as its qconvoy.toml gives
 ; them, and the check of the service options. qconvoy.nsi includes it.
 
+; The largest qconvoy.toml that qconvoy reads, in bytes, and the most lines that
+; setup reads, which take it about a second. The service's account can write the
+; file.
+!define MAX_CONFIG 1048576
+!define MAX_CONFIG_LINES 2000
+
 ; Sets $SvcOldPort and $SvcOldLanding from the registered service's
 ; qconvoy.toml, and $SvcIsRunning. They are what the page shows and what a choice
 ; is compared with: over a registered service setup passes on a changed value
@@ -22,22 +28,36 @@ FunctionEnd
 
 ; Reads the two values where [receive] has them as qconvoy writes them:
 ; address = "<host>:<port>" and landing_dir = '<folder>', each on a line of its
-; own. Any other form gives "", which the page shows and which changes nothing.
-; Needs the shell context all.
+; own. Any other form, and a file over ${MAX_CONFIG} or ${MAX_CONFIG_LINES}, gives
+; "", which the page shows and which changes nothing. Needs the shell context all.
 Function ReadServiceFile
   Push $1
   Push $2
   Push $3
   Push $4
+  Push $5
   StrCpy $SvcOldPort ""
   StrCpy $SvcOldLanding ""
   StrCpy $2 0
   ClearErrors
   FileOpen $1 "$APPDATA\QConvoy\qconvoy.toml" r
   ${IfNot} ${Errors}
+    FileSeek $1 0 END $5
+    FileSeek $1 0 SET
+    ${If} $5 > ${MAX_CONFIG}
+      FileClose $1
+      Goto done
+    ${EndIf}
+    StrCpy $5 0
     ${Do}
       FileRead $1 $3
       ${If} ${Errors}
+        ${Break}
+      ${EndIf}
+      IntOp $5 $5 + 1
+      ${If} $5 > ${MAX_CONFIG_LINES}
+        StrCpy $SvcOldPort ""
+        StrCpy $SvcOldLanding ""
         ${Break}
       ${EndIf}
       System::Call `shlwapi::StrStrW(w r3, w "'''") p .r4`
@@ -70,7 +90,9 @@ Function ReadServiceFile
     ${Loop}
     FileClose $1
   ${EndIf}
+done:
   ClearErrors
+  Pop $5
   Pop $4
   Pop $3
   Pop $2

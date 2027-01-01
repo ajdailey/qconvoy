@@ -5,7 +5,8 @@
 #   stays in the old folder;
 # - setup that ends early during the change or after the old uninstaller is finished by the next one;
 # - an old uninstaller that refuses: setup exits 4 and names the folder that is left;
-# - an unfinished installation without a key, and the service of a third folder;
+# - an unfinished installation without a key, also with a qconvoy.toml that is too large, and
+#   the service of a third folder;
 # - release 0.1.0 as the install that moves. Downloads it.
 # The cases move one install between two folders. All run, and the script fails when one did.
 # Run with pwsh as an administrator from the repository root, on a desktop, with no QConvoy
@@ -275,6 +276,20 @@ Invoke-Check 'setup into another folder removed an unfinished service without a 
   Use-Folder $to
   if ((Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").DisplayName -ne 'QConvoy Receive') { throw 'setup /SERVICE left an unfinished service' }
   Assert-Receives $port $landing
+}
+
+Invoke-Check 'setup read no value from a qconvoy.toml that is too large' {
+  # Over 1 MiB, and over 2000 lines.
+  foreach ($more in (('#' * 1100000) + "`n"), ("`n" * 2500)) {
+    Clear-Key
+    [IO.File]::AppendAllText($toml, $more)
+    $to = Get-Other
+    $result = Invoke-Setup @('/S', '/MACHINE', "/D=$to")
+    Write-Host "setup exited $($result.Code): $($result.Err)"
+    Use-Folder $to
+    if ($result.Code -ne 0 -or -not "$($result.Err)".Contains("`"$qconvoy`" service install --generate-key --start")) { throw "setup exited $($result.Code): $($result.Err)" }
+    Assert-NoService 'setup over an unfinished service'
+  }
 }
 
 Invoke-Check "setup into another folder left the service of a third folder's qconvoy.exe alone" {

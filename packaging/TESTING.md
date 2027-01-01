@@ -304,6 +304,8 @@ state must be as before, apart from the folder of `qconvoy.exe`.
   service runs from the new one.
 - An unfinished service without a key: removed without `/SERVICE`, with the command
   that installs it named, and finished with `/SERVICE`.
+- With a `qconvoy.toml` over 1 MiB, and one over 2000 lines, that command names no
+  value of the file.
 - The service of a third folder stays as it is.
 - The service page shows a value that setup does not read blank, and keeps it.
 - Release 0.1.0 as the install that moves, also when its uninstaller refuses.
