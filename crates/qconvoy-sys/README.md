@@ -109,13 +109,22 @@ path a unit file can name as one word).
   folder is accepted. A DACL change, its undo and the deletion of a folder that
   `install` created must use a handle from it, not the path.
 - `windows_place::own` refuses a landing or staging folder that is the service
-  folder, in it or above it, and the root of a volume. `<service folder>\landing`
-  and its staging folder are the exceptions.
+  folder or above it, and the root of a volume.
+  - In the service folder it refuses a first level with one of the service's names,
+    except `landing` and `landing.staging` themselves. `names::is_own` knows each
+    constant of `names.rs`, and it with a `.` and more appended. Code that creates a
+    file or folder there must take its name from a constant there.
+  - It refuses a folder there that holds a settings or key file that Administrators
+    or SYSTEM owns. A landed file of that name belongs to the service account and
+    does not count.
+  - Another folder there gets no access of its own: it inherits the service
+    folder's permissions, as `landing` does.
   - It compares the volume serial numbers and file ids of the open folders, so
     case, 8.3 names, links and shares do not matter, and the text of a part that
     does not exist yet.
-  - `check_landing` calls it for a new folder only: a service that already has a
-    refused one keeps it, and its other settings can change.
+  - `check_landing` calls it for a new folder only, and refuses a staging folder as
+    landing folder there: a service that already has a refused one keeps it, and its
+    other settings can change.
 - `windows_folder::pin` holds a file open in the service folder. Until it closes,
   no process can rename or delete the folder or one above it, so later calls
   can use its path. `lock` and `install` use it.

@@ -23,10 +23,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::names::{self, CONFIG, SAVED};
 use super::saved::{INSTALLING, new_name};
-use super::{
-    CONFIG, Change, Host, Paths, SAVED, ServiceMain, Spec, State, UNIT_NAME, beside, unit_path_ok,
-};
+use super::{Change, Host, Paths, ServiceMain, Spec, State, UNIT_NAME, beside, unit_path_ok};
 
 mod change;
 mod checks;
@@ -366,8 +365,8 @@ impl Host for Linux {
     fn paths(&self) -> io::Result<Paths> {
         let settings = PathBuf::from(SETTINGS);
         Ok(Paths {
-            key_file: settings.join("receive.key"),
-            export_file: settings.join("sender.key"),
+            key_file: settings.join(names::RECEIVE_KEY),
+            export_file: settings.join(names::SENDER_KEY),
             saved_dir: settings.join(SAVED),
             settings_dir: settings,
             default_landing: Path::new(STATE).join("landing"),

@@ -124,11 +124,23 @@ If the old settings cannot be put back, the message names the folder to delete.
 | Staging folder | `<landing>.staging` beside the landing folder | `<landing>.staging`; for a landing folder outside `/var/lib/qconvoy`, a hidden `.qconvoy-staging` folder inside it |
 | Log | `C:\ProgramData\QConvoy\qconvoy.log` | `/var/log/qconvoy/qconvoy.log` |
 | Also installs | An inbound Windows Firewall rule, `QConvoyReceive`, for the port and the service only | Without a `.deb` or `.rpm`: the unit, the `qconvoy` user and `/var/lib/qconvoy`. A `qconvoy` in a folder a user other than `root` can change is first copied to `/usr/local/bin/qconvoy` |
-| Refuses | A `qconvoy.exe` outside Program Files: install QConvoy for all users. A landing folder whose path goes through a link or junction: give the path that the message names. As landing folder: a drive root, and `C:\ProgramData\QConvoy` with the folders in it and above it, except the default landing folder | A landing folder under `/home` or `/root`, or with spaces, quotes, `\`, `%` or `$` in its path |
+| Refuses | A `qconvoy.exe` outside Program Files: install QConvoy for all users. A landing folder whose path goes through a link or junction: give the path that the message names. As landing folder: a drive root, `C:\ProgramData\QConvoy`, a folder above it, and [some folders in it](#a-landing-folder-in-the-services-folder-on-windows) | A landing folder under `/home` or `/root`, or with spaces, quotes, `\`, `%` or `$` in its path |
 
 On Linux, a landing folder outside `/var/lib/qconvoy` is opened to the
 service by `/etc/systemd/system/qconvoy-receive.service.d/landing.conf`. A
 program that reads that landing folder must skip `.qconvoy-staging`.
+
+### A landing folder in the service's folder on Windows
+
+You can give a folder in `C:\ProgramData\QConvoy` as landing folder, for example
+`C:\ProgramData\QConvoy\invoices`. `service install` refuses:
+
+- A name that the service uses there, and a folder in one: `qconvoy.toml`,
+  `receive.key`, `sender.key`, `qconvoy.log`, `service-change` and `landing`, also
+  with an ending such as `.new`. `landing` itself is the default landing folder.
+- A name that ends in `.staging`.
+- A folder that holds a `qconvoy.toml`, `receive.key` or `sender.key` from an
+  administrator.
 
 ### Remove the service
 

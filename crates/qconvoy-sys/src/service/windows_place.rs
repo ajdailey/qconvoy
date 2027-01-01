@@ -9,12 +9,16 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf, absolute};
 
-use windows_sys::Win32::Storage::FileSystem::{FILE_READ_ATTRIBUTES, VOLUME_NAME_NT};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, READ_CONTROL, VOLUME_NAME_NT,
+};
 
+use super::names;
 use super::paths::{beside, resolved};
 use super::windows::plain;
 use super::windows_path::{by_path, final_path};
 use crate::file::identity;
+use crate::windows_acl::owned_by_admins;
 
 /// A folder that need not be there yet.
 struct Place {
@@ -72,35 +76,90 @@ fn same_text(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
-/// Checks the landing or staging folder `dir`; true for the default ones, which
-/// are in the settings folder `root`. `InvalidInput` for the root of a volume, for
-/// `root`, a folder above it and any other folder in it.
+fn refused(dir: &Path, why: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("{} {why}", dir.display()),
+    )
+}
+
+/// The first of the files that only an administrator's command writes in the folder
+/// `dir`. A file of another owner has landed there under that name.
+fn admin_file(dir: &Path) -> Option<&'static str> {
+    names::ADMIN_FILES.into_iter().find(|name| {
+        let file = by_path(&dir.join(name), READ_CONTROL, FILE_FLAG_OPEN_REPARSE_POINT);
+        file.is_ok_and(|file| owned_by_admins(&file).unwrap_or(false))
+    })
+}
+
+/// Checks a landing folder and its staging folder as [`own`] does. In the settings
+/// folder `root`, the landing folder cannot be a staging folder or in one: that
+/// holds the records of another landing folder.
+pub(super) fn check(landing: &Path, staging: &Path, root: &Path) -> io::Result<()> {
+    if own(landing, root)?
+        && let Some(below) = Place::new(landing)?.below(&Place::new(root)?)
+        && below
+            .iter()
+            .any(|name| names::is_staging(&name.to_string_lossy()))
+    {
+        return Err(refused(
+            landing,
+            "is a staging folder or in one; give another folder",
+        ));
+    }
+    own(staging, root).map(|_| ())
+}
+
+/// Checks the landing or staging folder `dir`; true when it is in the settings folder
+/// `root`, whose permissions give the service its access. `InvalidInput` for
+///
+/// - the root of a volume, `root` and a folder above it;
+/// - a folder in `root` whose first level has one of the service's [`names`], except
+///   the default landing and staging folder;
+/// - a folder in `root` that holds a settings or key file.
 pub(super) fn own(dir: &Path, root: &Path) -> io::Result<bool> {
     let (place, settings) = (Place::new(dir)?, Place::new(root)?);
-    let refused = |why: String| {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} {why}", dir.display()),
-        ))
-    };
     if place.is_root() {
-        return refused("is the root of a drive; give a folder on it".into());
+        return Err(refused(dir, "is the root of a drive; give a folder on it"));
     }
-    let landing = Path::new("landing");
-    match place.below(&settings) {
-        Some(below)
-            if [landing, &beside(landing)]
-                .iter()
-                .any(|d| same_text(&below, d)) =>
-        {
-            Ok(true)
+    let above = || {
+        let root = plain(root);
+        let why = format!("is the service's folder {root}, or is above it; give another folder");
+        refused(dir, &why)
+    };
+    let Some(below) = place.below(&settings) else {
+        if settings.below(&place).is_none() {
+            return Ok(false);
         }
-        None if settings.below(&place).is_none() => Ok(false),
-        _ => refused(format!(
-            "is the service's folder {}, or is in it or above it; give another folder",
-            plain(root)
-        )),
+        return Err(above());
+    };
+    let landing = Path::new(names::LANDING);
+    if [landing, &beside(landing)]
+        .iter()
+        .any(|d| same_text(&below, d))
+    {
+        return Ok(true);
     }
+    let Some(first) = below.iter().next() else {
+        return Err(above());
+    };
+    // A `:` names a stream, or the folder itself.
+    if names::is_own(&first.to_string_lossy()) || below.to_string_lossy().contains(':') {
+        return Err(refused(
+            dir,
+            &format!(
+                "has the name of a file or folder of the service in {}, or is in it; give another folder",
+                plain(root)
+            ),
+        ));
+    }
+    if let Some(name) = admin_file(&place.real) {
+        return Err(refused(
+            dir,
+            &format!("holds the settings or key file {name}; give another folder"),
+        ));
+    }
+    Ok(true)
 }
 
 #[cfg(test)]

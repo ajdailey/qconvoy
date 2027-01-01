@@ -14,9 +14,10 @@ use super::{
     COPY, LANDING_CONF, Linux, NEW_COPY, Owner, RECORD, SETTINGS, STATE, listed, sync_parent,
 };
 use crate::file::open_or_create_no_follow;
+use crate::service::names::CONFIG;
 use crate::service::paths::in_use;
 use crate::service::saved::{ACTIVE, INSTALLING, Saved, delete, delete_new};
-use crate::service::{CONFIG, Change, Host, Lock, Pending, UNIT_NAME, Update, busy, same_config};
+use crate::service::{Change, Host, Lock, Pending, UNIT_NAME, Update, busy, same_config};
 
 /// The file [`Change::lock`] locks. It stays until a restart.
 const LOCK: &str = "/run/qconvoy-service.lock";

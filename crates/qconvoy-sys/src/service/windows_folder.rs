@@ -13,6 +13,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_READ_ATTRIBUTES, READ_CONTROL, WRITE_DAC,
 };
 
+use super::names::PIN;
 use crate::windows_acl::{self, RECEIVE_SERVICE_SID, changeable_by_others, owned_by_admins};
 
 /// The DACL of the file [`pin`] opens.
@@ -110,7 +111,7 @@ fn pin_file(root: &Path) -> io::Result<File> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let nanos = now.unwrap_or_default().as_nanos();
     for n in 0..100 {
-        let name = format!("command-{}-{nanos}-{n}.tmp", std::process::id());
+        let name = format!("{}{}-{nanos}-{n}{}", PIN.0, std::process::id(), PIN.1);
         match windows_acl::create_file(&root.join(name), ADMINS_ONLY, true) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             other => return other,

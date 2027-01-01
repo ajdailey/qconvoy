@@ -231,11 +231,19 @@ and once with the package's.
   commands in `docs/command-line.md` were run.
 - The folders that an interrupted change created or opened to the service stay
   when the installed service uses them, and an unused one goes.
-- The settings folder, a folder in it or above it, and a drive root are refused
-  as landing folder, by an 8.3 name and in other case too. The default landing
-  folder is accepted.
+- The settings folder, a folder above it, a drive root, a staging folder and every
+  name of the service in the settings folder are refused as landing folder, by an
+  8.3 name and in other case too. The script also tries each name that it finds
+  there after an install and a change.
+- Another folder in the settings folder is accepted, has the permissions of the
+  default landing folder, and leaves those of the settings folder and its files as
+  they are. It is refused when it holds a settings or key file that did not land
+  there.
+- The clean-up of an interrupted command deletes the folder that the command
+  created in the settings folder, and no other.
 - A service that has a landing folder in its settings folder runs on, and its
-  port and landing folder can change.
+  port and landing folder can change. Setup with `/SERVICE` into another folder
+  keeps its port, landing folder and key.
 
 ### check-service-refused.ps1
 

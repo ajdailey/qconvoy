@@ -25,6 +25,7 @@ use windows_sys::Win32::System::Services::{
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
+use super::names::{self, CONFIG, SAVED};
 use super::saved::new_name;
 use super::windows_exit::describe;
 use super::windows_folder;
@@ -33,9 +34,7 @@ use super::windows_place;
 use super::windows_registry;
 use super::windows_rule;
 use super::windows_scm::{configure, create, finish, service, status, stop_and_wait, wait_state};
-use super::{
-    CONFIG, Change, Host, Paths, SAVED, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under,
-};
+use super::{Change, Host, Paths, SERVICE_NAME, ServiceMain, Spec, State, beside, is_under};
 use crate::windows_acl::{self, RECEIVE_SERVICE_SID};
 
 /// The service account, a virtual account.
@@ -243,8 +242,8 @@ impl Windows {
         write_file(&paths.export_file, key, "D:P(A;;FA;;;BA)")
     }
 
-    /// Creates `dir`, which [`windows_place::own`] accepts. Outside the settings
-    /// folder `root`, lets the service account `sid` change it and returns a
+    /// Creates `dir`, which [`windows_place::own`] accepts. One in the settings folder
+    /// `root` keeps the permissions it inherits. Outside `root`, lets the service account `sid` change it and returns a
     /// line that says so.
     pub(super) fn folder(&self, dir: &Path, root: &Path, sid: &str) -> io::Result<Option<String>> {
         let inside = windows_place::own(dir, root)?;
@@ -276,10 +275,10 @@ impl Host for Windows {
     fn paths(&self) -> io::Result<Paths> {
         let root = program_data()?.join("QConvoy");
         Ok(Paths {
-            key_file: root.join("receive.key"),
-            export_file: root.join("sender.key"),
-            default_landing: root.join("landing"),
-            log_file: root.join("qconvoy.log"),
+            key_file: root.join(names::RECEIVE_KEY),
+            export_file: root.join(names::SENDER_KEY),
+            default_landing: root.join(names::LANDING),
+            log_file: root.join(names::LOG),
             saved_dir: root.join(SAVED),
             settings_dir: root,
         })

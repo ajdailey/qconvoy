@@ -15,6 +15,7 @@ use std::time::SystemTime;
 mod change;
 #[cfg(target_os = "linux")]
 mod linux;
+mod names;
 #[cfg(not(any(windows, target_os = "linux")))]
 mod other;
 mod paths;
@@ -52,12 +53,6 @@ pub use paths::{beside, is_under, unit_path_ok};
 pub const SERVICE_NAME: &str = "QConvoyReceive";
 /// The systemd unit name.
 pub const UNIT_NAME: &str = "qconvoy-receive.service";
-/// The configuration file in the settings directory.
-#[cfg(any(windows, target_os = "linux"))]
-const CONFIG: &str = "qconvoy.toml";
-/// [`Paths::saved_dir`] in the settings directory.
-#[cfg(any(windows, target_os = "linux"))]
-const SAVED: &str = "service-change";
 
 /// Where an installed service keeps its files.
 #[derive(Debug, Clone, PartialEq, Eq)]

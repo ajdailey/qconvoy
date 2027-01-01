@@ -2,7 +2,10 @@ use std::fs;
 use std::process::Command;
 
 use super::*;
+use crate::service::windows::{Windows, write_file};
 use crate::service::windows_path::tests::{Dir, junction, short_name};
+use crate::service::{Host, Paths};
+use crate::windows_acl;
 
 fn cmd(args: &[&str]) {
     let out = Command::new("cmd").args(["/d", "/c"]).args(args).output();
@@ -10,8 +13,8 @@ fn cmd(args: &[&str]) {
     assert!(out.status.success(), "{args:?}: {out:?}");
 }
 
-/// What [`own`] answers for `dir`: the folders of the service itself, another
-/// folder, or the words of a refusal.
+/// What [`own`] answers for `dir`: true in the settings folder, false elsewhere,
+/// or the words of a refusal.
 #[track_caller]
 fn assert_own(dir: &Path, root: &Path, expected: Result<bool, &str>) {
     let shown = dir.display();
@@ -26,10 +29,12 @@ fn assert_own(dir: &Path, root: &Path, expected: Result<bool, &str>) {
 }
 
 const SERVICE: &str = "is the service's folder";
+const NAME: &str = "has the name of a file or folder of the service";
 const DRIVE: &str = "is the root of a drive";
 
 #[test]
-fn the_settings_folder_and_the_ones_in_it_and_above_it_are_refused_in_every_spelling() {
+fn the_settings_folder_the_ones_above_it_and_the_names_of_the_service_are_refused_in_every_spelling()
+ {
     let dir = Dir::new("place");
     let root = dir.at(r"Above Folder\Mock Settings");
     let share = |path: &Path| {
@@ -53,10 +58,29 @@ fn the_settings_folder_and_the_ones_in_it_and_above_it_are_refused_in_every_spel
             dir.at(r"Above Folder\other\..\Mock Settings\.\"),
         ] {
             assert_own(&spelling, &root, Err(SERVICE));
-            for below in ["sub", "new", r"sub\new", r"landing\in", "service-change"] {
-                assert_own(&spelling.join(below), &root, Err(SERVICE));
+            for below in [
+                "receive.key",
+                "QConvoy.toml",
+                "qconvoy.log.1",
+                "service-change",
+                r"Service-Change\in",
+                r"landing\in",
+                r"landing.staging\in",
+                "landing.staging.staging",
+                "service-change::$INDEX_ALLOCATION",
+                r"new\in:mock",
+            ] {
+                assert_own(&spelling.join(below), &root, Err(NAME));
             }
-            for own in ["landing", "Landing", "landing.staging"] {
+            for own in [
+                "landing",
+                "Landing",
+                "landing.staging",
+                "sub",
+                "new",
+                r"sub\new",
+                "new.staging",
+            ] {
                 assert_own(&spelling.join(own), &root, Ok(true));
             }
         }
@@ -79,25 +103,90 @@ fn the_settings_folder_and_the_ones_in_it_and_above_it_are_refused_in_every_spel
     for spelling in [short, share(&root)] {
         if spelling.exists() {
             assert_own(&spelling, &root, Err(SERVICE));
-            assert_own(&spelling.join("sub"), &root, Err(SERVICE));
-            assert_own(&spelling.join("new"), &root, Err(SERVICE));
-            assert_own(&spelling.join("landing"), &root, Ok(true));
+            assert_own(&spelling.join("receive.key"), &root, Err(NAME));
+            for own in ["sub", "new", "landing"] {
+                assert_own(&spelling.join(own), &root, Ok(true));
+            }
             assert_own(spelling.parent().unwrap(), &root, Err(SERVICE));
         } else {
             println!("{} does not open", spelling.display());
         }
     }
 
-    for (link, target) in [
-        ("to root", root.clone()),
-        ("to sub", root.join("sub")),
-        ("to above", dir.at("Above Folder")),
+    fs::create_dir(root.join("service-change")).unwrap();
+    for (link, target, expected) in [
+        ("to root", root.clone(), Err(SERVICE)),
+        ("to saved", root.join("service-change"), Err(NAME)),
+        ("to sub", root.join("sub"), Ok(true)),
+        ("to above", dir.at("Above Folder"), Err(SERVICE)),
     ] {
         junction(&dir.at(link), &target);
-        assert_own(&dir.at(link), &root, Err(SERVICE));
+        assert_own(&dir.at(link), &root, expected);
     }
-    assert_own(&dir.at(r"to root\new"), &root, Err(SERVICE));
+    assert_own(&dir.at(r"to root\new"), &root, Ok(true));
+    assert_own(&dir.at(r"to root\receive.key"), &root, Err(NAME));
     assert_own(&dir.at(r"to above\new"), &root, Ok(false));
+}
+
+/// A new field of [`Paths`] does not compile here until it has its name.
+#[test]
+fn every_path_of_the_service_has_one_of_its_names() {
+    let Paths {
+        settings_dir,
+        key_file,
+        export_file,
+        default_landing,
+        log_file,
+        saved_dir,
+    } = Windows.paths().unwrap();
+    for path in [key_file, export_file, default_landing, log_file, saved_dir] {
+        assert_eq!(path.parent(), Some(settings_dir.as_path()));
+        let name = path.file_name().unwrap().to_string_lossy();
+        assert!(names::is_own(&name), "{name}");
+    }
+}
+
+#[test]
+fn a_folder_with_settings_or_a_staging_folder_is_no_landing_folder() {
+    let dir = Dir::new("holds");
+    let root = dir.at("settings");
+    fs::create_dir_all(root.join("sub")).unwrap();
+    let refusal = |landing: &str| {
+        let landing = root.join(landing);
+        let checked = check(&landing, &beside(&landing), &root);
+        checked.map_err(|e| e.to_string()).err().unwrap_or_default()
+    };
+    for landing in ["landing", "sub", "new", r"sub\new", "staging"] {
+        assert_eq!(refusal(landing), "", "{landing}");
+    }
+    for landing in [
+        "landing.staging",
+        "sub.staging",
+        "New.Staging",
+        r"sub.staging\records",
+        r"sub\new.staging",
+    ] {
+        assert!(
+            refusal(landing).contains("is a staging folder"),
+            "{landing}"
+        );
+    }
+
+    let key = root.join("sub").join("Receive.Key");
+    write_file(&key, b"mock", "D:P(A;;FA;;;BA)").unwrap();
+    // The file of another account landed there.
+    let user = windows_acl::account_sid(&std::env::var("USERNAME").unwrap()).unwrap();
+    windows_acl::apply(&key, &format!("O:{user}D:P(A;;FA;;;BA)(A;;FA;;;{user})")).unwrap();
+    assert_eq!(refusal("sub"), "");
+    // Only an elevated administrator can make the group the owner.
+    if windows_acl::apply(&key, "O:BAD:P(A;;FA;;;BA)").is_ok() {
+        let why = refusal("sub");
+        assert!(
+            why.contains("holds the settings or key file receive.key"),
+            "{why}"
+        );
+        assert_eq!(refusal(r"sub\new"), "");
+    }
 }
 
 #[test]

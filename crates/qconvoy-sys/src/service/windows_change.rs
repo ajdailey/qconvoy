@@ -17,6 +17,7 @@ use windows_sys::Win32::System::Services::{
     SERVICE_CHANGE_CONFIG, SERVICE_QUERY_CONFIG, SERVICE_START,
 };
 
+use super::names::CONFIG;
 use super::paths::{in_use, is_under, resolved};
 use super::saved::{ACTIVE, GRANTED, INSTALLING, Saved, delete, delete_new};
 use super::windows::{
@@ -30,7 +31,7 @@ use super::windows_place;
 use super::windows_scm::{
     NO_RESTARTS, finish, finished, restarts, service, set_restarts, stop_and_wait,
 };
-use super::{CONFIG, Change, Host, Lock, Pending, Update, same_config};
+use super::{Change, Host, Lock, Pending, Update, same_config};
 use crate::file::sync_dir;
 use crate::windows_acl::{self, RECEIVE_SERVICE_SID};
 
@@ -233,9 +234,9 @@ impl Change for Windows {
 
     fn check_landing(&self, landing: &Path, staging: &Path) -> io::Result<()> {
         let root = self.paths()?.settings_dir;
+        windows_place::check(landing, staging, &root)?;
         for dir in [landing, staging] {
             windows_path::open(dir, &root, READ, false)?;
-            windows_place::own(dir, &root)?;
         }
         Ok(())
     }

@@ -4,8 +4,9 @@
 # change the administrator's come back, after an interrupted installation and over an installed
 # service the command names the file and changes nothing, and the documented commands make it usable.
 # The folders that an interrupted change recorded stay when the installed service uses them.
-# The settings folder, a folder in it or above it, and a drive root are refused as landing folder in
-# every spelling; a service that has such a folder runs on, and its other settings can change.
+# The settings folder, a folder above it, a drive root and every name of the service in the settings
+# folder are refused as landing folder. Another folder in the settings folder is accepted with the
+# permissions of the default landing folder, also when setup moves the install.
 # Each check starts without a service; all run, and the script fails when one did.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
@@ -144,15 +145,23 @@ foreach ($mark in @('created', 'granted')) {
 $refused = [ordered]@{
   'the settings folder in other case' = $data.ToUpperInvariant()
   'the settings folder by its 8.3 name' = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:ProgramData).ShortPath + '\QConvoy'
-  'a folder in the settings folder' = (Join-Path $data.ToLowerInvariant() 'new')
+  'the name of a settings file' = (Join-Path $data.ToLowerInvariant() 'SENDER.KEY.new')
+  'a folder in the saved folder of a change' = (Join-Path $data 'Service-Change\new')
   'a folder in the default landing folder' = (Join-Path $data 'landing\new')
+  'the default staging folder' = (Join-Path $data 'landing.staging')
   'the folder above the settings folder' = $env:ProgramData.ToUpperInvariant()
   'a drive root' = "$env:SystemDrive\"
 }
 Write-Host ($refused | Out-String)
 foreach ($place in $refused.Keys) {
   Invoke-Check "$place was refused as landing folder" {
-    $words = if ($place -eq 'a drive root') { 'is the root of a drive' } else { "is the service's folder $data, or is in it or above it" }
+    $words = switch -Wildcard ($place) {
+      'a drive root' { 'is the root of a drive' }
+      'the default staging folder' { 'is a staging folder or in one' }
+      'the folder above*' { "is the service's folder $data, or is above it" }
+      'the settings folder*' { "is the service's folder $data, or is above it" }
+      default { "has the name of a file or folder of the service in $data, or is in it" }
+    }
     $text = Invoke-QConvoy 1 @('service', 'install', '--generate-key', '--landing', $refused[$place])
     if (-not $text.Contains($words)) { throw "a new install wrote $text" }
     Assert-NoService 'the refused install'
@@ -173,20 +182,125 @@ Invoke-Check 'the default landing folder was accepted in other case' {
   Assert-Receives 7750 $landing
 }
 
-Invoke-Check 'a service with a landing folder in its settings folder ran on, and its port and landing folder changed' {
-  Install-Service
+Invoke-Check 'every file and folder that the service made in its settings folder was refused as landing folder' {
+  Invoke-QConvoy 0 @('service', 'install', '--generate-key', '--start', '--port', '7750', '--allow', '127.0.0.1') | Out-Null
+  Assert-Receives 7750 (Join-Path $data 'landing')
+  Invoke-QConvoy 0 @('service', 'install', '--landing', $in, '--new-key') | Out-Null
+  Assert-Receives 7750 $in
+  $before = Get-Installed
+  $names = @(Get-ChildItem -Force -LiteralPath $data | ForEach-Object { $_.Name })
+  Write-Host "$names"
+  if ($names.Count -lt 6) { throw "only $names" }
+  foreach ($name in $names | Where-Object { $_ -ne 'landing' }) {
+    $text = Invoke-QConvoy 2 @('service', 'install', '--landing', (Join-Path $data $name))
+    if (-not $text.Contains('has the name of a file or folder of the service') -and -not $text.Contains('is a staging folder')) { throw "$name`: $text" }
+  }
+  Assert-Same $before 'the refused changes'
+}
+
+# Writes a file for the sender and sends it under the name $Name.
+function Send-Named([string] $Name) {
+  $folder = Join-Path $work 'named'
+  New-Item -ItemType Directory -Force -Path $folder | Out-Null
+  Set-Content -LiteralPath (Join-Path $folder $Name) -Value 'mock'
+  Invoke-QConvoy 0 @('send', '--peer', '127.0.0.1:7750', '--key-file', (Join-Path $data 'sender.key'), '--outbox', (Join-Path $work 'outbox'), (Join-Path $folder $Name)) | Out-Null
+}
+
+Invoke-Check 'a folder in the settings folder was accepted with the permissions of the default landing folder' {
+  Invoke-QConvoy 0 @('service', 'install', '--generate-key', '--start', '--port', '7750', '--allow', '127.0.0.1') | Out-Null
+  $paths = @($data, $toml, (Join-Path $data 'receive.key'), (Join-Path $data 'sender.key'))
+  $before = @($paths | ForEach-Object { Get-Permissions $_ }) -join "`n"
+  $landing = Get-Permissions (Join-Path $data 'landing')
+  Invoke-QConvoy 0 @('service', 'remove') | Out-Null
+  Remove-Item -Recurse -Force -LiteralPath $data
+  $plain = Join-Path $data 'Plain Folder'
+  $install = @('service', 'install', '--generate-key', '--start', '--port', '7750', '--landing', $plain, '--allow', '127.0.0.1')
+  Invoke-QConvoy 0 $install | Out-Null
+  Assert-Receives 7750 $plain
+  $now = @($paths | ForEach-Object { Get-Permissions $_ }) -join "`n"
+  if ($now -cne $before) { throw "the permissions changed from`n$before`nto`n$now" }
+  foreach ($path in @($plain, "$plain.staging")) {
+    if ((Get-Permissions $path) -cne $landing) { throw "$path has $(Get-Permissions $path), the default landing folder $landing" }
+  }
+
+  # A sender chooses the name of a file that lands: it does not stop the next installation.
+  Send-Named 'receive.key'
+  if (-not (Test-Path -LiteralPath (Join-Path $plain 'receive.key'))) { throw 'receive.key did not land' }
+  Invoke-QConvoy 0 @('service', 'remove') | Out-Null
+  Invoke-QConvoy 0 $install | Out-Null
+  Assert-Receives 7750 $plain
+
+  # An administrator's file of that name does.
+  Invoke-QConvoy 0 @('service', 'remove') | Out-Null
+  icacls.exe (Join-Path $plain 'receive.key') /setowner '*S-1-5-32-544' | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "icacls /setowner exited $LASTEXITCODE" }
+  $text = Invoke-QConvoy 1 $install
+  if (-not $text.Contains('holds the settings or key file receive.key')) { throw "service install wrote $text" }
+  Assert-NoService 'the refused install'
+}
+
+foreach ($kind in @('change', 'installation')) {
+  Invoke-Check "the clean-up of an interrupted $kind deleted the folder that it created in the settings folder and nothing else there" {
+    Install-Service
+    $mine = Join-Path $data 'Mine'
+    $others = Join-Path $data 'Others'
+    New-Item -ItemType Directory -Path $others | Out-Null
+    $marks = if ($kind -eq 'change') { @{ active = '' } } else { @{ 'new-install' = "`n" } }
+    New-Record $marks $mine
+    if ($kind -eq 'installation') {
+      Stop-Service QConvoyReceive
+      Set-Unfinished
+      Get-Rule | Remove-NetFirewallRule
+    }
+    $paths = @($data, $others, $toml, (Join-Path $data 'receive.key'), (Join-Path $data 'sender.key'))
+    $before = @($paths | ForEach-Object { Get-Permissions $_ }) -join "`n"
+    Invoke-QConvoy 0 @('service', 'install', '--generate-key', '--start') | Out-Null
+    Assert-Undone $mine "the clean-up of the $kind"
+    $now = @($paths | ForEach-Object { Get-Permissions $_ }) -join "`n"
+    if ($now -cne $before) { throw "the permissions changed from`n$before`nto`n$now" }
+    Assert-Receives 7750 $in
+  }
+}
+
+# Gives the installed service a landing folder in its settings folder as version 0.1.0 does, which
+# accepts every one. Returns the folder.
+function Set-OldFolder {
   $old = Join-Path $data 'Old Folder'
   $text = [IO.File]::ReadAllText($toml) -replace '(?m)^landing_dir = .*$', "landing_dir = '$old'" -replace '(?m)^staging_dir = .*$', "staging_dir = '$old.staging'"
   [IO.File]::WriteAllText($toml, $text)
   New-Item -ItemType Directory -Path $old, "$old.staging" | Out-Null
   Restart-Service QConvoyReceive
   Assert-Receives 7750 $old
+  $old
+}
+
+Invoke-Check 'a service with a landing folder in its settings folder ran on, and its port and landing folder changed' {
+  Install-Service
+  $old = Set-OldFolder
   Invoke-QConvoy 0 @('service', 'install', '--port', '7751') | Out-Null
   Assert-Receives 7751 $old
   $text = Invoke-QConvoy 0 @('service', 'install', '--landing', $old)
   if ($text -notlike '*already has these settings*') { throw "the same landing folder wrote $text" }
   Invoke-QConvoy 0 @('service', 'install', '--landing', $in) | Out-Null
   Assert-Receives 7751 $in
+}
+
+# Last: the install stays in the other folder.
+Invoke-Check 'setup with /SERVICE moved the install and kept the service with its landing folder in the settings folder, its port and its key' {
+  Install-Service
+  $old = Set-OldFolder
+  $key = Get-Fingerprint 'receive.key'
+  $moved = Join-Path $env:ProgramFiles 'QConvoy Moved'
+  $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/D=$moved")
+  if (Test-Path -LiteralPath (Join-Path $moved 'qconvoy.exe')) {
+    $script:dir = $moved
+    $script:qconvoy = Join-Path $moved 'qconvoy.exe'
+  }
+  if ($result.Code -ne 0) { throw "setup /D=$moved exited $($result.Code): $($result.Err)" }
+  $command = (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").PathName
+  if (-not $command.Contains($qconvoy)) { throw "the service runs $command" }
+  if ((Get-Fingerprint 'receive.key') -ne $key) { throw 'setup changed the key' }
+  Assert-Receives 7750 $old
 }
 
 Invoke-Uninstall

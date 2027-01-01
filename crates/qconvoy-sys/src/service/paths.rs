@@ -7,11 +7,13 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::names::STAGING_END;
+
 /// `<landing>.staging` beside `landing`, the receiver's default staging
 /// directory.
 pub fn beside(landing: &Path) -> PathBuf {
     let mut name = landing.file_name().unwrap_or_default().to_os_string();
-    name.push(".staging");
+    name.push(STAGING_END);
     landing.with_file_name(name)
 }
 
