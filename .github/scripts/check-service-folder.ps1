@@ -22,20 +22,6 @@ $toml = Join-Path $data 'qconvoy.toml'
 $script:sent = 0
 if (Test-Path $data) { throw "$data is there before the checks" }
 
-# Runs qconvoy with $Arguments and returns what it wrote; throws on another exit code than $Code.
-function Invoke-QConvoy([int] $Code, [string[]] $Arguments) {
-  $text = & $qconvoy @Arguments 2>&1 | Out-String
-  if ($LASTEXITCODE -ne $Code) { throw "qconvoy $Arguments exited $LASTEXITCODE, expected $Code`: $text" }
-  Write-Host $text.Trim()
-  $text
-}
-
-# The owner and permissions of $Path; Windows sets the AI flag or not by how it applied them.
-function Get-Permissions([string] $Path) {
-  $sddl = (Get-Acl -LiteralPath $Path).GetSecurityDescriptorSddlForm('Owner, Access')
-  $sddl.Replace('D:PAI', 'D:P')
-}
-
 # $Folder, its owner and permissions, and each file in it with its contents.
 function Get-Listing([string] $Folder) {
   $files = foreach ($file in Get-ChildItem -LiteralPath $Folder -Recurse -Force) {
@@ -112,25 +98,6 @@ Remove-Item -Recurse -Force -LiteralPath $target
 $version = (& $qconvoy --version | Out-String).Trim()
 Invoke-Uninstall
 
-# Writes the record that an install ended early by a crash leaves: $Marks by name, and $Folder,
-# which it creates, with its staging folder.
-function New-Record([hashtable] $Marks, [string] $Folder) {
-  $saved = Join-Path $data 'service-change'
-  New-Item -ItemType Directory -Path $saved | Out-Null
-  $acl = [System.Security.AccessControl.DirectorySecurity]::new()
-  $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;BA)')
-  Set-Acl -LiteralPath $saved -AclObject $acl
-  foreach ($mark in $Marks.Keys) { [IO.File]::WriteAllText((Join-Path $saved $mark), $Marks[$mark]) }
-  [IO.File]::WriteAllText((Join-Path $saved 'created'), "$Folder`n$Folder.staging`n")
-  New-Item -ItemType Directory -Path $Folder, "$Folder.staging" | Out-Null
-}
-
-function Assert-Undone([string] $Folder, [string] $When) {
-  foreach ($path in @($Folder, "$Folder.staging", (Join-Path $data 'service-change'))) {
-    if (Test-Path -LiteralPath $path) { throw "$When left $path" }
-  }
-}
-
 $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/PORT=7740')
 if ($result.Code -ne 0) { throw "setup /SERVICE exited $($result.Code): $($result.Err)" }
 $key = Get-Fingerprint 'receive.key'
@@ -140,12 +107,6 @@ New-Record @{ active = '' } $cut
 Invoke-QConvoy 0 @('service', 'install') | Out-Null
 Assert-Undone $cut 'a change that had not begun'
 if ((Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").ProcessId -ne $servicePid) { throw 'the undo of a change that had not begun restarted the service' }
-
-# Gives the service the name that it has until its installation ends.
-function Set-Unfinished {
-  sc.exe config QConvoyReceive displayname= 'QConvoy Receive (installation not finished)' | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "sc config exited $LASTEXITCODE" }
-}
 
 # The record alone does not say that the service is unfinished, and with the firewall rule only the
 # name is missing.
@@ -345,9 +306,11 @@ if ($result.Code -ne 0) { throw "setup over $old exited $($result.Code): $($resu
 Assert-New 'setup'
 if ([IO.File]::ReadAllText($toml) -cne $settings) { throw "setup over $old changed qconvoy.toml to`n$([IO.File]::ReadAllText($toml))" }
 if ((Get-Listing (Join-Path $data 'receive.key')) -cne $before) { throw "setup over $old changed receive.key" }
+$folder = "folder $(Get-Permissions $data)"
+if ($folder -cne ($fresh -split "`n")[0]) { throw "setup over $old gave the service's $folder`na new install`n$fresh" }
 (Get-Service QConvoyReceive).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
 Assert-Receives 7741 $landing
-Write-Output "PASS: setup over the service of $old kept its settings and key, and a file landed"
+Write-Output "PASS: setup over the service of $old kept its settings and key, gave its folder the permissions of a new install, and a file landed"
 
 $text = Invoke-QConvoy 0 @('service', 'install', '--port', '7742')
 if ($text -notlike '*changed the port from 7741 to 7742*restarted the receive service*') { throw "a port change wrote $text" }

@@ -106,3 +106,42 @@ function Invoke-MoveHeld([string] $Moved) {
   }
   [pscustomobject]@{ Code = $process.ExitCode; Err = (Get-Content -LiteralPath $err -Raw) }
 }
+
+# Runs qconvoy with $Arguments and returns what it wrote; throws on another exit code than $Code.
+function Invoke-QConvoy([int] $Code, [string[]] $Arguments) {
+  $text = & $qconvoy @Arguments 2>&1 | Out-String
+  if ($LASTEXITCODE -ne $Code) { throw "qconvoy $Arguments exited $LASTEXITCODE, expected $Code`: $text" }
+  Write-Host $text.Trim()
+  $text
+}
+
+# The owner and permissions of $Path; Windows sets the AI flag or not by how it applied them.
+function Get-Permissions([string] $Path) {
+  $sddl = (Get-Acl -LiteralPath $Path).GetSecurityDescriptorSddlForm('Owner, Access')
+  $sddl.Replace('D:PAI', 'D:P')
+}
+
+# Writes the record that an install ended early by a crash leaves: $Marks by name, and $Folder,
+# which it creates, with its staging folder.
+function New-Record([hashtable] $Marks, [string] $Folder) {
+  $saved = Join-Path $data 'service-change'
+  New-Item -ItemType Directory -Path $saved | Out-Null
+  $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+  $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;BA)')
+  Set-Acl -LiteralPath $saved -AclObject $acl
+  foreach ($mark in $Marks.Keys) { [IO.File]::WriteAllText((Join-Path $saved $mark), $Marks[$mark]) }
+  [IO.File]::WriteAllText((Join-Path $saved 'created'), "$Folder`n$Folder.staging`n")
+  New-Item -ItemType Directory -Path $Folder, "$Folder.staging" | Out-Null
+}
+
+function Assert-Undone([string] $Folder, [string] $When) {
+  foreach ($path in @($Folder, "$Folder.staging", (Join-Path $data 'service-change'))) {
+    if (Test-Path -LiteralPath $path) { throw "$When left $path" }
+  }
+}
+
+# Gives the service the name that it has until its installation ends.
+function Set-Unfinished {
+  sc.exe config QConvoyReceive displayname= 'QConvoy Receive (installation not finished)' | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "sc config exited $LASTEXITCODE" }
+}

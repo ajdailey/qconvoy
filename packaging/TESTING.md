@@ -42,8 +42,9 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `check-service-change.ps1`, `check-service-change.sh` | Windows; Linux, from `check-linux-packages.sh` | Changes to an installed receive service ([below](#check-service-changeps1-and-check-service-changesh)) |
 | `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user and its permissions, a landing folder below a junction, a second command at the same time, installs and changes that are ended early, and the service of release 0.1.0 upgraded and changed, and named when that release's uninstaller removed it and then refused |
 | `check-service-refused.ps1` | Windows | The receive service after a setup or an uninstall that refuses or is canceled ([below](#check-service-refusedps1)) |
+| `check-service-upgrade.ps1` | Windows | The receive service after a setup that changes no service value ([below](#check-service-upgradeps1)) |
 | `check-service-update.sh` | Linux, from `check-linux-packages.sh` | Updates of an earlier release's receive service ([below](#check-service-updatesh)) |
-| `setup-pages.ps1` | Windows | None: finds and presses the buttons of setup's pages, for `installer-split-token.ps1` and `check-service-refused.ps1` |
+| `setup-pages.ps1` | Windows | None: finds and presses the buttons of setup's pages, for `installer-split-token.ps1`, `check-service-refused.ps1` and `check-service-upgrade.ps1` |
 | `service-helpers.ps1`, `service-helpers.sh` | Windows; Linux | None: the functions the service checks share |
 
 ### check-linux-packages.sh
@@ -232,6 +233,20 @@ file.
   exits 8 or 2 and installs nothing.
 - A service that `service remove` may not delete: the uninstaller exits 7.
 - A current-user setup and uninstall keep the service's process id.
+
+### check-service-upgrade.ps1
+
+- With equal values, with and without `/SERVICE`, setup sets the permissions of
+  the service's folder. Settings, keys, rule, start type and state stay, for a
+  running and a stopped service.
+- The service of another folder's `qconvoy.exe` is left alone.
+- An unfinished installation is finished with the key and settings that are
+  there. One without a key stays as it was, and the command that setup names
+  finishes it.
+- Over a `qconvoy.toml` that `service install` refuses, and beside another service
+  command, setup exits 0 with the reason and the service stays as it was.
+- `check-service-folder.ps1` checks the folder's permissions after an upgrade of
+  the 0.1.0 service.
 
 ### check-service-update.sh
 

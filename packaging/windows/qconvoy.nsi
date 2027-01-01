@@ -107,6 +107,8 @@ SetCompressor /SOLID lzma
 ; from a copy and returns its exit code.
 !define WORKER "uninstall-worker.exe"
 !define SERVICE_NAME "QConvoyReceive"
+; Its display name until "qconvoy service install" ends (windows_scm.rs).
+!define SERVICE_UNFINISHED "QConvoy Receive (installation not finished)"
 !define SERVICE_KEY "SYSTEM\CurrentControlSet\Services\QConvoyReceive"
 
 Name "QConvoy"
@@ -189,6 +191,7 @@ Var SvcOldPort ; the registered service's port and landing folder, "" when unrea
 Var SvcOldLanding
 Var SvcExists ; 1 when the service was registered before setup ran
 Var SvcWasRunning ; 1 from StopService, which found the service running, until StartService
+Var SvcRefreshed ; 1 when RefreshService dealt with the service
 Var FilesChanged ; 1 once setup writes files
 Var SvcDesc ; the component's description for $Mode
 Var SvcOutput ; what "qconvoy service install" printed, for the finish page
@@ -1184,6 +1187,7 @@ Section "-QConvoy"
   StrCpy $0 add
   Call EditPath
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  Call RefreshService
   Call StartService
 SectionEnd
 

@@ -87,9 +87,21 @@ components page, after the folder page and skipped for portable.
 - With a service registered from this folder or from the install setup
   replaces, the section shows selected and greyed, and the page shows the port
   and landing folder of its `qconvoy.toml`. The section passes only the values
-  that differ, and runs no command when none does. Start the service now is
+  that differ; when none does, `RefreshService` has run the command. Start the service now is
   checked and disabled for a running service, and unchecked for a stopped one.
   Another folder's service skips the page.
+- `RefreshService` runs `service install` without options over a service that
+  this folder's `qconvoy.exe` registered, in every all-users setup that changes
+  no service value, with or without `/SERVICE`. The command sets the permissions
+  of the service's folder and finishes an installation that was cut short.
+  - It runs before `StartService`, so a service that ran starts afterward whatever
+    the command returned, and a stopped one stays stopped.
+  - A refusal is reported and setup exits 0: the files are installed and the
+    service is as it was. Setup exits 6 when the service is gone.
+  - `UnfinishedWithoutKey`: over an unfinished installation with no
+    `receive.key`, the command would remove the service and then ask for a key
+    option. Setup does not run it, for a changed value either, and names the
+    command that finishes the installation.
 - Setup must not compare or write the settings itself: it reads `qconvoy.toml`
   only to fill the page, and a value it cannot read shows blank and is kept
   unless edited.
@@ -115,6 +127,7 @@ components page, after the folder page and skipped for portable.
     setup shows in a message box. [Switches](#switches) has the others.
   - 6 (`SERVICE_EXIT`): `service install` failed, after the files are
     installed. A failed change leaves the old service, running if it ran.
+    `RefreshService` has its own rule above.
 - Setup over an install with a registered service stops it before the
   running-program check (`StopService`, `service-control.nsh`) and starts it
   after the files (`StartService`) when it ran or was starting.

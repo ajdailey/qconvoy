@@ -114,15 +114,12 @@ Function CheckServiceOptions
   ${EndIf}
 FunctionEnd
 
-; Runs "qconvoy service install" with the page's or the switches' choices. With
-; a registered service, only the changed values go on the command line, and
-; without one the command does not run. --generate-key keeps an existing key;
-; --new-key replaces it.
-Section /o "Receive service" SecService
-  ${If} $Mode != machine
-    Return
-  ${EndIf}
-  ; $5: 1 to change a service. It is gone when the old folder's uninstaller ran.
+; Sets $5 to 1 for a registered service, which is gone when the old folder's
+; uninstaller ran, else to 0, and $1 to the options of "qconvoy service install"
+; for the page's or the switches' choices: for a registered service only the
+; changed values, so "" when nothing changes. --generate-key keeps an existing
+; key; --new-key replaces it.
+Function ServiceChanges
   StrCpy $5 0
   ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
   ${If} $SvcExists == 1
@@ -158,8 +155,29 @@ Section /o "Receive service" SecService
       StrCpy $1 "$1 --start"
     ${EndIf}
   ${EndIf}
+FunctionEnd
+
+; Sets $3 to why "qconvoy service install" without a key option must not run, or
+; to "": over an unfinished installation with no key it would remove the service
+; and then refuse. Needs the shell context all.
+Function UnfinishedWithoutKey
+  StrCpy $3 ""
+  ReadRegStr $0 HKLM "${SERVICE_KEY}" "DisplayName"
+  ${If} $0 == "${SERVICE_UNFINISHED}"
+  ${AndIfNot} ${FileExists} "$APPDATA\QConvoy\receive.key"
+    StrCpy $3 'its installation did not finish, and it has no key. To finish it, run from an administrator command prompt: "$INSTDIR\qconvoy.exe" service install --generate-key --start'
+  ${EndIf}
+FunctionEnd
+
+; Runs "qconvoy service install" with the page's or the switches' choices, or
+; leaves a service without a changed value to RefreshService, which ran before it.
+Section /o "Receive service" SecService
+  ${If} $Mode != machine
+  ${OrIf} $SvcRefreshed == 1
+    Return
+  ${EndIf}
+  Call ServiceChanges
   ${If} $1 == ""
-    DetailPrint "The receive service is installed; its settings are kept."
     Return
   ${EndIf}
   StrCpy $1 '"$INSTDIR\qconvoy.exe" service install$1'
@@ -168,10 +186,20 @@ Section /o "Receive service" SecService
   ${Else}
     DetailPrint "Installing the receive service"
   ${EndIf}
+  StrCpy $3 ""
+  ${If} $5 == 1
+  ${AndIf} $SvcKeyFile == ""
+  ${AndIf} $SvcNewKey != 1
+    Push $1
+    Call UnfinishedWithoutKey
+    Pop $1
+  ${EndIf}
   ; A longer command line would have lost its end.
   StrLen $2 $1
   IntOp $2 $2 + 1
-  ${If} $2 >= ${NSIS_MAX_STRLEN}
+  ${If} $3 != ""
+    StrCpy $2 2
+  ${ElseIf} $2 >= ${NSIS_MAX_STRLEN}
     StrCpy $2 2
     StrCpy $3 "the port, landing folder, key file and allowed addresses are too long together."
   ${Else}
@@ -203,6 +231,55 @@ Section /o "Receive service" SecService
     MessageBox MB_OK|MB_ICONEXCLAMATION "QConvoy setup: $4:$\r$\n$\r$\n$3"
   ${EndIf}
 SectionEnd
+
+; Over a service that $INSTDIR\qconvoy.exe registered, and that the service
+; section does not change, runs "qconvoy service install" without options: it
+; sets the permissions of the service's folder and finishes a command that was cut
+; short. Call it while the service is stopped and before StartService. A refusal
+; is reported. It fails setup only when the service is gone: the files are
+; installed and the service is as it was.
+Function RefreshService
+  StrCpy $SvcRefreshed 0
+  ${If} $Mode != machine
+  ${OrIf} $SvcExists != 1
+    Return
+  ${EndIf}
+  Call ServiceIsHere
+  Pop $0
+  ${If} $0 != 1
+    Return
+  ${EndIf}
+  ${If} ${SectionIsSelected} ${SecService}
+    Call ServiceChanges
+    ${If} $1 != ""
+      Return
+    ${EndIf}
+  ${EndIf}
+  StrCpy $SvcRefreshed 1
+  Call UnfinishedWithoutKey
+  ${If} $3 != ""
+    Push "the receive service stays as it was: $3"
+    Call ReportText
+    Return
+  ${EndIf}
+  DetailPrint "Checking the receive service"
+  Push '"$INSTDIR\qconvoy.exe" service install'
+  Call RunHidden
+  Pop $2
+  Pop $3
+  DetailPrint "$3"
+  ${If} $2 == 0
+    Return
+  ${EndIf}
+  ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
+  ${If} $0 == ""
+    Push "the unfinished receive service was removed, and was not installed again (exit $2): $3"
+    SetErrorLevel ${SERVICE_EXIT}
+  ${Else}
+    Push "the receive service keeps its settings, but its update failed (exit $2): $3"
+  ${EndIf}
+  Call ReportText
+FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecService} $SvcDesc
