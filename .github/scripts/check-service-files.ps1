@@ -4,6 +4,8 @@
 # change the administrator's come back, after an interrupted installation and over an installed
 # service the command names the file and changes nothing, and the documented commands make it usable.
 # The folders that an interrupted change recorded stay when the installed service uses them.
+# The settings folder, a folder in it or above it, and a drive root are refused as landing folder in
+# every spelling; a service that has such a folder runs on, and its other settings can change.
 # Each check starts without a service; all run, and the script fails when one did.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
@@ -137,6 +139,54 @@ foreach ($mark in @('created', 'granted')) {
     if ((Get-Permissions $in) -cne $before) { throw "the permissions of $in changed from $before to $(Get-Permissions $in)" }
     Assert-Receives 7750 $in
   }
+}
+
+$refused = [ordered]@{
+  'the settings folder in other case' = $data.ToUpperInvariant()
+  'the settings folder by its 8.3 name' = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:ProgramData).ShortPath + '\QConvoy'
+  'a folder in the settings folder' = (Join-Path $data.ToLowerInvariant() 'new')
+  'a folder in the default landing folder' = (Join-Path $data 'landing\new')
+  'the folder above the settings folder' = $env:ProgramData.ToUpperInvariant()
+  'a drive root' = "$env:SystemDrive\"
+}
+Write-Host ($refused | Out-String)
+foreach ($place in $refused.Keys) {
+  Invoke-Check "$place was refused as landing folder" {
+    $words = if ($place -eq 'a drive root') { 'is the root of a drive' } else { "is the service's folder $data, or is in it or above it" }
+    $text = Invoke-QConvoy 1 @('service', 'install', '--generate-key', '--landing', $refused[$place])
+    if (-not $text.Contains($words)) { throw "a new install wrote $text" }
+    Assert-NoService 'the refused install'
+    Install-Service
+    $before = Get-Installed
+    $servicePid = Get-ServicePid
+    $text = Invoke-QConvoy 2 @('service', 'install', '--landing', $refused[$place])
+    if (-not $text.Contains("$words; give another folder; nothing was changed") -and -not $text.Contains("$words; give a folder on it; nothing was changed")) { throw "a change wrote $text" }
+    Assert-Same $before 'the refused change'
+    if ((Get-ServicePid) -ne $servicePid) { throw 'the refused change restarted the service' }
+  }
+}
+
+Invoke-Check 'the default landing folder was accepted in other case' {
+  Install-Service
+  $landing = Join-Path $data.ToUpperInvariant() 'LANDING'
+  Invoke-QConvoy 0 @('service', 'install', '--landing', $landing) | Out-Null
+  Assert-Receives 7750 $landing
+}
+
+Invoke-Check 'a service with a landing folder in its settings folder ran on, and its port and landing folder changed' {
+  Install-Service
+  $old = Join-Path $data 'Old Folder'
+  $text = [IO.File]::ReadAllText($toml) -replace '(?m)^landing_dir = .*$', "landing_dir = '$old'" -replace '(?m)^staging_dir = .*$', "staging_dir = '$old.staging'"
+  [IO.File]::WriteAllText($toml, $text)
+  New-Item -ItemType Directory -Path $old, "$old.staging" | Out-Null
+  Restart-Service QConvoyReceive
+  Assert-Receives 7750 $old
+  Invoke-QConvoy 0 @('service', 'install', '--port', '7751') | Out-Null
+  Assert-Receives 7751 $old
+  $text = Invoke-QConvoy 0 @('service', 'install', '--landing', $old)
+  if ($text -notlike '*already has these settings*') { throw "the same landing folder wrote $text" }
+  Invoke-QConvoy 0 @('service', 'install', '--landing', $in) | Out-Null
+  Assert-Receives 7751 $in
 }
 
 Invoke-Uninstall

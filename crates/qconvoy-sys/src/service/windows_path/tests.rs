@@ -14,10 +14,10 @@ use crate::windows_acl::{self, RECEIVE_SERVICE_SID};
 const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
 
 /// A temporary folder, removed on drop.
-struct Dir(PathBuf);
+pub(crate) struct Dir(pub PathBuf);
 
 impl Dir {
-    fn new(tag: &str) -> Dir {
+    pub fn new(tag: &str) -> Dir {
         let name = format!("qconvoy-path-{tag}-{}", std::process::id());
         // The path has no link and no 8.3 name.
         let dir = fs::canonicalize(std::env::temp_dir()).unwrap().join(name);
@@ -27,7 +27,7 @@ impl Dir {
         Dir(dir)
     }
 
-    fn at(&self, path: &str) -> PathBuf {
+    pub fn at(&self, path: &str) -> PathBuf {
         self.0.join(path)
     }
 }
@@ -53,7 +53,7 @@ fn wide(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain(Some(0)).collect()
 }
 
-fn short_name(path: &Path) -> PathBuf {
+pub(crate) fn short_name(path: &Path) -> PathBuf {
     let mut text = [0u16; 1024];
     // SAFETY: the path is NUL-terminated; `text` holds 1024 characters.
     let len =
@@ -108,7 +108,7 @@ fn turn(dir: &Path, target: Option<&Path>) -> io::Result<()> {
     }
 }
 
-fn junction(link: &Path, target: &Path) {
+pub(crate) fn junction(link: &Path, target: &Path) {
     cmd(&format!(
         "mklink|/J|{}|{}",
         link.display(),

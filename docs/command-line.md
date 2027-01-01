@@ -124,7 +124,7 @@ If the old settings cannot be put back, the message names the folder to delete.
 | Staging folder | `<landing>.staging` beside the landing folder | `<landing>.staging`; for a landing folder outside `/var/lib/qconvoy`, a hidden `.qconvoy-staging` folder inside it |
 | Log | `C:\ProgramData\QConvoy\qconvoy.log` | `/var/log/qconvoy/qconvoy.log` |
 | Also installs | An inbound Windows Firewall rule, `QConvoyReceive`, for the port and the service only | Without a `.deb` or `.rpm`: the unit, the `qconvoy` user and `/var/lib/qconvoy`. A `qconvoy` in a folder a user other than `root` can change is first copied to `/usr/local/bin/qconvoy` |
-| Refuses | A `qconvoy.exe` outside Program Files: install QConvoy for all users. A landing folder whose path goes through a link or junction: give the path that the message names | A landing folder under `/home` or `/root`, or with spaces, quotes, `\`, `%` or `$` in its path |
+| Refuses | A `qconvoy.exe` outside Program Files: install QConvoy for all users. A landing folder whose path goes through a link or junction: give the path that the message names. As landing folder: a drive root, and `C:\ProgramData\QConvoy` with the folders in it and above it, except the default landing folder | A landing folder under `/home` or `/root`, or with spaces, quotes, `\`, `%` or `$` in its path |
 
 On Linux, a landing folder outside `/var/lib/qconvoy` is opened to the
 service by `/etc/systemd/system/qconvoy-receive.service.d/landing.conf`. A

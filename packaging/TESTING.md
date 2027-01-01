@@ -231,6 +231,11 @@ and once with the package's.
   commands in `docs/command-line.md` were run.
 - The folders that an interrupted change created or opened to the service stay
   when the installed service uses them, and an unused one goes.
+- The settings folder, a folder in it or above it, and a drive root are refused
+  as landing folder, by an 8.3 name and in other case too. The default landing
+  folder is accepted.
+- A service that has a landing folder in its settings folder runs on, and its
+  port and landing folder can change.
 
 ### check-service-refused.ps1
 

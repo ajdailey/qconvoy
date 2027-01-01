@@ -29,6 +29,7 @@ use super::saved::new_name;
 use super::windows_exit::describe;
 use super::windows_folder;
 use super::windows_path;
+use super::windows_place;
 use super::windows_registry;
 use super::windows_rule;
 use super::windows_scm::{configure, create, finish, service, status, stop_and_wait, wait_state};
@@ -242,10 +243,11 @@ impl Windows {
         write_file(&paths.export_file, key, "D:P(A;;FA;;;BA)")
     }
 
-    /// Creates `dir`. Outside the settings folder `root`, lets the service
-    /// account `sid` change it and returns a line that says so.
+    /// Creates `dir`, which [`windows_place::own`] accepts. Outside the settings
+    /// folder `root`, lets the service account `sid` change it and returns a
+    /// line that says so.
     pub(super) fn folder(&self, dir: &Path, root: &Path, sid: &str) -> io::Result<Option<String>> {
-        let inside = dir.starts_with(root);
+        let inside = windows_place::own(dir, root)?;
         let access = if inside { READ } else { EDIT };
         let folder = windows_path::open(dir, root, access, true)?.ok_or(io::ErrorKind::NotFound)?;
         if inside {

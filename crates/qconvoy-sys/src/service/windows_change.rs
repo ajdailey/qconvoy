@@ -26,6 +26,7 @@ use super::windows::{
 use super::windows_folder::{self, Changers};
 use super::windows_lock;
 use super::windows_path;
+use super::windows_place;
 use super::windows_scm::{
     NO_RESTARTS, finish, finished, restarts, service, set_restarts, stop_and_wait,
 };
@@ -217,6 +218,7 @@ impl Change for Windows {
         let root = self.paths()?.settings_dir;
         for dir in [landing, staging] {
             windows_path::open(dir, &root, READ, false)?;
+            windows_place::own(dir, &root)?;
         }
         Ok(())
     }
@@ -274,7 +276,7 @@ impl Change for Windows {
             let there = windows_path::open(dir, &root, READ, false)?;
             saved.note_created(dir)?;
             if let Some(folder) = there
-                && !dir.starts_with(&root)
+                && !windows_place::own(dir, &root)?
                 && !windows_acl::names(&folder, &sid)?
             {
                 saved.add(GRANTED, dir)?;

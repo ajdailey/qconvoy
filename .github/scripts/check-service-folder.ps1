@@ -296,7 +296,7 @@ Assert-Settings ($settings.Replace(':7741', ':7742')) 'a port change'
 if ((Get-Fingerprint 'receive.key') -ne $key) { throw 'a port change changed the key' }
 Assert-Receives 7742 $landing
 Assert-Fresh 'a port change'
-$landing = Join-Path $data 'New Folder'
+$landing = Join-Path $work 'New Folder'
 Invoke-QConvoy 0 @('service', 'install', '--landing', $landing, '--new-key') | Out-Null
 if ((Get-Fingerprint 'receive.key') -eq $key) { throw '--new-key kept the key' }
 Assert-Receives 7742 $landing

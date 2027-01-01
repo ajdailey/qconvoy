@@ -91,9 +91,9 @@ path a unit file can name as one word).
 
 ### Windows
 
-`windows.rs`, `windows_folder.rs`, `windows_path.rs`, `windows_lock.rs`, `windows_change.rs`,
-`windows_scm.rs`, `windows_run.rs`, `windows_exit.rs`, `windows_registry.rs` and
-`windows_rule.rs`:
+`windows.rs`, `windows_folder.rs`, `windows_path.rs`, `windows_place.rs`,
+`windows_lock.rs`, `windows_change.rs`, `windows_scm.rs`, `windows_run.rs`,
+`windows_exit.rs`, `windows_registry.rs` and `windows_rule.rs`:
 
 - `install` refuses a `qconvoy.exe` that is not under the `ProgramFilesDir`
   registry value. It creates `QConvoyReceive`: auto start, virtual account
@@ -108,6 +108,14 @@ path a unit file can name as one word).
   level with an error that names the path without it; a volume mounted in a
   folder is accepted. A DACL change, its undo and the deletion of a folder that
   `install` created must use a handle from it, not the path.
+- `windows_place::own` refuses a landing or staging folder that is the service
+  folder, in it or above it, and the root of a volume. `<service folder>\landing`
+  and its staging folder are the exceptions.
+  - It compares the volume serial numbers and file ids of the open folders, so
+    case, 8.3 names, links and shares do not matter, and the text of a part that
+    does not exist yet.
+  - `check_landing` calls it for a new folder only: a service that already has a
+    refused one keeps it, and its other settings can change.
 - `windows_folder::pin` holds a file open in the service folder. Until it closes,
   no process can rename or delete the folder or one above it, so later calls
   can use its path. `lock` and `install` use it.

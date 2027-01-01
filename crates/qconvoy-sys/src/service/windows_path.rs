@@ -48,7 +48,7 @@ fn invalid(shown: &Path, why: &str) -> io::Error {
 }
 
 /// The path of the open `file` without links.
-fn final_path(file: &File, form: GETFINALPATHNAMEBYHANDLE_FLAGS) -> io::Result<PathBuf> {
+pub(super) fn final_path(file: &File, form: GETFINALPATHNAMEBYHANDLE_FLAGS) -> io::Result<PathBuf> {
     let mut text = vec![0u16; MAX_PATH_CHARS];
     let size = u32::try_from(text.len()).map_err(io::Error::other)?;
     // SAFETY: the handle belongs to `file`, open for the call; `text` holds
@@ -118,7 +118,7 @@ fn child(at: &File, name: &OsStr, access: u32, create: bool) -> io::Result<File>
     Ok(unsafe { File::from_raw_handle(handle) })
 }
 
-fn by_path(path: &Path, access: u32, flags: u32) -> io::Result<File> {
+pub(super) fn by_path(path: &Path, access: u32, flags: u32) -> io::Result<File> {
     OpenOptions::new()
         .access_mode(access)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
@@ -280,4 +280,4 @@ pub(super) fn open(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
