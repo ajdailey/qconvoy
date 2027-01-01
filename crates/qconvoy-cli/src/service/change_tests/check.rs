@@ -93,3 +93,24 @@ fn a_change_refuses_settings_that_others_can_change() {
         assert_eq!(steps(&host), Vec::<String>::new());
     }
 }
+
+/// The text of another account in a message does not add a line or hide.
+#[test]
+fn a_report_escapes_what_other_accounts_named() {
+    let lines = vec!["left C:\\mock\u{3164}".to_string()];
+    let message = "service install: C:\\mock is a link or junction; without it, the path of the folder is C:\\in\u{fe0f}\nsecond line\u{1b}[2J";
+    let report = crate::service::report(Err(Failure(Exit::Usage, message.into(), lines)));
+    assert_eq!(
+        report.stderr,
+        "left C:\\mock\\u{3164}\nqconvoy: service install: C:\\mock is a link or junction; without it, the path of the folder is C:\\in\\u{fe0f}\nsecond line\\u{1b}[2J\n"
+    );
+
+    let (dir, host) = installed("chk-address", vec![running(4)]);
+    let text = OTHER.replace("0.0.0.0:7999", "0.0.0.0:x\\n\\u3164");
+    std::fs::write(dir.path().join("qconvoy.toml"), text).unwrap();
+    let Failure(_, text, _) = command(&plain(), None, exe(), &host, FAST).unwrap_err();
+    assert!(
+        text.contains("address 0.0.0.0:x\\u{a}\\u{3164} has no usable port"),
+        "{text}"
+    );
+}

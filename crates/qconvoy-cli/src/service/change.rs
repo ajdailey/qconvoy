@@ -12,6 +12,7 @@ use qconvoy_core::allow::AllowList;
 use qconvoy_core::clock::random_key;
 use qconvoy_core::config::{self, Config, MAX_CONFIG};
 use qconvoy_core::durable::read_capped;
+use qconvoy_core::escape;
 use qconvoy_core::keyfile;
 use qconvoy_core::receiver::default_staging_dir;
 use qconvoy_core::settings::CONFIG_FILE;
@@ -57,7 +58,9 @@ impl Installed {
             unusable(format!(
                 "{}: [receive] address {} has no usable port",
                 shown.display(),
-                with_default_port(receive.address.as_deref().unwrap_or_default())
+                escape::line(&with_default_port(
+                    receive.address.as_deref().unwrap_or_default()
+                ))
             ))
         })?;
         let stored = |path: &Option<PathBuf>| path.as_ref().map(|p| paths.settings_dir.join(p));

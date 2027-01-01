@@ -99,6 +99,10 @@ fn the_cap_names_and_renames_are_enforced() {
         p.add(id(2), &"x".repeat(MAX_NAME + 1), fields("h")),
         Err(ProfileError::NameInvalid)
     );
+    // Escaped in a log, as part of a name accepted.
+    p.add(id(3), "\u{2764}\u{fe0f}", fields("h")).unwrap();
+    assert_eq!(p.list()[1].name, "\u{2764}\u{fe0f}");
+    p.delete(&id(3)).unwrap();
     p.add(id(2), "Two", fields("h")).unwrap();
     assert_eq!(p.rename(&id(2), "ONE"), Err(ProfileError::NameTaken));
     p.rename(&id(1), "one").unwrap();

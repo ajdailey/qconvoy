@@ -93,6 +93,8 @@ the reason for exit 2 is in the service's log.
   from the receiver's log file, else from `Host::manager_log`.
 - `service::report` must write a failed command's lines to stderr, not stdout:
   PowerShell's `2>&1` merges two streams out of order.
+- `service::report` passes each line through `escape::line`: a link target, a
+  setting and the log's last error can hold text of another account.
 
 `install` and `remove` call `Host::lock` before any access to the settings
 folder. When it refuses the folder, `install` ends with exit 1, and `remove`

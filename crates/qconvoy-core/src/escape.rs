@@ -3,11 +3,20 @@
 use std::path::{Component, MAIN_SEPARATOR, Path};
 
 /// `bytes` as printable text: invalid UTF-8 as `\xNN`, control and format
-/// characters and the Unicode line and paragraph separators as `\u{N}`,
-/// backslash doubled.
+/// characters, the Unicode line and paragraph separators and the characters
+/// that print as nothing or a blank as `\u{N}`, backslash doubled. An emoji
+/// that ends in U+FE0F keeps its first character.
 pub fn escape(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len());
     push_escaped(&mut out, bytes, true);
+    out
+}
+
+/// `text` escaped as [`escape`] does, its backslashes kept: a message that holds
+/// text of others, some of which may be escaped already.
+pub fn line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    push_escaped(&mut out, text.as_bytes(), false);
     out
 }
 
@@ -16,7 +25,7 @@ fn push_escaped(out: &mut String, bytes: &[u8], double_backslash: bool) {
         for c in chunk.valid().chars() {
             match c {
                 '\\' if double_backslash => out.push_str("\\\\"),
-                c if c.is_control() || is_unprintable(c) => {
+                c if is_control_or_format(c) || is_blank(c) => {
                     out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
                 }
                 c => out.push(c),
@@ -54,17 +63,88 @@ pub fn path(path: &Path) -> String {
     out
 }
 
-fn is_unprintable(c: char) -> bool {
+/// True for a control or format character and the Unicode line and paragraph
+/// separators.
+pub fn is_control_or_format(c: char) -> bool {
     use unicode_general_category::GeneralCategory::{Format, LineSeparator, ParagraphSeparator};
+    c.is_control()
+        || matches!(
+            unicode_general_category::get_general_category(c),
+            Format | LineSeparator | ParagraphSeparator
+        )
+}
+
+/// True for the other characters that print as nothing or a blank: those with the
+/// Unicode property `Default_Ignorable_Code_Point`, which an unassigned one can
+/// have too, and the empty Braille pattern.
+fn is_blank(c: char) -> bool {
     matches!(
-        unicode_general_category::get_general_category(c),
-        Format | LineSeparator | ParagraphSeparator
+        c,
+        '\u{34f}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{2065}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fff8}'
+            | '\u{e0000}'..='\u{e0fff}'
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MAIN_SEPARATOR, Path, escape, path};
+    use super::{MAIN_SEPARATOR, Path, escape, is_control_or_format, line, path};
+
+    /// `Default_Ignorable_Code_Point` in
+    /// <https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt>,
+    /// which 15.0.0 and 16.0.0 give alike.
+    const DEFAULT_IGNORABLE: [(u32, u32); 17] = [
+        (0xad, 0xad),
+        (0x34f, 0x34f),
+        (0x61c, 0x61c),
+        (0x115f, 0x1160),
+        (0x17b4, 0x17b5),
+        (0x180b, 0x180f),
+        (0x200b, 0x200f),
+        (0x202a, 0x202e),
+        (0x2060, 0x206f),
+        (0x3164, 0x3164),
+        (0xfe00, 0xfe0f),
+        (0xfeff, 0xfeff),
+        (0xffa0, 0xffa0),
+        (0xfff0, 0xfff8),
+        (0x1_bca0, 0x1_bca3),
+        (0x1_d173, 0x1_d17a),
+        (0xe_0000, 0xe_0fff),
+    ];
+
+    #[test]
+    fn every_character_that_prints_as_nothing_is_escaped_and_no_visible_one_is() {
+        for c in '\0'..=char::MAX {
+            let n = u32::from(c);
+            let nothing = DEFAULT_IGNORABLE
+                .iter()
+                .any(|(a, b)| (*a..=*b).contains(&n));
+            let expected = nothing || is_control_or_format(c) || c == '\u{2800}';
+            let text = c.to_string();
+            let escaped = format!("\\u{{{n:x}}}");
+            let want = if expected { &escaped } else { &text };
+            assert_eq!(&line(&text), want, "U+{n:04X}");
+        }
+        assert_eq!(
+            escape("\u{2764}\u{fe0f}.txt".as_bytes()),
+            "\u{2764}\\u{fe0f}.txt"
+        );
+    }
+
+    #[test]
+    fn a_line_keeps_its_backslashes_and_what_is_escaped_in_it() {
+        assert_eq!(line("C:\\in\u{3164} a\nb"), "C:\\in\\u{3164} a\\u{a}b");
+        assert_eq!(line("a\\u{a}b"), "a\\u{a}b");
+    }
 
     #[test]
     fn control_format_separator_and_invalid_bytes_are_escaped() {

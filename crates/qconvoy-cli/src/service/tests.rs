@@ -419,7 +419,7 @@ fn the_reason_is_the_receivers_last_error_since_the_start() {
         format!(
             "{before} ERROR [main] qconvoy: an earlier run\n\
              {after} INFO  [main] qconvoy: receiving\n\
-             {after} ERROR [main] qconvoy: placement probe: staging and landing must be on one file system\x1b[2J\n\
+             {after} ERROR [main] qconvoy: placement probe: staging and landing must be on one file system\x1b[2J\u{3164}\n\
              {after} WARN  [main] qconvoy: stopping\n"
         ),
     )
@@ -429,7 +429,7 @@ fn the_reason_is_the_receivers_last_error_since_the_start() {
         watch::reason(&log, since, &manager).as_deref(),
         Some(
             format!(
-                "{after} ERROR [main] qconvoy: placement probe: staging and landing must be on one file system?[2J"
+                "{after} ERROR [main] qconvoy: placement probe: staging and landing must be on one file system\\u{{1b}}[2J\\u{{3164}}"
             )
             .as_str()
         )
@@ -459,7 +459,10 @@ fn the_reason_is_the_receivers_last_error_since_the_start() {
         ..Fake::default()
     };
     let Failure(_, text, _) = command(&args(true, true), None, exe(), &host, FAST).unwrap_err();
-    assert!(text.ends_with("one file system?[2J"), "{text}");
+    assert!(
+        text.ends_with("one file system\\u{1b}[2J\\u{3164}"),
+        "{text}"
+    );
 }
 
 #[test]

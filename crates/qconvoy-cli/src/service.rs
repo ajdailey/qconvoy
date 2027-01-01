@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use qconvoy_core::clock::random_key;
 use qconvoy_core::config::{self, Config, LogSection, ReceiveSection};
+use qconvoy_core::escape;
 use qconvoy_core::keyfile;
 use qconvoy_core::settings::CONFIG_FILE;
 use qconvoy_core::workers::Workers;
@@ -35,9 +36,13 @@ pub struct Report {
 
 /// The lines on stdout after a success. After a failure every line goes to
 /// stderr, the completed steps first: two streams merged by a reader such as
-/// PowerShell's `2>&1` lose their relative order.
+/// PowerShell's `2>&1` lose their relative order. Each line is escaped: it can
+/// hold a name that another account chose.
 pub fn report(result: Result<Vec<String>, Failure>) -> Report {
-    let text = |lines: &[String]| lines.iter().map(|l| format!("{l}\n")).collect::<String>();
+    let text = |lines: &[String]| {
+        let lines = lines.iter().flat_map(|text| text.split('\n'));
+        lines.map(|l| escape::line(l) + "\n").collect::<String>()
+    };
     match result {
         Ok(lines) => Report {
             exit: Exit::Ok,
@@ -47,7 +52,7 @@ pub fn report(result: Result<Vec<String>, Failure>) -> Report {
         Err(Failure(exit, message, lines)) => Report {
             exit,
             stdout: String::new(),
-            stderr: format!("{}qconvoy: {message}\n", text(&lines)),
+            stderr: text(&lines) + &text(&[format!("qconvoy: {message}")]),
         },
     }
 }

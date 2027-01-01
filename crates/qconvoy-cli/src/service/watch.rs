@@ -6,6 +6,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use qconvoy_core::escape;
 use qconvoy_core::logfile::utc;
 use qconvoy_sys::file::open_no_follow;
 use qconvoy_sys::service::Host;
@@ -47,7 +48,7 @@ pub fn watch(host: &dyn Host, samples: u32, poll: Duration) -> Result<(), String
 /// The line that explains a failed start: the last ERROR line the receiver
 /// wrote to `log` since `since`, else the last ERROR line in `manager`, else
 /// the first `manager` line naming a failure, else the last `manager` line.
-/// Control characters print as `?`.
+/// Escaped: the service account can write the log.
 pub fn reason(log: &Path, since: SystemTime, manager: &[String]) -> Option<String> {
     let since = utc(since);
     let logged = tail(log).ok().and_then(|text| {
@@ -60,11 +61,7 @@ pub fn reason(log: &Path, since: SystemTime, manager: &[String]) -> Option<Strin
         .or_else(|| manager.iter().rfind(|l| l.contains(ERROR)).cloned())
         .or_else(|| manager.iter().find(|l| l.contains("Failed")).cloned())
         .or_else(|| manager.last().cloned())?;
-    Some(
-        line.chars()
-            .map(|c| if c.is_control() { '?' } else { c })
-            .collect(),
-    )
+    Some(escape::line(&line))
 }
 
 /// The last [`LOG_TAIL`] bytes of `path` from the first whole line. The

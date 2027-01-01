@@ -130,16 +130,13 @@ pub fn path(settings: &Settings, program: Program) -> PathBuf {
     })
 }
 
-/// `name` trimmed, when it is a valid profile name. `escape` changes a
-/// control or format character (a bidirectional override included) and
-/// doubles a backslash, so a name it changes otherwise is refused.
+/// `name` trimmed, when it is a valid profile name: it has no control or format
+/// character (a bidirectional override included).
 pub fn check_name(name: &str) -> Result<String, ProfileError> {
     let name = name.trim();
     if name.is_empty() {
         Err(ProfileError::NameEmpty)
-    } else if name.chars().count() > MAX_NAME
-        || escape::escape(name.as_bytes()) != name.replace('\\', "\\\\")
-    {
+    } else if name.chars().count() > MAX_NAME || name.chars().any(escape::is_control_or_format) {
         Err(ProfileError::NameInvalid)
     } else {
         Ok(name.to_string())
