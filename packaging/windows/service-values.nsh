@@ -28,14 +28,16 @@ FunctionEnd
 
 ; Reads the two values where [receive] has them as qconvoy writes them:
 ; address = "<host>:<port>" and landing_dir = '<folder>', each on a line of its
-; own. Any other form, and a file over ${MAX_CONFIG} or ${MAX_CONFIG_LINES}, gives
-; "", which the page shows and which changes nothing. Needs the shell context all.
+; own. Any other form, and a file over ${MAX_CONFIG} or ${MAX_CONFIG_LINES} or with a
+; line longer than FileRead reads at once, gives "", which the page shows and which
+; changes nothing. Needs the shell context all.
 Function ReadServiceFile
   Push $1
   Push $2
   Push $3
   Push $4
   Push $5
+  Push $6
   StrCpy $SvcOldPort ""
   StrCpy $SvcOldLanding ""
   StrCpy $2 0
@@ -49,6 +51,7 @@ Function ReadServiceFile
       Goto done
     ${EndIf}
     StrCpy $5 0
+    StrCpy $6 0 ; 1 when the last read ended before the end of its line
     ${Do}
       FileRead $1 $3
       ${If} ${Errors}
@@ -56,9 +59,15 @@ Function ReadServiceFile
       ${EndIf}
       IntOp $5 $5 + 1
       ${If} $5 > ${MAX_CONFIG_LINES}
+      ${OrIf} $6 == 1
         StrCpy $SvcOldPort ""
         StrCpy $SvcOldLanding ""
         ${Break}
+      ${EndIf}
+      StrCpy $4 $3 1 -1
+      ${If} $4 != "$\r"
+      ${AndIf} $4 != "$\n"
+        StrCpy $6 1
       ${EndIf}
       System::Call `shlwapi::StrStrW(w r3, w "'''") p .r4`
       ${If} $4 P= 0
@@ -92,6 +101,7 @@ Function ReadServiceFile
   ${EndIf}
 done:
   ClearErrors
+  Pop $6
   Pop $5
   Pop $4
   Pop $3

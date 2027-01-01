@@ -110,8 +110,8 @@ components page, after the folder page and skipped for portable.
   landing folder from `qconvoy.toml` only to fill the page and to find the values
   that the user changed.
 - `ReadServiceFile` (`service-values.nsh`) reads the two lines as `qconvoy` writes
-  them. In any other form, and in a file over 1 MiB or 2000 lines, a value is blank
-  on the page, and the service keeps it.
+  them. In any other form, and in a file over 1 MiB or 2000 lines or with a line over
+  about 1000 characters, a value is blank on the page, and the service keeps it.
 - `CheckServiceOptions` checks a new or changed port and landing folder before
   anything changes: in a message box on the page, and with exit 2 in a silent
   `/SERVICE` run.

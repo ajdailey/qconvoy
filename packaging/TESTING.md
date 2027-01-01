@@ -235,7 +235,9 @@ and once with the package's.
   `PUBLIC` and `ProgramFiles`. The `netsh.exe` they start gets the system's
   `SystemRoot` and `windir` and no variable of the caller.
 - Folders of the service's account with the names `qconvoy.toml.new`,
-  `receive.key.new` and `sender.key.new` do not stop an install or a change.
+  `receive.key.new` and `sender.key.new` do not stop an install or a change. One
+  that denies Administrators access exits 1 with its name, until the commands in
+  `docs/command-line.md` were run.
 - The folders that an interrupted change created or opened to the service stay
   when the installed service uses them, and an unused one goes.
 - The settings folder, a folder above it, a drive root, a staging folder and every
@@ -307,8 +309,8 @@ state must be as before, apart from the folder of `qconvoy.exe`.
   service runs from the new one.
 - An unfinished service without a key: removed without `/SERVICE`, with the command
   that installs it named, and finished with `/SERVICE`.
-- With a `qconvoy.toml` over 1 MiB, and one over 2000 lines, that command names no
-  value of the file.
+- With a `qconvoy.toml` over 1 MiB, one over 2000 lines and one with a line over
+  1023 characters, that command names no value of the file.
 - The service of a third folder stays as it is, and setup names the folder. Setup
   into that folder takes the service along.
 - The service page shows a value that setup does not read blank, and keeps it.
