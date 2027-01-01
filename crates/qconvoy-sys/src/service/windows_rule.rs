@@ -1,4 +1,4 @@
-//! The ports of a Windows Firewall rule, from the text the registry holds:
+//! The ports and the program of a Windows Firewall rule, from the text the registry holds:
 //! `v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=7655|Name=...|`.
 //! A list repeats `LPort`; a range is `LPort2_10=7000-7100`. No port field
 //! means every port.
@@ -23,6 +23,16 @@ pub(super) fn ports(text: &str, name: &str) -> Option<Ports> {
         }
     }
     named.then_some(Ports(ports))
+}
+
+/// True when the rule `text` is named `name` and is for the program `program`.
+pub(super) fn is_for(text: &str, name: &str, program: &str) -> bool {
+    let has = |key: &str, same: &dyn Fn(&str) -> bool| {
+        text.split('|')
+            .filter_map(|field| field.split_once('='))
+            .any(|(k, value)| k == key && same(value))
+    };
+    has("Name", &|value| value == name) && has("App", &|value| value.eq_ignore_ascii_case(program))
 }
 
 /// The line for an operator when `rules`, the rules named `name`, all allow
@@ -92,6 +102,22 @@ mod tests {
             assert_eq!(note_for(&[covers], 7700), None, "{covers}");
         }
         assert_eq!(note_for(&["LPort=80|", "LPort=7700|"], 7700), None);
+    }
+
+    #[test]
+    fn a_rule_is_for_its_own_program_only() {
+        let text = rule("LPort=7655|");
+        let exe = r"C:\Program Files\QConvoy\qconvoy.exe";
+        assert!(is_for(&text, NAME, exe) && is_for(&text, NAME, &exe.to_uppercase()));
+        for other in [r"C:\Program Files\QConvoy\qconvoy", "qconvoy.exe", ""] {
+            assert!(!is_for(&text, NAME, other), "{other}");
+        }
+        assert!(!is_for(&text, "QConvoy", exe));
+        assert!(!is_for(
+            "v2.33|Action=Allow|Name=QConvoyReceive|",
+            NAME,
+            exe
+        ));
     }
 
     #[test]

@@ -4,7 +4,7 @@ use qconvoy_sys::service::Program;
 
 use super::*;
 
-fn program(old: &str, old_version: Option<&str>, new: &str) -> Update {
+pub(super) fn program(old: &str, old_version: Option<&str>, new: &str) -> Update {
     Update {
         program: Some(Program {
             old: PathBuf::from(old),
@@ -71,6 +71,10 @@ fn the_first_line_names_both_versions_or_both_programs() {
             format!(
                 "the service now runs /mock/new/qconvoy ({now}) instead of /mock/old/qconvoy (0.0.1)"
             ),
+        ),
+        (
+            program("/mock/old/qconvoy", None, "/mock/new/qconvoy"),
+            format!("the service now runs /mock/new/qconvoy ({now}) instead of /mock/old/qconvoy"),
         ),
     ] {
         let (_dir, mut host) = installed("upd-line", vec![running(4)]);

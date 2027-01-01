@@ -322,24 +322,35 @@ pub(super) fn configure(svc: &Sc) -> io::Result<()> {
 
 /// Ends an installation: gives the service its name.
 pub(super) fn finish() -> io::Result<()> {
+    set(None, Some(DISPLAY))
+}
+
+/// Sets the command that starts the service.
+pub(super) fn set_command(command: &str) -> io::Result<()> {
+    set(Some(command), None)
+}
+
+/// Changes the command and the display name that are given, and nothing else.
+fn set(command: Option<&str>, display: Option<&str>) -> io::Result<()> {
     let svc = service(SERVICE_CHANGE_CONFIG)?.ok_or(io::ErrorKind::NotFound)?;
-    let name = wide_str(DISPLAY);
+    let (command, display) = (command.map(wide_str), display.map(wide_str));
+    let text = |value: &Option<Vec<u16>>| value.as_ref().map_or(ptr::null(), |v| v.as_ptr());
     let keep = SERVICE_NO_CHANGE;
     // SAFETY: `svc` is open with SERVICE_CHANGE_CONFIG; a null pointer keeps a
-    // value; `name` is NUL-terminated.
+    // value; the texts are NUL-terminated and outlive the call.
     if unsafe {
         ChangeServiceConfigW(
             svc.0,
             keep,
             keep,
             keep,
-            ptr::null(),
+            text(&command),
             ptr::null(),
             ptr::null_mut(),
             ptr::null(),
             ptr::null(),
             ptr::null(),
-            name.as_ptr(),
+            text(&display),
         )
     } == 0
     {

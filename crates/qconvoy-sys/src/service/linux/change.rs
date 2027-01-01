@@ -123,8 +123,14 @@ impl Linux {
 
 impl Change for Linux {
     /// Any `qconvoy` may change the service, as any may remove it: only root
-    /// can run either.
-    fn check_exe(&self, _exe: &Path) -> io::Result<()> {
+    /// can run either. No setup moves an install, so `from` is refused.
+    fn check_exe(&self, _exe: &Path, from: Option<&Path>) -> io::Result<()> {
+        if from.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "--moved-from is for the Windows setup",
+            ));
+        }
         Ok(())
     }
 

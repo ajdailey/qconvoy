@@ -1,6 +1,6 @@
 //! The steps of a change on Windows. The registration names `qconvoy.exe`
-//! and the settings folder, so a change leaves the service control manager
-//! entry alone and edits the firewall rule's port.
+//! and the settings folder. A change edits the firewall rule's port, and the
+//! program of both when setup moves the install.
 
 use std::fs;
 use std::io;
@@ -21,11 +21,12 @@ use super::names::CONFIG;
 use super::paths::{in_use, is_under, resolved};
 use super::saved::{ACTIVE, GRANTED, INSTALLING, Saved, delete, delete_new};
 use super::windows::{
-    ACCOUNT, EDIT, READ, Windows, plain, registered_exe, rule_add, rule_delete, rule_exists,
-    rule_mismatch, rule_port, unregister,
+    ACCOUNT, EDIT, READ, Windows, installed_exe, plain, registered_exe, rule_add, rule_delete,
+    rule_exists, rule_mismatch, rule_port, unregister,
 };
 use super::windows_folder::{self, Changers};
 use super::windows_lock;
+use super::windows_move;
 use super::windows_path;
 use super::windows_place;
 use super::windows_scm::{
@@ -222,9 +223,10 @@ impl Windows {
 }
 
 impl Change for Windows {
-    fn check_exe(&self, exe: &Path) -> io::Result<()> {
+    fn check_exe(&self, exe: &Path, from: Option<&Path>) -> io::Result<()> {
         match registered_exe(exe)? {
             None => Ok(()),
+            Some(other) if from.is_some_and(|dir| windows_move::is_in(&other, dir)) => Ok(()),
             Some(other) => Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!("the service runs {other}; change it with that qconvoy.exe"),
@@ -241,10 +243,13 @@ impl Change for Windows {
         Ok(())
     }
 
-    /// Nothing differs: [`Self::check_exe`] passed, so the service runs this
-    /// program, which setup replaces.
-    fn update(&self, _exe: &Path, _landing: Option<&Path>) -> io::Result<Update> {
-        Ok(Update::default())
+    /// Setup replaces a program in its place. The service runs another one only
+    /// when [`Self::check_exe`] accepted it, for a move.
+    fn update(&self, exe: &Path, _landing: Option<&Path>) -> io::Result<Update> {
+        match registered_exe(exe)? {
+            None => Ok(Update::default()),
+            Some(old) => Ok(windows_move::update(old, &installed_exe(exe)?)),
+        }
     }
 
     /// A new installation reads what an earlier one left, so no other account
@@ -317,8 +322,11 @@ impl Change for Windows {
         stop_and_wait()
     }
 
-    fn write_program(&self, _update: &Update) -> io::Result<()> {
-        Ok(())
+    fn write_program(&self, update: &Update) -> io::Result<()> {
+        match &update.program {
+            Some(program) => windows_move::apply(&self.saved()?, &program.new),
+            None => Ok(()),
+        }
     }
 
     fn write_key(&self, key: &[u8]) -> io::Result<()> {
@@ -388,6 +396,7 @@ impl Change for Windows {
             None | Some(NO_RULE) => None,
             Some(port) => Some(port.parse::<u16>().map_err(|_| saved.damaged(PORT))?),
         };
+        let moved = windows_move::recorded(&saved)?;
         let config = paths.settings_dir.join(CONFIG);
         let held = saved.has(CONFIG);
         if held {
@@ -403,6 +412,9 @@ impl Change for Windows {
             }
         } else if rule.is_some() {
             let _ = rule_delete();
+        }
+        if let Some(moved) = &moved {
+            windows_move::undo(moved)?;
         }
         for key in [&paths.key_file, &paths.export_file] {
             put_back(&saved, key)?;

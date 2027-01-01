@@ -251,15 +251,14 @@ impl Plan {
 
 /// The line for a replaced program.
 fn updated(program: &Program) -> String {
-    let old = program
-        .old_version
-        .as_deref()
-        .unwrap_or("an unknown version");
+    let version = program.old_version.as_deref();
     let path = program.old.display();
     if program.old != program.new {
         let new = program.new.display();
-        return format!("the service now runs {new} ({VERSION}) instead of {path} ({old})");
+        let old = version.map(|old| format!(" ({old})")).unwrap_or_default();
+        return format!("the service now runs {new} ({VERSION}) instead of {path}{old}");
     }
+    let old = version.unwrap_or("an unknown version");
     if old == VERSION {
         return format!("updated {path} to another build of {VERSION}");
     }

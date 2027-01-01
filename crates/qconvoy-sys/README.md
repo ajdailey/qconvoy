@@ -93,7 +93,8 @@ path a unit file can name as one word).
 
 `windows.rs`, `windows_folder.rs`, `windows_path.rs`, `windows_place.rs`,
 `windows_lock.rs`, `windows_change.rs`, `windows_scm.rs`, `windows_run.rs`,
-`windows_exit.rs`, `windows_registry.rs` and `windows_rule.rs`:
+`windows_exit.rs`, `windows_registry.rs`, `windows_rule.rs`, `windows_move.rs` and
+`windows_image.rs`:
 
 - `install` refuses a `qconvoy.exe` that is not under the `ProgramFilesDir`
   registry value. It creates `QConvoyReceive`: auto start, virtual account
@@ -222,11 +223,16 @@ root with systemd absent.
 
 The `Change` steps edit the service in place. Neither platform deletes or
 registers it again: the registration names the binary and the settings folder
-only, so its account, start type and permissions stay.
+only, so its account, start type and permissions stay. On Windows a move changes
+the binary that it names.
 
 `update` compares the program the service runs with the running `qconvoy`,
 read through one open handle (`/proc/self/exe`), and `write_program` replaces
-it. On Windows setup replaces the program, and `update` returns nothing.
+it. On Windows setup replaces a program in its place, and `update` returns only a
+move: the service runs the `qconvoy.exe` of the folder that the caller passed to
+`check_exe`, and the running one is under Program Files. `windows_move.rs` then
+changes the path in the service's command and in its firewall rule, and nothing
+else of the two.
 
 | Linux service | The running `qconvoy` differs |
 |---|---|
@@ -248,7 +254,7 @@ it. On Windows setup replaces the program, and `update` returns nothing.
 | `folders` | Records the missing folders, then creates the landing and staging folders with the service's access | The old service, running, and the new folders |
 | `hold` | Moves `qconvoy.toml` to the saved folder | The old process, running; the service cannot start again |
 | `stop` | Ordered shutdown, waits for the process | No service running |
-| `write_program` | Linux: hard-links the old program beside itself, renames the new one over it, replaces the unit files | No service running; either program |
+| `write_program` | Linux: hard-links the old program beside itself, renames the new one over it, replaces the unit files. Windows: a move only, records the old command in the mark `program`, then changes the command and the rule's program | No service running; either program |
 | `write_key` | Moves both key files to the saved folder, writes the new ones | No service running |
 | `register` | Windows: the firewall rule's port. Linux: the landing folder's drop-in and `service-files` | No service running |
 | `commit` | Writes the new `qconvoy.toml` | The new service, stopped |
@@ -263,6 +269,8 @@ it. On Windows setup replaces the program, and `update` returns nothing.
 - `hold` fails when the file does not hold the bytes the caller read.
 - `restore` works from the saved folder and the program beside the new one, puts `qconvoy.toml` back last,
   and can run again after it failed.
+- `restore` of a move keeps the new program when the old one is gone: an
+  uninstaller has deleted it since then.
 - A mark, a small file in the saved folder that says what to undo, is synced
   under `<name>.new` and renamed. `restore` returns an error for a damaged mark
   before it changes anything; `remove` still works.
@@ -344,6 +352,7 @@ before writing the key.
 | `service/linux/tests.rs` | Installs and removal in a temporary root with a recording `Ops`: files, modes, owners, command order, refused paths leaving nothing behind |
 | `tests/prompt_pty.rs` (Linux, macOS) | `read_hidden` on a pseudo-terminal: no echo of the key, echo restored, cancel, no terminal |
 | `dump` module tests | `disable`, then the setting read back |
+| `service/windows_image.rs` module tests (every platform) | The service's command with another program, and the record that undoes it |
 | `service/windows_exit.rs` module tests (every platform) | Every exit code to Windows and back, and a code Windows set |
 | `file` unit tests | A FIFO or named pipe, a directory, a device and a socket refused at once |
 

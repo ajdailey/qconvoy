@@ -107,6 +107,11 @@ removes the service, leaves the folder as it is and prints why.
   stays; comments do not. A file that is missing, that `Change::check_file` or
   `config::load_for_receiver` refuses, or that names no landing folder or port
   ends the command with exit 2.
+- On Windows `Change::check_exe` refuses a service that another `qconvoy.exe` runs,
+  unless it is in the folder that `--moved-from` names. Only setup gives that
+  option, when it moves an install; the usage text does not list it. The check
+  runs again after an interrupted change was undone, which can register the old
+  program.
 - Updates the program and unit files that differ from the running `qconvoy`
   (`Change::update`). An update alone writes the installed `qconvoy.toml` back
   byte for byte.

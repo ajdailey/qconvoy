@@ -30,6 +30,8 @@ pub(super) struct Fake {
     /// The steps that fail.
     pub fail: Vec<&'static str>,
     pub pending: Option<Pending>,
+    /// `restore` registers the program in `/mock` again.
+    pub undoes_move: bool,
     /// The port that gives a [`Change::port_note`].
     pub other_port: Option<u16>,
     /// `lock` fails.
@@ -91,8 +93,9 @@ impl Fake {
 }
 
 impl Change for Fake {
-    fn check_exe(&self, exe: &Path) -> io::Result<()> {
-        if exe.starts_with("/other") {
+    fn check_exe(&self, exe: &Path, from: Option<&Path>) -> io::Result<()> {
+        let undone = self.undoes_move && self.steps.lock().unwrap().contains(&"restore".into());
+        if (undone || exe.starts_with("/other")) && from != Some(Path::new("/mock")) {
             return Err(io::Error::other("the service runs another qconvoy"));
         }
         Ok(())

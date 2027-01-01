@@ -535,4 +535,5 @@ mod check;
 mod crash;
 #[cfg(target_os = "linux")]
 mod linux;
+mod moved;
 mod update;

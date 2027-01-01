@@ -151,9 +151,12 @@ fn install(
     // Before `installed`, which another command could change.
     let lock = host.lock().map_err(|e| failed("service install", e))?;
     let installed = host.installed().map_err(|e| failed("service install", e))?;
+    let check_exe = || {
+        host.check_exe(exe, args.moved_from.as_deref())
+            .map_err(|e| failed("service install", e))
+    };
     if installed {
-        host.check_exe(exe)
-            .map_err(|e| failed("service install", e))?;
+        check_exe()?;
     }
     let folder = lock
         .folder
@@ -171,6 +174,10 @@ fn install(
             drop(lock);
             let more = install(args, key_file, exe, host, resumed, watch);
             return with_lines(lines, more);
+        }
+        if installed && let Err(other) = check_exe() {
+            // The undo of a move registered the old program again.
+            return with_lines(lines, Err(other));
         }
     }
     let done = match (installed, folder) {
@@ -412,7 +419,7 @@ fn remove(exe: &Path, host: &dyn Host) -> Result<Vec<String>, Failure> {
         return Ok(lines);
     }
     need_elevated(host, "remove")?;
-    host.check_exe(exe)
+    host.check_exe(exe, None)
         .map_err(|e| failed("service remove", e))?;
     let lock = host.lock().map_err(|e| failed("service remove", e))?;
     // The settings stay, so they are put back; a failure does not keep the

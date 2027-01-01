@@ -55,7 +55,7 @@ impl Host for Other {
 }
 
 impl Change for Other {
-    fn check_exe(&self, _exe: &Path) -> io::Result<()> {
+    fn check_exe(&self, _exe: &Path, _from: Option<&Path>) -> io::Result<()> {
         Err(unsupported())
     }
 

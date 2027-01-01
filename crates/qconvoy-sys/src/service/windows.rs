@@ -29,6 +29,7 @@ use super::names::{self, CONFIG, SAVED};
 use super::saved::new_name;
 use super::windows_exit::describe;
 use super::windows_folder;
+use super::windows_image;
 use super::windows_path;
 use super::windows_place;
 use super::windows_registry;
@@ -120,6 +121,27 @@ pub(super) fn rule_mismatch(port: u16) -> Option<String> {
     windows_rule::note(&rules, RULE, port)
 }
 
+/// True when a rule of the service is for `program`.
+pub(super) fn rule_of_program(program: &str) -> io::Result<bool> {
+    let mut found = false;
+    windows_registry::values(RULES, MAX_RULE, |text| {
+        found |= windows_rule::is_for(text, RULE, program);
+    })?;
+    Ok(found)
+}
+
+/// Sets the program of the rules for `old`.
+pub(super) fn rule_program(old: &str, new: &str) -> io::Result<()> {
+    netsh(&[
+        "set",
+        "rule",
+        &format!("name={RULE}"),
+        &format!("program={old}"),
+        "new",
+        &format!("program={new}"),
+    ])
+}
+
 /// Sets the existing rule's port.
 pub(super) fn rule_port(port: u16) -> io::Result<String> {
     netsh(&[
@@ -148,18 +170,40 @@ pub(super) fn rule_add(exe: &Path, port: u16) -> io::Result<String> {
     Ok(rule_note(port))
 }
 
-/// The program the service is registered with, when it is not `exe`.
-pub(super) fn registered_exe(exe: &Path) -> io::Result<Option<String>> {
-    let image = windows_registry::value(
+/// The command that starts the registered service.
+pub(super) fn registered_image() -> io::Result<String> {
+    windows_registry::value(
         &format!(r"SYSTEM\CurrentControlSet\Services\{SERVICE_NAME}"),
         "ImagePath",
-    )?;
+    )
+}
+
+/// The program the service is registered with, when it is not `exe`.
+pub(super) fn registered_exe(exe: &Path) -> io::Result<Option<String>> {
+    let image = registered_image()?;
     let mine = plain(&fs::canonicalize(exe)?);
-    let registered = image
-        .strip_prefix('"')
-        .and_then(|r| r.split('"').next())
-        .unwrap_or_default();
+    let registered = windows_image::program(&image).unwrap_or_default();
     Ok((!registered.eq_ignore_ascii_case(&mine)).then(|| registered.to_string()))
+}
+
+/// `exe` without links; an error when it is not under Program Files, where only
+/// administrators can change it.
+pub(super) fn installed_exe(exe: &Path) -> io::Result<PathBuf> {
+    let exe = fs::canonicalize(exe)?;
+    let program_files = windows_registry::value(
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion",
+        "ProgramFilesDir",
+    )?;
+    if is_under(&program_files, &exe.display().to_string()) {
+        return Ok(exe);
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!(
+            "{} is not under {program_files}: install QConvoy for all users and run its qconvoy.exe",
+            plain(&exe)
+        ),
+    ))
 }
 
 /// `exe` without the `\\?\` prefix `canonicalize` adds.
@@ -242,9 +286,9 @@ impl Windows {
         write_file(&paths.export_file, key, "D:P(A;;FA;;;BA)")
     }
 
-    /// Creates `dir`, which [`windows_place::own`] accepts. One in the settings folder
-    /// `root` keeps the permissions it inherits. Outside `root`, lets the service account `sid` change it and returns a
-    /// line that says so.
+    /// Creates `dir`, which [`windows_place::own`] accepts. One in the settings
+    /// folder `root` keeps the permissions it inherits. Outside `root`, lets the
+    /// service account `sid` change it and returns a line that says so.
     pub(super) fn folder(&self, dir: &Path, root: &Path, sid: &str) -> io::Result<Option<String>> {
         let inside = windows_place::own(dir, root)?;
         let access = if inside { READ } else { EDIT };
@@ -326,20 +370,7 @@ impl Host for Windows {
     }
 
     fn install(&self, spec: &Spec<'_>) -> io::Result<Vec<String>> {
-        let exe = fs::canonicalize(spec.exe)?;
-        let program_files = windows_registry::value(
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion",
-            "ProgramFilesDir",
-        )?;
-        if !is_under(&program_files, &exe.display().to_string()) {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!(
-                    "{} is not under {program_files}: install QConvoy for all users and run its qconvoy.exe",
-                    plain(&exe)
-                ),
-            ));
-        }
+        let exe = installed_exe(spec.exe)?;
         self.check_landing(spec.landing, spec.staging)?;
         let paths = self.paths()?;
         let root = &paths.settings_dir;

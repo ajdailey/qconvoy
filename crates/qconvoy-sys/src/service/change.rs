@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 
 /// The steps of a change, in the order `service install` runs them.
 pub trait Change {
-    /// Refuses a service that another folder's `qconvoy` registered.
-    fn check_exe(&self, exe: &Path) -> io::Result<()>;
+    /// Refuses a service that another folder's `qconvoy` registered, except
+    /// the one in `from`: setup moves the install from that folder to `exe`'s.
+    fn check_exe(&self, exe: &Path, from: Option<&Path>) -> io::Result<()>;
 
     /// Refuses directories the service cannot use. Changes nothing.
     fn check_landing(&self, landing: &Path, staging: &Path) -> io::Result<()>;

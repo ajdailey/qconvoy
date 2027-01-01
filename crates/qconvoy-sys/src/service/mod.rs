@@ -29,8 +29,12 @@ mod windows_change;
 mod windows_exit;
 #[cfg(windows)]
 mod windows_folder;
+#[cfg(any(windows, test))]
+mod windows_image;
 #[cfg(windows)]
 mod windows_lock;
+#[cfg(windows)]
+mod windows_move;
 #[cfg(windows)]
 mod windows_path;
 #[cfg(windows)]

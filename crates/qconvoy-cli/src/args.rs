@@ -75,6 +75,9 @@ pub struct ServiceArgs {
     pub generate_key: bool,
     pub new_key: bool,
     pub start: bool,
+    /// The folder of the install that setup moves. Only setup gives it: the
+    /// usage does not list it.
+    pub moved_from: Option<PathBuf>,
 }
 
 /// What `service` does.
@@ -178,6 +181,7 @@ where
             ("--generate-key", Command::Service(s)) => s.generate_key = true,
             ("--new-key", Command::Service(s)) => s.new_key = true,
             ("--start", Command::Service(s)) => s.start = true,
+            ("--moved-from", Command::Service(s)) => s.moved_from = Some(path(value()?)),
             _ => return Err(UsageError(format!("unknown option: {flag}"))),
         }
     }
@@ -242,7 +246,8 @@ fn check_service(s: &ServiceArgs, common: &Common, extra: &[PathBuf]) -> Result<
         || s.allow.is_some()
         || s.generate_key
         || s.new_key
-        || s.start;
+        || s.start
+        || s.moved_from.is_some();
     if let Some(flag) = without_effect(s, common) {
         let action = match s.action {
             Some(ServiceAction::Remove) => "remove",
@@ -489,6 +494,7 @@ mod tests {
                 generate_key: true,
                 new_key: false,
                 start: true,
+                moved_from: None,
             })
         );
         assert!(run(&["service", "install"]).is_ok());
@@ -498,6 +504,12 @@ mod tests {
         assert!(s.new_key && !s.generate_key);
         let cli = run(&["service", "install", "--key-file", "k"]).unwrap();
         assert_eq!(cli.common.key_file, Some(PathBuf::from("/w/k")));
+        let moved = run(&["service", "install", "--moved-from", "old"]).unwrap();
+        assert!(matches!(
+            moved.command,
+            Command::Service(s) if s.moved_from == Some(PathBuf::from("/w/old"))
+        ));
+        assert!(run(&["service", "remove", "--moved-from", "old"]).is_err());
         for (args, action) in [
             (&["service", "remove"][..], ServiceAction::Remove),
             (&["service", "run", "--settings", "s"], ServiceAction::Run),
