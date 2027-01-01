@@ -267,7 +267,8 @@ FunctionEnd
 
 ; After ReadSwitches: reads whether the service is registered and runs, and
 ; gives a /PORT= or /LANDING= that was not given the registered service's
-; value, or the default without one.
+; value, or the default without one. An unfinished service without a key gets a
+; new key and is started, as a new one.
 Function ServiceOptions
   StrCpy $SvcExists 0
   StrCpy $SvcOldPort ""
@@ -294,11 +295,16 @@ Function ServiceOptions
   ${If} ${FileExists} "$APPDATA\QConvoy\receive.key"
     StrCpy $SvcHasKey 1
   ${EndIf}
+  Call UnfinishedWithoutKey
   SetShellVarContext current
   StrCpy $SvcNewKey 0
   StrCpy $SvcStart 1
   ${If} $SvcExists == 1
     StrCpy $SvcStart $SvcIsRunning
+  ${EndIf}
+  ${If} $SvcNoKey == 1
+    StrCpy $SvcHasKey 0
+    StrCpy $SvcStart 1
   ${EndIf}
 FunctionEnd
 

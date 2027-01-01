@@ -173,8 +173,12 @@ and refusals.
   permissions of the service's folder and finishes a service installation that
   was interrupted. If that fails, setup says why, and the service stays as it
   was.
-- It keeps the service's settings, unless you edit them on its page, give `/SERVICE` with other switches or give
-  `/ALLOW=`. The page has no field for the allowed addresses.
+- If the interrupted installation has no key yet, setup generates one on the
+  service's page or with `/SERVICE`. A silent setup without `/SERVICE` leaves
+  the service unfinished and names the command that finishes it.
+- It keeps the service's settings, unless you edit them on its page, give
+  `/SERVICE` with other switches or give `/ALLOW=`. The page has no field for
+  the allowed addresses.
 - It stops the service while the files change and starts it again when it was running,
   also when setup stops with an error or you cancel it. If the service cannot
   start again, setup says so.

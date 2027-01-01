@@ -29,6 +29,7 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `service-control.nsh` | The stop of the service before the files change, and its start again |
 | `switches.nsh` | Setup's switches: their list, the reader that refuses an unknown one, and the checks of the service switches |
 | `run.nsh` | The hidden command runner |
+| `delete.nsh` | The deletes that retry while Windows holds a file |
 | `recheck.nsh` | How long a silent run waits for a held file |
 | `path.nsh` | The `Path` editor |
 | `longpath.nsh` | The long name of a folder, and whether an Installed apps entry names the install folder |

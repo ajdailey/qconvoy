@@ -32,6 +32,7 @@ foreach ($scope in @(
     $entry = Get-ItemProperty $scope[2]
     if ($entry.InstallLocation -ne $step[1]) { throw "$what registered $($entry.InstallLocation)" }
     if (Test-Path (Join-Path $step[2] 'qconvoy.exe')) { throw "$what left the install in $($step[2])" }
+    if ($step[1] -eq $second) { Assert-Moved $first $what }
     $shown = (& (Join-Path $step[1] 'qconvoy.exe') --version | Out-String).Trim()
     if ($shown -ne "qconvoy $($step[3])") { throw "$what installed $shown" }
   }

@@ -184,6 +184,7 @@ Var SvcLanding
 Var SvcAllow ; the addresses of /ALLOW=, joined by commas; "" without one
 Var SvcKeyFile ; "" for the existing key, or a generated one when none exists
 Var SvcHasKey ; 1 when ProgramData\QConvoy holds a receive.key at startup
+Var SvcNoKey ; 1 for a registered service whose installation did not finish and that has no key
 Var SvcNewKey ; 1 when the page chose a new key over the existing one
 Var SvcStart ; 1 for a service that runs at the end of setup
 Var SvcIsRunning ; 1 when a registered service ran before setup did
@@ -1132,8 +1133,12 @@ Section "-QConvoy"
     StrCpy $1 error
     ExecWait '"$0\uninstall.exe" /S _?=$0' $1
     Call QuitWhenNotRemoved
-    Delete "$0\uninstall.exe"
-    RMDir "$0"
+    Push "$0\uninstall.exe"
+    Call DeleteInstalled
+    ${IfNot} ${FileExists} "$0\uninstall.exe"
+      Push "$0"
+      Call RMDirWithRetry
+    ${EndIf}
   ${EndIf}
 
   StrCpy $FilesChanged 1
@@ -1192,6 +1197,7 @@ Section "-QConvoy"
 SectionEnd
 
 !include "current-user.nsh"
+!include "delete.nsh"
 !include "switches.nsh"
 !include "service-control.nsh"
 !include "service.nsh"
@@ -1253,29 +1259,6 @@ Function un.onInit
   ${EndIf}
 FunctionEnd
 
-; Deletes the file named on the stack, retrying every 200 ms for up to 10 s: a
-; shortcut or a program can be open for a moment without delete sharing after
-; the held-file check. A file still held after that stays; the uninstall then
-; keeps its entry and exits ${LEFT_FILES_EXIT}. Installed files queue no
-; restart delete, which would remove the file of a reinstall made before the
-; restart.
-Function un.DeleteInstalled
-  Exch $0
-  Push $1
-  StrCpy $1 0
-  ${Do}
-    Delete "$0"
-    ${IfNot} ${FileExists} "$0"
-    ${OrIf} $1 >= 50
-      ${Break}
-    ${EndIf}
-    IntOp $1 $1 + 1
-    Sleep 200
-  ${Loop}
-  Pop $1
-  Pop $0
-FunctionEnd
-
 ; un.DeleteInstalled, then a shortcut still held is queued for deletion at the
 ; next restart, which needs an elevated caller.
 Function un.DeleteWithRetry
@@ -1283,55 +1266,6 @@ Function un.DeleteWithRetry
   Push $0
   Call un.DeleteInstalled
   Delete /REBOOTOK "$0"
-  Pop $0
-FunctionEnd
-
-; Removes the folder named on the stack, retrying for up to 10 s while a
-; deleted file in it is still held open, then leaves it to the next restart.
-; It stops at once when the folder holds an entry the install did not write
-; (portable.txt, qconvoy.toml, the user's files), which the uninstall keeps.
-Function un.RMDirWithRetry
-  Exch $0
-  Push $1
-  Push $2
-  Push $3
-  Push $R0
-  Push $R1
-  StrCpy $1 0
-  ${Do}
-    RMDir "$0"
-    ${IfNot} ${FileExists} "$0\*.*"
-      ${Break}
-    ${EndIf}
-    StrCpy $3 0
-    FindFirst $2 $R0 "$0\*.*"
-    ${DoWhile} $R0 != ""
-      ${If} $R0 != "."
-      ${AndIf} $R0 != ".."
-      ${AndIf} $R0 != "uninstall.exe"
-        !insertmacro QCONVOY_OWNED_NAME
-        ${If} $R1 == 0
-          StrCpy $3 1
-        ${EndIf}
-      ${EndIf}
-      FindNext $2 $R0
-    ${Loop}
-    FindClose $2
-    ${If} $3 == 1
-      ${Break}
-    ${EndIf}
-    ${If} $1 >= 50
-      RMDir /REBOOTOK "$0"
-      ${Break}
-    ${EndIf}
-    IntOp $1 $1 + 1
-    Sleep 200
-  ${Loop}
-  Pop $R1
-  Pop $R0
-  Pop $3
-  Pop $2
-  Pop $1
   Pop $0
 FunctionEnd
 

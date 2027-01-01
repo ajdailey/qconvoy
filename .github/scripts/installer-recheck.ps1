@@ -1,7 +1,8 @@
 # Dot-sourced by check-installer.ps1. A silent setup and uninstaller check a held file again for up
 # to 5 s. A program or another installed file that this script holds until 2 s after the run began to
 # work does not stop them. A QConvoy started while they wait for another file is still found: they
-# exit 7 or 8 and change nothing. installer-scopes.ps1 has the cases that hold for good.
+# exit 7 or 8 and change nothing. Setup into another folder deletes the old one, also when its
+# uninstall.exe is held until 2 s after it ended. installer-scopes.ps1 has the cases that hold for good.
 
 $recheckPaths = @("HKCU:\$userUninstallKey")
 $recheckErr = Join-Path $work 'recheck.err'
@@ -72,3 +73,29 @@ foreach ($run in Get-RecheckRuns) {
 }
 Invoke-Uninstall $userDir 'per-user after the recheck cases'
 Write-Output 'PASS: setup /S and uninstall /S _?= refused with qconvoy-send.exe started while they waited for LICENSE, and changed nothing'
+
+$code = Invoke-Setup @('/S', '/USER')
+if ($code -ne 0) { throw "setup /S /USER before the move exited $code" }
+$other = Join-Path $env:LOCALAPPDATA 'QConvoy Mock Other'
+$old = Join-Path $userDir 'uninstall.exe'
+$what = "setup /S /USER /D=$other with $old held for 2 s"
+$process = Start-Process -FilePath $setup -ArgumentList '/S', '/USER', "/D=$other" -RedirectStandardError $recheckErr -PassThru
+$null = $process.Handle
+while (-not ($uninstall = Get-Process uninstall -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $old })) {
+  if ($process.HasExited) { throw "$what exited $($process.ExitCode) without running it: $(Get-Content -LiteralPath $recheckErr -Raw)" }
+  Start-Sleep -Milliseconds 20
+}
+$held = [IO.File]::Open($old, 'Open', 'Read', 'Read')
+try {
+  if (-not $uninstall.WaitForExit(300000)) { throw "$old did not exit within 300 s" }
+  if ($process.WaitForExit(2000)) { throw "$what exited $($process.ExitCode) before the file was free" }
+} finally {
+  $held.Dispose()
+}
+if (-not $process.WaitForExit(300000)) { throw "$what did not exit within 300 s" }
+$text = "$(Get-Content -LiteralPath $recheckErr -Raw)".Trim()
+if ($process.ExitCode -ne 0 -or $text) { throw "$what exited $($process.ExitCode) with [$text]" }
+Assert-Moved $userDir $what
+Assert-Version $other $what
+Invoke-Uninstall $other 'per-user after the move'
+Write-Output 'PASS: setup into another folder deleted the old folder, whose uninstall.exe was held until 2 s after it ended'

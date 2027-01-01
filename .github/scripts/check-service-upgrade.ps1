@@ -2,9 +2,9 @@
 # "qconvoy service install" over the installed service. It sets the permissions of the service's
 # folder and keeps the settings, keys, firewall rule, start type and state, with and without
 # /SERVICE. It finishes an installation that was cut short with the key and settings that are there.
-# Where the command refuses, or must not run without a key, setup exits 0, or 6 when a value
-# changes, names the reason, and leaves the service and its settings as they were. A service of
-# another folder is left alone. Run with pwsh as an administrator from the repository root with no
+# For one without a key, /SERVICE and the pages make the key; without them setup names the command.
+# Where the command refuses, setup exits 0, or 6 when a value changes, names the reason, and leaves
+# the service and its settings as they were. A service of another folder is left alone. Run with pwsh as an administrator from the repository root with no
 # QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
@@ -92,9 +92,12 @@ foreach ($state in @('Stopped', 'Running')) {
   Assert-Same $installed "setup over a bad qconvoy.toml, service $state,"
   [IO.File]::WriteAllText($toml, $kept)
 }
-# Windows may be starting it again already.
-sc.exe start QConvoyReceive | Out-Null
-(Get-Service QConvoyReceive).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+# Windows starts it again 5 s after a failure, at most twice. Started here before that, it would start
+# once more in a later case that stopped it.
+try { (Get-Service QConvoyReceive).WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) } catch {
+  sc.exe start QConvoyReceive | Out-Null
+  (Get-Service QConvoyReceive).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+}
 Assert-Receives $port $landing
 Write-Output 'PASS: over a qconvoy.toml that service install refuses, setup exited 0, named the setting and left the settings, keys and service'
 
@@ -125,61 +128,82 @@ foreach ($state in @('Stopped', 'Running')) {
 Assert-Receives $port $landing
 Write-Output 'PASS: setup finished an unfinished installation with its key, settings and state'
 
-# One without a key.
-Stop-Service QConvoyReceive
-New-Record @{ 'new-install' = "`n" } $cut
-Set-Unfinished
-Get-Rule | Remove-NetFirewallRule
-Remove-Item -LiteralPath $receiveKey, (Join-Path $data 'sender.key')
+# One without a key. Each case starts from the same one.
+function Clear-Key {
+  Stop-Service QConvoyReceive
+  New-Record @{ 'new-install' = "`n" } $cut
+  Set-Unfinished
+  Get-Rule | Remove-NetFirewallRule
+  Remove-Item -LiteralPath $receiveKey, (Join-Path $data 'sender.key')
+  Get-Unfinished
+}
 function Get-Unfinished { "$((Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'" | Select-Object DisplayName, State, StartMode, PathName | Out-String).Trim())`n$([IO.File]::ReadAllText($toml))`n$((Get-ChildItem -LiteralPath $data, $cut -Recurse -Name) -join "`n")" }
-$before = Get-Unfinished
-$told = "its installation did not finish, and it has no key. To finish it, run from an administrator command prompt: `"$qconvoy`" service install --generate-key --start"
-foreach ($case in @(@(@(), 0, 'stays as it was'), @(@('/SERVICE'), 0, 'stays as it was'), @(@('/SERVICE', '/PORT=7761'), 6, 'was not changed'))) {
-  $text = Invoke-Upgrade $case[0] $case[1] $told
-  if (-not $text.Contains("the receive service $($case[2])")) { throw "setup $($case[0]) wrote $text" }
-  if ((Get-Unfinished) -cne $before) { throw "setup $($case[0]) over an unfinished install without a key changed`n$before`nto`n$(Get-Unfinished)" }
+
+# The installation is complete, with a new key and the settings that were there, and receives.
+function Assert-Finished([int] $Port, [string] $When) {
+  Assert-Undone $cut $When
+  $name = (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").DisplayName
+  if ($name -ne 'QConvoy Receive') { throw "$When left the service named $name" }
+  if (-not (Test-Path -LiteralPath $receiveKey)) { throw "$When made no key" }
+  if ((Get-Fingerprint 'receive.key') -eq $key) { throw "$When left the old key" }
+  if (-not [IO.File]::ReadAllText($toml).Contains('allow = ["127.0.0.1"]')) { throw "$When wrote`n$([IO.File]::ReadAllText($toml))" }
+  Assert-Receives $Port $landing
 }
 
-# The same message with pages.
+$before = Clear-Key
+$told = "the receive service stays as it was: its installation did not finish, and it has no key. To finish it, run from an administrator command prompt: `"$qconvoy`" service install --generate-key --start"
+$null = Invoke-Upgrade @() 0 $told
+if ((Get-Unfinished) -cne $before) { throw "setup over an unfinished install without a key changed`n$before`nto`n$(Get-Unfinished)" }
+$text = Invoke-Upgrade @('/SERVICE', '/ALLOW=mock-address') 6 'the receive service was not changed (exit 2): '
+if (-not $text.Contains('mock-address')) { throw "setup did not name the address: $text" }
+if ((Get-Unfinished) -cne $before) { throw "setup with a wrong address over an unfinished install without a key changed`n$before`nto`n$(Get-Unfinished)" }
+$text = & $qconvoy service install --generate-key --start 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "the command that setup named exited $LASTEXITCODE`: $text" }
+Assert-Finished $port 'the command that setup named'
+Write-Output 'PASS: over an unfinished installation without a key, setup without /SERVICE exited 0, kept it and named the command, which finished it; with a wrong address it exited 6 and kept it'
+
+foreach ($case in @(@(@('/SERVICE'), 7760), @(@('/SERVICE', '/PORT=7761'), 7761), @(@('/SERVICE', '/PORT=7760'), 7760))) {
+  $null = Clear-Key
+  $null = Invoke-Upgrade $case[0] 0 ''
+  Assert-Finished $case[1] "setup $($case[0]) over an unfinished install without a key"
+}
+Write-Output 'PASS: with /SERVICE, setup made the key of an unfinished installation, finished it with its settings or the port given, and started the service'
+
+# Another folder's, with /SERVICE.
+$before = Clear-Key
+New-Item -ItemType Directory -Path $other | Out-Null
+Copy-Item -LiteralPath $qconvoy -Destination $other
+Set-Command $command.Replace($dir, $other)
+$null = Invoke-Upgrade @('/SERVICE') 0 ''
+Set-Command $command
+Remove-Item -Recurse -Force -LiteralPath $other
+if ((Get-Unfinished) -cne $before) { throw "setup /SERVICE over another folder's unfinished install changed`n$before`nto`n$(Get-Unfinished)" }
+Write-Output "PASS: setup /SERVICE left the unfinished installation of another folder's qconvoy.exe alone"
+
+# The same on the pages, each left as it opens.
 $process = Start-Process -FilePath $setup -ArgumentList '/MACHINE', '/ELEVATED' -PassThru
 $null = $process.Handle
 $hwnd = Wait-Setup ([IntPtr]::Zero)
-$deadline = (Get-Date).AddSeconds(180)
+$deadline = (Get-Date).AddSeconds(300)
 $page = $pressed = ''
 $since = Get-Date
-while (($box = [SetupPages]::Find($hwnd)) -eq [IntPtr]::Zero) {
-  if ((Get-Date) -gt $deadline) { throw "setup's pages showed no box; windows:`n$([SetupPages]::Windows())" }
+while ($true) {
+  $box = [SetupPages]::Find($hwnd)
+  if ($box -ne [IntPtr]::Zero) { throw "setup's pages showed the box [$([SetupPages]::AllTexts($box))]" }
+  if ((Get-Date) -gt $deadline) { throw "setup's pages did not end; windows:`n$([SetupPages]::Windows())" }
   Start-Sleep -Milliseconds 200
   $now = [SetupPages]::Texts($hwnd)
   if ($now -cne $page) { $page = $now; $since = Get-Date } elseif ($page -and $page -cne $pressed -and ((Get-Date) - $since).TotalMilliseconds -ge 1500) {
-    if ($page.Contains('has been installed')) { throw "setup ended without a box: $page" }
     $pressed = $page
+    # The last page would start QConvoy Send: clears that box, then Finish.
+    if ($page.Contains('has been installed')) { $null = [SetupPages]::Next($hwnd, '&Run QConvoy Send'); break }
     [SetupPages]::Command($hwnd, 1)
   }
 }
-$shown = [SetupPages]::AllTexts($box)
-if (-not $shown.Contains($told)) { throw "setup's box says [$shown]" }
-[SetupPages]::Command($box, 2)
-$pressed = ''
-while (-not $process.HasExited) {
-  if ((Get-Date) -gt $deadline.AddSeconds(120)) { throw "setup did not end after its box; windows:`n$([SetupPages]::Windows())" }
-  Start-Sleep -Milliseconds 500
-  $page = [SetupPages]::Texts($hwnd)
-  if (-not $page -or $page -ceq $pressed) { continue }
-  $pressed = $page
-  # The last page would start QConvoy Send: clears that box, then Finish.
-  if ($page.Contains('has been installed')) { $null = [SetupPages]::Next($hwnd, '&Run QConvoy Send'); break }
-  [SetupPages]::Command($hwnd, 1)
-}
 if (-not $process.WaitForExit(120000)) { throw 'setup did not end after Finish' }
-if ((Get-Unfinished) -cne $before) { throw "setup's pages changed an unfinished install without a key" }
-Write-Output "PASS: over an unfinished installation without a key, setup exited 0, or 6 with a changed port, kept it and named the command, on its pages too"
-
-$text = & $qconvoy service install --generate-key --start 2>&1 | Out-String
-if ($LASTEXITCODE -ne 0) { throw "the command that setup named exited $LASTEXITCODE`: $text" }
-Assert-Undone $cut 'the command that setup named'
-Assert-Receives $port $landing
-Write-Output 'PASS: the command that setup named finished the installation'
+if ($process.ExitCode -ne 0) { throw "setup's pages exited $($process.ExitCode)" }
+Assert-Finished $port "setup's pages over an unfinished install without a key"
+Write-Output 'PASS: the pages of setup made the key of an unfinished installation, finished it and started the service'
 
 Invoke-Uninstall
 Assert-NoService 'the uninstaller'

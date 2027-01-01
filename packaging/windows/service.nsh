@@ -118,7 +118,9 @@ FunctionEnd
 ; uninstaller ran, else to 0, and $1 to the options of "qconvoy service install"
 ; for the page's or the switches' choices: for a registered service only the
 ; changed values, so "" when nothing changes. --generate-key keeps an existing
-; key; --new-key replaces it.
+; key; --new-key replaces it. This folder's unfinished service without a key
+; counts as not registered once the changed values are in $1: the command itself
+; takes the others from qconvoy.toml. Another folder's is left alone.
 Function ServiceChanges
   StrCpy $5 0
   ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
@@ -139,6 +141,18 @@ Function ServiceChanges
       StrCpy $1 '$1 --landing "$SvcLanding"'
     ${EndIf}
   ${EndIf}
+  ${If} $5 == 1
+    Call UnfinishedWithoutKey
+    ${If} $SvcNoKey == 1
+      Call ServiceIsHere
+      Pop $0
+      ${If} $0 == 1
+        StrCpy $5 0
+      ${Else}
+        StrCpy $SvcStart 0
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   ${If} $SvcNewKey == 1
     StrCpy $1 "$1 --new-key"
   ${ElseIf} $SvcKeyFile != ""
@@ -157,16 +171,18 @@ Function ServiceChanges
   ${EndIf}
 FunctionEnd
 
-; Sets $3 to why "qconvoy service install" without a key option must not run, or
-; to "": over an unfinished installation with no key it would remove the service
+; Sets $SvcNoKey to 1 for an unfinished installation with no key, else to 0. Over
+; one, "qconvoy service install" without a key option would remove the service
 ; and then refuse. Needs the shell context all.
 Function UnfinishedWithoutKey
-  StrCpy $3 ""
+  Push $0
+  StrCpy $SvcNoKey 0
   ReadRegStr $0 HKLM "${SERVICE_KEY}" "DisplayName"
   ${If} $0 == "${SERVICE_UNFINISHED}"
   ${AndIfNot} ${FileExists} "$APPDATA\QConvoy\receive.key"
-    StrCpy $3 'its installation did not finish, and it has no key. To finish it, run from an administrator command prompt: "$INSTDIR\qconvoy.exe" service install --generate-key --start'
+    StrCpy $SvcNoKey 1
   ${EndIf}
+  Pop $0
 FunctionEnd
 
 ; Runs "qconvoy service install" with the page's or the switches' choices, or
@@ -186,20 +202,10 @@ Section /o "Receive service" SecService
   ${Else}
     DetailPrint "Installing the receive service"
   ${EndIf}
-  StrCpy $3 ""
-  ${If} $5 == 1
-  ${AndIf} $SvcKeyFile == ""
-  ${AndIf} $SvcNewKey != 1
-    Push $1
-    Call UnfinishedWithoutKey
-    Pop $1
-  ${EndIf}
   ; A longer command line would have lost its end.
   StrLen $2 $1
   IntOp $2 $2 + 1
-  ${If} $3 != ""
-    StrCpy $2 2
-  ${ElseIf} $2 >= ${NSIS_MAX_STRLEN}
+  ${If} $2 >= ${NSIS_MAX_STRLEN}
     StrCpy $2 2
     StrCpy $3 "the port, landing folder, key file and allowed addresses are too long together."
   ${Else}
@@ -215,7 +221,9 @@ Section /o "Receive service" SecService
   ${EndIf}
   ; With --start, exit 1 can follow a completed install.
   ReadRegStr $4 HKLM "${SERVICE_KEY}" "ImagePath"
+  Call UnfinishedWithoutKey
   ${If} $5 == 1
+  ${OrIf} $SvcNoKey == 1
     StrCpy $4 "the receive service was not changed"
   ${ElseIf} $4 != ""
     StrCpy $4 "the receive service is installed but not running"
@@ -257,8 +265,8 @@ Function RefreshService
   ${EndIf}
   StrCpy $SvcRefreshed 1
   Call UnfinishedWithoutKey
-  ${If} $3 != ""
-    Push "the receive service stays as it was: $3"
+  ${If} $SvcNoKey == 1
+    Push 'the receive service stays as it was: its installation did not finish, and it has no key. To finish it, run from an administrator command prompt: "$INSTDIR\qconvoy.exe" service install --generate-key --start'
     Call ReportText
     Return
   ${EndIf}
@@ -330,6 +338,9 @@ Function ServicePage
     ${If} $0 != 1
       Abort
     ${EndIf}
+  ${EndIf}
+  ${If} $SvcExists == 1
+  ${AndIf} $SvcNoKey != 1
     !insertmacro MUI_HEADER_TEXT "Receive Service" "Keep or change the settings of the installed receive service."
   ${Else}
     !insertmacro MUI_HEADER_TEXT "Receive Service" "Choose the port, the landing folder and the key of the receive service."

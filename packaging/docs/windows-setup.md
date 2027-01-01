@@ -100,8 +100,12 @@ components page, after the folder page and skipped for portable.
     service is as it was. Setup exits 6 when the service is gone.
   - `UnfinishedWithoutKey`: over an unfinished installation with no
     `receive.key`, the command would remove the service and then ask for a key
-    option. Setup does not run it, for a changed value either, and names the
-    command that finishes the installation.
+    option. Setup does not run it and names the command that finishes the
+    installation.
+  - With `/SERVICE` or the section selected on the pages, the section runs
+    instead: `ServiceChanges` passes `--generate-key --start`, or the page's
+    choices, as for a new service, and only the changed port and landing folder.
+    Another folder's service is left alone.
 - Setup must not compare or write the settings itself: it reads `qconvoy.toml`
   only to fill the page, and a value it cannot read shows blank and is kept
   unless edited.
@@ -175,7 +179,11 @@ a silent run and else in a message box.
 ## Existing installs and upgrades
 
 - An existing install sets the default folder and the default choice. A
-  regular install in another folder of the same scope is uninstalled first.
+  regular install in another folder of the same scope is uninstalled first, and
+  setup then deletes its `uninstall.exe` and the folder.
+  - `DeleteInstalled` and `RMDirWithRetry` (`delete.nsh`) retry for up to 10 s:
+    arm64 Windows holds `uninstall.exe` for a moment after it exits. Setup queues
+    nothing for restart, because its last page would then ask for one.
   - When that uninstaller does not exit 0, setup installs nothing and exits 4, 7
     or 8 as it did, or 2 (`QuitWhenNotRemoved`).
   - The uninstaller of 0.1.0 removes the service before its checks, so the

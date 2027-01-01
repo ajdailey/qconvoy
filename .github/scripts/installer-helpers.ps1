@@ -61,14 +61,11 @@ function Remove-Folder([string] $Dir) {
   }
 }
 
-# Throws when setup left more than uninstall.exe in $Dir after it moved the install elsewhere, then
-# deletes $Dir: uninstall.exe can still be locked when setup deletes it.
+# Throws when setup left $Dir after it moved the install elsewhere.
 function Assert-Moved([string] $Dir, [string] $What) {
   if (-not (Test-Path -LiteralPath $Dir)) { return }
   $left = @(Get-ChildItem -LiteralPath $Dir -Recurse -Force -Name)
-  Write-Host "$What left $Dir with [$($left -join ', ')]"
-  if ($left | Where-Object { $_ -ne 'uninstall.exe' }) { throw "$What left [$($left -join ', ')] in $Dir" }
-  Remove-Folder $Dir
+  throw "$What left $Dir with [$($left -join ', ')]"
 }
 
 Add-Type -TypeDefinition @'
