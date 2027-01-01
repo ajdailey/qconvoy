@@ -188,8 +188,10 @@ Var SvcNoKey ; 1 for a registered service whose installation did not finish and 
 Var SvcNewKey ; 1 when the page chose a new key over the existing one
 Var SvcStart ; 1 for a service that runs at the end of setup
 Var SvcIsRunning ; 1 when a registered service ran before setup did
-Var SvcOldPort ; the registered service's port and landing folder, "" when unread
+Var SvcOldPort ; the registered service's port and landing folder, "" when absent or unread
 Var SvcOldLanding
+Var SvcPortUnread ; 1 when qconvoy.toml can hold a port that setup does not read
+Var SvcLandingUnread
 Var SvcExists ; 1 when the service was registered before setup ran
 Var SvcWasRunning ; 1 from StopService, which found the service running, until StartService
 Var SvcRefreshed ; 1 when RefreshService dealt with the service
@@ -1204,6 +1206,7 @@ SectionEnd
 !include "delete.nsh"
 !include "switches.nsh"
 !include "service-control.nsh"
+!include "service-file.nsh"
 !include "service-values.nsh"
 !include "service.nsh"
 

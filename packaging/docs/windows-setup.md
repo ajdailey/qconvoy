@@ -108,12 +108,20 @@ components page, after the folder page and skipped for portable.
     Another folder's service is left alone.
 - Setup must not compare or write the settings itself: it reads the port and the
   landing folder from `qconvoy.toml` only to fill the page and to pass them on
-  when it moves the install. A value it cannot read shows blank and is kept
-  unless edited.
+  when it moves the install.
+- `ReadServiceFile` (`service-file.nsh`) reads the forms that `qconvoy` writes
+  and plain edits of them. At any other form that can hold a value, such as a
+  dotted key or a `\u` escape, it sets `SvcPortUnread` or `SvcLandingUnread`. The
+  page then shows the value blank, and over the install the service keeps it. A
+  new setting in `[receive]`, or a new section, goes into its lists of names, or
+  setup refuses to move an install that has one.
 - `CheckServiceOptions` checks the port and the landing folder before anything
-  changes, also those of `qconvoy.toml`. Setup refuses a port that is no number
-  from 1 to 65535 and a folder with a quotation mark, in a message box on the page
-  and with exit 2 in a silent `/SERVICE` run, and names the file.
+  changes, also those of `qconvoy.toml`. Setup names the file in a message box on
+  the page, and with exit 2 in a silent `/SERVICE` run, for:
+  - a port that is no number from 1 to 65535, or a folder with a quotation mark;
+  - an unread value when setup moves the install and no other value is given. The
+    old folder's uninstaller removes the service, so the new one would get the
+    default. A value that is absent gets the default.
 - A failure shows the output in a message box, which says when the service is
   installed but not running.
 - The page has no allow list field. `/ALLOW=` becomes `--allow "<value>"`, for a
@@ -397,7 +405,7 @@ with the second run's exit code.
 `cmd.exe` deletes what a program of setup cannot delete before it exits: the
 [plugin folder](#plugin-folder) on arm64, and after an [uninstall](#uninstall) the
 install folder and the uninstaller's copy. Do not use PowerShell: it starts slowly
-on arm64, and it reads settings of the user that setup cannot set aside.
+on arm64.
 
 Start `cmd.exe` with `${CMD_EXE}` (`cmd.nsh`) and after `PrepareCmd`:
 
