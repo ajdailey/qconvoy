@@ -82,7 +82,7 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
 /// Deletes what has the name of the file `place`. The service account can have
 /// created a folder or a junction there, which a rename does not replace; the
 /// target of a junction stays.
-fn clear(place: &Path) -> io::Result<()> {
+pub(super) fn clear(place: &Path) -> io::Result<()> {
     retry(|| {
         if is_folder(place) {
             fs::remove_dir_all(place)

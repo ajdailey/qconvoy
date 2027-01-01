@@ -27,6 +27,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 
 use super::names::{self, CONFIG, SAVED};
 use super::saved::new_name;
+use super::windows_change::clear;
 use super::windows_exit::describe;
 use super::windows_folder;
 use super::windows_image;
@@ -215,11 +216,13 @@ pub(super) fn plain(exe: &Path) -> String {
 }
 
 /// Replaces `path` with `bytes`; the new file has the DACL of `sddl` from the
-/// start.
+/// start. Whatever has its temporary name is deleted first: the service account
+/// can have created a folder there.
 pub(super) fn write_file(path: &Path, bytes: &[u8], sddl: &str) -> io::Result<()> {
     let tmp = new_name(path);
-    let _ = fs::remove_file(&tmp);
-    let mut f = windows_acl::create_file(&tmp, sddl, false)?;
+    let named = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", tmp.display()));
+    clear(&tmp).map_err(named)?;
+    let mut f = windows_acl::create_file(&tmp, sddl, false).map_err(named)?;
     let done = f.write_all(bytes).and_then(|()| f.sync_all());
     drop(f);
     let done = done.and_then(|()| fs::rename(&tmp, path));

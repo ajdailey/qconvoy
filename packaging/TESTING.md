@@ -230,6 +230,8 @@ and once with the package's.
   neither.
 - Over an installed service, a change exits 2 and changes nothing until the
   commands in `docs/command-line.md` were run.
+- Folders of the service's account with the names `qconvoy.toml.new`,
+  `receive.key.new` and `sender.key.new` do not stop an install or a change.
 - The folders that an interrupted change created or opened to the service stay
   when the installed service uses them, and an unused one goes.
 - The settings folder, a folder above it, a drive root, a staging folder and every

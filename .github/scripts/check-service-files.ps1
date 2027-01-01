@@ -4,6 +4,7 @@
 # change the administrator's come back, after an interrupted installation and over an installed
 # service the command names the file and changes nothing, and the documented commands make it usable.
 # The folders that an interrupted change recorded stay when the installed service uses them.
+# The commands replace a folder that has the temporary name of a file they write.
 # The settings folder, a folder above it, a drive root and every name of the service in the settings
 # folder are refused as landing folder. Another folder in the settings folder is accepted with the
 # permissions of the default landing folder.
@@ -120,6 +121,22 @@ Invoke-Check "a change over a qconvoy.toml of the service's account was refused 
   if ($LASTEXITCODE -ne 0) { throw "icacls /grant exited $LASTEXITCODE" }
   Invoke-QConvoy 0 @('service', 'install', '--start', '--port', '7751') | Out-Null
   Assert-Receives 7751 $in
+}
+
+Invoke-Check "folders of the service's account with the temporary names of the service's files did not stop an install or a change" {
+  $files = @('qconvoy.toml', 'receive.key', 'sender.key')
+  $folders = @($files | ForEach-Object { Join-Path $data "$_.new" })
+  foreach ($arguments in @(@('service', 'install', '--port', '7751', '--new-key'), @('service', 'install', '--generate-key', '--start', '--port', '7751', '--landing', $in, '--allow', '127.0.0.1'))) {
+    Install-Service
+    Stop-Service QConvoyReceive
+    Invoke-AsService @($folders | ForEach-Object { "mkdir `"$_`""; ">`"$_\mock.txt`" echo mock" }) | Out-Null
+    $folders | ForEach-Object { Assert-Planted $_ }
+    if ($arguments -contains '--start') { Invoke-QConvoy 0 @('service', 'remove') | Out-Null }
+    Invoke-QConvoy 0 $arguments | Out-Null
+    foreach ($folder in $folders) { if (Test-Path -LiteralPath $folder) { throw "qconvoy $arguments left $folder" } }
+    if ((Get-Service QConvoyReceive).Status -ne 'Running') { Start-Service QConvoyReceive }
+    Assert-Receives 7751 $in
+  }
 }
 
 foreach ($mark in @('created', 'granted')) {

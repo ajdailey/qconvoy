@@ -45,6 +45,18 @@ fn whatever_has_the_name_of_a_settings_file_is_deleted_and_a_link_target_stays()
 }
 
 #[test]
+fn a_folder_with_the_temporary_name_does_not_stop_a_write() {
+    let dir = Dir::new("new");
+    let place = dir.0.join("mock.toml");
+    let tmp = dir.0.join("mock.toml.new");
+    fs::create_dir_all(tmp.join("sub")).unwrap();
+    fs::write(tmp.join("sub").join("mock.txt"), "mock").unwrap();
+    super::super::windows::write_file(&place, b"mock", "D:P(A;;FA;;;WD)").unwrap();
+    assert_eq!(fs::read(&place).unwrap(), b"mock");
+    assert!(!tmp.exists());
+}
+
+#[test]
 fn a_file_is_in_the_settings_folder_in_any_spelling() {
     let dir = Dir::new("inside");
     let root = dir.0.join("Mock Settings");
