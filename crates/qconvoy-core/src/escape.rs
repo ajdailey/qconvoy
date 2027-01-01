@@ -3,7 +3,8 @@
 use std::path::{Component, MAIN_SEPARATOR, Path};
 
 /// `bytes` as printable text: invalid UTF-8 as `\xNN`, control and format
-/// characters as `\u{N}`, backslash doubled.
+/// characters and the Unicode line and paragraph separators as `\u{N}`,
+/// backslash doubled.
 pub fn escape(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len());
     push_escaped(&mut out, bytes, true);
@@ -15,7 +16,7 @@ fn push_escaped(out: &mut String, bytes: &[u8], double_backslash: bool) {
         for c in chunk.valid().chars() {
             match c {
                 '\\' if double_backslash => out.push_str("\\\\"),
-                c if c.is_control() || is_format(c) => {
+                c if c.is_control() || is_unprintable(c) => {
                     out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
                 }
                 c => out.push(c),
@@ -53,9 +54,12 @@ pub fn path(path: &Path) -> String {
     out
 }
 
-fn is_format(c: char) -> bool {
-    unicode_general_category::get_general_category(c)
-        == unicode_general_category::GeneralCategory::Format
+fn is_unprintable(c: char) -> bool {
+    use unicode_general_category::GeneralCategory::{Format, LineSeparator, ParagraphSeparator};
+    matches!(
+        unicode_general_category::get_general_category(c),
+        Format | LineSeparator | ParagraphSeparator
+    )
 }
 
 #[cfg(test)]
@@ -63,9 +67,13 @@ mod tests {
     use super::{MAIN_SEPARATOR, Path, escape, path};
 
     #[test]
-    fn control_format_and_invalid_bytes_are_escaped() {
+    fn control_format_separator_and_invalid_bytes_are_escaped() {
         assert_eq!(escape(b"a\nb"), "a\\u{a}b");
         assert_eq!(escape("x\u{202e}y".as_bytes()), "x\\u{202e}y");
+        assert_eq!(
+            escape("a\u{2028}b\u{2029}".as_bytes()),
+            "a\\u{2028}b\\u{2029}"
+        );
         assert_eq!(escape(b"\xff\\"), "\\xff\\\\");
         assert_eq!(escape("caf\u{e9}".as_bytes()), "caf\u{e9}");
     }
