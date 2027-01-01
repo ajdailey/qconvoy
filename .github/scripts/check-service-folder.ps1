@@ -8,8 +8,8 @@
 # mounted in a folder. A second service command is refused, also in another session. The service's
 # account cannot rename its folder or change its permissions.
 # The service that release 0.1.0 installed runs on after this setup and after each change, with its
-# settings and key, and its folder and files get the permissions of a new install. Setup reports the
-# service that the uninstaller of 0.1.0 removed before it refused. Downloads the release.
+# settings and key, and its folder and files get the permissions of a new install. Downloads the
+# release.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
@@ -228,16 +228,7 @@ Invoke-Uninstall
 Remove-Item -Recurse -Force -LiteralPath $data
 Write-Output 'PASS: files landed on a volume that is mounted in a folder'
 
-$old = '0.1.0'
-$sha = @{
-  'windows-x86_64' = '2e0c40c0889008f65022009f6b38e7484714fe8b7330e9468197c2c48e5dfda2'
-  'windows-aarch64' = '94e4d185a88c949fddfdfa62763cd4b0ff720edc9205a4fd4060aa3a505f9eac'
-}[$env:TARGET]
-if (-not $sha) { throw "no release for $env:TARGET" }
-$oldSetup = Join-Path $work 'old-setup.exe'
-Invoke-WebRequest -Uri "https://github.com/ajdailey/qconvoy/releases/download/v$old/qconvoy-$old-$env:TARGET-setup.exe" -OutFile $oldSetup -MaximumRetryCount 5 -RetryIntervalSec 5
-$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $oldSetup).Hash
-if ($hash -ne $sha) { throw "the $old setup has SHA-256 $hash" }
+$oldSetup = Get-OldSetup
 $newSetup = $setup
 
 # Installs the service of the old release on port 7741.
@@ -391,23 +382,5 @@ Write-Output "PASS: after $cuts service installs and changes that were ended ear
 Invoke-Uninstall
 Assert-NoService 'the uninstaller'
 [IO.Directory]::Delete($link)
-Remove-Item -Recurse -Force -LiteralPath $data
-Write-Output "PASS: setup /SERVICE /PORT= upgraded the service of $old and changed its port in one run"
-
-# The uninstaller of 0.1.0 removes the service before it checks the files.
-$landing = Join-Path $work 'Third Folder'
-Install-Old $landing
-$key = Get-Fingerprint 'receive.key'
-$moved = Join-Path $env:ProgramFiles 'QConvoy Moved'
-$result = Invoke-MoveHeld $moved
-if ($result.Code -ne 8 -or "$($result.Err)" -notlike "*QConvoy in $dir was not removed (exit 8)*the receive service was removed with the old install*port 7741 and landing folder $landing.*") { throw "setup over an uninstaller of $old that refuses exited $($result.Code): $($result.Err)" }
-if (Test-Path $moved) { throw "setup over an uninstaller of $old that refuses wrote $moved" }
-Assert-NoService "the refused uninstaller of $old"
-if ((& $qconvoy --version | Out-String).Trim() -ne "qconvoy $old") { throw "setup over an uninstaller of $old that refuses changed the install" }
-$result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/PORT=7741', "/LANDING=`"$landing`"")
-if ($result.Code -ne 0) { throw "setup /SERVICE after the refusal exited $($result.Code): $($result.Err)" }
-if ((Get-Fingerprint 'receive.key') -ne $key) { throw 'setup /SERVICE after the refusal changed the key' }
-Assert-Receives 7741 $landing
-Invoke-Uninstall
 Remove-Item -Recurse -Force -LiteralPath $data, $work
-Write-Output "PASS: when the uninstaller of $old refused, setup installed nothing, exited 8 and named the removed service, and the next setup installed it with its key"
+Write-Output "PASS: setup /SERVICE /PORT= upgraded the service of $old and changed its port in one run"

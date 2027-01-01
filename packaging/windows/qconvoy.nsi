@@ -54,6 +54,9 @@
 ; the service of its folder, and runs "qconvoy service remove" once its checks
 ; pass (service-control.nsh). When the uninstaller of an install that setup
 ; replaces fails, setup installs nothing and exits 4, 7 or 8 as it did, else 2.
+; A registered service moves with the install and keeps every setting. When it
+; cannot, setup leaves the old install and exits 6. When the old uninstaller
+; fails after the move, setup completes and exits 4 (service-move.nsh).
 ;
 ; A regular install adds its folder to the Path of its scope (HKCU\Environment
 ; for the current user, the system Path for all users) and the uninstaller
@@ -190,11 +193,10 @@ Var SvcStart ; 1 for a service that runs at the end of setup
 Var SvcIsRunning ; 1 when a registered service ran before setup did
 Var SvcOldPort ; the registered service's port and landing folder, "" when absent or unread
 Var SvcOldLanding
-Var SvcPortUnread ; 1 when qconvoy.toml can hold a port that setup does not read
-Var SvcLandingUnread
 Var SvcExists ; 1 when the service was registered before setup ran
 Var SvcWasRunning ; 1 from StopService, which found the service running, until StartService
-Var SvcRefreshed ; 1 when RefreshService dealt with the service
+Var SvcMoves ; 1 when the registered service moves to $INSTDIR with the install
+Var SvcRefreshed ; 1 when MoveService or RefreshService dealt with the service
 Var FilesChanged ; 1 once setup writes files
 Var SvcDesc ; the component's description for $Mode
 Var SvcOutput ; what "qconvoy service install" printed, for the finish page
@@ -274,7 +276,7 @@ FunctionEnd
 ; After an Abort in a section, the one in NSIS's box for a file it cannot write
 ; included. With pages, NSIS calls it when the user closes the window.
 Function .onInstFailed
-  Call RestoreService
+  Call StartService
   ${If} ${Silent}
     Call EndPlugins
   ${EndIf}
@@ -1098,9 +1100,10 @@ Section "-QConvoy"
     StrCpy $UninstKey "${USER_UNINSTKEY}"
   ${EndIf}
 
-  ; A regular install elsewhere in the same scope is removed first, so the
-  ; registry names one folder. Neither folder changes while QConvoy runs from
-  ; it or another program holds a file in it open.
+  ; A regular install elsewhere in the same scope is removed, so the registry
+  ; names one folder: before the new files are written, or once they and a
+  ; service that moves are in place (service-move.nsh). Neither folder changes
+  ; while QConvoy runs from it or another program holds a file in it open.
   Call ResolveInstDir
   StrCpy $0 ""
   ${If} $Mode == machine
@@ -1133,18 +1136,10 @@ Section "-QConvoy"
       Call CloseHeld
     ${EndIf}
   ${LoopWhile} $Rechecked == 1
+  Call ServiceMoves
   ${If} $0 != ""
-    DetailPrint "Removing QConvoy from $0"
-    ; Stays "error" when the uninstaller does not start.
-    StrCpy $1 error
-    ExecWait '"$0\uninstall.exe" /S _?=$0' $1
-    Call QuitWhenNotRemoved
-    Push "$0\uninstall.exe"
-    Call DeleteInstalled
-    ${IfNot} ${FileExists} "$0\uninstall.exe"
-      Push "$0"
-      Call RMDirWithRetry
-    ${EndIf}
+  ${AndIf} $SvcMoves != 1
+    Call RemoveOldInstall
   ${EndIf}
 
   StrCpy $FilesChanged 1
@@ -1161,6 +1156,10 @@ Section "-QConvoy"
 
   ; A new folder has a long name only now.
   Call ResolveInstDir
+  ${If} $SvcMoves == 1
+    Call MoveService
+    Call RemoveOldInstall
+  ${EndIf}
   ReadRegStr $0 SHCTX $UninstKey "InstallLocation"
   Call IsInstDir
 
@@ -1206,9 +1205,9 @@ SectionEnd
 !include "delete.nsh"
 !include "switches.nsh"
 !include "service-control.nsh"
-!include "service-file.nsh"
 !include "service-values.nsh"
 !include "service.nsh"
+!include "service-move.nsh"
 
 ; /FINISH: deletes uninstall.exe and the folder once every installed file and
 ; ${WORKER} are gone, and exits 0; uninstall.exe starts it before it exits.

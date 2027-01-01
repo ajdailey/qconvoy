@@ -235,39 +235,3 @@ FunctionEnd
 !macroend
 !insertmacro SERVICE_CONTROL "" "QConvoy setup"
 !insertmacro SERVICE_CONTROL "un." "QConvoy uninstall"
-
-; StartService for a setup that ends after the uninstaller of the install it
-; replaces ran, which removes the service: reports once that it is gone.
-Function RestoreService
-  Push $0
-  ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
-  ${If} $Mode == machine
-  ${AndIf} $SvcExists == 1
-  ${AndIf} $0 == ""
-    Push "the receive service was removed with the old install. Its settings and key are kept. Run setup again with the receive service, port $SvcOldPort and landing folder $SvcOldLanding."
-    Call ReportText
-    StrCpy $SvcExists 0
-  ${Else}
-    Call StartService
-  ${EndIf}
-  Pop $0
-FunctionEnd
-
-; Ends setup when the uninstaller of the install in the folder $0 exited $1 and
-; not 0: with that exit code for 4, 7 and 8, else with 2. Nothing is installed
-; then.
-Function QuitWhenNotRemoved
-  ${If} $1 == 0
-    Return
-  ${EndIf}
-  Push "QConvoy in $0 was not removed (exit $1), and nothing was installed in $INSTDIR. Close QConvoy and every program that uses a file in $0, then run setup again."
-  Call ReportText
-  Call RestoreService
-  ${If} $1 != ${LEFT_FILES_EXIT}
-  ${AndIf} $1 != 7
-  ${AndIf} $1 != 8
-    StrCpy $1 2
-  ${EndIf}
-  SetErrorLevel $1
-  ${QUIT}
-FunctionEnd

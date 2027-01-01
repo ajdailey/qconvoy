@@ -168,3 +168,19 @@ function Invoke-AsService([string[]] $Script) {
   Write-Host $text
   $text
 }
+
+$old = '0.1.0'
+
+# Downloads the setup of release $old into $work and returns its path.
+function Get-OldSetup {
+  $sha = @{
+    'windows-x86_64' = '2e0c40c0889008f65022009f6b38e7484714fe8b7330e9468197c2c48e5dfda2'
+    'windows-aarch64' = '94e4d185a88c949fddfdfa62763cd4b0ff720edc9205a4fd4060aa3a505f9eac'
+  }[$env:TARGET]
+  if (-not $sha) { throw "no release for $env:TARGET" }
+  $file = Join-Path $work 'old-setup.exe'
+  Invoke-WebRequest -Uri "https://github.com/ajdailey/qconvoy/releases/download/v$old/qconvoy-$old-$env:TARGET-setup.exe" -OutFile $file -MaximumRetryCount 5 -RetryIntervalSec 5
+  $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+  if ($hash -ne $sha) { throw "the $old setup has SHA-256 $hash" }
+  $file
+}

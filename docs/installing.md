@@ -140,16 +140,16 @@ reason to standard error, without a UAC prompt:
 | 2 | A current-user or portable folder that the account cannot write without administrator rights | Choose a folder the account can write |
 | 2 | An unknown switch, a switch without its value, a value on a switch that takes none, a switch after `/D=`, a `/D=` folder in quotation marks, or a value with a space and no quotation marks. Nothing changed | Correct the switch the message names |
 | 2 | A bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, a `/KEYFILE=` file that does not exist, or an `/ALLOW=` that is empty or without `/SERVICE` | Correct the switches |
-| 2 | With `/SERVICE`, over an installed receive service: the port in its `qconvoy.toml` is not a number from 1 to 65535, or the landing folder holds a quotation mark. Nothing changed | Correct the file that the message names |
-| 2 | With `/SERVICE` and an install in another folder: setup cannot read the port or the landing folder in the receive service's `qconvoy.toml`. Nothing changed | Write the value as the message shows, or give `/PORT=` or `/LANDING=` |
 | 2 | Uninstall only: the command line is too long. Nothing changed | Shorten it to the length the message names |
 | 2 | Uninstall only: `uninstall-worker.exe` is missing from the folder | Run setup again into the folder, then the uninstaller |
 | 2 | Setup or the uninstaller could not continue without administrator rights | Run it without administrator rights, from the account that uses QConvoy |
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` | Install for all users or portable |
 | 2 | Setup could not remove QConvoy from the other folder that it is installed in. Nothing was installed in the new folder | Uninstall QConvoy, then run setup again |
+| 4 | Setup moved QConvoy and its receive service to another folder, but could not remove all of the old folder. QConvoy works from the new folder | Close the program that uses a file in the old folder, then delete that folder |
 | 4 | A file stayed held for the 10 s delete retry of the uninstaller, or of the uninstaller that setup runs for an install in another folder. The uninstaller and its Installed apps entry stay | Close the program holding the file and run the uninstaller or setup again |
 | 5 | `/MACHINE`, or the uninstall of an all-users install, from a caller that is not elevated | Run from an administrator command prompt |
 | 6 | The service install or change failed, for example because of a wrong address in `/ALLOW=`, or a new service did not keep running after its start. The files are installed. After a failed change, an installed service keeps its old settings. When you change no setting of an installed service and it stays as it was, setup exits 0 and writes the reason | Read the reason on standard error and correct the service switches |
+| 6 | Setup could not move the receive service to another folder, for example because of an unknown setting in its `qconvoy.toml`. QConvoy and the service stay in the old folder, and the service keeps running if it was | Correct what the message names, then run setup again |
 | 7 | `qconvoy.exe`, `qconvoy-send.exe` or `qconvoy-receive.exe` runs from the folder. Nothing changed, and the receive service keeps running if it was | Close every QConvoy window and command, and run setup again |
 | 8 | Another program holds open a file setup or the uninstaller would change. Nothing changed, and the receive service keeps running if it was | Close that program and run setup again |
 
@@ -178,13 +178,16 @@ and refusals.
   the service unfinished and names the command that finishes it.
 - It keeps the service's settings, unless you edit them on its page, give
   `/SERVICE` with other switches or give `/ALLOW=`. The page has no field for
-  the allowed addresses.
+  the allowed addresses. A port or landing folder that setup cannot show is
+  empty on the page. Leave the field empty to keep the setting.
 - It stops the service while the files change and starts it again when it was running,
   also when setup stops with an error or you cancel it. If the service cannot
   start again, setup says so.
-- Setup into another folder removes the service with the old install. Give
-  `/SERVICE` again to install it from the new folder. The settings and key are
-  kept.
+- Setup into another folder moves the service too, with or without `/SERVICE`.
+  The service keeps all its settings, its key, its firewall rule and its startup
+  type. If setup cannot move the service, QConvoy stays in the old folder.
+- If a move is interrupted, for example by a power loss, run setup again with the
+  same folder. If the old folder is still there afterward, delete it.
 - Without administrator rights, QConvoy Receive's **File > Receive at
   Startup** starts the receiver at sign-in instead.
 

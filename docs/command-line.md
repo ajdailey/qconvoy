@@ -98,7 +98,8 @@ sudo qconvoy service install --port 7700
   that changes the rule. This can happen after you edit the port in the file. The
   service writes the same line to its log each time it starts.
 - A value or a `qconvoy.toml` that is not usable exits 2 and changes nothing.
-- On Windows, only the `qconvoy.exe` that the service runs can change it. On
+- On Windows, only the `qconvoy.exe` that the service runs can change it. To move
+  QConvoy and the service to another folder, run setup. On
   Linux with a `.deb` or `.rpm`, only the package's `qconvoy` can: upgrade the
   package to update it.
 

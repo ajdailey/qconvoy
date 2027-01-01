@@ -7,9 +7,9 @@
 #   uninstaller;
 # - a service that does not start again, which setup reports;
 # - Abort in the box for a file setup cannot write, with a complete and an incomplete qconvoy.exe;
-# - an install in another folder whose uninstaller refuses, and one it cannot run;
 # - a service that "qconvoy service remove" cannot remove;
-# - a current-user install beside the service.
+# - a current-user install beside the service, also one in another folder whose uninstaller setup
+#   cannot run.
 # Run with pwsh as an administrator from the repository root, on a desktop, with no QConvoy
 # installed.
 $ErrorActionPreference = 'Stop'
@@ -241,26 +241,6 @@ $result = Invoke-Setup @('/S', '/MACHINE')
 if ($result.Code -ne 0) { throw "setup after Abort exited $($result.Code): $($result.Err)" }
 Assert-Receives $port $landing
 
-# The install moves to another folder: its uninstaller refuses, then has no worker to run.
-$moved = Join-Path $env:ProgramFiles 'QConvoy Moved'
-foreach ($state in @('Running', 'Stopped')) {
-  if ($state -eq 'Stopped') { Stop-Service QConvoyReceive }
-  $before = Get-All
-  $result = Invoke-MoveHeld $moved
-  if ($result.Code -ne 8 -or "$($result.Err)" -notlike "*QConvoy in $dir was not removed (exit 8), and nothing was installed in $moved.*" -or "$($result.Err)".Contains('receive service')) { throw "setup over an uninstaller that refuses exited $($result.Code): $($result.Err)" }
-  if (Test-Path $moved) { throw "setup over an uninstaller that refuses wrote $moved" }
-  Assert-All $before "setup over an uninstaller that refuses, service $state,"
-}
-Start-Service QConvoyReceive
-$before = Get-All
-$worker = Join-Path $dir 'uninstall-worker.exe'
-Move-Item -LiteralPath $worker -Destination $work
-$result = Invoke-Setup @('/S', '/MACHINE', "/D=$moved")
-Move-Item -LiteralPath (Join-Path $work 'uninstall-worker.exe') -Destination $worker
-if ($result.Code -ne 2 -or "$($result.Err)" -notlike '*was not removed (exit 2)*' -or (Test-Path $moved)) { throw "setup over an uninstaller that cannot run exited $($result.Code): $($result.Err)" }
-Assert-All $before 'setup over an uninstaller that cannot run'
-Write-Output 'PASS: setup into another folder installed nothing and exited 8 or 2 when the uninstaller of the old folder refused or could not run, and the service stayed as it was'
-
 # Without the right to delete the service, "service remove" stops it and fails.
 $sddl = (sc.exe sdshow QConvoyReceive | Where-Object { $_ }).Trim()
 sc.exe sdset QConvoyReceive 'D:(A;;CCDCLCSWRPWPDTLOCRRCWDWO;;;BA)(A;;CCLCSWRPWPDTLOCRRC;;;SY)' | Out-Null
@@ -285,6 +265,13 @@ try {
 foreach ($result in $refused) {
   if ($result.Code -ne 8) { throw "a current-user run with LICENSE held exited $($result.Code): $($result.Err)" }
 }
+# The uninstaller of the folder that setup replaces has no worker to run.
+$userMoved = "$userDir Moved"
+$worker = Join-Path $userDir 'uninstall-worker.exe'
+Move-Item -LiteralPath $worker -Destination $work
+$result = Invoke-Setup @('/S', '/USER', "/D=$userMoved")
+Move-Item -LiteralPath (Join-Path $work 'uninstall-worker.exe') -Destination $worker
+if ($result.Code -ne 2 -or "$($result.Err)" -notlike '*was not removed (exit 2)*' -or (Test-Path $userMoved)) { throw "setup over an uninstaller that cannot run exited $($result.Code): $($result.Err)" }
 $result = Invoke-Silent (Join-Path $userDir 'uninstall.exe') @('/S')
 if ($result.Code -ne 0) { throw "the current-user uninstall exited $($result.Code): $($result.Err)" }
 if ((Get-ServicePid) -ne $servicePid) { throw 'a current-user setup or uninstall restarted the service' }

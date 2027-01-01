@@ -4,8 +4,8 @@
 ; Sets $SvcOldPort and $SvcOldLanding from the registered service's
 ; qconvoy.toml, and $SvcIsRunning. They are what the page shows and what a choice
 ; is compared with: over a registered service setup passes on a changed value
-; only, and "qconvoy service install" reads the file itself. CheckServiceOptions
-; checks them before setup uses them.
+; only, and "qconvoy service install" reads the file itself and refuses one that
+; it cannot use.
 Function ReadInstalledService
   SetShellVarContext all
   Call ReadServiceFile
@@ -20,102 +20,137 @@ Function ReadInstalledService
   ${EndIf}
 FunctionEnd
 
-; Sets $SvcOldPort to the port of the address $1 as qconvoy reads it: 7655 when
-; it names none, and without a "+" or zeros before the number. An address that
-; can be an IPv6 address without brackets is not read: its last part is no port.
-Function TakePort
-  Push $0
+; Reads the two values where [receive] has them as qconvoy writes them:
+; address = "<host>:<port>" and landing_dir = '<folder>', each on a line of its
+; own. Any other form gives "", which the page shows and which changes nothing.
+; Needs the shell context all.
+Function ReadServiceFile
+  Push $1
   Push $2
   Push $3
-  StrCpy $SvcOldPort 7655
-  StrCpy $0 $1 1 -1
-  System::Call 'shlwapi::StrCSpnW(w r1, w ":") i .r2'
-  StrCpy $3 $1 1 $2
-  ${If} $3 != ""
-  ${AndIf} $0 != "]"
-    IntOp $2 $2 + 1
-    StrCpy $0 $1 "" $2
-    System::Call 'shlwapi::StrCSpnW(w r0, w ":") i .r2'
-    StrCpy $3 $0 1 $2
-    ${If} $3 != ""
-      StrLen $0 $1
-      System::Call 'shlwapi::StrSpnW(w r1, w "0123456789abcdefABCDEF:.") i .r2'
-      ${If} $0 = $2
-        StrCpy $SvcOldPort ""
-        StrCpy $SvcPortUnread 1
-        Goto taken
-      ${EndIf}
-    ${EndIf}
-    ; What follows the last colon.
-    StrCpy $2 0
+  Push $4
+  StrCpy $SvcOldPort ""
+  StrCpy $SvcOldLanding ""
+  StrCpy $2 0
+  ClearErrors
+  FileOpen $1 "$APPDATA\QConvoy\qconvoy.toml" r
+  ${IfNot} ${Errors}
     ${Do}
-      IntOp $2 $2 - 1
-      StrCpy $3 $1 1 $2
-    ${LoopUntil} $3 == ":"
-    IntOp $2 $2 + 1
-    StrCpy $SvcOldPort ""
-    ${If} $2 <> 0
-      StrCpy $SvcOldPort $1 "" $2
-    ${EndIf}
-    StrCpy $3 $SvcOldPort 1
-    ${If} $3 == "+"
-      StrCpy $SvcOldPort $SvcOldPort "" 1
-    ${EndIf}
-    ${Do}
-      StrCpy $3 $SvcOldPort 1
-      StrCpy $0 $SvcOldPort 1 1
-      ${If} $3 != "0"
-      ${OrIf} $0 == ""
+      FileRead $1 $3
+      ${If} ${Errors}
         ${Break}
       ${EndIf}
-      StrCpy $SvcOldPort $SvcOldPort "" 1
+      System::Call `shlwapi::StrStrW(w r3, w "'''") p .r4`
+      ${If} $4 P= 0
+        System::Call `shlwapi::StrStrW(w r3, w '"""') p .r4`
+      ${EndIf}
+      ${If} $4 P<> 0
+        ; The lines of such a string could look like these values.
+        StrCpy $SvcOldPort ""
+        StrCpy $SvcOldLanding ""
+        ${Break}
+      ${EndIf}
+      ${Do}
+        StrCpy $4 $3 1 -1
+        ${If} $4 != "$\r"
+        ${AndIf} $4 != "$\n"
+          ${Break}
+        ${EndIf}
+        StrCpy $3 $3 -1
+      ${Loop}
+      StrCpy $4 $3 1
+      ${If} $3 S== "[receive]"
+        StrCpy $2 1
+      ${ElseIf} $4 == "["
+        StrCpy $2 0
+      ${ElseIf} $2 == 1
+        Call TakePort
+        Call TakeLanding
+      ${EndIf}
     ${Loop}
-    ${If} $SvcOldPort == ""
-      StrCpy $SvcPortUnread 1
-    ${EndIf}
+    FileClose $1
   ${EndIf}
-taken:
+  ClearErrors
+  Pop $4
   Pop $3
   Pop $2
-  Pop $0
+  Pop $1
 FunctionEnd
 
-; Sets $SvcOldLanding to the landing folder $1. qconvoy takes a relative one from
-; the folder of its qconvoy.toml. One that starts at the root or the current
-; folder of a drive is not read.
-Function TakeLanding
-  Push $0
+; Sets $SvcOldPort when $3 is address = "<host>:<port>", with an IPv6 host in
+; brackets.
+Function TakePort
+  Push $1
   Push $2
-  StrCpy $0 $1 2
-  StrCpy $2 $1 1 1
-  ${If} $2 == ":"
-    StrCpy $2 $1 1 2
-    ${If} $2 == "\"
-    ${OrIf} $2 == "/"
-      StrCpy $0 "\\"
-    ${Else}
-      StrCpy $0 ""
-    ${EndIf}
-  ${ElseIf} $0 != "\\"
+  StrCpy $1 $3 11
+  StrCpy $2 $3 1 -1
+  ${If} $1 S== 'address = "'
+  ${AndIf} $2 == '"'
+    StrCpy $1 $3 -1 11
     StrCpy $2 $1 1
-    ${If} $2 == "\"
-    ${OrIf} $2 == "/"
-    ${OrIf} $2 == ""
-      StrCpy $0 ""
-    ${Else}
-      StrCpy $1 "$APPDATA\QConvoy\$1"
-      StrCpy $0 "\\"
+    ${If} $2 == "["
+      System::Call 'shlwapi::StrCSpnW(w r1, w "]") i .r2'
+      IntOp $2 $2 + 1
+      StrCpy $1 $1 "" $2
     ${EndIf}
-  ${EndIf}
-  ${If} $0 == "\\"
-    StrCpy $0 $1
-    Call CutBackslash
-    StrCpy $SvcOldLanding $0
-  ${Else}
-    StrCpy $SvcLandingUnread 1
+    System::Call 'shlwapi::StrCSpnW(w r1, w ":") i .r2'
+    IntOp $2 $2 + 1
+    StrCpy $1 $1 "" $2
+    ; A number reads back unchanged through IntOp.
+    IntOp $2 $1 + 0
+    ${If} "$2" == "$1"
+    ${AndIf} $2 >= 1
+    ${AndIf} $2 <= 65535
+      StrCpy $SvcOldPort $1
+    ${EndIf}
   ${EndIf}
   Pop $2
-  Pop $0
+  Pop $1
+FunctionEnd
+
+; Sets $SvcOldLanding when $3 is landing_dir = '<folder>' with a full path.
+Function TakeLanding
+  Push $1
+  Push $2
+  Push $4
+  StrCpy $1 $3 15
+  ; LogicLib does not take the quotation mark ' as text.
+  StrCpy $2 "landing_dir = '"
+  ${If} $1 S== $2
+    StrCpy $1 $3 "" 15
+    System::Call `shlwapi::StrCSpnW(w r1, w "'") i .r2`
+    StrLen $4 $1
+    IntOp $4 $4 - 1
+    ${If} $2 = $4
+      StrCpy $1 $1 -1
+      ; FileRead took the UTF-8 file for the ANSI code page: back to its bytes, then
+      ; as UTF-8, with MB_ERR_INVALID_CHARS.
+      System::Alloc 4096
+      Pop $2
+      System::Call "kernel32::WideCharToMultiByte(i 0, i 0, w r1, i -1, p r2, i 4096, p 0, p 0) i .r4"
+      ${If} $4 != 0
+        System::Call "kernel32::MultiByteToWideChar(i 65001, i 8, p r2, i -1, w .r1, i ${NSIS_MAX_STRLEN}) i .r4"
+      ${EndIf}
+      System::Free $2
+      ${If} $4 != 0
+        StrCpy $2 $1 2
+        StrCpy $4 $1 2 1
+        System::Call `shlwapi::StrChrW(w r1, i 34) p .s`
+        ${If} $2 == "\\"
+        ${OrIf} $4 == ":\"
+          StrCpy $SvcOldLanding $1
+        ${EndIf}
+        ; No folder has a quotation mark, which would end an argument.
+        Pop $2
+        ${If} $2 P<> 0
+          StrCpy $SvcOldLanding ""
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  Pop $4
+  Pop $2
+  Pop $1
 FunctionEnd
 
 ; Takes the trailing backslashes off the folder $0, except the one of a drive
@@ -136,55 +171,24 @@ Function CutBackslash
   Pop $1
 FunctionEnd
 
-; Sets $R9 to why the service options cannot be used, or to "". The registered
-; service's own port and landing folder are checked too: setup passes them on when
-; it moves the install. One that could not be read is refused then, and passes
-; otherwise, because "qconvoy service install" reads it itself. Call it before
-; anything changes.
+; Sets $R9 to why the service options cannot be used, or to "". Call it before
+; anything changes. A value that stays as the registered service has it passes:
+; setup does not pass it on.
 Function CheckServiceOptions
   StrCpy $R9 ""
-  SetShellVarContext all
-  StrCpy $3 "$APPDATA\QConvoy\qconvoy.toml"
-  SetShellVarContext current
-  Call ServiceMoves
-  ${If} $2 == 1
-  ${AndIf} $SvcPort == ""
-  ${AndIf} $SvcPortUnread == 1
-    StrCpy $R9 'setup cannot read the port in $3. Write it there under [receive] as address = "0.0.0.0:<port>", or choose the port, then run setup again.'
-    Return
-  ${EndIf}
-  ${If} $2 == 1
-  ${AndIf} $SvcLanding == ""
-  ${AndIf} $SvcLandingUnread == 1
-    StrCpy $R9 "setup cannot read the landing folder in $3. Write it there under [receive] as landing_dir = '<folder>', or choose the landing folder, then run setup again."
-    Return
-  ${EndIf}
   ${If} $SvcExists != 1
   ${OrIf} $SvcPort != $SvcOldPort
-  ${OrIf} $SvcPort != ""
     ; A number reads back unchanged through IntOp.
     IntOp $1 $SvcPort + 0
     ${If} "$1" != "$SvcPort"
     ${OrIf} $SvcPort < 1
     ${OrIf} $SvcPort > 65535
-      ${If} $SvcExists == 1
-      ${AndIf} $SvcPort == $SvcOldPort
-        StrCpy $R9 "the port in $3 is not a number from 1 to 65535. Correct the file, then run setup again."
-      ${Else}
-        StrCpy $R9 "the port must be a number from 1 to 65535, not $SvcPort."
-      ${EndIf}
+      StrCpy $R9 "the port must be a number from 1 to 65535, not $SvcPort."
       Return
     ${EndIf}
   ${EndIf}
-  ${If} $SvcExists == 1
-  ${AndIf} $SvcLanding == $SvcOldLanding
-    StrCpy $R7 $SvcLanding
-    Call HasQuote
-    ${If} $R8 == 1
-      StrCpy $R9 "the landing folder in $3 holds a quotation mark. Correct the file, then run setup again."
-      Return
-    ${EndIf}
-  ${Else}
+  ${If} $SvcExists != 1
+  ${OrIf} $SvcLanding != $SvcOldLanding
     StrCpy $0 $SvcLanding
     Call CutBackslash
     StrCpy $SvcLanding $0
@@ -206,29 +210,4 @@ Function CheckServiceOptions
   ${ElseIfNot} ${FileExists} $SvcKeyFile
     StrCpy $R9 "the key file $SvcKeyFile does not exist."
   ${EndIf}
-FunctionEnd
-
-; Sets $2 to 1 when the main section will remove the registered service with the
-; install in another folder, so that it is installed again, else to 0.
-Function ServiceMoves
-  Push $0
-  Push $1
-  Push $INSTDIR
-  StrCpy $2 0
-  ${If} $SvcExists == 1
-    Call ResolveInstDir
-    ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
-    Call IsInstDir
-    ${If} $0 != ""
-    ${AndIf} $1 != 1
-    ${AndIf} ${FileExists} "$0\uninstall.exe"
-      ; The uninstaller there removes only its own folder's service.
-      StrCpy $INSTDIR $0
-      Call ServiceIsHere
-      Pop $2
-    ${EndIf}
-  ${EndIf}
-  Pop $INSTDIR
-  Pop $1
-  Pop $0
 FunctionEnd

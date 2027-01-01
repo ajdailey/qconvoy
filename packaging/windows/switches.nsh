@@ -273,8 +273,6 @@ Function ServiceOptions
   StrCpy $SvcExists 0
   StrCpy $SvcOldPort ""
   StrCpy $SvcOldLanding ""
-  StrCpy $SvcPortUnread 0
-  StrCpy $SvcLandingUnread 0
   ReadRegStr $1 HKLM "${SERVICE_KEY}" "ImagePath"
   ${If} $1 != ""
     StrCpy $SvcExists 1

@@ -107,21 +107,13 @@ components page, after the folder page and skipped for portable.
     choices, as for a new service, and only the changed port and landing folder.
     Another folder's service is left alone.
 - Setup must not compare or write the settings itself: it reads the port and the
-  landing folder from `qconvoy.toml` only to fill the page and to pass them on
-  when it moves the install.
-- `ReadServiceFile` (`service-file.nsh`) reads the forms that `qconvoy` writes
-  and plain edits of them. At any other form that can hold a value, such as a
-  dotted key or a `\u` escape, it sets `SvcPortUnread` or `SvcLandingUnread`. The
-  page then shows the value blank, and over the install the service keeps it. A
-  new setting in `[receive]`, or a new section, goes into its lists of names, or
-  setup refuses to move an install that has one.
-- `CheckServiceOptions` checks the port and the landing folder before anything
-  changes, also those of `qconvoy.toml`. Setup names the file in a message box on
-  the page, and with exit 2 in a silent `/SERVICE` run, for:
-  - a port that is no number from 1 to 65535, or a folder with a quotation mark;
-  - an unread value when setup moves the install and no other value is given. The
-    old folder's uninstaller removes the service, so the new one would get the
-    default. A value that is absent gets the default.
+  landing folder from `qconvoy.toml` only to fill the page and to find the values
+  that the user changed.
+- `ReadServiceFile` (`service-values.nsh`) reads the two lines as `qconvoy` writes
+  them. In any other form a value is blank on the page, and the service keeps it.
+- `CheckServiceOptions` checks a new or changed port and landing folder before
+  anything changes: in a message box on the page, and with exit 2 in a silent
+  `/SERVICE` run.
 - A failure shows the output in a message box, which says when the service is
   installed but not running.
 - The page has no allow list field. `/ALLOW=` becomes `--allow "<value>"`, for a
@@ -145,7 +137,8 @@ components page, after the folder page and skipped for portable.
     [Switches](#switches) has the others.
   - 6 (`SERVICE_EXIT`): `service install` failed, after the files are
     installed. A failed change leaves the old service, running if it ran.
-    `RefreshService` has its own rule above.
+    `RefreshService` has its own rule above, and a
+    [move](#move-to-another-folder) its own results.
 - Setup over an install with a registered service stops it before the
   running-program check (`StopService`, `service-control.nsh`) and starts it
   after the files (`StartService`) when it ran or was starting.
@@ -161,6 +154,38 @@ components page, after the folder page and skipped for portable.
     so that its `--version` fails, is not started, and setup says so.
   - A start that fails is reported on standard error or in a message box, and
     the exit code stays.
+
+### Move to another folder
+
+Setup into another folder moves the service with the install
+(`service-move.nsh`). The service is never removed, so its registration, start
+type, permissions, firewall rule limits, `qconvoy.toml` and key stay.
+
+1. `ServiceMoves` finds that the service runs the replaced install's `qconvoy.exe`,
+   or already this folder's after a setup that ended early.
+2. Setup writes the new files.
+3. `MoveService` runs `"<new folder>\qconvoy.exe" service install --moved-from
+   "<old folder>"` with the changed options. `qconvoy` checks the settings, the key
+   and the options before it changes anything, then points the service and its
+   firewall rule at the new program in one change that it can undo.
+4. `RemoveOldInstall` runs the old uninstaller. Keep this order: an uninstaller of
+   any version leaves a service alone that another folder's `qconvoy.exe` runs, and
+   that of 0.1.0 removes its own before its checks.
+
+| Result | Setup |
+|---|---|
+| `service install` refuses, or fails and undoes its change | Deletes the new files, starts the old service if it ran, exits 6 |
+| The undo fails too | Completes in the new folder, where the service is, and exits 6 |
+| The old uninstaller does not exit 0 | Completes, names the old folder, removes its `Path` entry and exits 4 |
+| Setup ends early | The next setup into the same folder completes the move |
+
+- `--moved-from` is for setup alone and is not in `qconvoy --help`. `service
+  install` refuses a service of another folder without it, so that a second copy
+  of `qconvoy.exe` cannot take the service over by mistake.
+- An unfinished service without a key moves only with `/SERVICE` or the section
+  selected. Otherwise the old uninstaller removes it, and setup names the command
+  that installs it from the new folder.
+- A service of a third folder is left alone.
 
 ## Switches
 
@@ -193,16 +218,14 @@ a silent run and else in a message box.
 ## Existing installs and upgrades
 
 - An existing install sets the default folder and the default choice. A
-  regular install in another folder of the same scope is uninstalled first, and
-  setup then deletes its `uninstall.exe` and the folder.
+  regular install in another folder of the same scope is uninstalled first, or
+  last when its receive service [moves](#move-to-another-folder), and setup then
+  deletes its `uninstall.exe` and the folder.
   - `DeleteInstalled` and `RMDirWithRetry` (`delete.nsh`) retry for up to 10 s:
     arm64 Windows holds `uninstall.exe` for a moment after it exits. Setup queues
     nothing for restart, because its last page would then ask for one.
-  - When that uninstaller does not exit 0, setup installs nothing and exits 4, 7
-    or 8 as it did, or 2 (`QuitWhenNotRemoved`).
-  - The uninstaller of 0.1.0 removes the service before its checks, so the
-    service is gone when it refuses. Setup then names the port and landing
-    folder to install it with again.
+  - When that uninstaller does not exit 0 and no service moved, setup installs
+    nothing and exits 4, 7 or 8 as it did, or 2 (`QuitWhenNotRemoved`).
 - Each scope reads only its own key (`UNINSTKEY`, `USER_UNINSTKEY`), and so
   does the uninstaller. The two key names and DisplayNames must differ:
   Windows merges two Installed apps entries that match into one, which runs

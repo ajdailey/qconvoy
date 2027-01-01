@@ -22,13 +22,13 @@ Function ServiceIsOurs
   ${EndIf}
 FunctionEnd
 
-; Sets $5 to 1 for a registered service, which is gone when the old folder's
-; uninstaller ran, else to 0, and $1 to the options of "qconvoy service install"
-; for the page's or the switches' choices: for a registered service only the
-; changed values, so "" when nothing changes. --generate-key keeps an existing
-; key; --new-key replaces it. This folder's unfinished service without a key
-; counts as not registered once the changed values are in $1: the command itself
-; takes the others from qconvoy.toml. Another folder's is left alone.
+; Sets $5 to 1 for a registered service, else to 0, and $1 to the options of
+; "qconvoy service install" for the page's or the switches' choices: for a
+; registered service only the changed values, so "" when nothing changes.
+; --generate-key keeps an existing key; --new-key replaces it. This folder's
+; unfinished service without a key, or one that moves to it, counts as not
+; registered once the changed values are in $1: the command itself takes the
+; others from qconvoy.toml. Another folder's is left alone.
 Function ServiceChanges
   StrCpy $5 0
   ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
@@ -61,6 +61,7 @@ Function ServiceChanges
       Call ServiceIsHere
       Pop $0
       ${If} $0 == 1
+      ${OrIf} $SvcMoves == 1
         StrCpy $5 0
       ${Else}
         StrCpy $SvcStart 0
@@ -99,8 +100,27 @@ Function UnfinishedWithoutKey
   Pop $0
 FunctionEnd
 
+; Runs the "qconvoy service install" command line $1, and sets $2 to its exit code
+; and $3 to its output.
+Function RunServiceInstall
+  ; A longer command line would have lost its end.
+  StrLen $2 $1
+  IntOp $2 $2 + 1
+  ${If} $2 >= ${NSIS_MAX_STRLEN}
+    StrCpy $2 2
+    StrCpy $3 "the port, landing folder, key file and allowed addresses are too long together."
+  ${Else}
+    Push $1
+    Call RunHidden
+    Pop $2
+    Pop $3
+  ${EndIf}
+  DetailPrint "$3"
+FunctionEnd
+
 ; Runs "qconvoy service install" with the page's or the switches' choices, or
-; leaves a service without a changed value to RefreshService, which ran before it.
+; leaves a service without a changed value to RefreshService, which ran before it,
+; and one that moved to MoveService.
 Section /o "Receive service" SecService
   ${If} $Mode != machine
   ${OrIf} $SvcRefreshed == 1
@@ -116,19 +136,7 @@ Section /o "Receive service" SecService
   ${Else}
     DetailPrint "Installing the receive service"
   ${EndIf}
-  ; A longer command line would have lost its end.
-  StrLen $2 $1
-  IntOp $2 $2 + 1
-  ${If} $2 >= ${NSIS_MAX_STRLEN}
-    StrCpy $2 2
-    StrCpy $3 "the port, landing folder, key file and allowed addresses are too long together."
-  ${Else}
-    Push $1
-    Call RunHidden
-    Pop $2
-    Pop $3
-  ${EndIf}
-  DetailPrint "$3"
+  Call RunServiceInstall
   ${If} $2 == 0
     StrCpy $SvcOutput $3
     Return
@@ -161,8 +169,9 @@ SectionEnd
 ; is reported. It fails setup only when the service is gone: the files are
 ; installed and the service is as it was.
 Function RefreshService
-  StrCpy $SvcRefreshed 0
-  ${If} $Mode != machine
+  StrCpy $SvcRefreshed $SvcMoves
+  ${If} $SvcMoves == 1
+  ${OrIf} $Mode != machine
   ${OrIf} $SvcExists != 1
     Return
   ${EndIf}
@@ -255,7 +264,12 @@ Function ServicePage
   ${EndIf}
   ${If} $SvcExists == 1
   ${AndIf} $SvcNoKey != 1
-    !insertmacro MUI_HEADER_TEXT "Receive Service" "Keep or change the settings of the installed receive service."
+    ${If} $SvcOldPort == ""
+    ${OrIf} $SvcOldLanding == ""
+      !insertmacro MUI_HEADER_TEXT "Receive Service" "Keep or change the settings of the installed receive service. An empty field keeps its setting."
+    ${Else}
+      !insertmacro MUI_HEADER_TEXT "Receive Service" "Keep or change the settings of the installed receive service."
+    ${EndIf}
   ${Else}
     !insertmacro MUI_HEADER_TEXT "Receive Service" "Choose the port, the landing folder and the key of the receive service."
   ${EndIf}

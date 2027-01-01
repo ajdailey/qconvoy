@@ -6,7 +6,7 @@
 # The folders that an interrupted change recorded stay when the installed service uses them.
 # The settings folder, a folder above it, a drive root and every name of the service in the settings
 # folder are refused as landing folder. Another folder in the settings folder is accepted with the
-# permissions of the default landing folder, also when setup moves the install.
+# permissions of the default landing folder.
 # Each check starts without a service; all run, and the script fails when one did.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
@@ -283,24 +283,6 @@ Invoke-Check 'a service with a landing folder in its settings folder ran on, and
   if ($text -notlike '*already has these settings*') { throw "the same landing folder wrote $text" }
   Invoke-QConvoy 0 @('service', 'install', '--landing', $in) | Out-Null
   Assert-Receives 7751 $in
-}
-
-# Last: the install stays in the other folder.
-Invoke-Check 'setup with /SERVICE moved the install and kept the service with its landing folder in the settings folder, its port and its key' {
-  Install-Service
-  $old = Set-OldFolder
-  $key = Get-Fingerprint 'receive.key'
-  $moved = Join-Path $env:ProgramFiles 'QConvoy Moved'
-  $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', "/D=$moved")
-  if (Test-Path -LiteralPath (Join-Path $moved 'qconvoy.exe')) {
-    $script:dir = $moved
-    $script:qconvoy = Join-Path $moved 'qconvoy.exe'
-  }
-  if ($result.Code -ne 0) { throw "setup /D=$moved exited $($result.Code): $($result.Err)" }
-  $command = (Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'").PathName
-  if (-not $command.Contains($qconvoy)) { throw "the service runs $command" }
-  if ((Get-Fingerprint 'receive.key') -ne $key) { throw 'setup changed the key' }
-  Assert-Receives 7750 $old
 }
 
 Invoke-Uninstall

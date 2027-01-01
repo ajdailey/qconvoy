@@ -78,6 +78,25 @@ public static class SetupPages {
     return all.ToString();
   }
 
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr ReadText(IntPtr hwnd, uint msg, IntPtr max, StringBuilder text);
+
+  // The text in each visible edit control, which Texts does not have, each followed by "|".
+  public static string Fields(IntPtr setup) {
+    StringBuilder all = new StringBuilder();
+    EnumChildWindows(setup, delegate(IntPtr hwnd, IntPtr data) {
+      StringBuilder cls = new StringBuilder(64);
+      GetClassNameW(hwnd, cls, cls.Capacity);
+      if (IsWindowVisible(hwnd) && cls.ToString() == "Edit") {
+        StringBuilder text = new StringBuilder(4096);
+        // WM_GETTEXT
+        ReadText(hwnd, 0x000D, new IntPtr(text.Capacity), text);
+        all.Append(text).Append('|');
+      }
+      return true;
+    }, IntPtr.Zero);
+    return all.ToString();
+  }
+
   // Posts WM_COMMAND for control id id, as a click on that button does.
   public static void Command(IntPtr hwnd, int id) { PostMessageW(hwnd, 0x0111, new IntPtr(id), IntPtr.Zero); }
 

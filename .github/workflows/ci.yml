@@ -427,7 +427,7 @@ jobs:
   # portable zip, and the receive service (check-service.ps1,
   # check-service-change.ps1, check-service-folder.ps1,
   # check-service-files.ps1, check-service-refused.ps1,
-  # check-service-upgrade.ps1).
+  # check-service-upgrade.ps1, check-service-move.ps1).
   bundle:
     name: Bundle (${{ matrix.target }})
     needs: package
@@ -520,6 +520,11 @@ jobs:
         shell: pwsh
         timeout-minutes: 15
         run: .github/scripts/check-service-upgrade.ps1
+      - name: Receive service after a move
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 15
+        run: .github/scripts/check-service-move.ps1
 
   # A v* tag: check the tag against the workspace version, package again from
   # the same binaries, rebuild the Linux and Windows binaries from source and

@@ -40,12 +40,13 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `check-installer.ps1` | Windows | The setup's bitmaps and manifest, install, upgrade and uninstall in each scope, the refusals and their exit codes, a portable install and the portable zip ([below](#check-installerps1)) |
 | `check-service.ps1` | Windows | The Receive service component of the setup ([below](#check-serviceps1)) |
 | `check-service-change.ps1`, `check-service-change.sh` | Windows; Linux, from `check-linux-packages.sh` | Changes to an installed receive service ([below](#check-service-changeps1-and-check-service-changesh)) |
-| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user and its permissions, a landing folder below a junction, a second command at the same time, installs and changes that are ended early, also with release 0.1.0 installed into the same folder since then, and the service of release 0.1.0 upgraded and changed, and named when that release's uninstaller removed it and then refused |
+| `check-service-folder.ps1` | Windows | The receive service's folder made by a standard user and its permissions, a landing folder below a junction, a second command at the same time, installs and changes that are ended early, also with release 0.1.0 installed into the same folder since then, and the service of release 0.1.0 upgraded and changed |
 | `check-service-files.ps1` | Windows | Which settings, key and landing folder the service commands use ([below](#check-service-filesps1)) |
 | `check-service-refused.ps1` | Windows | The receive service after a setup or an uninstall that refuses or is canceled ([below](#check-service-refusedps1)) |
 | `check-service-upgrade.ps1` | Windows | The receive service after a setup that changes no service value ([below](#check-service-upgradeps1)) |
+| `check-service-move.ps1` | Windows | The receive service after setup into another folder ([below](#check-service-moveps1)) |
 | `check-service-update.sh` | Linux, from `check-linux-packages.sh` | Updates of an earlier release's receive service ([below](#check-service-updatesh)) |
-| `setup-pages.ps1` | Windows | None: finds and presses the buttons of setup's pages, for `installer-split-token.ps1`, `check-service-refused.ps1` and `check-service-upgrade.ps1` |
+| `setup-pages.ps1` | Windows | None: finds and presses the buttons of setup's pages, for `installer-split-token.ps1`, `check-service-refused.ps1`, `check-service-upgrade.ps1` and `check-service-move.ps1` |
 | `service-helpers.ps1`, `service-helpers.sh` | Windows; Linux | None: the functions the service checks share |
 
 ### check-linux-packages.sh
@@ -120,7 +121,6 @@ order, each against no installed QConvoy:
 | `installer-no-folder.ps1` | An elevated setup and `uninstall.exe` that cannot create a folder in Program Files |
 | `installer-cleanup.ps1` | The folders `cmd.exe` deletes after setup and the uninstaller exit, and an uninstall when it cannot start |
 | `installer-environment.ps1` | The programs setup and the uninstall start, and their environment |
-| `installer-service-values.ps1` | The port and the landing folder in `qconvoy.toml`: the values and forms that setup refuses, keeps or moves |
 | `installer-outside-program-files.ps1` | All-users installs outside Program Files |
 | `installer-standard-user.ps1` | A standard user |
 | `installer-split-token.ps1` | An administrator account with a split token |
@@ -156,7 +156,6 @@ What they prove:
 | Clean-up | With PowerShell blocked, another `COMSPEC`, `PATHEXT`, `Path` and `SystemRoot`, and `AutoRun` and the other Command Processor values set, setup and the uninstall exit 0, every folder goes within 60 s, and no window shows. Folders with `!`, `^`, `&` and brackets in their names go too, as the install folder and as `%TEMP%` |
 | `cmd.exe` blocked | Blocked, or switched off by the `DisableCMD` policy: the uninstall deletes its copy and names the `uninstall.exe` that stays |
 | Programs started | Setup and the uninstall start no PowerShell, and exactly the `cmd.exe` and `qconvoy.exe` runs expected on their architecture; `cmd.exe` by full path and with its switches, both with the system's Windows folders. A program that writes its command line and environment to a file runs in place of each |
-| Service values | With other text after the port or a quotation mark in the landing folder of `qconvoy.toml`, setup `/SERVICE` exits 2, over the install and into another folder, and changes nothing; the service page shows the same message. Values with a comment or a trailing backslash move with the install, and so do a byte order mark, CRLF, a folder with a single quote, a relative folder and absent values. With dotted or quoted keys, an escape or a string over two lines, setup keeps the file over the install, and into another folder exits 2 and changes nothing, unless the switches give the values |
 | Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them. The elevated setup that the type page starts gets `/ALLOW=` whole |
 | Elevated setup for the current user | The account, not Administrators, owns every file, shortcut and the registry key, for a silent run and the pages; a folder only administrators can write exits 2; exit code 8 and its message come through; a setup file only administrators can read installs; a scheduled task with a stored password, whose token is not split, installs with administrator rights; the `Path` changed is that of the account setup runs as; a quoted `/D=` exits 2 before setup starts again |
 | Output without administrator rights | What the second start of setup or `uninstall.exe` writes reaches the elevated caller once, on the same stream, through pipes and on a console, with the exit code. The second start holds two pipes and no other handle, and is not attached to the caller's console. The first start ends, and keeps the exit code, when the second writes nothing, more than the limit or control characters, or leaves a program running that holds the pipe |
@@ -244,8 +243,7 @@ and once with the package's.
 - The clean-up of an interrupted command deletes the folder that the command
   created in the settings folder, and no other.
 - A service that has a landing folder in its settings folder runs on, and its
-  port and landing folder can change. Setup with `/SERVICE` into another folder
-  keeps its port, landing folder and key.
+  port and landing folder can change.
 
 ### check-service-refused.ps1
 
@@ -260,10 +258,10 @@ file.
 - A service that does not start again is reported, and the exit code stays 8.
 - Abort in NSIS's box for a file it cannot write: the service runs again. With a
   `qconvoy.exe` cut in half meanwhile, it stays stopped and a box says so.
-- Setup into another folder, over an uninstaller that refuses or has no worker,
-  exits 8 or 2 and installs nothing.
 - A service that `service remove` may not delete: the uninstaller exits 7.
-- A current-user setup and uninstall keep the service's process id.
+- A current-user setup and uninstall keep the service's process id. Setup into
+  another folder, over an uninstaller that has no worker, exits 2 and installs
+  nothing.
 
 ### check-service-upgrade.ps1
 
@@ -282,6 +280,29 @@ file.
   command, setup exits 0 with the reason and the service stays as it was.
 - `check-service-folder.ps1` checks the folder's permissions after an upgrade of
   the 0.1.0 service.
+
+### check-service-move.ps1
+
+Moves one install between two folders. The service has every setting of
+`qconvoy.toml` at another value than the default, its own key file, and a firewall
+rule with a limit on the addresses. After a move the whole file, both keys, the
+landing folder's permissions, the rule, the registration, the start type and the
+state must be as before, apart from the folder of `qconvoy.exe`.
+
+- A running and a stopped service, with and without `/SERVICE`, also with dotted
+  keys, escapes and a string over two lines. Setup over the install then keeps
+  them too. With `/PORT=` the port alone changes.
+- An unknown setting, a bad address, and another service command at the same time:
+  setup exits 6, and the install and the service stay in the old folder.
+- Setup ended early, during the change of the service and after the old
+  uninstaller: the next setup completes the move.
+- An old uninstaller that refuses: setup exits 4 and names the old folder, and the
+  service runs from the new one.
+- An unfinished service without a key: removed without `/SERVICE`, with the command
+  that installs it named, and finished with `/SERVICE`.
+- The service of a third folder stays as it is.
+- The service page shows a value that setup does not read blank, and keeps it.
+- Release 0.1.0 as the install that moves, also when its uninstaller refuses.
 
 ### check-service-update.sh
 
