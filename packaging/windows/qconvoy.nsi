@@ -1204,6 +1204,7 @@ SectionEnd
 !include "delete.nsh"
 !include "switches.nsh"
 !include "service-control.nsh"
+!include "service-values.nsh"
 !include "service.nsh"
 
 ; /FINISH: deletes uninstall.exe and the folder once every installed file and

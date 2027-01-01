@@ -26,6 +26,7 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `qconvoy.nsi` | The setup and its uninstaller, `uninstall-worker.exe` |
 | `uninstall.nsi` | `uninstall.exe`, which runs a copy of `uninstall-worker.exe` and returns its exit code |
 | `service.nsh` | The Receive service component |
+| `service-values.nsh` | The port and landing folder of the installed service, and the check of the service options |
 | `service-control.nsh` | The stop of the service before the files change, and its start again |
 | `switches.nsh` | Setup's switches: their list, the reader that refuses an unknown one, and the checks of the service switches |
 | `run.nsh` | The hidden command runner |
