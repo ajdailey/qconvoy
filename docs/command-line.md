@@ -138,7 +138,7 @@ wrote on Linux. The configuration, key and landing folder stay. Without a
 service it says so and exits 0. On Windows it removes only a service that its
 own `qconvoy.exe` runs.
 
-### A refused service folder on Windows
+### A refused service folder or file on Windows
 
 `service install` exits 1 and changes nothing when it cannot trust
 `C:\ProgramData\QConvoy`. The message gives the reason:
@@ -151,6 +151,25 @@ own `qconvoy.exe` runs.
 
 Do not copy the old `receive.key` back: another account may know it.
 `service remove` still removes the service and leaves the folder as it is.
+
+`service install` exits 2 and changes nothing when an account other than
+Administrators and SYSTEM owns or can change the `qconvoy.toml` in that folder.
+This happens when an editor replaces the file instead of changing it. To use the
+file:
+
+1. Check every setting in it.
+2. From an administrator command prompt, limit who can change it:
+
+   ```bat
+   icacls C:\ProgramData\QConvoy\qconvoy.toml /setowner Administrators
+   icacls C:\ProgramData\QConvoy\qconvoy.toml /inheritance:r /grant:r Administrators:F "NT SERVICE\QConvoyReceive:R"
+   ```
+
+3. Run `service install` again.
+
+A new installation with `--allow` replaces the file instead. A `receive.key` that
+such an account owns or can change counts as unusable: `--generate-key` makes a
+new key.
 
 A stop from the Windows service manager, or SIGTERM from systemd, finishes
 saving the file in progress before the service exits.

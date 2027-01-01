@@ -196,10 +196,11 @@ fn state_name(state: u32) -> String {
     }
 }
 
-/// The DACL of the configuration and key: the service `sid` reads them and
-/// changes neither.
+/// The owner and DACL of the configuration and key, which
+/// [`Change::check_file`] accepts: the service `sid` reads them and changes
+/// neither.
 fn read_only(sid: &str) -> String {
-    format!("D:P(A;;FA;;;BA)(A;;FR;;;{sid})")
+    format!("O:BAD:P(A;;FA;;;BA)(A;;FR;;;{sid})")
 }
 
 /// The owner and DACL of the settings folder: the service `sid` can change

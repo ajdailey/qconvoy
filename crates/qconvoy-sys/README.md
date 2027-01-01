@@ -111,14 +111,16 @@ path a unit file can name as one word).
 - `windows_folder::pin` holds a file open in the service folder. Until it closes,
   no process can rename or delete the folder or one above it, so later calls
   can use its path. `lock` and `install` use it.
-- `windows_folder::trusted` checks the owner and the DACL through a handle.
-  `pin` calls it before any other access to the service folder.
+- `windows_folder::trusted` and `trusted_file` check the owner and the DACL
+  through a handle. `pin` calls `trusted` before any other access to the service
+  folder, and `check_file` is `trusted_file`.
 
-  | Folder | Refused when |
+  | Folder or file | Refused when |
   |---|---|
   | Service folder | It is a link, a junction or another reparse point, or Administrators or SYSTEM does not own it |
   | Service folder, no service installed | Also when an account other than Administrators, SYSTEM and the service can change it |
   | Saved folder of a change | As the service folder, or when an account other than Administrators and SYSTEM can change it |
+  | `qconvoy.toml`, `receive.key` | It is a reparse point or a folder, Administrators or SYSTEM does not own it, or another account can change it. Files that version 0.1.0 wrote pass |
 
 - `install` creates the folder and files below with their final DACL in one
   call. A file is written under `<name>.new` and renamed into place.
@@ -126,7 +128,7 @@ path a unit file can name as one word).
   | Object | Owner and DACL |
   |---|---|
   | Service folder | Owner Administrators, `D:P(D;;SD;;;<service SID>)(A;OICI;FA;;;BA)(A;OICI;<modify>;;;<service SID>)`: the service can change what is in the folder, and cannot delete or rename the folder. An existing one that `trusted` accepts gets both |
-  | `qconvoy.toml`, `receive.key` | `D:P(A;;FA;;;BA)(A;;FR;;;<service SID>)`, read-only for the service |
+  | `qconvoy.toml`, `receive.key` | Owner Administrators, `D:P(A;;FA;;;BA)(A;;FR;;;<service SID>)`, read-only for the service |
   | `sender.key` | `D:P(A;;FA;;;BA)` |
   | Landing or staging folder outside the service folder | Keeps its DACL and gains an inherited modify ACE for the service |
 
@@ -247,8 +249,13 @@ it. On Windows setup replaces the program, and `update` returns nothing.
 - A mark, a small file in the saved folder that says what to undo, is synced
   under `<name>.new` and renamed. `restore` returns an error for a damaged mark
   before it changes anything; `remove` still works.
-- `pending` reports a change that a crash cut short. With `qconvoy.toml` in the
-  saved folder only, the caller must `restore`; otherwise it must `finish`.
+- `pending` reports a change that a crash cut short. When only the saved folder
+  has a `qconvoy.toml` that `check_file` accepts, the caller must `restore`;
+  otherwise it must `finish`.
+- On Windows the service account can create files in the settings folder. Call
+  `check_file` before a read of `qconvoy.toml` or a key there. `restore` replaces
+  what has their names, a folder included. On Linux only root can create a file
+  there, and `check_file` accepts all.
 - `finish` deletes the empty folders that the record names when the change had not
   reached `hold`, and keeps those of a complete one.
 - `Host::install` records a new installation in the saved folder too, under the

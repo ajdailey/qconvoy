@@ -15,8 +15,8 @@ pub(super) struct Installed {
     port: u16,
     landing: PathBuf,
     staging: PathBuf,
-    config: String,
-    key: String,
+    pub config: String,
+    pub key: String,
 }
 
 #[derive(Default)]
@@ -36,6 +36,8 @@ pub(super) struct Fake {
     pub busy: bool,
     /// `lock` refuses the settings folder.
     pub refused: bool,
+    /// The file that `check_file` refuses.
+    pub planted: Option<&'static str>,
     /// `lock` finds no settings folder.
     pub no_folder: bool,
     /// What `update` returns; `None` when it refuses.
@@ -117,6 +119,13 @@ impl Change for Fake {
         }
         let refused = self.refused.then(|| "mock refusal".to_string());
         Ok(Lock::new(refused.map_or(Ok(!self.no_folder), Err), ()))
+    }
+
+    fn check_file(&self, file: &Path) -> io::Result<()> {
+        match self.planted {
+            Some(name) if file.ends_with(name) => Err(io::Error::other(format!("mock {name}"))),
+            _ => Ok(()),
+        }
     }
 
     fn begin(&self, active: bool) -> io::Result<()> {

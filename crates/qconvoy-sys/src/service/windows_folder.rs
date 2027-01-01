@@ -42,29 +42,43 @@ fn refused(dir: &Path, why: &str) -> io::Error {
 /// Administrators or SYSTEM does not own or that an account outside `changers`
 /// can change.
 pub(super) fn trusted(dir: &Path, changers: Changers) -> io::Result<bool> {
+    check(dir, true, changers)
+}
+
+/// Checks the file `file` as [`trusted`] does a folder that no one else may
+/// change.
+pub(super) fn trusted_file(file: &Path) -> io::Result<bool> {
+    check(file, false, Changers::Nobody)
+}
+
+fn check(path: &Path, folder: bool, changers: Changers) -> io::Result<bool> {
     // Rights that no other handle's sharing mode can refuse.
     let opened = OpenOptions::new()
         .access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(dir);
-    let folder = match opened {
-        Ok(folder) => folder,
+        .open(path);
+    let opened = match opened {
+        Ok(opened) => opened,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(refused(dir, &format!("cannot be checked: {e}"))),
+        Err(e) => return Err(refused(path, &format!("cannot be checked: {e}"))),
     };
-    let meta = folder.metadata()?;
+    let meta = opened.metadata()?;
     let why = if meta.file_type().is_symlink() {
         "is a link or junction"
     } else if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         "is a reparse point"
-    } else if !meta.is_dir() {
-        "is not a folder"
-    } else if !owned_by_admins(&folder)? {
+    } else if meta.is_dir() != folder {
+        if folder {
+            "is not a folder"
+        } else {
+            "is not a file"
+        }
+    } else if !owned_by_admins(&opened)? {
         "is not owned by Administrators or SYSTEM"
     } else {
         let others = match changers {
-            Changers::Nobody => changeable_by_others(&folder, None)?,
-            Changers::Service => changeable_by_others(&folder, Some(RECEIVE_SERVICE_SID))?,
+            Changers::Nobody => changeable_by_others(&opened, None)?,
+            Changers::Service => changeable_by_others(&opened, Some(RECEIVE_SERVICE_SID))?,
             Changers::Anyone => false,
         };
         if !others {
@@ -72,7 +86,8 @@ pub(super) fn trusted(dir: &Path, changers: Changers) -> io::Result<bool> {
         }
         "can be changed by accounts other than Administrators and SYSTEM"
     };
-    Err(refused(dir, &format!("{why}; move or delete it")))
+    let action = if folder { "; move or delete it" } else { "" };
+    Err(refused(path, &format!("{why}{action}")))
 }
 
 /// Checks the settings folder `root` as [`trusted`] does and opens a new file

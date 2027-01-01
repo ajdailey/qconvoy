@@ -288,3 +288,52 @@ fn a_junction_inside_a_folder_passes_no_permission_on() {
     }
     assert_eq!(paths.each_ref().map(|path| shown(path)), before);
 }
+
+/// The files that `service install` writes pass, and so do the ones of 0.1.0,
+/// which have the same owner and DACL.
+#[test]
+fn only_a_file_that_administrators_alone_can_change_is_used() {
+    let dir = Dir::new("file");
+    let root = dir.0.join("root");
+    if !admin_dir(&root, &service_dacl()) {
+        return;
+    }
+    let read = format!("(A;;FR;;;{RECEIVE_SERVICE_SID})");
+    let user = windows_acl::account_sid(&std::env::var("USERNAME").unwrap()).unwrap();
+    for (n, (sddl, why)) in [
+        (format!("O:BAD:P(A;;FA;;;BA){read}"), ""),
+        (format!("O:SYD:P(A;;FA;;;SY){read}"), ""),
+        (
+            format!("O:{user}D:P(A;;FA;;;BA){read}"),
+            "is not owned by Administrators or SYSTEM",
+        ),
+        // What the file of an editor that replaces it inherits.
+        (
+            format!("O:BAD:(A;;FA;;;BA)(A;;0x1301bf;;;{RECEIVE_SERVICE_SID})"),
+            "can be changed by accounts other than Administrators and SYSTEM",
+        ),
+        (
+            "O:BAD:P(A;;FA;;;BA)(A;;0x2;;;WD)".into(),
+            "can be changed by accounts other than Administrators and SYSTEM",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let file = root.join(format!("mock{n}"));
+        write_file(&file, b"mock", "D:P(A;;FA;;;BA)").unwrap();
+        // Another owner than the process's own takes a right that an elevated
+        // administrator has to enable first.
+        if let Err(e) = windows_acl::apply(&file, &sddl) {
+            assert!(sddl.starts_with("O:SY"), "{sddl}: {e}");
+            continue;
+        }
+        match trusted_file(&file) {
+            Ok(there) => assert!(there && why.is_empty(), "{sddl}"),
+            Err(e) => assert_eq!(e.to_string(), format!("{} {why}", file.display())),
+        }
+    }
+    assert!(!trusted_file(&root.join("missing")).unwrap());
+    fs::create_dir(root.join("folder")).unwrap();
+    assert!(text(trusted_file(&root.join("folder"))).ends_with("is not a file"));
+}

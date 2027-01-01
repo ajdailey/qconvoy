@@ -156,28 +156,6 @@ if ((Get-Listing $real) -cne $before) { throw "a refused landing folder changed 
 Invoke-QConvoy 0 @('service', 'install', '--landing', "$real\in") | Out-Null
 Assert-Receives 7740 "$real\in"
 
-# Runs $Script, the lines for cmd.exe, as the account of the service; returns what they wrote.
-function Invoke-AsService([string[]] $Script) {
-  $probe = Join-Path $env:SystemDrive 'qconvoy-service-probe'
-  New-Item -ItemType Directory -Path $probe | Out-Null
-  $out = Join-Path $probe 'out.txt'
-  Set-Content -LiteralPath (Join-Path $probe 'run.cmd') -Value (@('@echo off') + $Script)
-  $service = Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'"
-  Stop-Service QConvoyReceive
-  $change = { param($Path) if ((Invoke-CimMethod -InputObject $service -MethodName Change -Arguments @{ PathName = $Path }).ReturnValue -ne 0) { throw "the service's command did not change to $Path" } }
-  & $change "$env:ComSpec /d /c $probe\run.cmd >$out 2>&1"
-  # The command is no service: its start fails when it ends.
-  Start-Service QConvoyReceive -ErrorAction SilentlyContinue
-  & $change $service.PathName
-  Start-Service QConvoyReceive
-  $text = Get-Content -LiteralPath $out -Raw
-  $owner = (Get-Acl -LiteralPath $out).Owner
-  if ($owner -ne 'NT SERVICE\QConvoyReceive') { throw "$owner ran the commands: $text" }
-  Remove-Item -Recurse -Force -LiteralPath $probe
-  Write-Host $text
-  $text
-}
-
 $probes = @(
   "ren `"$data`" QConvoy-moved && (echo renamed& ren `"$data-moved`" QConvoy) || echo not renamed",
   "icacls `"$data`" /grant *S-1-1-0:F >nul && echo granted || echo not granted",

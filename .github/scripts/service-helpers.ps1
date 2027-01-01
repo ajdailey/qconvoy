@@ -145,3 +145,26 @@ function Set-Unfinished {
   sc.exe config QConvoyReceive displayname= 'QConvoy Receive (installation not finished)' | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "sc config exited $LASTEXITCODE" }
 }
+
+# Stops the service, runs $Script, the lines for cmd.exe, as its account, and starts the service, which
+# settings in $Script can prevent. Returns what the lines wrote.
+function Invoke-AsService([string[]] $Script) {
+  $probe = Join-Path $env:SystemDrive 'qconvoy-service-probe'
+  New-Item -ItemType Directory -Path $probe | Out-Null
+  $out = Join-Path $probe 'out.txt'
+  Set-Content -LiteralPath (Join-Path $probe 'run.cmd') -Value (@('@echo off') + $Script)
+  $service = Get-CimInstance Win32_Service -Filter "Name='QConvoyReceive'"
+  Stop-Service QConvoyReceive
+  $change = { param($Path) if ((Invoke-CimMethod -InputObject $service -MethodName Change -Arguments @{ PathName = $Path }).ReturnValue -ne 0) { throw "the service's command did not change to $Path" } }
+  & $change "$env:ComSpec /d /c $probe\run.cmd >$out 2>&1"
+  # The command is no service: its start fails when it ends.
+  Start-Service QConvoyReceive -ErrorAction SilentlyContinue
+  & $change $service.PathName
+  Start-Service QConvoyReceive -ErrorAction SilentlyContinue
+  $text = Get-Content -LiteralPath $out -Raw
+  $owner = (Get-Acl -LiteralPath $out).Owner
+  if ($owner -ne 'NT SERVICE\QConvoyReceive') { throw "$owner ran the commands: $text" }
+  Remove-Item -Recurse -Force -LiteralPath $probe
+  Write-Host $text
+  $text
+}

@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::io;
+use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -11,7 +12,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
 };
-use windows_sys::Win32::Storage::FileSystem::DELETE;
+use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_ATTRIBUTE_DIRECTORY};
 use windows_sys::Win32::System::Services::{
     SERVICE_CHANGE_CONFIG, SERVICE_QUERY_CONFIG, SERVICE_START,
 };
@@ -72,6 +73,25 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Deletes what has the name of the file `place`. The service account can have
+/// created a folder or a junction there, which a rename does not replace; the
+/// target of a junction stays.
+fn clear(place: &Path) -> io::Result<()> {
+    retry(|| {
+        if is_folder(place) {
+            fs::remove_dir_all(place)
+        } else {
+            delete(place)
+        }
+    })
+}
+
+fn is_folder(place: &Path) -> bool {
+    place
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0)
 }
 
 /// Access to read and write the restart actions; setting a restart needs
@@ -224,6 +244,10 @@ impl Change for Windows {
         Ok(Lock::new(folder, (pin.ok(), held)))
     }
 
+    fn check_file(&self, file: &Path) -> io::Result<()> {
+        windows_folder::trusted_file(file).map(drop)
+    }
+
     fn begin(&self, active: bool) -> io::Result<()> {
         let saved = self.saved()?;
         windows_acl::create_dir(&saved.dir, SAVED_SDDL)?;
@@ -321,7 +345,7 @@ impl Change for Windows {
         windows_folder::trusted(&saved.dir, Changers::Nobody)?;
         let config = self.paths()?.settings_dir.join(CONFIG);
         Ok(Some(Pending {
-            held: saved.has(CONFIG) && !config.exists(),
+            held: saved.has(CONFIG) && !matches!(windows_folder::trusted_file(&config), Ok(true)),
             active: saved.has(ACTIVE),
         }))
     }
@@ -337,7 +361,7 @@ impl Change for Windows {
         let config = paths.settings_dir.join(CONFIG);
         let held = saved.has(CONFIG);
         if held {
-            retry(|| delete(&config))?;
+            clear(&config)?;
         }
         if held || !saved.has(ACTIVE) {
             self.stop()?;
@@ -350,8 +374,12 @@ impl Change for Windows {
         } else if rule.is_some() {
             let _ = rule_delete();
         }
-        saved.put_back(&paths.key_file)?;
-        saved.put_back(&paths.export_file)?;
+        for key in [&paths.key_file, &paths.export_file] {
+            if is_folder(key) {
+                clear(key)?;
+            }
+            saved.put_back(key)?;
+        }
         folders_back(&saved, &self.paths()?.settings_dir)?;
         saved.put_back(&config)
     }
@@ -375,3 +403,6 @@ impl Change for Windows {
         retry(|| saved.delete())
     }
 }
+
+#[cfg(test)]
+mod tests;

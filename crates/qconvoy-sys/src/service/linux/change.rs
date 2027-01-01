@@ -152,6 +152,11 @@ impl Change for Linux {
         }
     }
 
+    /// Only root can create a file in the settings folder.
+    fn check_file(&self, _file: &Path) -> io::Result<()> {
+        Ok(())
+    }
+
     fn begin(&self, active: bool) -> io::Result<()> {
         let saved = self.saved()?;
         DirBuilder::new().mode(0o700).create(&saved.dir)?;

@@ -530,6 +530,7 @@ fn a_signal_during_any_step_does_not_cut_a_change_short() {
     }
 }
 
+mod check;
 #[cfg(target_os = "linux")]
 mod crash;
 #[cfg(target_os = "linux")]

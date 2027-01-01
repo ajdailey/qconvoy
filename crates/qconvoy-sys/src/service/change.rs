@@ -35,6 +35,12 @@ pub trait Change {
     /// access to the settings folder.
     fn lock(&self) -> io::Result<Lock>;
 
+    /// Refuses `file`, a settings or key file in the settings folder, when an
+    /// account other than an administrator can have written it: Windows lets
+    /// the service account create files there. A missing file is no error. Runs
+    /// under [`Self::lock`], before the file is read.
+    fn check_file(&self, file: &Path) -> io::Result<()>;
+
     /// Creates the saved folder, readable by administrators only, and
     /// records whether the service manager runs the service. Until
     /// [`Self::finish`], Windows does not restart a service that fails.
@@ -157,8 +163,9 @@ impl fmt::Debug for Program {
 /// What a crash left of a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pending {
-    /// `qconvoy.toml` is in the saved folder only: [`Change::restore`] undoes
-    /// the change. Otherwise it had not begun or is complete.
+    /// `qconvoy.toml` is in the saved folder, and the settings folder has none
+    /// that [`Change::check_file`] accepts: [`Change::restore`] undoes the
+    /// change. Otherwise it had not begun or is complete.
     pub held: bool,
     /// The service ran when the change began.
     pub active: bool,

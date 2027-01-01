@@ -47,6 +47,7 @@ impl Installed {
     fn read(host: &dyn Host, paths: &Paths) -> Result<Installed, Failure> {
         let shown = paths.settings_dir.join(CONFIG_FILE);
         let file = host.local(&shown);
+        check_settings(host, &file).map_err(unusable)?;
         let bytes = read_capped(&file, MAX_CONFIG)
             .map_err(|e| unusable(format!("cannot read {}: {e}", shown.display())))?;
         let config = config::load_for_receiver(&file).map_err(unusable)?;
@@ -72,6 +73,19 @@ impl Installed {
             bytes,
         })
     }
+}
+
+/// The settings in the service's folder, the defaults without a file. An error
+/// for a file that a receiver or [`Host`] refuses.
+pub(super) fn settings(host: &dyn Host, paths: &Paths) -> Result<Config, String> {
+    let file = host.local(&paths.settings_dir.join(CONFIG_FILE));
+    check_settings(host, &file)?;
+    config::load_for_receiver(&file)
+}
+
+fn check_settings(host: &dyn Host, file: &Path) -> Result<(), String> {
+    let action = "check what it holds, then let only Administrators own and change it";
+    host.check_file(file).map_err(|e| format!("{e}; {action}"))
 }
 
 fn split(address: &str) -> Option<(&str, &str)> {
@@ -203,7 +217,7 @@ impl Plan {
         if key_arg.is_none() && !args.new_key && !args.generate_key {
             return Ok(());
         }
-        let old = old_key(&host.local(&old.key_file))
+        let old = old_key(host, paths, &old.key_file)
             .unwrap_or_else(|| Err(format!("{} is missing", old.key_file.display())));
         let new = match key_arg {
             Some(path) => {

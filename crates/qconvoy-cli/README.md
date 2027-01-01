@@ -83,6 +83,9 @@ the reason for exit 2 is in the service's log.
   through `config::load_for_receiver` before `Host::install` rewrites it, and
   a line says the list was kept. A file it refuses ends the command with
   exit 2 and nothing installed. The file's other values are not kept.
+- Calls `Change::check_file` before it reads `qconvoy.toml` or a key in the
+  settings folder. A refused `qconvoy.toml` is an error like one that does not
+  parse; a refused key is an unusable one.
 - Writes the installed key to `export_file` (`sender.key`) on every install,
   `--key-file` included, so it never holds a key other than `key_file`'s.
 - With `--start`, `service/watch.rs` samples `Host::state` for 5 s. A service
@@ -99,7 +102,7 @@ removes the service, leaves the folder as it is and prints why.
 
 - Compares the options given with the installed `qconvoy.toml` and
   `receive.key` and changes the ones that differ. Every other value of the file
-  stays; comments do not. A file that is missing, that
+  stays; comments do not. A file that is missing, that `Change::check_file` or
   `config::load_for_receiver` refuses, or that names no landing folder or port
   ends the command with exit 2.
 - Updates the program and unit files that differ from the running `qconvoy`

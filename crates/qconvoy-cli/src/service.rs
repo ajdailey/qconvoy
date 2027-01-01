@@ -219,7 +219,7 @@ fn install_new(
 ) -> Result<Vec<String>, Failure> {
     // Read before `host.install` replaces it.
     let old = folder
-        .then(|| old_key(&host.local(&paths.key_file)))
+        .then(|| old_key(host, paths, &paths.key_file))
         .flatten();
     let resumes = resumed && matches!(old, Some(Ok(_)));
     if key_file.is_none() && !args.generate_key && !args.new_key && !resumes {
@@ -252,7 +252,7 @@ fn install_new(
     let config_file = paths.settings_dir.join(CONFIG_FILE);
     // Read before `host.install` replaces it. A file that a receiver would
     // refuse stops the install: its list would be lost.
-    let config = folder.then(|| config::load_for_receiver(&host.local(&config_file)));
+    let config = folder.then(|| change::settings(host, paths));
     let kept_config = match config {
         Some(Ok(config)) => config,
         Some(Err(why)) if args.allow.is_none() => {
@@ -365,15 +365,22 @@ fn install_new(
 }
 
 /// The key at `path`; `None` when no file is there, the error text when one
-/// is there but does not read as a key.
-fn old_key(path: &Path) -> Option<Result<Psk, String>> {
-    if let Err(e) = path.symlink_metadata()
+/// is there but does not read as a key, or when [`Host`] refuses it. A key
+/// outside the settings folder is where an administrator put it.
+fn old_key(host: &dyn Host, paths: &Paths, path: &Path) -> Option<Result<Psk, String>> {
+    let file = host.local(path);
+    if let Err(e) = file.symlink_metadata()
         && e.kind() == std::io::ErrorKind::NotFound
     {
         return None;
     }
+    if path.starts_with(&paths.settings_dir)
+        && let Err(e) = host.check_file(&file)
+    {
+        return Some(Err(e.to_string()));
+    }
     Some(
-        keyfile::read_key_file(path)
+        keyfile::read_key_file(&file)
             .map(|(psk, _)| psk)
             .map_err(|e| e.0),
     )

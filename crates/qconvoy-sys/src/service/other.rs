@@ -71,6 +71,10 @@ impl Change for Other {
         Err(unsupported())
     }
 
+    fn check_file(&self, _file: &Path) -> io::Result<()> {
+        Err(unsupported())
+    }
+
     fn begin(&self, _active: bool) -> io::Result<()> {
         Err(unsupported())
     }
