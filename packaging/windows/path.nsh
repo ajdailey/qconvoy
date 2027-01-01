@@ -1,9 +1,7 @@
 ; EditPath and un.EditPath, included by qconvoy.nsi.
 ;
 ; An NSIS string cuts a longer Path, so the value stays in buffers of its own
-; size: no ReadRegStr, and no System::Call "w" or "t" for it. Starting
-; PowerShell for the edit took 40 to 60 s on some arm64 computers
-; (packaging/docs/windows-setup.md).
+; size: no ReadRegStr, and no System::Call "w" or "t" for it.
 
 !macro EDIT_PATH UN WHO
 ; Adds $INSTDIR to the Path of $UninstKey's scope, or removes it ($0 add or

@@ -243,8 +243,11 @@ LangString EntryNoteText ${LANG_ENGLISH} "The files in $INSTDIR are removed. The
 !insertmacro WRITE_STDERR "un."
 
 !include "environment.nsh"
-!insertmacro CLEAR_ENVIRONMENT ""
-!insertmacro CLEAR_ENVIRONMENT "un."
+!insertmacro SET_WINDOWS_FOLDERS ""
+!insertmacro SET_WINDOWS_FOLDERS "un."
+!include "cmd.nsh"
+!insertmacro PREPARE_CMD ""
+!insertmacro PREPARE_CMD "un."
 !include "temp.nsh"
 !insertmacro USE_SAFE_TEMP ""
 !insertmacro USE_SAFE_TEMP "un."
@@ -723,6 +726,7 @@ FunctionEnd
 
 Function .onInit
   Call UseSafeTemp
+  Call SetWindowsFolders
   StrCpy $IsAdmin 0
   UserInfo::GetAccountType
   Pop $0
@@ -1208,6 +1212,7 @@ SectionEnd
 ; folder when it runs unelevated; a silent one exits 5 instead.
 Function un.onInit
   Call un.UseSafeTemp
+  Call un.SetWindowsFolders
   Call un.ResolveInstDir
   ${GetParameters} $0
   ClearErrors

@@ -118,8 +118,8 @@ order, each against no installed QConvoy:
 | `installer-length.ps1` | An install folder of 200 characters, and the longest command line of `uninstall.exe` |
 | `installer-elevated.ps1` | Elevated setup and uninstall beside `rename-copies.ps1` |
 | `installer-no-folder.ps1` | An elevated setup and `uninstall.exe` that cannot create a folder in Program Files |
-| `installer-powershell.ps1` | `PSModulePath` in the environment; an uninstall when PowerShell, or `cmd.exe` too, cannot start |
-| `installer-environment.ps1` | The environment PowerShell gets |
+| `installer-cleanup.ps1` | The folders `cmd.exe` deletes after setup and the uninstaller exit, and an uninstall when it cannot start |
+| `installer-environment.ps1` | The programs setup and the uninstall start, and their environment |
 | `installer-outside-program-files.ps1` | All-users installs outside Program Files |
 | `installer-standard-user.ps1` | A standard user |
 | `installer-split-token.ps1` | An administrator account with a split token |
@@ -150,11 +150,11 @@ What they prove:
 | Inherited handles | A program setup or `uninstall.exe` starts holds no handle but its output file (`child-handles.cs`, under the debugger API) |
 | File left, `uninstall.exe` left | With a deny ACE on the file, the uninstaller exits 4, keeps itself and its entry, queues no delete, and finishes once the ACE is gone |
 | Not in place | `uninstall.exe` returns the real exit code: 7 with QConvoy Send running, then 0 with the folder removed |
-| Elevated setup and uninstall | A process of the same user without administrator rights (`rename-copies.ps1`) can neither rename a temporary folder nor write into it; no PowerShell loads a profiler named by `COR_PROFILER_PATH` |
+| Elevated setup and uninstall | A process of the same user without administrator rights (`rename-copies.ps1`) can neither rename a temporary folder nor write into it |
 | No folder | With a deny ACE on Program Files (`folder-access.cs`), setup and `uninstall.exe` exit 2 with their message and load plugin DLLs from System32 alone; with one on System32 too, they load none |
-| PowerShell modules | No PowerShell of setup or the uninstall loads a module from the folder `PSModulePath` names, or looks through the modules for a command: with a new `PSModuleAnalysisCachePath`, none writes that file |
-| PowerShell environment | PowerShell of setup and the uninstall gets the system's Windows folders and module variables and no .NET runtime variable; a program that writes its environment to a file runs in its place. Each run starts exactly the PowerShells expected on its architecture |
-| PowerShell blocked | The uninstall removes everything through `cmd.exe`, the `Path` entry included; with `cmd.exe` blocked too, it deletes its copy and names the `uninstall.exe` that stays |
+| Clean-up | With PowerShell blocked, another `COMSPEC`, `PATHEXT`, `Path` and `SystemRoot`, and `AutoRun` and the other Command Processor values set, setup and the uninstall exit 0, every folder goes within 60 s, and no window shows. Folders with `!`, `^`, `&` and brackets in their names go too, as the install folder and as `%TEMP%` |
+| `cmd.exe` blocked | Blocked, or switched off by the `DisableCMD` policy: the uninstall deletes its copy and names the `uninstall.exe` that stays |
+| Programs started | Setup and the uninstall start no PowerShell, and exactly the `cmd.exe` and `qconvoy.exe` runs expected on their architecture; `cmd.exe` by full path and with its switches, both with the system's Windows folders. A program that writes its command line and environment to a file runs in place of each |
 | Split token | A program in a current-user install, a replaced one included, runs without administrator rights; an all-users one runs with them. The elevated setup that the type page starts gets `/ALLOW=` whole |
 | Elevated setup for the current user | The account, not Administrators, owns every file, shortcut and the registry key, for a silent run and the pages; a folder only administrators can write exits 2; exit code 8 and its message come through; a setup file only administrators can read installs; a scheduled task with a stored password, whose token is not split, installs with administrator rights; the `Path` changed is that of the account setup runs as; a quoted `/D=` exits 2 before setup starts again |
 | Output without administrator rights | What the second start of setup or `uninstall.exe` writes reaches the elevated caller once, on the same stream, through pipes and on a console, with the exit code. The second start holds two pipes and no other handle, and is not attached to the caller's console. The first start ends, and keeps the exit code, when the second writes nothing, more than the limit or control characters, or leaves a program running that holds the pipe |

@@ -245,8 +245,6 @@ the one entry, and the uninstaller removes only entries naming the folder.
   in buffers of its size, keeping its type (`REG_EXPAND_SZ`) and every other
   entry unexpanded and unchanged. Do not use `ReadRegStr`: an NSIS string holds
   1024 characters and would cut a longer `Path`.
-- Do not start PowerShell for the edit: from the x64 setup on arm64 Windows it
-  runs emulated, and took 40 to 60 s on some computers.
 - An entry is compared with the whole folder, not split at each `;`: an install
   of 0.1.0 can be in a folder that holds one.
 - The broadcast waits at most 1 s for each window and passes over one that
@@ -264,8 +262,8 @@ the one entry, and the uninstaller removes only entries naming the folder.
 `RunHidden` (`run.nsh`) runs every program setup and the uninstaller start
 (`qconvoy.exe`): `CreateProcessW` with no window, standard output and
 error to a file in `$PLUGINSDIR`, a 5-minute deadline, and the exit code and
-output returned. The `EndPlugins` PowerShell ([below](#plugin-folder)) and the
-one that finishes an uninstall ([Uninstall](#uninstall)) start without it.
+output returned. The `cmd.exe` of the [clean-up](#clean-up-commands) starts
+without it.
 
 - The output file is open for reading and writing, shared for reading only,
   until `RunHidden` has read it back, so no other process can change it.
@@ -279,20 +277,17 @@ first line runs.
 ## Plugin folder
 
 On arm64 Windows, `EndPlugins` (`plugins.nsh`) ends every run of setup, the
-uninstaller and `uninstall.exe` by handing `$PLUGINSDIR` to a PowerShell that
-deletes it after the process exits. Windows still holds a plugin DLL open just
+uninstaller and `uninstall.exe` by handing `$PLUGINSDIR` to a `cmd.exe` that
+deletes it ([clean-up commands](#clean-up-commands)). Windows still holds a plugin DLL open just
 after NSIS unloads it there, so NSIS's own clean-up would leave the folder and,
 in an elevated run, queue it for deletion at restart.
 
 - Use `${QUIT}`, not `Quit`: it calls `EndPlugins` first. The `.onGUIEnd`,
   `.onInstSuccess` and `.onInstFailed` callbacks and their `un.` counterparts
   call it at the other ends. No plugin call may follow it.
-- PowerShell starts from `$SYSDIR` with no window and no inherited handle; the
-  process ID and the folder reach it in environment variables
-  (`QCONVOY_PLUGINS_PID`, `QCONVOY_DELETE_DIR`).
-- When PowerShell does not start, the `cmd.exe` of `$SYSDIR` deletes the folder
-  (`CMD_DELETE_DIR`).
-- On x64 Windows, or when neither starts, NSIS deletes the folder at exit.
+- `cmd.exe` starts with no window and no inherited handle.
+- On x64 Windows, or when `cmd.exe` does not start, NSIS deletes the folder at
+  exit.
 
 ## Folder refusals
 
@@ -391,24 +386,33 @@ with the second run's exit code.
 - `uninstall.exe` is in the install folder, so this does not cover a replaced
   `uninstall.exe` that an administrator starts.
 
-## PowerShell environment
+## Clean-up commands
 
-`ClearEnvironment` (`environment.nsh`) runs before each PowerShell start of
-setup, the uninstaller and `uninstall.exe`. An elevated run inherits the user's
-environment, where these variables can name a DLL, an assembly or a module
-folder that PowerShell loads, or a file it writes:
+`cmd.exe` deletes what a program of setup cannot delete before it exits: the
+[plugin folder](#plugin-folder) on arm64, and after an [uninstall](#uninstall) the
+install folder and the uninstaller's copy. Do not use PowerShell: it starts slowly
+on arm64, and it reads settings of the user that setup cannot set aside.
 
-| Variable | Set to |
+Start `cmd.exe` with `${CMD_EXE}` (`cmd.nsh`) and after `PrepareCmd`:
+
+| Setting of the user | Why it changes nothing |
 |---|---|
-| `COR_*`, `CORECLR_*`, `COMPLUS_*`, `APPDOMAIN_MANAGER_*` | Removed |
-| `SystemRoot`, `windir`, `SystemDrive`, `ProgramData` | The folders Windows reports |
-| `PSModulePath` | The Windows folder's modules |
-| `PSModuleAnalysisCachePath` | The machine's value; removed without one |
+| `COMSPEC`, `Path`, `PATHEXT` | `cmd.exe` and each program it runs start by full path |
+| `AutoRun`, `EnableExtensions`, `DelayedExpansion` of the Command Processor | `/d`, `/e:on` and `/v:on` |
+| A folder name with `!`, `^`, `&` or `%` | It is in an environment variable, read as `!NAME!`, which `cmd.exe` does not parse |
+| The `DisableCMD` policy | `PrepareCmd` reports it, and `cmd.exe` is not started: it would wait for a key |
 
-Each command starts with `${IMPORT_MODULES}`, which loads the modules it needs.
-Without it PowerShell looks through every module for the first command, which
-takes 10 to 50 s on a computer whose module cache does not hold them. The
-install folder and the temporary folders stay until then.
+`CMD_DELETE_DIR` tries to delete the folder 50 times as fast as `ping.exe` starts,
+then once a second for 60 s. Windows holds a program or a DLL for a moment after
+its process exits. `ping.exe` makes the pauses.
+
+## Windows folders
+
+`SetWindowsFolders` (`environment.nsh`) runs right after `UseSafeTemp` in setup,
+the uninstaller and `uninstall.exe`. It sets `SystemRoot`, `windir`, `SystemDrive`
+and `ProgramData` to the folders Windows reports, for the program and every
+program it starts. Windows loads COM classes and socket DLLs from registry paths
+that start with these variables.
 
 ## Uninstall
 
@@ -429,15 +433,13 @@ install folder and the temporary folders stay until then.
   - A name that exists, a link included, fails the folder's creation.
   - The folder must not be `$PLUGINSDIR`, which NSIS deletes at exit while the
     `/FINISH` run still uses the copy.
-  - After a run that exited 0, `uninstall.exe` starts the PowerShell of
-    `$SYSDIR` with no window and no inherited handle, and exits. PowerShell
-    runs the copy with `/FINISH`, which deletes `uninstall.exe` and the folder
-    once every installed file and `uninstall-worker.exe` are gone, then deletes
-    the copy's folder. The paths reach PowerShell in environment variables
-    (`QCONVOY_FINISH_*`, `QCONVOY_DELETE_DIR`), never as script text.
-  - When PowerShell does not start, the `cmd.exe` of `$SYSDIR` does the same.
-    When neither starts, `uninstall.exe` deletes the copy's folder and names
-    itself, the one file left, in a message; the exit code stays 0.
+  - After a run that exited 0, `uninstall.exe` starts
+    [`cmd.exe`](#clean-up-commands) with no window and no inherited handle, and
+    exits. `cmd.exe` runs the copy with `/FINISH`, which deletes `uninstall.exe`
+    and the folder once every installed file and `uninstall-worker.exe` are gone,
+    then deletes the copy's folder.
+  - When `cmd.exe` does not start, `uninstall.exe` deletes the copy's folder and
+    names itself, the one file left, in a message; the exit code stays 0.
   - `/FINISH` must delete nothing while installed files remain: an unelevated
     `uninstall.exe` runs it while the elevated one it started still works.
 - The uninstaller removes exactly the installed files,

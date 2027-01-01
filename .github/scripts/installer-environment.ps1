@@ -1,8 +1,8 @@
-# Dot-sourced by check-installer.ps1. The PowerShell of an elevated all-users setup and uninstall
-# gets the system's values of the Windows folder and module variables and no .NET runtime variable,
-# whatever their own environment holds. While the cases run, Windows starts a program that writes its
-# command line and environment to a file in place of PowerShell. The number of PowerShells is exact: a
-# run that starts none where one belongs fails.
+# Dot-sourced by check-installer.ps1. An elevated all-users setup and uninstall start no PowerShell.
+# They start cmd.exe by its full path with the switches that set aside the user's settings. It and
+# qconvoy.exe get the Windows folders of the system, whatever the environment of setup names. While
+# the cases run, Windows starts a program that writes its command line and environment to a file in
+# place of each. The number of starts is exact: a run that starts none where one belongs fails.
 $envDir = Join-Path $work 'environment'
 New-Item -ItemType Directory -Path $envDir | Out-Null
 $envSource = @'
@@ -27,45 +27,28 @@ Set-Content -LiteralPath (Join-Path $envDir 'environment.cs') -Value $envSource.
 & (Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$envProgram" "$envDir\environment.cs"
 if ($LASTEXITCODE -ne 0) { throw "csc exited $LASTEXITCODE" }
 
-# What PowerShell must get; "" for a variable it must not.
-$expected = [ordered]@{
-  SystemRoot = $env:SystemRoot
-  windir = $env:windir
-  SystemDrive = $env:SystemDrive
-  ProgramData = $env:ProgramData
-  PSModulePath = "$([Environment]::GetFolderPath('System'))\WindowsPowerShell\v1.0\Modules"
-  PSModuleAnalysisCachePath = [string] [Environment]::GetEnvironmentVariable('PSModuleAnalysisCachePath', 'Machine')
-  APPDOMAIN_MANAGER_ASM = ''
-  APPDOMAIN_MANAGER_TYPE = ''
-  COMPLUS_Version = ''
-  COR_PROFILER = ''
-  CORECLR_PROFILER = ''
-}
 # What setup and the uninstaller get.
-$given = @{
-  APPDOMAIN_MANAGER_ASM = 'Mock, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef'
-  APPDOMAIN_MANAGER_TYPE = 'Mock.Manager'
-  COMPLUS_Version = 'v4.0.30319'
-  COR_PROFILER = '{00000000-0000-0000-0000-000000000000}'
-  CORECLR_PROFILER = '{00000000-0000-0000-0000-000000000000}'
-}
-foreach ($name in @('SystemRoot', 'windir', 'SystemDrive', 'ProgramData', 'PSModulePath', 'PSModuleAnalysisCachePath')) { $given[$name] = Join-Path $work "mock-$name" }
+$given = @{}
+$folders = @('SystemRoot', 'windir', 'SystemDrive', 'ProgramData')
+foreach ($name in $folders + @('COMSPEC', 'PATHEXT', 'Path')) { $given[$name] = Join-Path $work "mock-$name" }
+$cmdLine = "`"$([Environment]::GetFolderPath('System'))\cmd.exe`" /d /e:on /v:on /s /c "
 
-$options = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\powershell.exe'
-$created = -not (Test-Path $options)
+$options = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+$replaced = @('cmd.exe', 'powershell.exe', 'qconvoy.exe')
+$created = @($replaced | Where-Object { -not (Test-Path "$options\$_") })
 $err = Join-Path $work 'environment.err'
 $temp = @(Get-TempCopies)
 $savedEnvironment = @{}
 foreach ($name in $given.Keys) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
-# The PowerShells each run starts, sorted: "finish" ends the uninstall, and "plugins" deletes a
-# plugin folder, on arm64 only; there the uninstaller and uninstall.exe start one each.
+# The starts of each run, sorted: "remove" is qconvoy.exe, "finish" ends the uninstall, and "plugins"
+# deletes a plugin folder, on arm64 only; there the uninstaller and uninstall.exe start one each.
 $arm = $env:TARGET -like '*aarch64'
 $setupStarts = if ($arm) { 'plugins' } else { '' }
-$uninstallStarts = if ($arm) { 'finish, plugins, plugins' } else { 'finish' }
+$uninstallStarts = if ($arm) { 'finish, plugins, plugins, remove' } else { 'finish, remove' }
 $problems = @()
 try {
-  if ($created) { New-Item $options | Out-Null }
-  Set-ItemProperty $options -Name Debugger -Value "`"$envProgram`""
+  foreach ($name in $created) { New-Item "$options\$name" | Out-Null }
+  foreach ($name in $replaced) { Set-ItemProperty "$options\$name" -Name Debugger -Value "`"$envProgram`"" }
   foreach ($run in @(@($setup, @('/S', '/MACHINE'), 'setup', $setupStarts), @((Join-Path $machineDir 'uninstall.exe'), @('/S'), 'the uninstall', $uninstallStarts))) {
     foreach ($name in $given.Keys) { [Environment]::SetEnvironmentVariable($name, $given[$name]) }
     try {
@@ -82,28 +65,27 @@ try {
     $starts = @()
     foreach ($file in $files) {
       $command, $lines = @(Get-Content -LiteralPath $file.FullName)
-      $starts += if ($command.Contains('$env:QCONVOY_FINISH_COPY')) { 'finish' } elseif ($command.Contains('$env:QCONVOY_PLUGINS_PID')) { 'plugins' } else { $command }
-      $found = @{}
-      foreach ($line in $lines) { $at = $line.IndexOf('=', 1); $found[$line.Substring(0, $at)] = $line.Substring($at + 1) }
-      foreach ($name in $expected.Keys) {
-        if ("$($found[$name])" -ne $expected[$name]) { $problems += "PowerShell of $($run[2]) got $name [$($found[$name])], expected [$($expected[$name])]" }
+      $starts += if ($command.EndsWith('\qconvoy.exe" service remove')) { 'remove' } elseif (-not $command.Contains($cmdLine)) { $command } elseif ($command.Contains('!QCONVOY_FINISH_COPY!')) { 'finish' } elseif ($command.Contains('!QCONVOY_DELETE_DIR!')) { 'plugins' } else { $command }
+      foreach ($name in $folders) {
+        $got = @($lines | Where-Object { $_ -like "$name=*" }) -join ', '
+        if ($got -ne "$name=$([Environment]::GetEnvironmentVariable($name))") { $problems += "$command of $($run[2]) got [$got]" }
       }
       Remove-Item -LiteralPath $file.FullName
     }
     $starts = @($starts | Sort-Object) -join ', '
-    if ($starts -ne $run[3]) { $problems += "$($run[2]) started PowerShell for [$starts], expected [$($run[3])]" }
-    Write-Output "$($run[2]) started PowerShell for [$starts]"
+    if ($starts -ne $run[3]) { $problems += "$($run[2]) started [$starts], expected [$($run[3])]" }
+    Write-Output "$($run[2]) started [$starts] and no PowerShell"
   }
 } finally {
-  Remove-ItemProperty $options -Name Debugger -ErrorAction SilentlyContinue
-  if ($created) { Remove-Item $options }
+  foreach ($name in $replaced) { Remove-ItemProperty "$options\$name" -Name Debugger -ErrorAction SilentlyContinue }
+  foreach ($name in $created) { Remove-Item "$options\$name" }
 }
-# PowerShell deletes the uninstaller's copy, and on arm64 the plugin folders, which these runs
+# cmd.exe deletes the uninstaller's copy, and on arm64 the plugin folders, which these runs
 # therefore left.
 foreach ($entry in @(Get-TempCopies | Where-Object { $temp -notcontains $_ -and (Test-Path -LiteralPath $_) })) { Remove-Folder $entry }
 if (Test-Path -LiteralPath $machineDir) { Remove-Folder $machineDir }
 $late = @(Get-ChildItem -LiteralPath $envDir -Filter '*.txt').Count
-if ($late -gt 0) { $problems += "$late more PowerShells started" }
+if ($late -gt 0) { $problems += "$late more programs started" }
 if ($problems.Count -gt 0) { throw ($problems -join '. ') }
 Assert-NoTempCopy $temp 'setup and the uninstall with another environment'
-Write-Output "PASS: PowerShell of an elevated setup and uninstall got the system's $(@($expected.Keys | Where-Object { $expected[$_] }) -join ', '), and no .NET runtime variable, from an environment that held others"
+Write-Output "PASS: an elevated setup and uninstall started no PowerShell, and cmd.exe by its full path, and it and qconvoy.exe got the system's $($folders -join ', ') from an environment that held others"

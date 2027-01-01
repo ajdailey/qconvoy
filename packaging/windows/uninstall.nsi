@@ -9,13 +9,12 @@
 ; and exits with its exit code. The copy inherits this program's standard output and
 ; error and no other handle.
 ;
-; After a run without _?= that exited 0, PowerShell runs the copy again with
+; After a run without _?= that exited 0, cmd.exe runs the copy again with
 ; /FINISH, which deletes uninstall.exe and the folder once this program has
-; exited, then deletes the copy's folder; cmd.exe does so when PowerShell does
-; not start. Otherwise this program deletes that folder before it exits. None
-; queues a restart delete. The folder is not $PLUGINSDIR: NSIS deletes that at
-; exit and queues what it cannot delete, the running copy, for deletion at
-; restart.
+; exited, then deletes the copy's folder. Otherwise this program deletes that
+; folder before it exits. Neither queues a restart delete. The folder is not
+; $PLUGINSDIR: NSIS deletes that at exit and queues what it cannot delete, the
+; running copy, for deletion at restart.
 ;
 ; The copy's folder and both programs' $PLUGINSDIR are in %TEMP%, or in
 ; Program Files in an elevated run (temp.nsh).
@@ -64,7 +63,9 @@ VIAddVersionKey "OriginalFilename" "uninstall.exe"
 !include "stderr.nsh"
 !insertmacro WRITE_STDERR ""
 !include "environment.nsh"
-!insertmacro CLEAR_ENVIRONMENT ""
+!insertmacro SET_WINDOWS_FOLDERS ""
+!include "cmd.nsh"
+!insertmacro PREPARE_CMD ""
 !include "temp.nsh"
 !insertmacro USE_SAFE_TEMP ""
 !include "longpath.nsh"
@@ -172,25 +173,24 @@ Function DeleteCopy
   Pop $0
 FunctionEnd
 
-; Starts PowerShell, which runs the copy with /FINISH, waits for it, then
-; deletes $CopyDir, retrying every 200 ms for up to 10 s. The paths reach it
-; in environment variables, never as script text. When PowerShell does not
-; start, cmd.exe does the same. When neither starts, this program deletes
-; $CopyDir, and reports that uninstall.exe, which cannot delete itself, stays.
+; Starts cmd.exe, which runs the copy with /FINISH, waits for it, then deletes
+; $CopyDir (cmd.nsh). When cmd.exe does not start, this program deletes $CopyDir,
+; and reports that uninstall.exe, which cannot delete itself, stays.
 Function Finish
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_COPY", w "$CopyDir\${WORKER}")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_FINISH_ARGS", w "/S /FINISH _?=$Dir")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "QCONVOY_DELETE_DIR", w "$CopyDir")'
-  Call ClearEnvironment
-  StrCpy $0 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "${IMPORT_MODULES}; Start-Process -FilePath $$env:QCONVOY_FINISH_COPY -ArgumentList $$env:QCONVOY_FINISH_ARGS -NoNewWindow -Wait; foreach ($$i in 1..50) { Remove-Item -LiteralPath $$env:QCONVOY_DELETE_DIR -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $$env:QCONVOY_DELETE_DIR)) { break }; Start-Sleep -Milliseconds 200 }"`
-  StrCpy $1 0
-  Call StartProgram
-  ${If} $1 == error
-    ; Delayed expansion: cmd.exe does not parse the values. A space before the
-    ; "&" would become part of the folder after _?=.
-    StrCpy $0 `"$SYSDIR\cmd.exe" /d /e:on /v:on /s /c "start "" /b /wait "!QCONVOY_FINISH_COPY!" !QCONVOY_FINISH_ARGS!& ${CMD_DELETE_DIR}"`
+  Call PrepareCmd
+  ${If} $1 == 1
+    ; "start" shows a message box for a file that is missing. A space before the
+    ; ")" would become part of the folder after _?=.
+    StrCpy $0 `${CMD_EXE} "(if exist "!QCONVOY_FINISH_COPY!" start "" /b /wait "!QCONVOY_FINISH_COPY!" !QCONVOY_FINISH_ARGS!)& ${CMD_DELETE_DIR}"`
     StrCpy $1 0
     Call StartProgram
+  ${Else}
+    StrCpy $1 error
+    ; ERROR_ACCESS_DISABLED_BY_POLICY
+    StrCpy $2 1260
   ${EndIf}
   ${If} $1 == error
     Call DeleteCopy
@@ -262,6 +262,7 @@ FunctionEnd
 
 Function .onInit
   Call UseSafeTemp
+  Call SetWindowsFolders
   StrCpy $Token 0
   StrCpy $R7 $EXEDIR
   Call NormalizePath

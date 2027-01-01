@@ -37,7 +37,8 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `entry.nsh` | Which install the account's Installed apps entry names |
 | `plugins.nsh` | The arm64 plugin folder clean-up |
 | `current-user.nsh` | The second start of an elevated setup for the current user or portable |
-| `environment.nsh` | The environment its PowerShell gets |
+| `environment.nsh` | The environment variables that name the Windows folders |
+| `cmd.nsh` | The `cmd.exe` commands that delete temporary folders after setup or the uninstaller exits |
 | `temp.nsh` | The temporary folder |
 | `limited.nsh` | The token without administrator rights, and when it is needed |
 | `start.nsh` | The start of a program with that token, or this process's own |
