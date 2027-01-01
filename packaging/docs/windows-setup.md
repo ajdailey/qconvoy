@@ -179,7 +179,7 @@ type, permissions, firewall rule limits, `qconvoy.toml` and key stay.
 | `service install` refuses, or fails and undoes its change | Deletes the new files, starts the old service if it ran, exits 6 |
 | The undo fails too | Completes in the new folder, where the service is, and exits 6 |
 | The old uninstaller does not exit 0 | Completes, names the old folder, removes its `Path` entry and exits 4 |
-| Setup ends before the service moves | The old install and its service are as they were. The next setup without `/D=` updates them there |
+| Setup ends before the service moves | The old install is as it was, and its service can be stopped. The next setup without `/D=` updates both there |
 | Setup ends after the service moved | The next setup without `/D=` takes the new folder and completes the move |
 
 `ReadMachineDir` gives the folder of the all-users install: `MovedTo` while the

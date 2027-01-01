@@ -309,8 +309,9 @@ state must be as before, apart from the folder of `qconvoy.exe`.
   service runs from the new one.
 - An unfinished service without a key: removed without `/SERVICE`, with the command
   that installs it named, and finished with `/SERVICE`.
-- With a `qconvoy.toml` over 1 MiB, one over 2000 lines and one with a line over
-  1023 characters, that command names no value of the file.
+- With a `qconvoy.toml` over 1 MiB, one over 2000 lines, one with a line over 1023
+  characters and one whose only port is in a comment, that command names no value
+  of the file.
 - The service of a third folder stays as it is, and setup names the folder. Setup
   into that folder takes the service along.
 - The service page shows a value that setup does not read blank, and keeps it.

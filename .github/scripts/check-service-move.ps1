@@ -331,12 +331,12 @@ Invoke-Check 'setup into another folder removed an unfinished service without a 
   Assert-Receives $port $landing
 }
 
-Invoke-Check 'setup read no value from a qconvoy.toml that is too large or has a very long line' {
-  # Over 1 MiB, over 2000 lines, and a comment that FileRead reads in two parts, the second one
-  # in the form of a setting.
-  foreach ($more in (('#' * 1100000) + "`n"), ("`n" * 2500), ("`n[receive]`n" + ('#' * 1023) + "address = `"0.0.0.0:99`"`n")) {
+Invoke-Check 'setup read no value from a qconvoy.toml that is too large, has a very long line or a port in a comment' {
+  # Over 1 MiB, over 2000 lines, a comment that FileRead reads in two parts, the second one in the
+  # form of a setting, and a file whose only port is in a comment.
+  foreach ($more in (('#' * 1100000) + "`n"), ("`n" * 2500), ("`n[receive]`n" + ('#' * 1023) + "address = `"0.0.0.0:99`"`n"), "[receive]`naddress = `"0.0.0.0`" # :99`"`n") {
     Clear-Key
-    [IO.File]::AppendAllText($toml, $more)
+    if ($more.StartsWith('[')) { [IO.File]::WriteAllText($toml, $more) } else { [IO.File]::AppendAllText($toml, $more) }
     $to = Get-Other
     $result = Invoke-Setup @('/S', '/MACHINE', "/D=$to")
     Write-Host "setup exited $($result.Code): $($result.Err)"

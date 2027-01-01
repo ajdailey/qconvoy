@@ -46,7 +46,9 @@ Function ReadServiceFile
   ${IfNot} ${Errors}
     FileSeek $1 0 END $5
     FileSeek $1 0 SET
+    ; 2 GiB or more reads as a negative number.
     ${If} $5 > ${MAX_CONFIG}
+    ${OrIf} $5 < 0
       FileClose $1
       Goto done
     ${EndIf}
@@ -110,7 +112,7 @@ done:
 FunctionEnd
 
 ; Sets $SvcOldPort when $3 is address = "<host>:<port>", with an IPv6 host in
-; brackets.
+; brackets and no other quotation mark.
 Function TakePort
   Push $1
   Push $2
@@ -119,6 +121,13 @@ Function TakePort
   ${If} $1 S== 'address = "'
   ${AndIf} $2 == '"'
     StrCpy $1 $3 -1 11
+    Push $3
+    StrLen $3 $1
+    System::Call `shlwapi::StrCSpnW(w r1, w '"') i .r2`
+    ${If} $2 != $3
+      StrCpy $1 ""
+    ${EndIf}
+    Pop $3
     StrCpy $2 $1 1
     ${If} $2 == "["
       System::Call 'shlwapi::StrCSpnW(w r1, w "]") i .r2'
