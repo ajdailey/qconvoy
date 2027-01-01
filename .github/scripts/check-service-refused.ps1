@@ -159,7 +159,9 @@ foreach ($mark in @(';', '%')) {
   if (-not $shown.Contains($told)) { throw "the folder page with $marked showed [$shown]" }
   Close-Box $box 2
   $still = Wait-Page $run.Hwnd ''
-  if ($still -cne $page) { throw "after its box setup left the folder page [$page] for [$still]" }
+  # Other programs change the free space that the page shows.
+  $space = 'Space available: [^|]*'
+  if (($still -replace $space) -cne ($page -replace $space)) { throw "after its box setup left the folder page [$page] for [$still]" }
   # Cancel, then Yes to its question.
   while (-not $run.Process.HasExited) {
     if ((Get-Date) -gt $deadline.AddSeconds(120)) { throw 'setup did not end after Cancel' }
