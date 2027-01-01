@@ -153,7 +153,8 @@ path a unit file can name as one word).
 - `lock` adds the deny ACE to the folder of an installed service that lacks it.
 - `netsh advfirewall firewall`, run from the system folder, adds the inbound
   rule `QConvoyReceive`: TCP, the port, `program=` the binary and `service=`
-  the service.
+  the service. Its environment holds only `SystemRoot` and `windir`, set to the
+  folder Windows reports.
 - `port_note` reads the rule from the registry, because the output of `netsh`
   is localized. It returns `None` when the rule covers the port, is missing or
   cannot be read.

@@ -4,8 +4,8 @@
 # change the administrator's come back, after an interrupted installation and over an installed
 # service the command names the file and changes nothing, and the documented commands make it usable.
 # The folders that an interrupted change recorded stay when the installed service uses them.
-# The commands use the system's Windows folders, whatever the environment names, and replace a folder
-# that has the temporary name of a file they write.
+# The commands and the netsh.exe that they start use the system's Windows folders, whatever the
+# environment names. The commands replace a folder that has the temporary name of a file they write.
 # The settings folder, a folder above it, a drive root and every name of the service in the settings
 # folder are refused as landing folder. Another folder in the settings folder is accepted with the
 # permissions of the default landing folder.
@@ -127,7 +127,7 @@ Invoke-Check "a change over a qconvoy.toml of the service's account was refused 
 Invoke-Check 'service install and remove used the system folders, whatever folders the environment named' {
   $mock = Join-Path $work 'mock-env'
   New-Item -ItemType Directory -Path "$mock\ProgramData" | Out-Null
-  $names = @('SystemDrive', 'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC', 'ProgramFiles')
+  $names = @('SystemRoot', 'windir', 'SystemDrive', 'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC', 'ProgramFiles')
   $environment = @{}
   foreach ($name in $names) { $environment[$name] = [Environment]::GetEnvironmentVariable($name) }
   foreach ($arguments in @(@('service', 'install', '--generate-key', '--start', '--port', '7750', '--allow', '127.0.0.1'), @('service', 'remove'))) {
@@ -136,9 +136,42 @@ Invoke-Check 'service install and remove used the system folders, whatever folde
     if ($text.Contains($mock)) { throw "qconvoy $arguments wrote $text" }
     $left = @(Get-ChildItem -LiteralPath $mock -Recurse -Force -Name)
     if ($left.Count -ne 1) { throw "qconvoy $arguments left [$($left -join ', ')] in $mock" }
-    if ($arguments -contains 'install') { Assert-Receives 7750 (Join-Path $data 'landing') }
+    if ($arguments -contains 'install') {
+      Assert-Receives 7750 (Join-Path $data 'landing')
+      if (-not (Get-Rule)) { throw 'service install added no firewall rule' }
+    }
   }
   Assert-NoService 'service remove'
+  if (Get-Rule) { throw 'service remove left the firewall rule' }
+}
+
+# In place of netsh.exe, Windows starts a cmd.exe that writes its variables to a file.
+Invoke-Check 'netsh.exe got the Windows folder of the system and no variable of the caller' {
+  $mock = Join-Path $work 'mock-caller'
+  $file = Join-Path $work 'netsh.txt'
+  $windows = [Environment]::GetFolderPath('Windows')
+  $options = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\netsh.exe'
+  if (Test-Path $options) { throw "$options is there before the check" }
+  $names = @('SystemRoot', 'windir', 'SystemDrive', 'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC', 'Path', 'QCONVOY_MOCK')
+  $environment = @{}
+  foreach ($name in $names) { $environment[$name] = [Environment]::GetEnvironmentVariable($name) }
+  New-Item $options | Out-Null
+  try {
+    Set-ItemProperty $options -Name Debugger -Value "`"$([Environment]::GetFolderPath('System'))\cmd.exe`" /d /c set >`"$file`" & rem"
+    foreach ($arguments in @(@('service', 'install', '--generate-key', '--start', '--port', '7750', '--allow', '127.0.0.1'), @('service', 'install', '--port', '7751'), @('service', 'remove'))) {
+      foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $mock) }
+      try { Invoke-QConvoy 0 $arguments | Out-Null } finally { foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $environment[$name]) } }
+      if (-not (Test-Path -LiteralPath $file)) { throw "qconvoy $arguments did not start netsh.exe" }
+      $lines = @(Get-Content -LiteralPath $file)
+      Remove-Item -LiteralPath $file
+      Write-Host "netsh.exe got $(@($lines | ForEach-Object { ($_ -split '=')[0] }) -join ', ')"
+      $theirs = @($lines | Where-Object { $_.Contains($mock) })
+      if ($theirs) { throw "qconvoy $arguments gave netsh.exe $($theirs -join '; ')" }
+      foreach ($name in @('SystemRoot', 'windir')) {
+        if ($lines -notcontains "$name=$windows") { throw "qconvoy $arguments did not give netsh.exe $name=$windows" }
+      }
+    }
+  } finally { Remove-Item $options }
 }
 
 Invoke-Check "folders of the service's account with the temporary names of the service's files did not stop an install or a change" {

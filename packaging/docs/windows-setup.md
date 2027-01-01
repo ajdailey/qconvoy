@@ -466,7 +466,9 @@ the program and every
 program it starts. Windows loads COM classes and socket DLLs from registry paths
 that start with these variables, and takes the landing folder and the all-users
 shortcut folders from them. `qconvoy service` does not use the environment:
-`windows_registry.rs` puts the folders Windows reports into what it reads.
+`windows_registry.rs` puts the folders Windows reports into what it reads, and
+`netsh.exe` gets an environment that holds only `SystemRoot` and `windir`, set to
+the folder Windows reports.
 
 ## Uninstall
 

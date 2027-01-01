@@ -97,9 +97,15 @@ fn folder(buffer: &[u16], len: u32) -> io::Result<PathBuf> {
     }
 }
 
-/// Runs `netsh advfirewall firewall` with `args` from the system folder.
+/// Runs `netsh advfirewall firewall` with `args` from the system folder. Its
+/// environment holds only the Windows folder, which the registry names in the
+/// paths of DLLs; the caller's variables do not reach it.
 fn netsh(args: &[&str]) -> io::Result<()> {
+    let windows = windows_dir()?;
     let out = Command::new(system_dir()?.join("netsh.exe"))
+        .env_clear()
+        .env("SystemRoot", &windows)
+        .env("windir", &windows)
         .args(["advfirewall", "firewall"])
         .args(args)
         .output()?;

@@ -231,7 +231,9 @@ and once with the package's.
 - Over an installed service, a change exits 2 and changes nothing until the
   commands in `docs/command-line.md` were run.
 - `service install` and `service remove` use the system's folders with another
-  `SystemDrive`, `ProgramData`, `ALLUSERSPROFILE`, `PUBLIC` and `ProgramFiles`.
+  `SystemRoot`, `windir`, `SystemDrive`, `ProgramData`, `ALLUSERSPROFILE`,
+  `PUBLIC` and `ProgramFiles`. The `netsh.exe` they start gets the system's
+  `SystemRoot` and `windir` and no variable of the caller.
 - Folders of the service's account with the names `qconvoy.toml.new`,
   `receive.key.new` and `sender.key.new` do not stop an install or a change.
 - The folders that an interrupted change created or opened to the service stay
