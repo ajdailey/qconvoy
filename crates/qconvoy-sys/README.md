@@ -131,14 +131,14 @@ path a unit file can name as one word).
   can use its path. `lock` and `install` use it.
 - `windows_folder::trusted` and `trusted_file` check the owner and the DACL
   through a handle. `pin` calls `trusted` before any other access to the service
-  folder, and `check_file` is `trusted_file`.
+  folder. `open_file` reads through the handle that `open_trusted` checked.
 
   | Folder or file | Refused when |
   |---|---|
   | Service folder | It is a link, a junction or another reparse point, or Administrators or SYSTEM does not own it |
   | Service folder, no service installed | Also when an account other than Administrators, SYSTEM and the service can change it |
   | Saved folder of a change | As the service folder, or when an account other than Administrators and SYSTEM can change it |
-  | `qconvoy.toml`, `receive.key` | It is a reparse point or a folder, Administrators or SYSTEM does not own it, or another account can change it. Files that version 0.1.0 wrote pass |
+  | `qconvoy.toml`, `receive.key` | It is a reparse point or a folder, it has another hard link, Administrators or SYSTEM does not own it, or another account can change it. Files that version 0.1.0 wrote pass |
 
 - `install` creates the folder and files below with their final DACL in one
   call. A file is written under `<name>.new` and renamed into place.
@@ -275,12 +275,13 @@ else of the two.
   under `<name>.new` and renamed. `restore` returns an error for a damaged mark
   before it changes anything; `remove` still works.
 - `pending` reports a change that a crash cut short. When only the saved folder
-  has a `qconvoy.toml` that `check_file` accepts, the caller must `restore`;
+  has a `qconvoy.toml` that `trusted_file` accepts, the caller must `restore`;
   otherwise it must `finish`.
-- On Windows the service account can create files in the settings folder. Call
-  `check_file` before a read of `qconvoy.toml` or a key there. `restore` replaces
-  what has their names, a folder included. On Linux only root can create a file
-  there, and `check_file` accepts all.
+- On Windows the service account can create files in the settings folder. Read
+  `qconvoy.toml` or a key there only from the file that `open_file` returns: the path
+  can name another file after the check. `restore` and each write replace what has
+  the file's name or its `.new` name, a folder included. On Linux only root can
+  create a file there, and `open_file` accepts all.
 - `finish` deletes the empty folders that the record names when the change had not
   reached `hold`, and keeps those of a complete one. The caller passes the
   folders of the installed service: one of these, or one above it, stays with its

@@ -334,6 +334,22 @@ fn only_a_file_that_administrators_alone_can_change_is_used() {
         }
     }
     assert!(!trusted_file(&root.join("missing")).unwrap());
+    assert!(open_trusted(&root.join("missing")).unwrap().is_none());
+
+    let (place, other) = (root.join("linked"), root.join("other"));
+    write_file(&place, b"mock", "D:P(A;;FA;;;BA)").unwrap();
+    windows_acl::apply(&place, "O:BAD:P(A;;FA;;;BA)").unwrap();
+    let held = open_trusted(&place).unwrap().unwrap();
+    assert_eq!(std::io::read_to_string(&held).unwrap(), "mock");
+    drop(held);
+    fs::hard_link(&place, &other).unwrap();
+    for file in [&place, &other] {
+        let why = format!("{} has more than one hard link", file.display());
+        assert_eq!(text(trusted_file(file)), why);
+        assert_eq!(open_trusted(file).unwrap_err().to_string(), why);
+    }
+    fs::remove_file(&other).unwrap();
+    assert!(trusted_file(&place).unwrap());
     fs::create_dir(root.join("folder")).unwrap();
     assert!(text(trusted_file(&root.join("folder"))).ends_with("is not a file"));
 }

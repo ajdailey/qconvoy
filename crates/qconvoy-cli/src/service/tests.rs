@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -38,8 +39,10 @@ pub(super) struct Fake {
     pub busy: bool,
     /// `lock` refuses the settings folder.
     pub refused: bool,
-    /// The file that `check_file` refuses.
+    /// The file that `open_file` refuses.
     pub planted: Option<&'static str>,
+    /// A file that gets this content as soon as `open_file` has answered.
+    pub replaced: Option<(&'static str, String)>,
     /// `lock` finds no settings folder.
     pub no_folder: bool,
     /// What `update` returns; `None` when it refuses.
@@ -124,11 +127,31 @@ impl Change for Fake {
         Ok(Lock::new(refused.map_or(Ok(!self.no_folder), Err), ()))
     }
 
-    fn check_file(&self, file: &Path) -> io::Result<()> {
-        match self.planted {
-            Some(name) if file.ends_with(name) => Err(io::Error::other(format!("mock {name}"))),
-            _ => Ok(()),
+    fn open_file(&self, file: &Path) -> io::Result<Option<File>> {
+        if let Some(name) = self.planted.filter(|name| file.ends_with(name)) {
+            let why = format!("mock {name}");
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
         }
+        let opened = match qconvoy_sys::file::open_regular(file) {
+            Ok(opened) => Some(opened),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => {
+                return Err(io::Error::other(format!(
+                    "cannot read {}: {e}",
+                    file.display()
+                )));
+            }
+        };
+        if let Some((_, text)) = self
+            .replaced
+            .as_ref()
+            .filter(|(name, _)| file.ends_with(name))
+        {
+            let other = file.with_extension("other");
+            std::fs::write(&other, text)?;
+            std::fs::rename(&other, file)?;
+        }
+        Ok(opened)
     }
 
     fn begin(&self, active: bool) -> io::Result<()> {
@@ -715,7 +738,10 @@ fn install_keeps_the_allow_list_of_the_kept_configuration() {
     std::fs::create_dir(&file).unwrap();
     let Failure(exit, text, ..) = run(&args(true, false)).unwrap_err();
     assert_eq!(exit, Exit::Usage);
-    assert!(text.contains("cannot read"), "{text}");
+    assert!(
+        text.contains("cannot read") && !text.contains("Administrators"),
+        "{text}"
+    );
 }
 
 #[test]

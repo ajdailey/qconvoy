@@ -187,6 +187,20 @@ fn busy() -> io::Error {
     )
 }
 
+/// The settings or key file `file` that [`open_regular`](crate::file::open_regular)
+/// opens, `None` when it is missing. An error is never `PermissionDenied`.
+#[cfg(any(windows, target_os = "linux"))]
+fn open_plain(file: &Path) -> io::Result<Option<std::fs::File>> {
+    match crate::file::open_regular(file) {
+        Ok(opened) => Ok(Some(opened)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io::Error::other(format!(
+            "cannot read {}: {e}",
+            file.display()
+        ))),
+    }
+}
+
 /// An error when the file `held` does not hold `config`.
 #[cfg(any(windows, target_os = "linux"))]
 fn same_config(held: &Path, config: &[u8]) -> io::Result<()> {

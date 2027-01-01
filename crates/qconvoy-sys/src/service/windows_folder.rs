@@ -10,10 +10,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_READ_ATTRIBUTES, READ_CONTROL, WRITE_DAC,
+    FILE_GENERIC_READ, FILE_READ_ATTRIBUTES, READ_CONTROL, WRITE_DAC,
 };
 
 use super::names::PIN;
+use crate::file::link_count;
 use crate::windows_acl::{self, RECEIVE_SERVICE_SID, changeable_by_others, owned_by_admins};
 
 /// The DACL of the file [`pin`] opens.
@@ -47,20 +48,32 @@ pub(super) fn trusted(dir: &Path, changers: Changers) -> io::Result<bool> {
 }
 
 /// Checks the file `file` as [`trusted`] does a folder that no one else may
-/// change.
+/// change, and refuses one with another hard link, whose owner and DACL say
+/// nothing about who gave it this name. `service install` makes none.
 pub(super) fn trusted_file(file: &Path) -> io::Result<bool> {
     check(file, false, Changers::Nobody)
 }
 
+/// Opens the file `file` for reading when [`trusted_file`] accepts it; `None` when
+/// nothing has the name. The open file is the one that was checked.
+pub(super) fn open_trusted(file: &Path) -> io::Result<Option<File>> {
+    checked(file, FILE_GENERIC_READ, false, Changers::Nobody)
+}
+
 fn check(path: &Path, folder: bool, changers: Changers) -> io::Result<bool> {
     // Rights that no other handle's sharing mode can refuse.
+    let access = READ_CONTROL | FILE_READ_ATTRIBUTES;
+    checked(path, access, folder, changers).map(|opened| opened.is_some())
+}
+
+fn checked(path: &Path, access: u32, folder: bool, changers: Changers) -> io::Result<Option<File>> {
     let opened = OpenOptions::new()
-        .access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES)
+        .access_mode(access)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path);
     let opened = match opened {
         Ok(opened) => opened,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(refused(path, &format!("cannot be checked: {e}"))),
     };
     let meta = opened.metadata()?;
@@ -74,6 +87,8 @@ fn check(path: &Path, folder: bool, changers: Changers) -> io::Result<bool> {
         } else {
             "is not a file"
         }
+    } else if !folder && link_count(&opened)? > 1 {
+        "has more than one hard link"
     } else if !owned_by_admins(&opened)? {
         "is not owned by Administrators or SYSTEM"
     } else {
@@ -83,7 +98,7 @@ fn check(path: &Path, folder: bool, changers: Changers) -> io::Result<bool> {
             Changers::Anyone => false,
         };
         if !others {
-            return Ok(true);
+            return Ok(Some(opened));
         }
         "can be changed by accounts other than Administrators and SYSTEM"
     };

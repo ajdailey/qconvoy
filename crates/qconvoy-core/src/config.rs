@@ -124,7 +124,7 @@ pub fn load(path: &Path) -> Loaded {
             bad_allow: Some(why),
         };
     }
-    let (config, warning) = match read_config(path) {
+    let (config, warning) = match read(path).and_then(|bytes| parse(path, &bytes)) {
         Ok((config, _)) => (config, None),
         Err(why) => (Config::default(), Some(format!("{why}; using defaults"))),
     };
@@ -141,23 +141,33 @@ pub fn load(path: &Path) -> Loaded {
 /// section or setting this build does not know, is an error naming the file,
 /// and the file stays in place.
 pub fn load_for_receiver(path: &Path) -> Result<Config, String> {
-    let (config, table) = read_config(path)?;
+    parse_for_receiver(path, &read(path)?)
+}
+
+/// [`load_for_receiver`] for the content `bytes` of the file `path`, which this
+/// does not open.
+pub fn parse_for_receiver(path: &Path, bytes: &[u8]) -> Result<Config, String> {
+    let (config, table) = parse(path, bytes)?;
     match unknown(&table) {
         Some(what) => Err(format!("{}: {what}", path.display())),
         None => Ok(config),
     }
 }
 
-/// The values and the TOML table of `path`, both empty for a missing file, or
-/// the message naming the file and what is wrong with it.
-fn read_config(path: &Path) -> Result<(Config, toml::Table), String> {
-    let bytes = match read_capped(path, MAX_CONFIG) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Default::default()),
-        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
-    };
+/// The content of `path`, empty for a missing file, or the message naming the
+/// file.
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    match read_capped(path, MAX_CONFIG) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        read => read.map_err(|e| format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+/// The values and the TOML table of `bytes`, the content of `path`, or the
+/// message naming the file and what is wrong with it.
+fn parse(path: &Path, bytes: &[u8]) -> Result<(Config, toml::Table), String> {
     let malformed = |why: &str| format!("{} is malformed ({why})", path.display());
-    let text = std::str::from_utf8(&bytes).map_err(|_| malformed("not UTF-8"))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| malformed("not UTF-8"))?;
     let config = toml::from_str(text).map_err(|e| malformed(&with_line(text, &e)))?;
     let table = toml::from_str(text).map_err(|e| malformed(&with_line(text, &e)))?;
     Ok((config, table))

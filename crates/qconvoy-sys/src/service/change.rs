@@ -11,6 +11,7 @@
 
 use std::any::Any;
 use std::fmt;
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -36,11 +37,13 @@ pub trait Change {
     /// access to the settings folder.
     fn lock(&self) -> io::Result<Lock>;
 
-    /// Refuses the settings or key file `file` when it is in the settings folder
-    /// and an account other than an administrator can have written it: Windows
-    /// lets the service account create files there. A missing file is no error.
-    /// Runs under [`Self::lock`], before the file is read.
-    fn check_file(&self, file: &Path) -> io::Result<()>;
+    /// Opens the settings or key file `file` for reading; `None` when it is
+    /// missing. Refuses one in the settings folder that has another hard link, or
+    /// that an account other than an administrator can have written: Windows lets
+    /// the service account create files there. `PermissionDenied` is a refusal only,
+    /// and every error names the file. Runs under [`Self::lock`]. Read the result,
+    /// not the path, which can name another file by then.
+    fn open_file(&self, file: &Path) -> io::Result<Option<File>>;
 
     /// Creates the saved folder, readable by administrators only, and
     /// records whether the service manager runs the service. Until
@@ -168,7 +171,7 @@ impl fmt::Debug for Program {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pending {
     /// `qconvoy.toml` is in the saved folder, and the settings folder has none
-    /// that [`Change::check_file`] accepts: [`Change::restore`] undoes the
+    /// that [`Change::open_file`] accepts: [`Change::restore`] undoes the
     /// change. Otherwise it had not begun or is complete.
     pub held: bool,
     /// The service ran when the change began.

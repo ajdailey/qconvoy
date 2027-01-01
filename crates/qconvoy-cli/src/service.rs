@@ -383,20 +383,16 @@ fn install_new(
 /// The key at `path`; `None` when no file is there, the error text when one
 /// is there but does not read as a key, or when [`Host`] refuses it.
 fn old_key(host: &dyn Host, path: &Path) -> Option<Result<Psk, String>> {
-    let file = host.local(path);
-    if let Err(e) = file.symlink_metadata()
-        && e.kind() == std::io::ErrorKind::NotFound
-    {
-        return None;
+    let shown = host.local(path);
+    match host.open_file(&shown) {
+        Ok(None) => None,
+        Ok(Some(file)) => Some(
+            keyfile::read_open_key(&file, &shown)
+                .map(|(psk, _)| psk)
+                .map_err(|e| e.0),
+        ),
+        Err(e) => Some(Err(e.to_string())),
     }
-    if let Err(e) = host.check_file(&file) {
-        return Some(Err(e.to_string()));
-    }
-    Some(
-        keyfile::read_key_file(&file)
-            .map(|(psk, _)| psk)
-            .map_err(|e| e.0),
-    )
 }
 
 const NO_SERVICE: &str = "no receive service is installed";

@@ -2,7 +2,7 @@
 //! and the settings folder. A change edits the firewall rule's port, and the
 //! program of both when setup moves the install.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -32,7 +32,7 @@ use super::windows_place;
 use super::windows_scm::{
     NO_RESTARTS, finish, finished, restarts, service, set_restarts, stop_and_wait,
 };
-use super::{Change, Host, Lock, Pending, Update, same_config};
+use super::{Change, Host, Lock, Pending, Update, open_plain, same_config};
 use crate::file::sync_dir;
 use crate::windows_acl::{self, RECEIVE_SERVICE_SID};
 
@@ -276,11 +276,11 @@ impl Change for Windows {
         Ok(Lock::new(folder, (pin.ok(), held)))
     }
 
-    fn check_file(&self, file: &Path) -> io::Result<()> {
+    fn open_file(&self, file: &Path) -> io::Result<Option<File>> {
         if inside(&self.paths()?.settings_dir, file)? {
-            windows_folder::trusted_file(file)?;
+            return windows_folder::open_trusted(file);
         }
-        Ok(())
+        open_plain(file)
     }
 
     fn begin(&self, active: bool) -> io::Result<()> {

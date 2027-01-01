@@ -17,7 +17,9 @@ use crate::file::open_or_create_no_follow;
 use crate::service::names::CONFIG;
 use crate::service::paths::in_use;
 use crate::service::saved::{ACTIVE, INSTALLING, Saved, delete, delete_new};
-use crate::service::{Change, Host, Lock, Pending, UNIT_NAME, Update, busy, same_config};
+use crate::service::{
+    Change, Host, Lock, Pending, UNIT_NAME, Update, busy, open_plain, same_config,
+};
 
 /// The file [`Change::lock`] locks. It stays until a restart.
 const LOCK: &str = "/run/qconvoy-service.lock";
@@ -165,8 +167,8 @@ impl Change for Linux {
     }
 
     /// Only root can create a file in the settings folder.
-    fn check_file(&self, _file: &Path) -> io::Result<()> {
-        Ok(())
+    fn open_file(&self, file: &Path) -> io::Result<Option<File>> {
+        open_plain(file)
     }
 
     fn begin(&self, active: bool) -> io::Result<()> {

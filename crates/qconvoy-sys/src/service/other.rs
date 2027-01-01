@@ -1,5 +1,6 @@
 //! macOS and other Unix: no service.
 
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -71,7 +72,7 @@ impl Change for Other {
         Err(unsupported())
     }
 
-    fn check_file(&self, _file: &Path) -> io::Result<()> {
+    fn open_file(&self, _file: &Path) -> io::Result<Option<File>> {
         Err(unsupported())
     }
 

@@ -1,10 +1,11 @@
-//! What the service commands read from the service's folder, and only when
-//! [`Host`] accepts the file.
+//! What the service commands read from the service's folder, from the open file
+//! that [`Host`] accepted.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use qconvoy_core::config::{self, Config};
+use qconvoy_core::config::{self, Config, MAX_CONFIG};
+use qconvoy_core::durable::read_open_capped;
 use qconvoy_core::receiver::default_staging_dir;
 use qconvoy_core::settings::CONFIG_FILE;
 use qconvoy_sys::service::{Host, Paths};
@@ -12,15 +13,28 @@ use qconvoy_sys::service::{Host, Paths};
 /// The settings in the service's folder, the defaults without a file. An error
 /// for a file that a receiver or [`Host`] refuses.
 pub(super) fn settings(host: &dyn Host, paths: &Paths) -> Result<Config, String> {
-    let file = host.local(&paths.settings_dir.join(CONFIG_FILE));
-    check_settings(host, &file)?;
-    config::load_for_receiver(&file)
+    Ok(read(host, paths)?
+        .map(|(_, config)| config)
+        .unwrap_or_default())
 }
 
-/// Refuses the `qconvoy.toml` `file` that [`Host`] refuses, with what to do.
-pub(super) fn check_settings(host: &dyn Host, file: &Path) -> Result<(), String> {
+/// The bytes of the `qconvoy.toml` in the service's folder and the settings in
+/// them; `None` without a file. Errors as [`settings`].
+pub(super) fn read(host: &dyn Host, paths: &Paths) -> Result<Option<(Vec<u8>, Config)>, String> {
+    let shown = host.local(&paths.settings_dir.join(CONFIG_FILE));
     let action = "check what it holds, then let only Administrators own and change it";
-    host.check_file(file).map_err(|e| format!("{e}; {action}"))
+    let file = host.open_file(&shown).map_err(|e| match e.kind() {
+        io::ErrorKind::PermissionDenied => format!("{e}; {action}"),
+        _ => e.to_string(),
+    })?;
+    let Some(file) = file else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::new();
+    read_open_capped(&file, MAX_CONFIG, &mut bytes)
+        .map_err(|e| format!("cannot read {}: {e}", shown.display()))?;
+    let config = config::parse_for_receiver(&shown, &bytes)?;
+    Ok(Some((bytes, config)))
 }
 
 /// [`Change::finish`](qconvoy_sys::service::Change::finish) with the folders of

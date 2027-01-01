@@ -2,6 +2,7 @@
 //! Never from the configuration file or the command line.
 
 use std::fmt;
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -70,14 +71,21 @@ impl std::error::Error for KeyError {}
 /// check reads the handle the key was read through. The bytes read are
 /// zeroized.
 pub fn read_key_file(path: &Path) -> Result<(Psk, Vec<String>), KeyError> {
+    let file = qconvoy_sys::file::open_regular(path)
+        .map_err(|e| KeyError(format!("key file {}: {e}", path.display())))?;
+    read_open_key(&file, path)
+}
+
+/// [`read_key_file`] for the open regular file `file`; `path` is for the
+/// messages.
+pub fn read_open_key(file: &File, path: &Path) -> Result<(Psk, Vec<String>), KeyError> {
     let fail = |what: String| KeyError(format!("key file {}: {what}", path.display()));
-    let file = qconvoy_sys::file::open_regular(path).map_err(|e| fail(e.to_string()))?;
     let mut bytes = Zeroizing::new(Vec::with_capacity(KEY_READ_CAPACITY));
-    read_open_capped(&file, MAX_KEY_FILE, &mut bytes).map_err(|e| fail(e.to_string()))?;
+    read_open_capped(file, MAX_KEY_FILE, &mut bytes).map_err(|e| fail(e.to_string()))?;
     let text = std::str::from_utf8(&bytes).map_err(|_| fail("not UTF-8 key text".into()))?;
     let psk = Psk::parse(text).map_err(|e| fail(e.to_string()))?;
     let mut warnings = Vec::new();
-    match platform().readable_by_others(&file) {
+    match platform().readable_by_others(file) {
         Ok(true) => warnings.push(format!(
             "key file {} is readable by other users",
             path.display()

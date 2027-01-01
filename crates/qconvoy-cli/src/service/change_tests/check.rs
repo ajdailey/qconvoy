@@ -1,4 +1,4 @@
-//! A settings or key file that `Change::check_file` refuses is not used.
+//! A settings or key file that `Change::open_file` refuses is not used.
 
 use super::*;
 
@@ -92,6 +92,40 @@ fn a_change_refuses_settings_that_others_can_change() {
         );
         assert_eq!(steps(&host), Vec::<String>::new());
     }
+}
+
+/// A file put in place after the check is not read, for a change and a new
+/// installation.
+#[test]
+fn a_file_that_replaces_the_checked_one_is_not_used() {
+    let change = ServiceArgs {
+        port: Some(7800),
+        ..plain()
+    };
+    let (_dir, mut host) = installed("chk-after", vec![running(4)]);
+    host.replaced = Some(("qconvoy.toml", OTHER.into()));
+    command(&change, None, exe(), &host, FAST).unwrap();
+    let kept = host.committed.lock().unwrap().clone();
+    assert!(kept.contains(":7800") && !kept.contains("other"), "{kept}");
+
+    // No file when it was checked.
+    let (dir, mut host) = installed("chk-appears", vec![running(4)]);
+    std::fs::remove_file(dir.path().join("qconvoy.toml")).unwrap();
+    host.replaced = Some(("qconvoy.toml", OTHER.into()));
+    host.installed = false;
+    host.pending = Some(Pending {
+        held: false,
+        active: false,
+    });
+    command(&args(true, false), None, exe(), &host, FAST).unwrap();
+    let got = host.got.lock().unwrap().take().unwrap();
+    assert!(!got.config.contains("other"), "{}", got.config);
+
+    // The key file.
+    let (_dir, mut host) = installed("chk-key-after", vec![running(4)]);
+    host.replaced = Some(("receive.key", "mock".into()));
+    let lines = command(&args(true, false), None, exe(), &host, FAST).unwrap();
+    assert!(!lines.iter().any(|l| l.contains("unusable")), "{lines:?}");
 }
 
 /// The text of another account in a message does not add a line or hide.

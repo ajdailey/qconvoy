@@ -10,15 +10,14 @@ use std::time::SystemTime;
 
 use qconvoy_core::allow::AllowList;
 use qconvoy_core::clock::random_key;
-use qconvoy_core::config::{self, Config, MAX_CONFIG};
-use qconvoy_core::durable::read_capped;
+use qconvoy_core::config::{self, Config};
 use qconvoy_core::escape;
 use qconvoy_core::keyfile;
 use qconvoy_core::settings::CONFIG_FILE;
 use qconvoy_proto::key::Psk;
 use qconvoy_sys::service::{Host, Paths, Program, State, Update};
 
-use super::installed::{check_settings, finish};
+use super::installed::{finish, read};
 use super::{Failure, Watch, failed, old_key, watch};
 use crate::args::ServiceArgs;
 use crate::options::with_default_port;
@@ -49,11 +48,9 @@ impl Installed {
     /// Refuses a missing file: its defaults would admit any address.
     fn read(host: &dyn Host, paths: &Paths) -> Result<Installed, Failure> {
         let shown = paths.settings_dir.join(CONFIG_FILE);
-        let file = host.local(&shown);
-        check_settings(host, &file).map_err(unusable)?;
-        let bytes = read_capped(&file, MAX_CONFIG)
-            .map_err(|e| unusable(format!("cannot read {}: {e}", shown.display())))?;
-        let config = config::load_for_receiver(&file).map_err(unusable)?;
+        let (bytes, config) = read(host, paths)
+            .map_err(unusable)?
+            .ok_or_else(|| unusable(format!("{} is missing", shown.display())))?;
         let receive = &config.receive;
         let port = port(&config).ok_or_else(|| {
             unusable(format!(

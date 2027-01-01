@@ -132,7 +132,7 @@ pub fn read_capped(path: &Path, cap: u64) -> io::Result<Vec<u8>> {
 /// Appends at most `cap` bytes of the open regular file `file` to `bytes`;
 /// a longer file is `InvalidData`. Reserve `cap + 1` bytes first to read
 /// without reallocating.
-pub(crate) fn read_open_capped(file: &File, cap: u64, bytes: &mut Vec<u8>) -> io::Result<()> {
+pub fn read_open_capped(file: &File, cap: u64, bytes: &mut Vec<u8>) -> io::Result<()> {
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

@@ -80,11 +80,11 @@ the reason for exit 2 is in the service's log.
   the installed key differs from the old one, a line names the old
   fingerprint.
 - Without `--allow`, reads the `allow` list of the existing `qconvoy.toml`
-  through `config::load_for_receiver` before `Host::install` rewrites it, and
+  through `config::parse_for_receiver` before `Host::install` rewrites it, and
   a line says the list was kept. A file it refuses ends the command with
   exit 2 and nothing installed. The file's other values are not kept.
-- Calls `Change::check_file` before it reads `qconvoy.toml` or a key in the
-  settings folder. A refused `qconvoy.toml` is an error like one that does not
+- Reads `qconvoy.toml` and a key in the settings folder from the file that
+  `Change::open_file` returns. A refused `qconvoy.toml` is an error like one that does not
   parse; a refused key is an unusable one.
 - Writes the installed key to `export_file` (`sender.key`) on every install,
   `--key-file` included, so it never holds a key other than `key_file`'s.
@@ -105,8 +105,8 @@ removes the service, leaves the folder as it is and prints why.
 
 - Compares the options given with the installed `qconvoy.toml` and
   `receive.key` and changes the ones that differ. Every other value of the file
-  stays; comments do not. A file that is missing, that `Change::check_file` or
-  `config::load_for_receiver` refuses, or that names no landing folder or port
+  stays; comments do not. A file that is missing, that `Change::open_file` or
+  `config::parse_for_receiver` refuses, or that names no landing folder or port
   ends the command with exit 2.
 - On Windows `Change::check_exe` refuses a service that another `qconvoy.exe` runs,
   unless it is in the folder that `--moved-from` names. Only setup gives that
