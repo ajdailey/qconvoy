@@ -295,6 +295,7 @@ FunctionEnd
 !insertmacro INSTALL_FOLDER ""
 !insertmacro INSTALL_FOLDER "un."
 
+!include "folder-name.nsh"
 !include "recheck.nsh"
 
 ; Pushes 1 when a process has loaded qconvoy.exe, qconvoy-send.exe or
@@ -633,6 +634,10 @@ Function CheckDir
     ${EndIf}
   ${EndIf}
   ${If} $Mode != portable
+    Call CheckFolderName
+    ${If} $R9 != ""
+      Return
+    ${EndIf}
     ${If} ${FileExists} "$INSTDIR\portable.txt"
       StrCpy $R9 "$INSTDIR holds a portable QConvoy (portable.txt). Choose another folder, or install as portable."
     ${ElseIf} ${FileExists} "$INSTDIR\qconvoy.toml"

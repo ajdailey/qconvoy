@@ -3,6 +3,8 @@
 # and state. A running service then lands a file. The cases:
 # - exit 7 and 8, and Cancel in both message boxes, for setup and the uninstaller, each with a
 #   running and a stopped service;
+# - a folder setup does not take, silent and on its page, and a command line too long for the
+#   uninstaller;
 # - a service that does not start again, which setup reports;
 # - Abort in the box for a file setup cannot write, with a complete and an incomplete qconvoy.exe;
 # - an install in another folder whose uninstaller refuses, and one it cannot run;
@@ -135,6 +137,43 @@ foreach ($state in @('Running', 'Stopped')) {
   }
 }
 Start-Service QConvoyReceive
+
+# A folder that setup does not take, silent and on the folder page, and a command line too long for
+# the uninstaller.
+$before = Get-All
+$servicePid = Get-ServicePid
+foreach ($mark in @(';', '%')) {
+  $marked = Join-Path $env:ProgramFiles "QConvoy$mark Mock"
+  $told = "QConvoy cannot be installed in $marked, because"
+  $result = Invoke-Silent $setup @('/S', '/MACHINE', '/SERVICE', '/PORT=7751', "/D=$marked")
+  if ($result.Code -ne 2 -or -not $result.Err.Contains($told)) { throw "setup /D=$marked exited $($result.Code): $($result.Err)" }
+  $run = Open-Pages $setup @('/MACHINE', '/ELEVATED', "/D=$marked")
+  $page = Wait-Page $run.Hwnd ''
+  [SetupPages]::Command($run.Hwnd, 1)
+  $deadline = (Get-Date).AddSeconds(60)
+  while (($box = [SetupPages]::Find($run.Hwnd)) -eq [IntPtr]::Zero) {
+    if ((Get-Date) -gt $deadline) { throw "Next on the folder page with $marked showed no box; windows:`n$([SetupPages]::Windows())" }
+    Start-Sleep -Milliseconds 200
+  }
+  $shown = [SetupPages]::AllTexts($box)
+  if (-not $shown.Contains($told)) { throw "the folder page with $marked showed [$shown]" }
+  Close-Box $box 2
+  $still = Wait-Page $run.Hwnd ''
+  if ($still -cne $page) { throw "after its box setup left the folder page [$page] for [$still]" }
+  # Cancel, then Yes to its question.
+  while (-not $run.Process.HasExited) {
+    if ((Get-Date) -gt $deadline.AddSeconds(120)) { throw 'setup did not end after Cancel' }
+    $box = [SetupPages]::Find($run.Hwnd)
+    if ($box -eq [IntPtr]::Zero) { [SetupPages]::Command($run.Hwnd, 2) } else { [SetupPages]::Command($box, 6) }
+    Start-Sleep -Milliseconds 500
+  }
+  if (Test-Path -LiteralPath $marked) { throw "the refused setup wrote $marked" }
+}
+$result = Invoke-Silent $uninstaller @('/S', '/MOCK='.PadRight(1100, 'x'))
+if ($result.Code -ne 2 -or -not $result.Err.Contains('the command line is too long')) { throw "the uninstaller with 1100 characters exited $($result.Code): $($result.Err)" }
+Assert-All $before 'a refused folder or command line'
+if ((Get-ServicePid) -ne $servicePid) { throw 'a refused folder or command line restarted the service' }
+Write-Output "PASS: setup refused a folder with a ; or % with exit 2 and on the folder page, the uninstaller a long command line with exit 2, and service process $servicePid ran on"
 
 # The settings change while the service runs, so its next start fails.
 $kept = [IO.File]::ReadAllText($toml)

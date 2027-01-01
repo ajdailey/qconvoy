@@ -32,6 +32,7 @@ The setup's sources ([Windows setup](docs/windows-setup.md)):
 | `recheck.nsh` | How long a silent run waits for a held file |
 | `path.nsh` | The `Path` editor |
 | `longpath.nsh` | The long name of a folder, and whether an Installed apps entry names the install folder |
+| `folder-name.nsh` | The refusal of a folder that a `Path` entry cannot hold |
 | `entry.nsh` | Which install the account's Installed apps entry names |
 | `plugins.nsh` | The arm64 plugin folder clean-up |
 | `current-user.nsh` | The second start of an elevated setup for the current user or portable |

@@ -24,7 +24,8 @@
 ; administrator rights (limited.nsh).
 ;
 ; Exits 2 with a message when WORKER is missing or the copy cannot be made or
-; started, or when administrator rights cannot be given up.
+; started, when administrator rights cannot be given up, or when the arguments
+; are too long.
 
 Unicode true
 Target amd64-unicode
@@ -228,6 +229,37 @@ Function RunAgainLimited
   ${QUIT}
 FunctionEnd
 
+; Fails when the arguments in $R0 are too long: NSIS cuts a string at
+; ${NSIS_MAX_STRLEN} - 1 characters, and the folder is the last thing on the
+; copy's command line.
+Function CheckLength
+  ; $1: how many characters fit beside the longest text added to them, in
+  ; .onInit or in RunAgainLimited. The first name is one GetTempFileName makes.
+  StrLen $1 '"$TEMP\nsa0000.tmp\${WORKER}"  /ENTRYNOTE _?=$Dir'
+  StrLen $2 '"$EXEPATH" '
+  ${If} $1 < $2
+    StrCpy $1 $2
+  ${EndIf}
+  IntOp $1 ${NSIS_MAX_STRLEN} - $1
+  IntOp $1 $1 - 1
+  ; $2: the length of the arguments. $CMDLINE and $R0 can be cut already.
+  System::Call 'kernel32::GetCommandLineW() p .r3'
+  System::Call 'kernel32::lstrlenW(p r3) i .r2'
+  StrLen $4 $CMDLINE
+  IntOp $2 $2 - $4
+  StrLen $4 $R0
+  IntOp $2 $2 + $4
+  ${If} $2 > $1
+    ; For Report, which a cut /S would leave waiting for a click.
+    System::Call 'shlwapi::StrStrIW(p r3, w " /S") p .r4'
+    ${If} $4 != 0
+      StrCpy $R0 "/S"
+    ${EndIf}
+    Push "the command line is too long. Give at most $1 characters after uninstall.exe."
+    Call Fail
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   Call UseSafeTemp
   StrCpy $Token 0
@@ -238,6 +270,7 @@ Function .onInit
     StrCpy $Dir $EXEDIR
   ${EndIf}
   ${GetParameters} $R0
+  Call CheckLength
   Call RunAgainLimited
   StrCpy $R1 "$Dir\${WORKER}"
   ${IfNot} ${FileExists} $R1

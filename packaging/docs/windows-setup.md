@@ -156,7 +156,8 @@ a silent run and else in a message box.
 - Setup refuses a command line over 880 characters: NSIS cuts a string at 1023,
   and a cut `/ALLOW=` prefix can admit more addresses.
 - The uninstaller must not refuse a switch. Setups of other versions run it
-  with their own, and a refusal would block the upgrade or the removal.
+  with their own, and a refusal would block the upgrade or the removal. It
+  refuses only a command line too long for it ([Uninstall](#uninstall)).
 
 ## Existing installs and upgrades
 
@@ -225,6 +226,8 @@ the one entry, and the uninstaller removes only entries naming the folder.
   1024 characters and would cut a longer `Path`.
 - Do not start PowerShell for the edit: from the x64 setup on arm64 Windows it
   runs emulated, and took 40 to 60 s on some computers.
+- An entry is compared with the whole folder, not split at each `;`: an install
+  of 0.1.0 can be in a folder that holds one.
 - The broadcast waits at most 1 s for each window and passes over one that
   Windows counts as hung.
 - The user's `Path` is that of the account setup runs as
@@ -277,6 +280,12 @@ in an elevated run, queue it for deletion at restart.
   portable copy into a folder holding `uninstall.exe`, or under
   `$PROGRAMFILES64`, `$PROGRAMFILES32` or `$WINDIR`. Silent setup exits 2 with
   the reason on standard error.
+- `CheckFolderName` (`folder-name.nsh`) refuses a regular install, the same way,
+  into a folder whose long path holds a `;`, which ends a `Path` entry, or a `%`,
+  which can start a variable there. For a new folder it also checks the long name
+  of the nearest folder that exists. It accepts the folder that the scope's
+  Installed apps entry names, so an install made there by 0.1.0 can be upgraded.
+  A portable copy has no `Path` entry and is not checked.
 - `CheckWritable` refuses a current-user or portable folder setup cannot write,
   the same way. Do not drop it: NSIS skips a `File` it cannot write, so a silent
   setup would exit 0 with nothing installed.
@@ -414,8 +423,14 @@ folder that PowerShell loads, or a file it writes:
   replaces, the uninstaller leaves `uninstall.exe` and the folder to its
   caller.
 - `uninstall.exe` exits 2 with a message when `uninstall-worker.exe` is
-  missing, its copy cannot be made or started, or it cannot give up
-  administrator rights ([above](#without-administrator-rights)).
+  missing, its copy cannot be made or started, it cannot give up
+  administrator rights ([above](#without-administrator-rights)), or its
+  arguments are too long.
+- `CheckLength` finds how many characters of arguments fit in an NSIS string of
+  1023 beside the copy's path and `/ENTRYNOTE _?=<folder>`, before
+  `uninstall.exe` starts or copies anything. Do not replace it with a fixed
+  limit: setup's own `/S _?=<folder>` must pass for every folder it can install
+  in.
 
 ### Another account's install
 

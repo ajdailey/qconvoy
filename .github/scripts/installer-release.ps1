@@ -1,8 +1,8 @@
 # Dot-sourced by check-installer.ps1. In each scope, this setup and the one of release 0.1.0 replace
 # each other's install, in another folder, whose uninstaller they run, and in the same one, and the
 # command in Installed apps uninstalls. The folders' names hold spaces. Downloads the release.
-# Runs last: on arm64 the programs of 0.1.0 leave their ns*.tmp folders in %TEMP%, where the other
-# checks allow none.
+# Runs after the other checks: on arm64 the programs of 0.1.0 leave their ns*.tmp folders in %TEMP%,
+# where those allow none. installer-folder-name.ps1 uses the same setup.
 $old = '0.1.0'
 $sha = @{
   'windows-x86_64' = '2e0c40c0889008f65022009f6b38e7484714fe8b7330e9468197c2c48e5dfda2'

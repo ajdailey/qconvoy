@@ -60,6 +60,7 @@ Write-Output 'PASS: setup requests asInvoker'
 . (Join-Path $PSScriptRoot 'installer-uninstall.ps1')
 . (Join-Path $PSScriptRoot 'installer-recheck.ps1')
 . (Join-Path $PSScriptRoot 'installer-short-names.ps1')
+. (Join-Path $PSScriptRoot 'installer-length.ps1')
 . (Join-Path $PSScriptRoot 'installer-elevated.ps1')
 . (Join-Path $PSScriptRoot 'installer-no-folder.ps1')
 . (Join-Path $PSScriptRoot 'installer-powershell.ps1')
@@ -69,3 +70,4 @@ Write-Output 'PASS: setup requests asInvoker'
 . (Join-Path $PSScriptRoot 'installer-split-token.ps1')
 . (Join-Path $PSScriptRoot 'installer-portable.ps1')
 . (Join-Path $PSScriptRoot 'installer-release.ps1')
+. (Join-Path $PSScriptRoot 'installer-folder-name.ps1')

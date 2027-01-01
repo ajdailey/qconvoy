@@ -54,7 +54,9 @@ replaces a newer copy in the same way.
 - Installed apps lists an install for all users as QConvoy and one for you
   only as QConvoy (current user).
 - A regular install refuses a folder holding `portable.txt` or
-  `qconvoy.toml`.
+  `qconvoy.toml`, and a folder with a `;` or `%` in its path, which Windows
+  cannot use in `Path`. An install that is already in such a folder can be
+  upgraded and uninstalled.
 - Running setup again upgrades in place, release candidates included. Over a
   portable folder it keeps `portable.txt` and the settings.
 - **Run QConvoy Send** on the last page starts it as the signed-in user,
@@ -136,9 +138,11 @@ reason to standard error, without a UAC prompt:
 | Exit | Cause | Action |
 |---|---|---|
 | 2 | An all-users folder outside Program Files, or an existing all-users install outside it | Correct the folder |
+| 2 | An all-users or current-user folder with a `;` or `%` in its path. Nothing changed | Choose a folder without them |
 | 2 | A current-user or portable folder that the account cannot write without administrator rights | Choose a folder the account can write |
 | 2 | An unknown switch, a switch without its value, a value on a switch that takes none, a switch after `/D=`, a `/D=` folder in quotation marks, or a value with a space and no quotation marks. Nothing changed | Correct the switch the message names |
 | 2 | A bad service switch: `/SERVICE` for the current user or portable, a bad `/PORT=`, a `/KEYFILE=` file that does not exist, or an `/ALLOW=` that is empty or without `/SERVICE` | Correct the switches |
+| 2 | Uninstall only: the command line is too long. Nothing changed | Shorten it to the length the message names |
 | 2 | Uninstall only: `uninstall-worker.exe` is missing from the folder | Run setup again into the folder, then the uninstaller |
 | 2 | Setup or the uninstaller could not continue without administrator rights | Run it without administrator rights, from the account that uses QConvoy |
 | 3 | Current user only: Windows gives the account no `%LOCALAPPDATA%` | Install for all users or portable |
@@ -171,6 +175,9 @@ and refusals.
   the service while the files change and starts it again when it was running,
   also when setup stops with an error or you cancel it. If the service cannot
   start again, setup says so.
+- Setup into another folder removes the service with the old install. Give
+  `/SERVICE` again to install it from the new folder. The settings and key are
+  kept.
 - Without administrator rights, QConvoy Receive's **File > Receive at
   Startup** starts the receiver at sign-in instead.
 

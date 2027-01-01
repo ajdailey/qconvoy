@@ -228,26 +228,36 @@ Function ${UN}BuildPath
   Pop $R4
 FunctionEnd
 
-; Sets $9 to 1 when the $8 characters at $6 name the folder $R0, else to 0.
+; Sets $9 to 1 when the value from $6 on starts with an entry for the folder $R0,
+; and $R5 to the ";" after that entry, or 0. Else sets $9 to 0. The folder can hold
+; a ";", in an install of 0.1.0, which makes the entry longer than $8.
 Function ${UN}NamesFolder
   Push $8
-  ${DoWhile} $8 > 0
-    IntOp $9 $8 - 1
-    IntOp $9 $9 * 2
-    IntPtrOp $9 $6 + $9
-    System::Call '*$9(&i2 .r9)'
-    ; A backslash.
-    ${If} $9 != 92
-      ${Break}
-    ${EndIf}
-    IntOp $8 $8 - 1
-  ${Loop}
   StrCpy $9 0
-  ${If} $8 = $R1
-    System::Call 'kernel32::CompareStringOrdinal(p r6, i r8, w R0, i R1, i 1) i .r9'
+  System::Call 'kernel32::lstrlenW(p r6) i .r8'
+  ${If} $8 >= $R1
+    System::Call 'kernel32::CompareStringOrdinal(p r6, i R1, w R0, i R1, i 1) i .r9'
     ; CSTR_EQUAL
     ${If} $9 = 2
-      StrCpy $9 1
+      IntOp $8 $R1 * 2
+      IntPtrOp $8 $6 + $8
+      ${Do}
+        System::Call '*$8(&i2 .r9)'
+        ; A backslash.
+        ${If} $9 != 92
+          ${Break}
+        ${EndIf}
+        IntPtrOp $8 $8 + 2
+      ${Loop}
+      ${If} $9 = 59
+        StrCpy $R5 $8
+        StrCpy $9 1
+      ${ElseIf} $9 = 0
+        StrCpy $R5 0
+        StrCpy $9 1
+      ${Else}
+        StrCpy $9 0
+      ${EndIf}
     ${Else}
       StrCpy $9 0
     ${EndIf}
