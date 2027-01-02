@@ -118,6 +118,33 @@ Function RunServiceInstall
   DetailPrint "$3"
 FunctionEnd
 
+; In a silent run, says that a service which "qconvoy service install" changed is
+; stopped. $SvcOutput, that command's output, has a line for each changed setting
+; (change.rs); a switch with the installed value, such as the same /ALLOW=, gives
+; none.
+Function ReportStopped
+  ${IfNot} ${Silent}
+    Return
+  ${EndIf}
+  Push $0
+  Push $1
+  StrCpy $1 $SvcOutput
+  System::Call 'shlwapi::StrStrW(w r1, w "changed the ") p .r0'
+  ${If} $0 P= 0
+    System::Call 'shlwapi::StrStrW(w r1, w "replaced ") p .r0'
+  ${EndIf}
+  ${If} $0 P<> 0
+    Push query
+    Call ServiceRequest
+    ${If} $SvcState == ${SERVICE_STOPPED}
+      Push "the receive service was changed and is still stopped. Start it with: sc.exe start ${SERVICE_NAME}"
+      Call ReportText
+    ${EndIf}
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
 ; Runs "qconvoy service install" with the page's or the switches' choices, or
 ; leaves a service without a changed value to RefreshService, which ran before it,
 ; and one that moved to MoveService. It jumps to its end instead of returning: the
@@ -140,6 +167,7 @@ Section /o "Receive service" SecService
   Call RunServiceInstall
   ${If} $2 == 0
     StrCpy $SvcOutput $3
+    Call ReportStopped
     Goto service_done
   ${EndIf}
   ; With --start, exit 1 can follow a completed install.

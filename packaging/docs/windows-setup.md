@@ -130,7 +130,8 @@ components page, after the folder page and skipped for portable.
 - `/SERVICE` selects the section for `/MACHINE`, with `/PORT=`, `/LANDING=`,
   `/KEYFILE=` (none keeps an existing `receive.key` or generates one),
   `/ALLOW=` and Start the service now. For a registered service it changes the switches given
-  and starts nothing that was stopped. Silent exits, each with the reason on standard error:
+  and starts nothing that was stopped; `ReportStopped` then says on standard
+  error that the changed service is stopped. Silent exits, each with the reason on standard error:
   - 2: `/SERVICE` for the current user or portable, a port outside 1 to 65535, a
     landing folder with a quotation mark, a `/KEYFILE=` file that does not
     exist, an `/ALLOW=` that is empty or without `/SERVICE`, or a

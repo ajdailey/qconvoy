@@ -6,7 +6,8 @@
 # and a file as the landing folder exits 2 before anything stops. A stopped service stays stopped
 # without --start. A change cut short is undone by the next run. Setup with /SERVICE changes the
 # switches given (/PORT=, /ALLOW=, /LANDING=, /KEYFILE=) and keeps the rest, and exits 6 with the
-# old service running when the change fails.
+# old service running when the change fails. Over a stopped service it says that the changed service
+# is stopped.
 # Run with pwsh as an administrator from the repository root with no QConvoy installed.
 $ErrorActionPreference = 'Stop'
 
@@ -207,6 +208,18 @@ if ((Get-Fingerprint 'receive.key') -ne $newKey -or (Get-Fingerprint 'sender.key
 Assert-Receives 7724 $landing
 if (-not [IO.File]::ReadAllText($toml).Contains($list)) { throw "setup without /ALLOW= changed the allow list:`n$([IO.File]::ReadAllText($toml))" }
 Write-Output 'PASS: setup /ALLOW=, /LANDING= and /KEYFILE= each changed that setting of the service and kept the rest, and an unusable /ALLOW= changed nothing'
+
+Stop-Service QConvoyReceive
+foreach ($case in @(@('/PORT=7727', $true), @('/PORT=7727', $false), @('/ALLOW=192.0.2.0/24,127.0.0.1', $false), @('/ALLOW=127.0.0.1', $true))) {
+  $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', $case[0])
+  $told = if ($case[1]) { 'QConvoy setup: the receive service was changed and is still stopped. Start it with: sc.exe start QConvoyReceive' } else { '' }
+  if ($result.Code -ne 0 -or "$($result.Err)".Trim() -cne $told) { throw "setup $($case[0]) over the stopped service exited $($result.Code), expected 0 with [$told]: $($result.Err)" }
+  if ((Get-Service QConvoyReceive).Status -ne 'Stopped') { throw "setup $($case[0]) started the stopped service" }
+}
+sc.exe start QConvoyReceive | Out-Null
+(Get-Service QConvoyReceive).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+Assert-Receives 7727 $landing
+Write-Output 'PASS: setup that changed the stopped service said so and how to start it, and setup with the installed values wrote nothing'
 
 Invoke-Uninstall
 Assert-NoService 'the uninstaller after the changes'

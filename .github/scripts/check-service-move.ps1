@@ -164,6 +164,19 @@ Invoke-Check 'setup /PORT= into another folder changed the port and kept the oth
   Assert-Receives 7772 $landing
 }
 
+Invoke-Check 'setup /PORT= into another folder left a stopped service stopped and said so' {
+  Set-Service-Up $plain 'Stopped'
+  $to = Get-Other
+  $result = Invoke-Setup @('/S', '/MACHINE', '/SERVICE', '/PORT=7773', "/D=$to")
+  if ($result.Code -ne 0 -or "$($result.Err)".Trim() -cne 'QConvoy setup: the receive service was changed and is still stopped. Start it with: sc.exe start QConvoyReceive') { throw "setup /PORT= exited $($result.Code): $($result.Err)" }
+  Use-Folder $to
+  if ((Get-Service QConvoyReceive).Status -ne 'Stopped') { throw 'setup /PORT= started the stopped service' }
+  Assert-Moved $to (Get-Service-State) 'setup /PORT='
+  sc.exe start QConvoyReceive | Out-Null
+  (Get-Service QConvoyReceive).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+  Assert-Receives 7773 $landing
+}
+
 # Runs setup, which must exit 6 with $Told and leave the install and the service where they are.
 function Assert-Stays([string[]] $Switches, [string] $Told) {
   $before = Get-Service-State

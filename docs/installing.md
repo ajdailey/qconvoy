@@ -73,7 +73,7 @@ Run setup with `/S` and these switches:
 | `/MACHINE`, `/USER`, `/PORTABLE` | Install type. `/MACHINE` needs an elevated caller, such as an administrator command prompt, and a folder under Program Files |
 | `/DESKTOP` | Desktop shortcuts; ignored for portable |
 | `/D=<folder>` | Install folder; last on the command line and unquoted |
-| `/SERVICE` | With `/MACHINE`: install and start the receive service, or change the installed one with the switches below. A switch you leave out keeps the installed value |
+| `/SERVICE` | With `/MACHINE`: install and start the receive service, or change the installed one with the switches below. A switch you leave out keeps the installed value. An installed service that is stopped stays stopped |
 | `/PORT=<n>` | The service's port; 7655 by default for a new service |
 | `/LANDING=<folder>` | The service's landing folder; `C:\ProgramData\QConvoy\landing` by default for a new service |
 | `/KEYFILE=<file>` | Import this key for the service. Without it, setup keeps the key in `C:\ProgramData\QConvoy\receive.key`, or generates one when there is none |
@@ -183,6 +183,8 @@ and refusals.
 - It stops the service while the files change and starts it again when it was running,
   also when setup stops with an error or you cancel it. If the service cannot
   start again, setup says so.
+- A stopped service stays stopped. If a silent setup changes its settings, it
+  writes the command that starts the service to standard error and exits 0.
 - Setup into another folder moves the service too, with or without `/SERVICE`.
   The service keeps all its settings, its key, its firewall rule and its startup
   type. If setup cannot move the service, QConvoy stays in the old folder.

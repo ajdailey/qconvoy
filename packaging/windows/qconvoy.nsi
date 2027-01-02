@@ -44,7 +44,8 @@
 ; /KEYFILE=<file> (none keeps an existing service key or generates one) and
 ; /ALLOW=<addresses> (none keeps an existing list), then starts the service.
 ; With a service registered, setup changes the ones given and keeps the rest;
-; with none given it keeps them all. qconvoy checks the addresses.
+; with none given it keeps them all. A stopped one stays stopped, which a silent
+; run that changed it says on standard error. qconvoy checks the addresses.
 ; A silent /SERVICE for the current user or portable, and an /ALLOW= that is
 ; empty or that no service would get, exit 2 with a message. So does a switch
 ; or an argument setup does not know, before anything is changed or elevated;

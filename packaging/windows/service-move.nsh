@@ -110,6 +110,7 @@ Function MoveService
   ${If} $2 == 0
     StrCpy $SvcWasRunning 0
     StrCpy $SvcOutput $3
+    Call ReportStopped
     Return
   ${EndIf}
   ReadRegStr $4 HKLM "${SERVICE_KEY}" "ImagePath"

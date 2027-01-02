@@ -223,6 +223,9 @@ and once with the package's.
 - Windows: the restart actions stay. `/SERVICE` with `/PORT=`, `/ALLOW=`,
   `/LANDING=` or `/KEYFILE=` changes that setting only, and a port in use or a bad
   address exits 6 with the old service running.
+- Windows: silent setup that changes a stopped service leaves it stopped, writes
+  the command that starts it and exits 0. With the installed values it writes
+  nothing.
 
 ### check-service-files.ps1
 
@@ -302,7 +305,8 @@ state must be as before, apart from the folder of `qconvoy.exe`.
 
 - A running and a stopped service, with and without `/SERVICE`, also with dotted
   keys, escapes and a string over two lines. Setup over the install then keeps
-  them too. With `/PORT=` the port alone changes.
+  them too. With `/PORT=` the port alone changes, and setup says that a stopped
+  service stays stopped.
 - An unknown setting, a bad address, and another service command at the same time:
   setup exits 6, and the install and the service stay in the old folder.
 - Setup ended early: during the change of the service, before the old uninstaller
