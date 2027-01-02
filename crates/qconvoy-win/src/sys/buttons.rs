@@ -1,8 +1,9 @@
-//! Push buttons: the icon a button shows, and the text of a disabled
-//! button under Dark, which `DarkMode_Explorer` draws almost as bright as
-//! an enabled button's (`#cccccc` against white, measured on the Windows
-//! runners). A subclass on the top-level window repaints that text in a
-//! dim color after the theme draws the button; the icon keeps the theme's
+//! Buttons: the icon a push button shows, and the text that
+//! `DarkMode_Explorer` draws in the wrong color under Dark. It draws a
+//! disabled push button's almost as bright as an enabled one's (`#cccccc`
+//! against white, measured on the Windows runners), and a check box's black on
+//! some Windows builds (`checks`). A subclass on the top-level window draws that
+//! text again after the theme draws the button; the icon keeps the theme's
 //! disabled drawing.
 
 use std::ffi::c_void;
@@ -19,11 +20,12 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_GETIMAGE, BS_ICON, BS_TYPEMASK, GetIconInfo, HICON, ICONINFO, IMAGE_ICON, WM_GETFONT,
-    WM_NOTIFY,
+    BM_GETIMAGE, BS_ICON, BS_TYPEMASK, GetIconInfo, HICON, ICONINFO, IMAGE_ICON, UIS_CLEAR,
+    UIS_SET, UISF_HIDEACCEL, UISF_HIDEFOCUS, WM_GETFONT, WM_NOTIFY, WM_UPDATEUISTATE,
 };
 use windows::core::w;
 
+use super::checks;
 use super::window::Hwnd;
 
 const DIM_ID: usize = 0x5146;
@@ -51,9 +53,18 @@ pub fn button_icon_size(button: Hwnd) -> Option<(i32, i32)> {
     }
 }
 
-/// Draws the text of `window`'s disabled push buttons in `rgb`, or in the
-/// theme's color with none.
-pub fn set_disabled_text(window: Hwnd, rgb: Option<u32>) {
+/// Shows or hides the mnemonic underline and the focus rectangle of `control`,
+/// as the first key press in its window does.
+pub fn show_keyboard_cues(control: Hwnd, show: bool) {
+    let action = if show { UIS_CLEAR } else { UIS_SET };
+    let cues = (UISF_HIDEACCEL | UISF_HIDEFOCUS) << 16 | action;
+    control.send(WM_UPDATEUISTATE, cues as usize, 0);
+}
+
+/// Draws the text of `window`'s disabled push buttons and check boxes in
+/// `rgb`, and of its enabled check boxes in the color `window` gives a static
+/// control; with none, every text as the theme does.
+pub fn set_dark_text(window: Hwnd, rgb: Option<u32>) {
     // SAFETY: the subclass data is a color, not a pointer.
     unsafe {
         match rgb {
@@ -81,30 +92,37 @@ unsafe extern "system" fn dim_proc(
         unsafe {
             let hdr = &*(lparam.0 as *const NMHDR);
             let button = Hwnd::of(hdr.hwndFrom);
-            if hdr.code == NM_CUSTOMDRAW
-                && button.class().eq_ignore_ascii_case("Button")
-                && matches!(
-                    button.style() & BS_TYPEMASK as u32,
-                    BS_PUSHBUTTON | BS_DEFPUSHBUTTON
-                )
-                // An icon-only button's text is its accessible name, not drawn.
-                && button.style() & BS_ICON as u32 == 0
-                && !button.enabled()
-            {
-                let draw = &*(lparam.0 as *const NMCUSTOMDRAW);
-                if draw.dwDrawStage == CDDS_PREPAINT {
-                    return LRESULT(CDRF_NOTIFYPOSTPAINT as isize);
-                }
-                if draw.dwDrawStage == CDDS_POSTPAINT {
-                    let rgb = u32::try_from(data & 0x00ff_ffff).unwrap_or(0);
-                    dim_text(button, draw.hdc, draw.rc, rgb);
-                    return LRESULT(CDRF_DODEFAULT as isize);
+            if hdr.code == NM_CUSTOMDRAW && button.class().eq_ignore_ascii_case("Button") {
+                let push = disabled_push_button(button);
+                if push || checks::wants_text(button) {
+                    let draw = &*(lparam.0 as *const NMCUSTOMDRAW);
+                    if draw.dwDrawStage == CDDS_PREPAINT {
+                        return LRESULT(CDRF_NOTIFYPOSTPAINT as isize);
+                    }
+                    if draw.dwDrawStage == CDDS_POSTPAINT {
+                        let rgb = u32::try_from(data & 0x00ff_ffff).unwrap_or(0);
+                        if push {
+                            dim_text(button, draw.hdc, draw.rc, rgb);
+                        } else {
+                            checks::draw_text(hwnd, button, draw, rgb);
+                        }
+                        return LRESULT(CDRF_DODEFAULT as isize);
+                    }
                 }
             }
         }
     }
     // SAFETY: the subclass contract.
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+/// Whether `button` is a disabled push button that shows its text. An
+/// icon-only button's text is its accessible name, not drawn.
+fn disabled_push_button(button: Hwnd) -> bool {
+    let style = button.style();
+    matches!(style & BS_TYPEMASK as u32, BS_PUSHBUTTON | BS_DEFPUSHBUTTON)
+        && style & BS_ICON as u32 == 0
+        && !button.enabled()
 }
 
 /// Repaints `button`'s text in `rgb` where the theme drew it: the icon and

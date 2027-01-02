@@ -11,7 +11,8 @@
 //! `WM_CTLCOLOR*`, the header text through its custom draw and a painted
 //! tab strip, and `sys::menubar`'s menu bar and pop-up menu side. Light
 //! sets every control's default theme again, which also clears a dark theme
-//! left from a dark start. Check box text keeps the light look.
+//! left from a dark start. `sys::buttons` draws the text of a disabled push
+//! button and of a check box under Dark; a contrast theme keeps its own.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -24,6 +25,7 @@ use crate::icons::Icons;
 use crate::sys::dark::{self, TabColors};
 use crate::sys::gdi::{self, Brush, SysColor};
 use crate::sys::menubar::{self, BarColors};
+pub use crate::sys::theme::simulate_contrast;
 use crate::sys::theme::{self, ControlTheme};
 use crate::sys::window::{ColorKind, Dc};
 use crate::sys::{Hwnd, buttons, controls, cue, edits, query};
@@ -57,7 +59,6 @@ static DARK_BAR: BarColors = BarColors {
 };
 
 thread_local!(static SIMULATED: Cell<Option<bool>> = const { Cell::new(None) });
-thread_local!(static CONTRAST: Cell<Option<bool>> = const { Cell::new(None) });
 
 /// True when `theme` draws dark; System reads `system_dark`, the app mode.
 pub fn is_dark(theme: Theme, system_dark: bool) -> bool {
@@ -78,20 +79,6 @@ pub fn system_dark() -> bool {
 /// Windows'; `None` reads Windows' again.
 pub fn simulate_system(dark: Option<bool>) {
     SIMULATED.with(|s| s.set(dark));
-}
-
-/// Whether a Windows contrast theme is on; the simulated answer while one is
-/// set on this thread.
-fn contrast_theme() -> bool {
-    CONTRAST
-        .with(Cell::get)
-        .unwrap_or_else(theme::contrast_theme)
-}
-
-/// Sets whether a contrast theme is reported on this thread in place of
-/// Windows' answer; `None` reads Windows' again.
-pub fn simulate_contrast(on: Option<bool>) {
-    CONTRAST.with(|c| c.set(on));
 }
 
 /// `ink` as GDI takes a color, `0x00BBGGRR`.
@@ -155,7 +142,7 @@ impl Palette {
     /// The `WM_CTLCOLOR*` reply; `None` keeps the light default. A hint draws
     /// as ordinary text while a Windows contrast theme is on.
     pub fn color(&self, dc: Dc, kind: ColorKind) -> Option<isize> {
-        let hint = kind == ColorKind::Hint && !contrast_theme();
+        let hint = kind == ColorKind::Hint && !theme::contrast_theme();
         if !self.dark {
             return match kind {
                 ColorKind::Static | ColorKind::Hint | ColorKind::Button | ColorKind::Link => {
@@ -247,7 +234,7 @@ pub fn apply(window: Hwnd, dark: bool) {
     parts::mark("theme-bar");
     theme::set_dark_title(window, dark);
     parts::mark("theme-title");
-    buttons::set_disabled_text(window, dark.then_some(DARK_DISABLED));
+    buttons::set_dark_text(window, dark.then_some(DARK_DISABLED));
     for child in window.children() {
         apply_control(child, dark);
     }

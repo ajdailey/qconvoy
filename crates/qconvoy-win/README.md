@@ -14,6 +14,7 @@ crate is empty.
 | `sys` | Every Win32 call and every `unsafe` block: windows, the window procedure, controls, menus, GDI objects, SVG rendering, choosers and the shell, theme, the announcing UI Automation provider, process setup, the error box |
 | `sys::droptarget`, `sys::rows` | The OLE drop target; list view row geometry, the mouse capture, the tab control |
 | `sys::dark` | Dark header text and tab strip; owned tooltips and combo lists; the tests' pixel read |
+| `sys::buttons`, `sys::checks` | A push button's icon; disabled button text and check box text under Dark |
 | `sys::menubar` | The dark menu bar and the pop-up menu side, through undocumented Windows interfaces |
 | `sys::edits` | Edit text past the 32,767-character default limit; an append that keeps the selection and top line; edit margins held at 0 |
 | `frame` | `Frame`: what both windows share, every `WindowView` call, deferred UI work, shared window messages, the ordered quit |

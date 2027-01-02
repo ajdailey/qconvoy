@@ -220,6 +220,8 @@ fn every_window_and_dialog_keeps_the_layout_rules() {
                 // Close at the right margin are rules.
                 dialog_case(d, dir, &at(name), &row, pad);
             }
+            let d = super::check_cases::update_dialog(frame).0;
+            dialog_case(d, dir, &at("update"), &[close], pad);
             drop(f);
             let s = send_fixture_with(&format!("shots-send-{tag}"), theme);
             let frame = &s.app.frame;
@@ -239,6 +241,8 @@ fn every_window_and_dialog_keeps_the_layout_rules() {
             );
             let d = open_dialog(frame, || s.app.run_command(CommandId::ManageProfiles));
             dialog_case(d, dir, &at("manage"), &[close], pad);
+            let d = super::check_cases::update_dialog(frame).0;
+            dialog_case(d, dir, &at("update"), &[close], pad);
         }
     }
 }

@@ -32,6 +32,7 @@ image (`windows-latest`, `windows-11-arm`).
 | `send_cases.rs` | Send menus, moves, drops, the Text tab, a loopback send that lands in a Receive window |
 | `allow_cases.rs` | The Allow from error and disabled Receive; the contrast of cues, the error, the hint labels and the About link in both themes; a long cue's ellipsis |
 | `theme_cases.rs` | Live switches restyle both programs and an open dialog, read from pixels; System following the app mode |
+| `check_cases.rs` | Check box text in the Receive window and both update dialogs: 4.5:1 in both themes, after a switch and a dark start; its place under Dark as under Light at each zoom, with the mnemonic underline and the focus rectangle; a contrast theme keeps Windows' text |
 | `icon_cases.rs` | A switch or new icon size waits for the worker's render; a panicked render is started again |
 | `title_cases.rs` | Dialog title bars across app-mode changes; a switch closes an open pop-up menu (skipped on windows-11-arm, where the menu does not open) |
 | `window_cases.rs` | Windows and dialogs inside the work area; row menu states; UI Automation names; the fingerprint Tab stop |
@@ -49,8 +50,7 @@ image (`windows-latest`, `windows-11-arm`).
 
 - Real key and pointer input: a real row drag, an Explorer drag, edge scroll.
 - The choosers.
-- The dark look on screen: tooltips, check boxes, pop-up menus, the file
-  choosers.
+- The dark look on screen: tooltips, pop-up menus, the file choosers.
 - The menu bar while a menu is open.
 - A DPI change.
 - Tooltips over disabled controls.

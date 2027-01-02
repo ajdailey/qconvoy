@@ -1,6 +1,8 @@
 //! The dark title bar, the system's dark control themes, the app-mode
 //! setting and accessible names.
 
+use std::cell::Cell;
+
 use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, POINT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmSetWindowAttribute,
@@ -53,8 +55,21 @@ pub fn set_dark_title(hwnd: Hwnd, dark: bool) {
     }
 }
 
-/// True while a Windows contrast theme is on.
+thread_local!(static CONTRAST: Cell<Option<bool>> = const { Cell::new(None) });
+
+/// Sets whether [`contrast_theme`] reports one on this thread in place of
+/// Windows' answer; `None` reads Windows' again.
+pub fn simulate_contrast(on: Option<bool>) {
+    CONTRAST.with(|c| c.set(on));
+}
+
+/// True while a Windows contrast theme is on; the simulated answer while one
+/// is set on this thread.
 pub fn contrast_theme() -> bool {
+    CONTRAST.with(Cell::get).unwrap_or_else(read_contrast)
+}
+
+fn read_contrast() -> bool {
     let size = u32::try_from(size_of::<HIGHCONTRASTW>()).unwrap_or(0);
     let mut state = HIGHCONTRASTW {
         cbSize: size,

@@ -4,6 +4,7 @@
 
 pub mod announcer;
 pub mod buttons;
+mod checks;
 pub mod controls;
 pub mod cue;
 pub mod dark;

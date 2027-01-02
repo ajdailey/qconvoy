@@ -85,22 +85,29 @@ fn relative_luminance(rgb: u32) -> f64 {
     0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
 }
 
+/// The WCAG contrast of two `0x00RRGGBB` colors.
+pub fn contrast(a: u32, b: u32) -> f64 {
+    let (a, b) = (relative_luminance(a), relative_luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The color of most of `pixels`.
+pub fn most_common(pixels: &[u32]) -> u32 {
+    let mut counts = std::collections::HashMap::new();
+    for p in pixels {
+        *counts.entry(*p).or_insert(0usize) += 1;
+    }
+    counts.into_iter().max_by_key(|(_, n)| *n).unwrap().0
+}
+
 /// The contrast of `control`'s text: its most common pixel is the background,
 /// and the pixel farthest from it in luminance is the text's color.
 fn text_contrast(control: Hwnd) -> f64 {
     let (_, pixels) = dark::client_pixels(control).expect("the control draws");
-    let mut counts = std::collections::HashMap::new();
-    for p in &pixels {
-        *counts.entry(*p).or_insert(0usize) += 1;
-    }
-    let field = counts.into_iter().max_by_key(|(_, n)| *n).unwrap().0;
-    let lf = relative_luminance(field);
+    let field = most_common(&pixels);
     pixels
         .iter()
-        .map(|p| {
-            let lp = relative_luminance(*p);
-            (lp.max(lf) + 0.05) / (lp.min(lf) + 0.05)
-        })
+        .map(|p| contrast(*p, field))
         .fold(1.0, f64::max)
 }
 

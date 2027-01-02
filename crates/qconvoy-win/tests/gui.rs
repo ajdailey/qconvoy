@@ -21,6 +21,9 @@ mod cap_cases;
 #[path = "gui/cases.rs"]
 mod cases;
 #[cfg(windows)]
+#[path = "gui/check_cases.rs"]
+mod check_cases;
+#[cfg(windows)]
 #[path = "gui/edit_cases.rs"]
 mod edit_cases;
 #[cfg(windows)]

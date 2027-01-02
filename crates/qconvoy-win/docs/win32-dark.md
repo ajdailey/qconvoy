@@ -14,6 +14,7 @@ documented control themes where Windows has one, `sys::dark` and
 | Single-line edits, combo boxes | `DarkMode_CFD` | Default theme |
 | Cue text of an empty single-line edit, painted by `sys::cue` | `#a0a0a0`, 5.4:1 on the field | `#575757`, the edit's own cue gray |
 | Disabled push button text | Repainted `#808080` after the theme draws it `#cccccc` (`sys::buttons` custom draw); an icon keeps the theme's drawing | The theme's |
+| Check box text | Drawn again in `#e6e6e6`, 13:1 on the window, and `#808080` when disabled, over the theme's, which is black on some Windows builds and white on others (`sys::checks` custom draw); the theme's under a contrast theme | The theme's |
 | Multi-line edit border | `#555555` over the theme's near-white border after `WM_NCPAINT` (`dark::set_edit_border`) | The theme's |
 | Scroll bars of every themed control | `AllowDarkModeForWindow` on, then a `SWP_FRAMECHANGED` redraw | Off, same redraw |
 | List header | `DarkMode_ItemsView`; text `#e6e6e6` from the header's custom draw | Default theme and text |
@@ -55,7 +56,7 @@ unchanged.
 
 Every `form::Dialog` takes the palette and UI icons of `theme::Current`, so a
 switch reaches an open dialog. About keeps the program icon variant it opened
-with; check box text keeps the light look.
+with.
 
 The file choosers (`IFileDialog`) follow Windows' app mode, not the program's
 theme; neither uxtheme's preferred app mode nor a dark theme on their windows
