@@ -47,6 +47,7 @@ files on its own runner, with `EXPECT_SIGNED` true on a push to `main` or a
 | `check-service-move.ps1` | Windows | The receive service after setup into another folder ([below](#check-service-moveps1)) |
 | `check-service-update.sh` | Linux, from `check-linux-packages.sh` | Updates of an earlier release's receive service ([below](#check-service-updatesh)) |
 | `setup-pages.ps1` | Windows | None: finds and presses the buttons of setup's pages, for `installer-split-token.ps1`, `check-service-refused.ps1`, `check-service-upgrade.ps1` and `check-service-move.ps1` |
+| `progress-bar.ps1` | Windows | None: reads the progress bar of setup, for `installer-screenshots.ps1` and `check-service-move.ps1` |
 | `service-helpers.ps1`, `service-helpers.sh` | Windows; Linux | None: the functions the service checks share |
 
 ### check-linux-packages.sh
@@ -98,6 +99,8 @@ The script walks the setup's pages by window message and saves each with
   elevation.
 - The uninstaller must remove the desktop shortcuts and leave no temporary
   copy.
+- Setup's progress bar must be full when its page is complete, in every walk of
+  setup.
 - Every page must show a bitmap at its own size.
 - A page that does not settle logs the setup's windows and saves each as
   `diag-*.png`.
@@ -315,6 +318,7 @@ state must be as before, apart from the folder of `qconvoy.exe`.
 - The service of a third folder stays as it is, and setup names the folder. Setup
   into that folder takes the service along.
 - The service page shows a value that setup does not read blank, and keeps it.
+  The progress bar ends full.
 - Release 0.1.0 as the install that moves, also when its uninstaller refuses.
 
 ### check-service-update.sh

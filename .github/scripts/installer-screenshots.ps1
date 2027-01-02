@@ -9,7 +9,8 @@
 # the installed values: unedited it changes nothing, and a new port is all it
 # changes. After each install the finish page must
 # have started qconvoy-send.exe from an explorer.exe, with its token elevation
-# equal to the shell's, and the per-machine install must have written both
+# equal to the shell's, setup's progress bar must have been full when its page
+# was complete, and the per-machine install must have written both
 # common desktop shortcuts, which its uninstaller removes; QConvoy Send is
 # then stopped. Each page must show a bitmap, and every visible bitmap control
 # must have SS_CENTERIMAGE, which setup's scaled-art functions set; the walk
@@ -253,6 +254,7 @@ public static class SetupUi {
 }
 '@
 . (Join-Path $PSScriptRoot 'temp-copies.ps1')
+. (Join-Path $PSScriptRoot 'progress-bar.ps1')
 
 $policy = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $elevated = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -414,15 +416,21 @@ function Save-Window([IntPtr] $Hwnd, [string] $Name) {
 
 # Saves each page of the window $Title and presses Next until the window
 # closes. $OnPage runs on each page and returns $true when it changed the
-# page, which is then saved again before Next.
+# page, which is then saved again before Next. Setup's progress bar must be
+# full once its page is complete.
 function Invoke-Walk([string] $Title, [string] $Prefix, [scriptblock] $OnPage) {
   $hwnd = Wait-Window $Title
   $previous = ''
+  $full = $Title -ne 'QConvoy Setup'
   for ($page = 1; $page -le 12; $page++) {
     $text = Wait-Page $hwnd $previous
-    if ($null -eq $text) { return }
+    if ($null -eq $text) {
+      if (-not $full) { throw "$Title showed no progress bar" }
+      return
+    }
     Write-Host "page $page`: $(($text -split "`n" | Where-Object { $_ }) -join ' | ')"
     Save-Window $hwnd ('{0}-{1}' -f $Prefix, $page)
+    if ($Title -eq 'QConvoy Setup' -and (Test-ProgressFull $hwnd)) { $full = $true }
     $art = @([SetupUi]::Art($hwnd) -split "`n" | Where-Object { $_ })
     Write-Host "page $page bitmaps at $([SetupUi]::GetDpiForWindow($hwnd)) DPI: $($art -join ', ')"
     if ($art.Count -eq 0) { throw "page $page shows no bitmap" }

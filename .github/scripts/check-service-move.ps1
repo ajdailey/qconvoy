@@ -16,6 +16,7 @@ $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'service-helpers.ps1')
 . (Join-Path $PSScriptRoot 'setup-pages.ps1')
+. (Join-Path $PSScriptRoot 'progress-bar.ps1')
 Add-Type -Path (Join-Path $PSScriptRoot 'command-lock.cs')
 $work = Join-Path $env:RUNNER_TEMP 'service-move-run'
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
@@ -382,8 +383,10 @@ Invoke-Check 'the pages of setup into another folder showed an unread port and l
     $hwnd = Wait-Setup ([IntPtr]::Zero)
     $page = ''
     $seen = $false
+    $full = $false
     while ($true) {
       $page = Wait-Page $hwnd $page
+      if (Test-ProgressFull $hwnd) { $full = $true }
       $box = [SetupPages]::Find($hwnd)
       if ($box -ne [IntPtr]::Zero) { throw "setup's pages showed the box [$([SetupPages]::AllTexts($box))]" }
       if ($page.Contains('&Landing folder:')) {
@@ -401,6 +404,7 @@ Invoke-Check 'the pages of setup into another folder showed an unread port and l
     if (-not $process.HasExited) { $process.Kill() }
   }
   if (-not $seen) { throw 'setup showed no service page' }
+  if (-not $full) { throw 'setup showed no progress bar' }
   Use-Folder $to
   Assert-Moved $to $before "setup's pages"
   Assert-Receives $port $landing

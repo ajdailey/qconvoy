@@ -120,15 +120,16 @@ FunctionEnd
 
 ; Runs "qconvoy service install" with the page's or the switches' choices, or
 ; leaves a service without a changed value to RefreshService, which ran before it,
-; and one that moved to MoveService.
+; and one that moved to MoveService. It jumps to its end instead of returning: the
+; progress bar counts what a jump skips, so it ends full.
 Section /o "Receive service" SecService
   ${If} $Mode != machine
   ${OrIf} $SvcRefreshed == 1
-    Return
+    Goto service_done
   ${EndIf}
   Call ServiceChanges
   ${If} $1 == ""
-    Return
+    Goto service_done
   ${EndIf}
   StrCpy $1 '"$INSTDIR\qconvoy.exe" service install$1'
   ${If} $5 == 1
@@ -139,7 +140,7 @@ Section /o "Receive service" SecService
   Call RunServiceInstall
   ${If} $2 == 0
     StrCpy $SvcOutput $3
-    Return
+    Goto service_done
   ${EndIf}
   ; With --start, exit 1 can follow a completed install.
   ReadRegStr $4 HKLM "${SERVICE_KEY}" "ImagePath"
@@ -160,6 +161,7 @@ Section /o "Receive service" SecService
   ${Else}
     MessageBox MB_OK|MB_ICONEXCLAMATION "QConvoy setup: $4:$\r$\n$\r$\n$3"
   ${EndIf}
+service_done:
 SectionEnd
 
 ; Over a service that $INSTDIR\qconvoy.exe registered, and that the service

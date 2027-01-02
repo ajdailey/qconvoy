@@ -1151,7 +1151,8 @@ Section "-QConvoy"
       FileWrite $1 "While this file is here, QConvoy keeps its settings, logs and outbox in this folder.$\r$\n"
       FileClose $1
     ${EndIf}
-    Return
+    ; Not Return: the progress bar counts what a jump skips, so it ends full.
+    Goto installed
   ${EndIf}
 
   ; A new folder has a long name only now.
@@ -1200,6 +1201,7 @@ Section "-QConvoy"
   Call RefreshService
   Call ReportOtherService
   Call StartService
+installed:
 SectionEnd
 
 !include "current-user.nsh"
