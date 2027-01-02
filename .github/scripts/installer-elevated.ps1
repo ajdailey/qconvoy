@@ -19,7 +19,10 @@ function Invoke-BesideLimited([string] $Name, [string] $File, [string[]] $Argume
   $copies = @{}
   $readLog = { if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log } }
   try {
-    $null = [LimitedUser]::Start("`"$powershell`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$limited\rename-copies.ps1`" -Log `"$log`" -Stop `"$stop`"", $limited)
+    $started = [LimitedUser]::Start("`"$powershell`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$limited\rename-copies.ps1`" -Log `"$log`" -Stop `"$stop`"", $limited)
+    # Gone already when it failed at its start; then it wrote no log.
+    $helper = Get-Process -Id $started -ErrorAction SilentlyContinue
+    if ($null -ne $helper) { $null = $helper.Handle }
     Wait-Until { @(& $readLog).Count -gt 0 } 'the process without administrator rights wrote no log'
     $first = @(& $readLog)[0]
     if ($first -ne 'ready') { throw "rename-copies.ps1 logged $first, expected a process without administrator rights" }
@@ -38,6 +41,8 @@ function Invoke-BesideLimited([string] $Name, [string] $File, [string[]] $Argume
   } finally {
     New-Item -ItemType File -Path $stop -Force | Out-Null
   }
+  # $stop is deleted with its folder, which the process holds until it has read it.
+  if ($null -ne $helper -and -not $helper.WaitForExit(60000)) { throw 'rename-copies.ps1 did not end within 60 s' }
   $code = $null
   if ($process.HasExited) { $code = $process.ExitCode }
   $lines = @(& $readLog)
