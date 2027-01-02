@@ -66,7 +66,7 @@ $marker = Join-Path $work 'autorun.txt'
 # The cmd.exe of a hidden one that ends at once, as the uninstall starts it, is seen.
 [NewWindows]::Start()
 try {
-  Start-Process -FilePath $cmdExe -ArgumentList '/d', '/c', "start `"mock child`" `"$cmdExe`" /d /c ping.exe -n 3 127.0.0.1" -WindowStyle Hidden
+  Start-Process -FilePath $cmdExe -ArgumentList '/d', '/c', "start `"mock child`" `"$cmdExe`" /d /c ping.exe -n 10 127.0.0.1" -WindowStyle Hidden
   Wait-Until { [NewWindows]::Found().Count -gt 0 } 'the window of a cmd.exe was not seen'
 } finally {
   [NewWindows]::Stop()

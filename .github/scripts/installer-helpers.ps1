@@ -234,6 +234,27 @@ function Assert-CmdRuns([string] $What) {
   if (-not (Test-Path $out)) { throw "$What`: ShellExecute did not run ran.cmd" }
 }
 
+# Runs $Action while the console host, not Windows Terminal, opens the user's console windows. Windows
+# starts Terminal outside RunJob (new-windows.cs), so a window of setup in it would not count.
+function Use-ConsoleHost([scriptblock] $Action) {
+  $key = 'HKCU:\Console\%%Startup'
+  $names = @('DelegationConsole', 'DelegationTerminal')
+  $made = -not (Test-Path -LiteralPath $key)
+  if ($made) { New-Item -Path $key -Force | Out-Null }
+  $before = Get-Item -LiteralPath $key
+  $old = @{}
+  foreach ($name in $names) { $old[$name] = $before.GetValue($name) }
+  try {
+    foreach ($name in $names) { Set-ItemProperty -LiteralPath $key -Name $name -Value '{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}' }
+    & $Action
+  } finally {
+    foreach ($name in $names) {
+      if ($null -eq $old[$name]) { Remove-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue } else { Set-ItemProperty -LiteralPath $key -Name $name -Value $old[$name] }
+    }
+    if ($made) { Remove-Item -LiteralPath $key }
+  }
+}
+
 # Waits up to 120 s for $Condition to hold; throws $Message otherwise.
 function Wait-Until([scriptblock] $Condition, [string] $Message) {
   $deadline = (Get-Date).AddSeconds(120)
