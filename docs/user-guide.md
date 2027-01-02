@@ -247,6 +247,7 @@ The Windows setup's **Portable** type creates the same layout.
 | Homebrew | `brew upgrade` |
 | Disk image | Drag the newer apps onto Applications and replace the old ones |
 | Portable copy | Extract the newer archive over the folder |
+| Receive service on Linux, with a `.deb` or `.rpm` | After the upgrade, run `sudo systemctl restart qconvoy-receive`. Until then, a running service stays on the old version |
 | Receive service on Linux, installed with a portable copy's `qconvoy` | Extract the newer archive, then run `sudo ./qconvoy service install` in its `qconvoy` folder |
 
 An upgrade keeps the settings. Windows setup stops while a file it must

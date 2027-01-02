@@ -25,6 +25,15 @@ The install steps for each platform are in the user guide's
   `~/Library/Application Support/QConvoy` (macOS). `brew uninstall --zap`
   deletes them.
 
+### Update the receive service on Linux
+
+With a `.deb` or `.rpm`, a package upgrade does not restart the receive service.
+A running service stays on the old version until you restart it:
+
+```sh
+sudo systemctl restart qconvoy-receive
+```
+
 ### Update the receive service of an archive copy
 
 On Linux without a `.deb` or `.rpm`, the receive service runs its own copy of
