@@ -16,6 +16,8 @@ domain state. On Linux and Windows the crate holds only `svg`.
 | `sys::table`, `sys::ax`, `sys::drop` | The table with its row drag and file drops; a row read back through accessibility; the key field's drop |
 | `sys::runloop` | The main run loop's wait state and wake observer for the watchdog probe; `wait_in_own_mode`, built with `test-input`, for the display tests |
 | `sys::pointer` | `hover`, the pointer move the display tests post; built only with the `test-input` feature the crate's own tests enable |
+| `sys::icon_cell` | `icon_button`, a button whose cell keeps the icon as visible as the text while disabled |
+| `sys::contrast` | `set_increase_contrast`, which turns the system's Increase Contrast on or off through a private call; built only with `test-input` |
 | `sys::exceptions` | `print_exceptions`, which prints every Objective-C exception with its throwing stack as it is thrown; built only with `test-input` |
 | `frame` | `Frame`: the window with its menu bar, profile switcher, fingerprint and status row, every `WindowView` call, the ordered quit |
 | `frame::commands` | `handler`, the handler of every command; the palette's entries |
@@ -166,8 +168,11 @@ return the staging field to its default.
 
 - Light and Dark set the application's appearance to Aqua and Dark Aqua;
   System clears it, so the program follows a system switch while running.
-- UI icons are template images, which AppKit inks for the appearance. The
-  connection dot is drawn again when the appearance changes.
+- UI icons are template images, which AppKit inks for the appearance. In Dark,
+  `sys::icon_button`'s cell draws the icon of a disabled button itself, in
+  `disabledControlTextColor`: with Increase Contrast, AppKit draws it almost
+  black.
+- The connection dot is drawn again when the appearance changes.
 - The Dock shows the bundle's icon. Only a program started outside a bundle sets
   one: macOS gives that icon no margin, so it looks larger than its neighbors.
 - A field's placeholder is an attributed string (`sys::placeholder`), set again

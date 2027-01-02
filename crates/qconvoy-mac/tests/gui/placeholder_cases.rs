@@ -39,7 +39,7 @@ fn relative_luminance(c: [f64; 3]) -> f64 {
 }
 
 /// `color` in sRGB with its alpha, resolved for `appearance`.
-fn resolved(appearance: &NSAppearance, color: &NSColor) -> [f64; 4] {
+pub fn resolved(appearance: &NSAppearance, color: &NSColor) -> [f64; 4] {
     let out = Cell::new([0.0; 4]);
     let read = RcBlock::new(|| {
         let c = color
@@ -57,13 +57,13 @@ fn resolved(appearance: &NSAppearance, color: &NSColor) -> [f64; 4] {
 }
 
 /// `top` with its alpha over the opaque `under`.
-fn over(top: [f64; 4], under: [f64; 3]) -> [f64; 3] {
+pub fn over(top: [f64; 4], under: [f64; 3]) -> [f64; 3] {
     let a = top[3];
     [0, 1, 2].map(|k| a * top[k] + (1.0 - a) * under[k])
 }
 
 /// The WCAG contrast of `a` and `b`.
-fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
     let (a, b) = (relative_luminance(a), relative_luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }

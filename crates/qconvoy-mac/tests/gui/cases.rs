@@ -10,8 +10,9 @@ use qconvoy_mac::sys;
 
 use super::harness::TempDir;
 use super::{
-    about_cases, allow_cases, cap_cases, layout_cases, leak_cases, placeholder_cases,
-    plumbing_cases, receive_cases, send_cases, shot_cases, watch_cases, zoom_cases,
+    about_cases, allow_cases, cap_cases, disabled_icon_cases, layout_cases, leak_cases,
+    placeholder_cases, plumbing_cases, receive_cases, send_cases, shot_cases, watch_cases,
+    zoom_cases,
 };
 
 pub fn main() -> ExitCode {
@@ -25,7 +26,7 @@ pub fn main() -> ExitCode {
     let app = sys::app();
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
-    let cases: [(&str, fn()); 44] = [
+    let cases: [(&str, fn()); 45] = [
         // First: only the process's first window pays the one-time cost.
         (
             "the_watchdog_starts_after_the_first_display",
@@ -82,6 +83,10 @@ pub fn main() -> ExitCode {
         (
             "every_colored_text_reads_at_4_5_to_1",
             placeholder_cases::every_colored_text_reads_at_4_5_to_1,
+        ),
+        (
+            "disabled_icons_read_as_their_text_does",
+            disabled_icon_cases::disabled_icons_read_as_their_text_does,
         ),
         (
             "a_long_staging_placeholder_is_cut_at_the_end",

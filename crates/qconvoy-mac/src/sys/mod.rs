@@ -6,10 +6,13 @@
 #![allow(unsafe_code)]
 
 mod ax;
+#[cfg(feature = "test-input")]
+mod contrast;
 mod delegates;
 mod drop;
 #[cfg(feature = "test-input")]
 mod exceptions;
+mod icon_cell;
 pub mod ink;
 pub mod placeholder;
 #[cfg(feature = "test-input")]
@@ -33,10 +36,13 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSNumber, NSString};
 
 pub use ax::AxCell;
+#[cfg(feature = "test-input")]
+pub use contrast::{increase_contrast, set_increase_contrast};
 pub use delegates::{AppDelegate, FieldDelegate, Target, TextDelegate, WindowDelegate};
 pub use drop::{DropField, files};
 #[cfg(feature = "test-input")]
 pub use exceptions::print_exceptions;
+pub use icon_cell::icon_button;
 #[cfg(feature = "test-input")]
 pub use pointer::{hover, park};
 #[cfg(feature = "test-input")]

@@ -41,6 +41,7 @@ uploads.
 | `send_cases.rs` | Send fields, keys, moves, drops, the Text tab, the indicator, the focus handoff |
 | `allow_cases.rs` | The Allow from error and disabled Receive |
 | `placeholder_cases.rs` | The drawn contrast of every placeholder, hint label, error, link and status text in each theme; a long placeholder cut at the end |
+| `disabled_icon_cases.rs` | The drawn contrast of a disabled button's icon beside that of its text, across theme, Increase Contrast and enabled-state switches, in a main window and an open dialog |
 | `layout_cases.rs` | The layout rules at 100 % and 150 % zoom and at the least size |
 | `zoom_cases.rs` | Bezels, drop-down text and table rows scale with the zoom; the zoom task bound |
 | `leak_cases.rs` | Each dialog's window, tables and zoom-list entries freed after it closes |
@@ -52,6 +53,9 @@ uploads.
 
 - Text contrast with Increase Contrast, unless the system setting is on;
   the case prints whether it is.
+- Disabled icons with Increase Contrast outside a GitHub runner, unless the
+  system setting is on: the case changes the setting of the whole session, so it
+  does so only where `GITHUB_ACTIONS` is set.
 - The focus handoff cases need Full Keyboard Access and print that they are
   not checked without it.
 - The hover tooltip case checks only where the runner shows a tooltip.

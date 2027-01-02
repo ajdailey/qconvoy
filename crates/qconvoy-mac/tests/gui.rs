@@ -17,6 +17,9 @@ mod cap_cases;
 #[path = "gui/cases.rs"]
 mod cases;
 #[cfg(target_os = "macos")]
+#[path = "gui/disabled_icon_cases.rs"]
+mod disabled_icon_cases;
+#[cfg(target_os = "macos")]
 #[path = "gui/harness.rs"]
 mod harness;
 #[cfg(target_os = "macos")]

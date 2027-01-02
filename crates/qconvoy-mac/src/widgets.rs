@@ -239,7 +239,7 @@ pub fn read_only_field(f: &NSTextField) {
 /// it: the push bezel keeps AppKit's fixed control height inside a taller
 /// frame, so at 150 % zoom the text overflows it.
 pub fn button(text: &str, icon: Option<Icon>) -> Retained<NSButton> {
-    let b = NSButton::new(mtm());
+    let b = crate::sys::icon_button();
     b.setButtonType(NSButtonType::MomentaryPushIn);
     b.setBezelStyle(NSBezelStyle::FlexiblePush);
     b.setTitle(&ns(&display(text)));
@@ -255,7 +255,7 @@ pub fn button(text: &str, icon: Option<Icon>) -> Retained<NSButton> {
 
 /// A square button showing `icon` only, named `name`.
 pub fn icon_button(icon: Icon, name: &str) -> Retained<NSButton> {
-    let b = NSButton::new(mtm());
+    let b = crate::sys::icon_button();
     b.setButtonType(NSButtonType::MomentaryPushIn);
     b.setBezelStyle(NSBezelStyle::FlexiblePush);
     b.setTitle(&ns(""));
