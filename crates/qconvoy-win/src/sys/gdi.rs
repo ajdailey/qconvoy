@@ -230,6 +230,12 @@ pub fn scroll_width(dpi: u32) -> i32 {
     unsafe { GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) }.max(1)
 }
 
+/// The height of a horizontal scroll bar at `dpi`.
+pub fn scroll_height(dpi: u32) -> i32 {
+    // SAFETY: plain call.
+    unsafe { GetSystemMetricsForDpi(SM_CYHSCROLL, dpi) }.max(1)
+}
+
 /// The mean luminance, 0 to 1, of `control`'s vertical scroll bar track
 /// (its middle third, inside the border), as `WM_PRINT` paints it; `None`
 /// without pixels.

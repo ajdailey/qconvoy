@@ -22,7 +22,7 @@ use crate::icons;
 use crate::layout::Width;
 use crate::sys::controls::{self, Kind};
 use crate::sys::edits;
-use crate::sys::gdi::{Font, Icon as HIcon};
+use crate::sys::gdi::{self, Font, Icon as HIcon};
 use crate::sys::{Event, Handler, Hwnd, Notify, shell};
 
 struct AboutWindow {
@@ -62,7 +62,8 @@ pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
         };
         lines.push(c);
     }
-    let facts = d.add(Kind::Memo, 110, &crlf(&model.facts().join("\n")));
+    let facts_text = model.facts();
+    let facts = d.add(Kind::Memo, 110, &crlf(&facts_text.join("\n")));
     let licenses = d.add(Kind::Button, 111, catalog::LICENSES);
     let copy = d.add(Kind::Button, 112, catalog::COPY_DETAILS);
     let close = d.add(Kind::DefaultButton, form::OK, catalog::CLOSE);
@@ -108,7 +109,16 @@ pub fn about<C: FrameController>(frame: &Rc<Frame<C>>, model: &About) {
     for c in &lines {
         put(*c, m.text.saturating_add(4));
     }
-    put(facts, m.text.saturating_mul(5));
+    // Every line above the horizontal scroll bar, inside the edit's border.
+    let count = i32::try_from(facts_text.len()).unwrap_or(1);
+    let text_h = m.text.saturating_mul(count);
+    let border = m.line.saturating_sub(m.text);
+    put(
+        facts,
+        text_h
+            .saturating_add(border)
+            .saturating_add(gdi::scroll_height(a.d.hwnd.dpi())),
+    );
     let y = y.saturating_add(m.gap);
     let row = [
         (

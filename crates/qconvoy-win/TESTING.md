@@ -42,7 +42,7 @@ image (`windows-latest`, `windows-11-arm`).
 | `edit_cases.rs` | Edit margins stay 0 after a zoom and a theme switch |
 | `indicator_cases.rs` | The indicator's word, UI Automation name and dot color |
 | `announce_cases.rs` | A UI Automation client hears each change once over a loopback send |
-| `about_cases.rs` | Licenses within 100 ms and past 32,767 characters; the update dialog handle |
+| `about_cases.rs` | Every line of the About details visible at each zoom; Licenses within 100 ms and past 32,767 characters; the update dialog handle |
 | `startup_cases.rs` | A rejected command line reaches the `Notice` once |
 | `cap_cases.rs` | 100,000 Send rows keep every UI task under 100 ms; Add Folder of 100,000 files keeps the window answering (release only) |
 

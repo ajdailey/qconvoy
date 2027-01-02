@@ -5,13 +5,14 @@ use std::time::{Duration, Instant};
 
 use qconvoy_app::about::{self, About};
 use qconvoy_app::catalog;
-use qconvoy_app::keymap::{self, Program};
+use qconvoy_app::keymap::{self, CommandId, Program};
 use qconvoy_app::prefs::Channel;
 use qconvoy_app::view::UpdateAsk;
 use qconvoy_app::watchdog::record::{self, Mark};
 use qconvoy_core::settings::{Mode, Settings};
 use qconvoy_win::dialogs::crlf;
 use qconvoy_win::form::Dialog;
+use qconvoy_win::frame::{Frame, FrameController};
 use qconvoy_win::icons;
 use qconvoy_win::sys::controls::{self, Kind};
 use qconvoy_win::sys::edits;
@@ -19,7 +20,7 @@ use qconvoy_win::sys::shell;
 
 use super::harness::*;
 
-pub const CASES: [(&str, fn()); 4] = [
+pub const CASES: [(&str, fn()); 5] = [
     (
         "about_opens_inside_the_task_bound",
         about_opens_inside_the_task_bound,
@@ -31,6 +32,10 @@ pub const CASES: [(&str, fn()); 4] = [
     (
         "licenses_show_and_copy_the_full_text",
         licenses_show_and_copy_the_full_text,
+    ),
+    (
+        "about_shows_every_line_of_its_details",
+        about_shows_every_line_of_its_details,
     ),
     (
         "a_destroyed_update_dialog_clears_its_handle",
@@ -175,6 +180,63 @@ fn licenses_show_and_copy_the_full_text() {
     assert_eq!(edits::top_line(body), 0, "the first line stays at the top");
     w.close();
     pump(Duration::from_millis(20));
+}
+
+/// Opens About of `frame` and adds to `cut` each edit whose lines do not all
+/// lie above its bottom edge and its horizontal scroll bar.
+fn read_details<C: FrameController>(
+    frame: &Frame<C>,
+    zoom: u16,
+    about: impl FnOnce(),
+    cut: &mut Vec<String>,
+) {
+    about();
+    let opened = || frame.dialogs.borrow().iter().copied().find(|d| d.exists());
+    wait_for(|| holds(opened().is_some(), true, "About opened"));
+    let dialog = opened().unwrap();
+    let details = dialog
+        .children()
+        .into_iter()
+        .find(|c| controls::is_edit(*c))
+        .expect("the details");
+    let lines = i32::try_from(details.text().lines().count()).unwrap();
+    let bottom = controls::text_top(details) + lines * frame.ui.borrow().m.text;
+    let height = details.client_size().1;
+    println!("  {zoom} %: {lines} lines end at {bottom} of {height} px");
+    if lines == 0 || bottom > height {
+        cut.push(format!(
+            "{zoom} %: {lines} lines end at {bottom} of {height} px"
+        ));
+    }
+    dialog.close();
+    drain(frame);
+}
+
+fn about_shows_every_line_of_its_details() {
+    let r = fixture("about-details");
+    let s = send_fixture("about-details");
+    let mut cut = Vec::new();
+    for zoom in qconvoy_app::ZOOM {
+        let frame = &r.app.frame;
+        frame.set_zoom(zoom);
+        drain(frame);
+        read_details(
+            frame,
+            zoom,
+            || r.app.run_command(CommandId::About),
+            &mut cut,
+        );
+        let frame = &s.app.frame;
+        frame.set_zoom(zoom);
+        drain(frame);
+        read_details(
+            frame,
+            zoom,
+            || s.app.run_command(CommandId::About),
+            &mut cut,
+        );
+    }
+    assert!(cut.is_empty(), "{cut:#?}");
 }
 
 /// `Request::CloseUpdate` posts `WM_CLOSE` to the stored handle, so the
