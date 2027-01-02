@@ -34,11 +34,12 @@ fn main() -> Result<(), String> {
          processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
     );
     let out = PathBuf::from(std::env::var("OUT_DIR").map_err(|e| format!("OUT_DIR: {e}"))?);
+    let build_version = win_res::build_version();
     for (bin, icon, description) in PROGRAMS {
         let res = out.join(format!("{bin}.res"));
         let file = format!("{bin}.exe");
         let version = win_res::Version {
-            version: env!("CARGO_PKG_VERSION"),
+            version: &build_version,
             description,
             file: &file,
         };

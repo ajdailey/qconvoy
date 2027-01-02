@@ -17,7 +17,7 @@ fn main() -> Result<(), String> {
     let out = PathBuf::from(std::env::var("OUT_DIR").map_err(|e| format!("OUT_DIR: {e}"))?);
     let res = out.join("qconvoy.res");
     let version = win_res::Version {
-        version: env!("CARGO_PKG_VERSION"),
+        version: &win_res::build_version(),
         description: "QConvoy",
         file: "qconvoy.exe",
     };

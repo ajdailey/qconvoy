@@ -25,12 +25,20 @@ const MAX_ICO: u64 = 4 << 20;
 
 /// The version information of one program.
 pub struct Version<'a> {
-    /// `FileVersion` and `ProductVersion`: the crate version, such as `0.1.1`.
+    /// `FileVersion` and `ProductVersion`: [`build_version`].
     pub version: &'a str,
     /// `FileDescription`, the program name Windows shows for the file.
     pub description: &'a str,
     /// `OriginalFilename`, such as `qconvoy-send.exe`.
     pub file: &'a str,
+}
+
+/// The version that `--version` and About show and the setup carries, such as
+/// `0.1.1+1a2b3c4`: `QCONVOY_BUILD_VERSION`, which `scripts/build.sh` sets, else
+/// the crate version.
+pub fn build_version() -> String {
+    println!("cargo::rerun-if-env-changed=QCONVOY_BUILD_VERSION");
+    std::env::var("QCONVOY_BUILD_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into())
 }
 
 /// Writes `res` as a resource file holding each image of `ico` as `RT_ICON`

@@ -555,8 +555,8 @@ not read another account's registry.
 
 ## Resources and bitmaps
 
-- The file properties carry the version, `QConvoy` as company and the
-  copyright. FileDescription is "QConvoy <version> Setup" for the setup and
+- The file properties carry the version as the programs do, such as
+  `0.1.1+1a2b3c4`, `QConvoy` as company and the copyright. FileDescription is "QConvoy <version> Setup" for the setup and
   "QConvoy <version> Uninstall" for `uninstall.exe` and
   `uninstall-worker.exe`. The installer and uninstaller use
   `packaging/icons/qconvoy.ico`.
